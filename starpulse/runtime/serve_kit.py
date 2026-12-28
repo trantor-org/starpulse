@@ -57,6 +57,8 @@ _NULL = {
     "doc_titles": lambda docs: [],
     "read_owned": lambda tasks: {},
     "comments_of": lambda tasks: {},
+    "statuses": {},
+    "listed_keys": lambda field: [],
     "machines": lambda qualify, workflows: {},
     "cues": lambda qualify: (),
     "standing": lambda *_: {},

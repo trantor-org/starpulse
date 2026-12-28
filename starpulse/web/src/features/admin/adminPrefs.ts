@@ -5,6 +5,7 @@ import { apiFetch } from "../../api/apiFetch";
 import type { ClockMode } from "../../shared/clock";
 import type { ViewName } from "../../shared/nav";
 import { readSettings, writeSettings, type Saved, type Settings } from "./adminSettings";
+import { upper } from "../../shared/upper";
 
 /** The font size range in percent; the slider steps by `step` and the tick buttons jump to `ticks`. */
 export const SCALE = { min: 85, max: 150, step: 5, def: 100, ticks: [85, 100, 115, 130, 150] } as const;
@@ -37,7 +38,7 @@ export type StyleRoot = {
 
 /** `v` when it is one of `allowed`, else `fallback`. */
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
-  allowed.includes(v as T) ? (v as T) : fallback;
+  allowed.find((a) => upper(a) === upper(v as string)) ?? fallback;
 
 /** `v` as a legal scale: a number held to the range and snapped to a step, anything else 100. */
 export function clampScale(v: unknown): number {

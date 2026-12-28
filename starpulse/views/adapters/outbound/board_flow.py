@@ -24,6 +24,7 @@ from typing import Any
 from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.log import lane_events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
@@ -67,7 +68,7 @@ class BoardFlow:
             registry=self.registry,
         )
         for lane in filter(
-            None, (roles.meant("working"), roles.meant("ready"))
+            None, (roles.meant(Role.WORKING), roles.meant(Role.READY))
         ):  # a board may declare no state for a role
             self._sendbacks.labels(lane)
         self._spans = {
@@ -100,7 +101,7 @@ class BoardFlow:
             return
         move, before = path[index], path[:index]
         roles = self._roles
-        working, ready = roles.meant("working"), roles.meant("ready")
+        working, ready = roles.meant(Role.WORKING), roles.meant(Role.READY)
         if lane == working and not any(step["to"] == working for step in before):
             self._counters["started"].inc()
         if move["from"] is None:
@@ -109,7 +110,7 @@ class BoardFlow:
                 self._counters["followups"].inc()
         elif move["from"] == roles.resting_end and lane not in (roles.resting_end, roles.final):
             self._counters["reopens"].inc()
-        elif move["from"] == roles.meant("review") and lane in (working, ready):
+        elif move["from"] == roles.meant(Role.REVIEW) and lane in (working, ready):
             self._sendbacks.labels(lane).inc()
         if lane == roles.resting_end:
             self._counters["completed"].inc()
@@ -117,12 +118,12 @@ class BoardFlow:
 
     def _observe(self, done: float, first: float, before: list[dict]) -> None:
         roles = self._roles
-        started = [step["at"] for step in before if step["to"] == roles.meant("working")]
-        reviewed = [step["at"] for step in before if step["to"] == roles.meant("review")]
+        started = [step["at"] for step in before if step["to"] == roles.meant(Role.WORKING)]
+        reviewed = [step["at"] for step in before if step["to"] == roles.meant(Role.REVIEW)]
         stays = [
             (step["at"], after["at"] if after else done)
             for step, after in zip_longest(before, before[1:])
-            if step["to"] == roles.meant("working")
+            if step["to"] == roles.meant(Role.WORKING)
         ]
         spans = {
             "cycle": done - started[0] if started else None,
@@ -178,7 +179,7 @@ def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead
     for card in open_cards:
         key = (card["state"], bool(card.get("assignee")), bool(card["dependencies"]))
         held[key] = held.get(key, 0) + 1
-    waiting = roles.meant("waiting")
+    waiting = roles.meant(Role.WAITING)
     depths = list(waiting_depths(open_cards, waiting).values())
     stale = sum(
         card["state"] == waiting and any(dep not in open_ids and dead(dep) for dep in card["dependencies"])
@@ -219,11 +220,11 @@ def _park_source(step: Mapping[str, Any], roles: Any) -> str:
     Waiting is the retired release refusal, a `waiting-overdue` writer the SLE, the task actor out of working the QA round
     limit and anyone else out of working an operator's park."""
     left, by = roles.key_of(step["from"]), step.get("by") or ""
-    if left == roles.meant("waiting"):
+    if left == roles.meant(Role.WAITING):
         if by == "starpulse/task-actor":
             return "release_refused"
         return "waiting_sle" if by.endswith("/waiting-overdue") else "other"
-    if left == roles.meant("working"):
+    if left == roles.meant(Role.WORKING):
         return "qa_round_limit" if by == "starpulse/task-actor" else "park_operator"
     return "other"
 
@@ -245,9 +246,9 @@ def park_sources(
     from the latest move of each one's lane path into it; every source answers, 0 when none."""
     counts = dict.fromkeys(_PARK_SOURCES, 0)
     for card in cards:
-        if card["state"] != roles.meant("attention"):
+        if card["state"] != roles.meant(Role.ATTENTION):
             continue
-        parked = [step for step in paths.get(card["id"], []) if roles.key_of(step["to"]) == roles.meant("attention")]
+        parked = [step for step in paths.get(card["id"], []) if roles.key_of(step["to"]) == roles.meant(Role.ATTENTION)]
         counts[_park_source(parked[-1], roles) if parked else "other"] += 1
     return "\n".join(
         [

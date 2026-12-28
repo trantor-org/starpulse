@@ -1,10 +1,10 @@
-//! What a write rule reads: the task a write leaves and the one it replaces, and what the board holds about them. A
-//! rule's condition is the shared blocks over these subjects, and each fact is worked out only when a clause asks it.
+//! The board's blocks, what a write rule reads: the task a write leaves and the one it replaces, and what the board
+//! holds about them. Each fact is worked out only when a clause asks it.
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
-use starpulse_machine::{Group, Subjects, same, text, texts};
+use starpulse_machine::{Subjects, rules, same, text, texts};
 
 pub(crate) use starpulse_machine::strip;
 
@@ -41,36 +41,39 @@ pub trait Board {
     fn listed(&self, field: &str) -> Vec<String>;
 }
 
-const SUBJECTS: [&str; 9] = [
-    "task",
-    "task_before",
-    "dependency_link",
-    "named_task",
-    "added_dependency",
-    "linked_pull_request",
-    "added_pull_request",
-    "pull_request",
-    "trail",
-];
 const WAITS: [&str; 2] = ["event", "milestone"];
 const ROLES: &[&str] = &["delivers", "cites"];
 
-/// The compiled condition of a write rule, refused when it reads a subject no write holds: a misspelled one would
-/// never refuse.
-pub(crate) fn condition(document: &Value, place: &str) -> Result<Group, String> {
-    let group = Group::new(document).map_err(|why| format!("{place}: {why}"))?;
-    let unknown = group
-        .reads()
-        .iter()
-        .find(|(subject, _)| !SUBJECTS.contains(&subject.as_str()));
-    match unknown {
-        Some((subject, _)) => Err(format!(
-            "{place}: {subject} is no subject of a write; known: {}",
-            SUBJECTS.join(", ")
-        )),
-        None => Ok(group),
-    }
-}
+/// How a block reads `field` in each record of its subject.
+type Read = for<'f, 'r> fn(&Facts<'f, 'r>, &str) -> Result<Vec<Value>, String>;
+
+/// The subjects a write rule may read, each with its block.
+pub(crate) const BLOCKS: [(&str, Read); 9] = [
+    ("task", |facts, field| {
+        Ok(vec![facts.task(facts.record, field)])
+    }),
+    ("task_before", |facts, field| Ok(facts.task_before(field))),
+    ("dependency_link", |facts, field| {
+        Ok(facts.dependency_links(field))
+    }),
+    ("named_task", |facts, _| facts.named_tasks()),
+    ("added_dependency", |facts, field| {
+        Ok(facts.added_dependencies(field))
+    }),
+    ("linked_pull_request", |facts, field| {
+        facts.pulls(&facts.linked(ROLES), field)
+    }),
+    ("added_pull_request", |facts, field| {
+        facts.pulls(&facts.added_pulls()?, field)
+    }),
+    ("pull_request", |facts, field| {
+        facts.pulls(&facts.linked(&["delivers"]), field)
+    }),
+    ("trail", |facts, field| {
+        let task = facts.record.held("id");
+        Ok(vec![Value::Array(facts.board.trail_of(field, &task))])
+    }),
+];
 
 impl Record<'_> {
     fn values(&self, name: &str) -> Vec<String> {
@@ -101,29 +104,7 @@ pub(crate) struct Facts<'f, 'r> {
 
 impl Subjects for Facts<'_, '_> {
     fn values(&self, subject: &str, field: &str) -> Result<Vec<Value>, String> {
-        Ok(match subject {
-            "task" => vec![self.task(self.record, field)],
-            "task_before" => self
-                .record
-                .earlier
-                // a task that stands has an id, which a clause reads to tell a create
-                .map(|before| match self.task(before, field) {
-                    Value::Null if field == "id" => Value::Bool(true),
-                    held => held,
-                })
-                .into_iter()
-                .collect(),
-            "dependency_link" => self.dependency_links(field),
-            "named_task" => self.named_tasks()?,
-            "added_dependency" => self.added_dependencies(field),
-            "linked_pull_request" => self.pulls(&self.linked(ROLES), field)?,
-            "pull_request" => self.pulls(&self.linked(&["delivers"]), field)?,
-            "added_pull_request" => self.pulls(&self.added_pulls()?, field)?,
-            "trail" => vec![Value::Array(
-                self.board.trail_of(field, &self.record.held("id")),
-            )],
-            _ => Vec::new(),
-        })
+        rules::block(&BLOCKS, subject).map_or_else(|| Ok(Vec::new()), |read| read(self, field))
     }
 }
 
@@ -207,6 +188,19 @@ impl Facts<'_, '_> {
             }),
             _ => record.front.get(field).cloned().unwrap_or_default(),
         }
+    }
+
+    /// The task before the write, no record on a create.
+    fn task_before(&self, field: &str) -> Vec<Value> {
+        self.record
+            .earlier
+            // a task that stands has an id, which a clause reads to tell a create
+            .map(|before| match self.task(before, field) {
+                Value::Null if field == "id" => Value::Bool(true),
+                held => held,
+            })
+            .into_iter()
+            .collect()
     }
 
     /// The matrix's cell for the task's kind and size, none where it has none.

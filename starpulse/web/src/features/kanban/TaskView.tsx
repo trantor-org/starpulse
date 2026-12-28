@@ -80,6 +80,7 @@ import {
   type TaskRecord,
   type TaskWhole,
 } from "./taskViewModel";
+import { lower, upper } from "../../shared/upper";
 
 export interface TaskViewProps {
   task: KanbanTask;
@@ -300,12 +301,12 @@ function SessionRows({
 }
 
 const checkClass = (p: Pull) =>
-  p.merged ? "merged" : p.closed ? "closed" : p.conflicting || p.checks === "failing" ? "fail" : p.checks;
+  p.merged ? "merged" : p.closed ? "closed" : p.conflicting || upper(p.checks) === "FAILING" ? "fail" : lower(p.checks);
 
 /** The CI state an unmerged pull request's row draws. An open one takes a conflict from its own verdict alone, never from the history's last step. */
 const rowState = (state: string, p: Pull) => {
   if (p.closed) return state;
-  return p.conflicting ? "conflicting" : ciState(state === "conflicting" ? "running" : state, [p]);
+  return p.conflicting ? "conflicting" : ciState(upper(state) === "CONFLICTING" ? "running" : state, [p]);
 };
 
 /** One pull request's row: one state beside its link, the CI state when `ci` is recorded, and its unread review count, or "not read yet" with the reason; its CI counts go on the line below when `counted`. */
@@ -324,7 +325,11 @@ function PullRow({ p, ci, mapped, counted }: { p: Pull; ci?: CiPull; mapped?: st
           ) : (
             <span className={`chk ${checkClass(p)}`}>
               <i />
-              {conflicted ? "conflicting" : read.state === "open" ? `checks ${read.checks}` : read.state}
+              {conflicted
+                ? "conflicting"
+                : upper(read.state) === "OPEN"
+                  ? `checks ${lower(read.checks)}`
+                  : lower(read.state)}
             </span>
           )}
           {read.unreviewed > 0 && <span className="rd">{plural(read.unreviewed, "unread review")}</span>}
@@ -380,7 +385,7 @@ function CiState({ c, mapped }: { c: CiPull; mapped?: string | null }) {
   return (
     <span className={`chk ${ciTone(c.state)}`} title={mapped ? `mapped from ${mapped}` : undefined}>
       <i />
-      {c.state.replace(/_/g, " ")}
+      {lower(c.state).replace(/_/g, " ")}
     </span>
   );
 }
@@ -542,9 +547,9 @@ function OffBoardDep({
   const found = known
     ? known.title == null
       ? null
-      : { title: known.title, lane: known.state ?? "", owner: known.kind === "INCIDENT" }
+      : { title: known.title, lane: known.state ?? "", owner: upper(known.kind) === "INCIDENT" }
     : read;
-  if (found && (found.lane === roles.done || found.lane === "completed"))
+  if (found && (upper(found.lane) === upper(roles.done) || upper(found.lane) === "COMPLETED"))
     return (
       <DepRows
         rows={[{ id, title: found.title, lane: roles.done ?? found.lane, owner: found.owner }]}
@@ -553,7 +558,7 @@ function OffBoardDep({
         open={open}
       />
     );
-  if (found?.lane === "archived")
+  if (found && upper(found.lane) === "ARCHIVED")
     return (
       <div className="dep off">
         <span className="id">{id}</span>
@@ -629,10 +634,10 @@ type CriterionProps = Pick<
 /** A criterion as it reads: one an event or a sign-off proves carries its label, and a line with its link, what it waits for or what met it, and Approve while a sign-off is open. */
 function Criterion({ item, name, open, now, phone, approve, approving, approvalRefusal }: CriterionProps) {
   const isStruck = struck(item);
-  const proof = item.proof === "event" || item.proof === "sign-off" ? item.proof : "";
+  const proof = upper(item.proof) === "EVENT" || upper(item.proof) === "SIGN_OFF" ? lower(item.proof) : "";
   const { text, link } = proof ? linkOf(item.text) : { text: item.text, link: "" };
   const proofText = proof && proofLine(item, now);
-  const signable = proof === "sign-off" && !resolved(item);
+  const signable = upper(proof) === "SIGN_OFF" && !resolved(item);
   const label = proof && <span className="proof">{proof}</span>;
   const refusalReason = approvalRefusal?.n === item.n && approvalRefusal.reason;
   return (
@@ -1559,9 +1564,17 @@ export function TaskView(p: TaskViewProps) {
             <Select
               {...fp(name, "details")}
               label={name[0].toUpperCase() + name.slice(1)}
-              value={String(draft[name] ?? "")}
+              value={lower(String(draft[name] ?? ""))}
               options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
-              onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)}
+              onChange={(value) =>
+                // the draft keeps the server's own spelling of the value it already holds
+                change(
+                  name,
+                  lower(String(base[name])) === value
+                    ? base[name]
+                    : (FIELD_VALUES[name].find((v) => String(v) === value) ?? null),
+                )
+              }
             />
           );
           const note = typedError || labelRefusal;
@@ -1579,7 +1592,7 @@ export function TaskView(p: TaskViewProps) {
                       onChange={(value) => change("kind", value || null)}
                     />
                   ) : (
-                    draft.kind || "—"
+                    lower(draft.kind) || "—"
                   ),
                 )}
                 {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
@@ -1603,17 +1616,17 @@ export function TaskView(p: TaskViewProps) {
                     <Select
                       {...fp("tier", "details")}
                       label="Tier"
-                      value={draft.tier === "regression" ? "regression" : ""}
+                      value={upper(draft.tier) === "REGRESSION" ? "regression" : ""}
                       options={TIERS}
                       onChange={(value) => change("tier", value)}
                     />
                   ) : (
-                    draft.tier || "standard"
+                    lower(draft.tier) || "standard"
                   ),
                 )}
-                {row("model", live ? pick("model") : draft.model || "—")}
-                {row("effort", live ? pick("effort") : draft.effort || "—")}
-                {!live && draft.type && row("type", draft.type)}
+                {row("model", live ? pick("model") : lower(draft.model) || "—")}
+                {row("effort", live ? pick("effort") : lower(draft.effort) || "—")}
+                {!live && draft.type && row("type", lower(draft.type))}
                 {row(
                   "labels",
                   live ? (
@@ -1816,7 +1829,7 @@ export function TaskView(p: TaskViewProps) {
                         <summary>
                           <span className="who">{m.machine}</span>
                           <span className="n">{m.steps.length}</span>
-                          <span className="st">{m.state.replace(/_/g, " ")}</span>
+                          <span className="st">{lower(m.state).replace(/_/g, " ")}</span>
                           <span>{fmtAt(m.at)}</span>
                         </summary>
                         <div className="acts2">{m.steps.map(ev)}</div>

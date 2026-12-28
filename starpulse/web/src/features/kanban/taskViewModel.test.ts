@@ -35,6 +35,7 @@ import {
 import { detailOf } from "../../tests/taskViewFixtures";
 import { v1Detail } from "../../tests/v1Answers";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
+import { said, spelled } from "../../tests/spelled";
 
 const record = {
   title: "T",
@@ -51,7 +52,7 @@ const record = {
   acceptanceCriteria: [{ n: 1, text: "a gate", checked: true }],
   definitionOfDone: [],
 };
-const reply = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+const reply = (status: number, body: unknown) => async () => new Response(JSON.stringify(spelled(body)), { status });
 
 describe("dependencyRows", () => {
   it("names the criterion a task waits on beside the title and lane of the task that holds it", () => {
@@ -170,13 +171,13 @@ describe("fetching a task's Detail", () => {
     const asked: [string, RequestInit | undefined][] = [];
     const fetcher = async (url: string, init?: RequestInit) => {
       asked.push([url, init]);
-      return new Response(JSON.stringify(v1Detail(detail)));
+      return new Response(JSON.stringify(spelled(v1Detail(detail))));
     };
 
-    expect(await fetchDetail("TASK-2712", fetcher)).toEqual(detail);
-    expect(await fetchRecord("TASK-2712", fetcher)).toEqual(recordOf(detail));
+    expect(await fetchDetail("TASK-2712", fetcher)).toEqual(spelled(detail));
+    expect(await fetchRecord("TASK-2712", fetcher)).toEqual(recordOf(spelled(detail)));
     // the view draws no priority, so the Detail holds none
-    expect(recordOf(detail)).toMatchObject({ ...record, priority: "" });
+    expect(recordOf(spelled(detail))).toMatchObject({ ...spelled(record), priority: "" });
     expect(asked.map(([url]) => url)).toEqual(["/api/v1/tasks/TASK-2712", "/api/v1/tasks/TASK-2712"]);
     expect(asked.map(([, init]) => init?.method)).toEqual([undefined, undefined]);
   });
@@ -214,7 +215,9 @@ describe("a task's Detail the server never answers", () => {
     ({
       ok: true,
       json: () =>
-        new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))),
+        spelled(
+          new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))),
+        ),
     }) as Response;
 
   it.each([
@@ -231,7 +234,7 @@ describe("a task's Detail the server never answers", () => {
 });
 
 describe("records read ahead", () => {
-  const answer = vi.fn(async () => new Response(JSON.stringify({ rows: [] })));
+  const answer = vi.fn(async () => new Response(JSON.stringify(spelled({ rows: [] }))));
 
   it("holds a read only for the lane it was read in, and reads again for another", () => {
     answer.mockClear();
@@ -277,7 +280,7 @@ describe("saving an edited task", () => {
   const base = record as TaskRecord;
 
   it("sends the reason for a plan rewrite with the plan, and none for any other change", async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ task: "TASK-9", changed: ["plan"] })));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(spelled({ task: "TASK-9", changed: ["plan"] }))));
     const had = { ...base, plan: "1. build" };
 
     await saveTask("TASK-9", had, { ...had, plan: "1. build\n2. ship" }, {}, fetcher, "  scope grew ");
@@ -293,10 +296,13 @@ describe("saving an edited task", () => {
   const staleOver = (now: TaskRecord) =>
     vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === "PATCH"
-        ? new Response(JSON.stringify({ error: { message: "changed: etag", details: [{ reason: "STALE_EDIT" }] } }), {
-            status: 409,
-          })
-        : new Response(JSON.stringify(v1Detail(detailOf(now, { etag: "e2" })))),
+        ? new Response(
+            JSON.stringify(spelled({ error: { message: "changed: etag", details: [{ reason: "STALE_EDIT" }] } })),
+            {
+              status: 409,
+            },
+          )
+        : new Response(JSON.stringify(spelled(v1Detail(detailOf(now, { etag: "e2" }))))),
     );
 
   it("reads the task again on a stale edit as the board's lanes draw it", async () => {
@@ -307,8 +313,8 @@ describe("saving an edited task", () => {
     });
     const fetcher = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === "PATCH"
-        ? new Response(JSON.stringify({ error: { details: [{ reason: "STALE_EDIT" }] } }), { status: 409 })
-        : new Response(JSON.stringify(v1Detail(done))),
+        ? new Response(JSON.stringify(spelled({ error: { details: [{ reason: "STALE_EDIT" }] } })), { status: 409 })
+        : new Response(JSON.stringify(spelled(v1Detail(done)))),
     );
 
     const result = await saveTask("TASK-9", base, { ...base, title: "New" }, {}, fetcher, "", LIFECYCLE_ROLES);
@@ -329,12 +335,12 @@ describe("saving an edited task", () => {
 
     const sent = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect([sent.etag, sent.changes]).toEqual(["e1", { model: "deep", effort: "low" }]);
-    expect(result).toMatchObject({ ok: false, fields: ["effort"], fresh: { effort: "high", etag: "e2" } });
+    expect(result).toMatchObject({ ok: false, fields: ["effort"], fresh: { effort: said("high"), etag: "e2" } });
   });
 
   it("posts only changed fields and the etag in one request, and holds the etag it answers", async () => {
     const draft = { ...base, title: "New title", labels: ["ui", "needs-review"] };
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ key: "TASK-9", etag: "e2" })));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(spelled({ key: "TASK-9", etag: "e2" }))));
 
     const result = await saveTask("TASK-9", { ...base, etag: "e1" }, draft, {}, fetcher);
 
@@ -392,7 +398,7 @@ describe("saving an edited task", () => {
       open,
       draft,
       { 1: "Vitest failed before implementation" },
-      fetcher.mockResolvedValue(new Response(JSON.stringify({ changed: ["acceptanceCriteria"] }))),
+      fetcher.mockResolvedValue(new Response(JSON.stringify(spelled({ changed: ["acceptanceCriteria"] })))),
     );
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
       comment: "AC #1: Vitest failed before implementation",
@@ -402,7 +408,7 @@ describe("saving an edited task", () => {
 
 describe("saving one section", () => {
   const base = record as TaskRecord;
-  const ok = () => vi.fn(async () => new Response(JSON.stringify({ task: "TASK-9" })));
+  const ok = () => vi.fn(async () => new Response(JSON.stringify(spelled({ task: "TASK-9" }))));
   const sent = (fetcher: ReturnType<typeof ok>) =>
     JSON.parse((fetcher.mock.calls[0] as unknown as [string, { body: string }])[1].body);
 
@@ -456,7 +462,7 @@ describe("a checklist row left blank", () => {
   it("is dropped from the write, which the board refuses for blank text", async () => {
     const base = record as TaskRecord;
     const draft = { ...base, acceptanceCriteria: [...base.acceptanceCriteria, { n: 0, text: "  ", checked: false }] };
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ task: "TASK-9" })));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(spelled({ task: "TASK-9" }))));
 
     const result = await saveSection("TASK-9", "acceptanceCriteria", base, draft, {}, fetcher);
 
@@ -650,12 +656,12 @@ describe("a task's machine rows", () => {
     ];
     const fetcher = async (url: string) => {
       asked.push(url);
-      return new Response(JSON.stringify({ position: 1, rows: items, nextPageToken: "" }));
+      return new Response(JSON.stringify(spelled({ position: 1, rows: items, nextPageToken: "" })));
     };
 
     const held = { id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "" };
     expect(await fetchRows("TASK-1", fetcher)).toEqual([
-      { ...held, machine: "ci", state: "s", steps: 1, at: 1, trail: [] },
+      { ...held, machine: "ci", state: said("s"), steps: 1, at: 1, trail: [] },
     ]);
     expect(asked).toEqual(["/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-1"]);
     expect(await fetchRows("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
@@ -826,16 +832,18 @@ describe("fetchWhole", () => {
 
     const whole = await fetchWhole("TASK-1", (async (url: string) => {
       asked.push(url);
-      return new Response(JSON.stringify({ task: v1Detail(detailOf({})), rows }));
+      return new Response(JSON.stringify(spelled({ task: v1Detail(detailOf({})), rows })));
     }) as never);
 
     expect(asked).toEqual(["/api/v1/tasks/TASK-1/record"]);
-    expect(whole).toMatchObject({
-      rows: [
-        { machine: "build", state: "green", at: 50, trail: [] },
-        { machine: "ci", state: "passing", at: 40, trail: [{ ...step, at: 40 }] },
-      ],
-    });
+    expect(whole).toMatchObject(
+      spelled({
+        rows: [
+          { machine: "build", state: "green", at: 50, trail: [] },
+          { machine: "ci", state: "passing", at: 40, trail: [{ ...step, at: 40 }] },
+        ],
+      }),
+    );
   });
 });
 

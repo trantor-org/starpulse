@@ -21,6 +21,11 @@ from starpulse.sessions.ports.harness import SessionHarness
 __all__ = ["SessionChanges", "SessionStates"]
 
 
+def _asked(bound: Any) -> tuple[str, float | None]:
+    stopped = max(filter(None, (bound.settled_on, bound.ended_on)), default=None)
+    return bound.runs, stopped and stopped.timestamp()
+
+
 class SessionStates:
     """`rows`: `{session, harness, task, state, lastTurnAt, abilities}` of each session, `state` its row's: `working`,
     `settled`, `stopped` (ended, and its task kept it) or `ended`; `abilities` what its harness can do."""
@@ -36,10 +41,14 @@ class SessionStates:
     def rows(self, task: str | None = None) -> list[dict[str, Any]]:
         """The sessions bound to `task` (a key or a UUID), or to any open task, oldest binding first."""
         now = time.time()
-        return [self._row(bound, now) for bound in session_tasks.listed(self._engine, task)]
+        listed = session_tasks.listed(self._engine, task)
+        turns = {
+            name: iter(harness.last_turns([_asked(bound) for bound in listed if bound.harness == name], now))
+            for name, harness in self._harnesses.items()
+        }
+        return [self._row(bound, next(turns[bound.harness])) for bound in listed]
 
-    def _row(self, bound: Any, now: float) -> dict[str, Any]:
-        found = self._harnesses[bound.harness].last_activity(bound.runs, now)
+    def _row(self, bound: Any, last_turn_at: str | None) -> dict[str, Any]:
         return {
             "session": bound.session,
             "runs": bound.runs,
@@ -47,7 +56,7 @@ class SessionStates:
             "abilities": list(self._harnesses[bound.harness].abilities),
             "task": {"uuid": bound.uuid, "key": bound.key},
             "state": bound.state,
-            "lastTurnAt": found and found["last_turn_at"],
+            "lastTurnAt": last_turn_at,
             "settledOn": bound.settled_on and iso(bound.settled_on),
             "endedOn": bound.ended_on and iso(bound.ended_on),
             "account": bound.account,

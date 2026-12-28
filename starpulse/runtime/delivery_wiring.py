@@ -18,6 +18,7 @@ from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import link_events, session_end_requests, start_intents, usage_limits
 from starpulse.event_log.asks.incident_requests import follow_requested
 from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
@@ -239,13 +240,17 @@ def archiving(board: NativeBoard, roles: StateRoles) -> tuple[Callable[..., Any]
     edit refuses, and is judged as no field change."""
 
     def edit(name: str, changes: Any, comment: str = "", /, actor: str = "", over: str = "") -> Any:
-        if roles.has("final", roles.key_of(changes.get("status"))):
+        if roles.has(Role.FINAL, roles.key_of(changes.get("status"))):
             return board.archive(name, comment, actor)
         return board.edit(name, changes, comment, actor=actor, over=over)
 
     def judge(name: str, changes: Any, comment: str = "", /, *args: Any, **kwargs: Any) -> Any:
         return board.judge(
-            name, {} if roles.has("final", roles.key_of(changes.get("status"))) else changes, comment, *args, **kwargs
+            name,
+            {} if roles.has(Role.FINAL, roles.key_of(changes.get("status"))) else changes,
+            comment,
+            *args,
+            **kwargs,
         )
 
     return edit, judge

@@ -11,11 +11,12 @@ from typing import Literal, get_args
 
 from starpulse.contracts.tasks.routing import LEVELS
 from starpulse.contracts.tasks.tiers import OVERRIDE
+from starpulse.contracts.values.state_values import MachineState
 
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]
 #: The phases a task's In Progress time is timed in.
-TIMED_PHASES = ("implement", "qa", "deliver", "review_fix")
+TIMED_PHASES = ("implement", MachineState.QA, MachineState.DELIVER, MachineState.REVIEW_FIX)
 Model = Literal["standard", "deep"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 

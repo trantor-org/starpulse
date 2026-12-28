@@ -28,7 +28,7 @@ describe("Orb", () => {
     expect(html("queued")).toContain(`stroke="${MUTED}"`);
     expect(html("queued")).not.toContain("spin");
     expect(html("failed")).toContain('class="fail-ring"');
-    expect(html("failed")).toContain(`stroke="${DAG_COLOR.failed}"`);
+    expect(html("failed")).toContain(`stroke="${DAG_COLOR.FAILED}"`);
     expect(html("ok")).not.toMatch(/spin|fail-ring/);
   });
 });
@@ -40,7 +40,7 @@ describe("StepStar", () => {
     );
     expect(html).toContain('stroke="var(--slate)"');
     expect(html).toContain('stroke-opacity="0.8"');
-    expect(html).not.toContain(DAG_COLOR.not_started);
+    expect(html).not.toContain(DAG_COLOR.NOT_STARTED);
   });
 });
 

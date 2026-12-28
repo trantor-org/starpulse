@@ -16,9 +16,11 @@ from pydantic import (
     with_config,
 )
 
+from starpulse.contracts.api._base import board_value
 from starpulse.contracts.documents.doc_links import PATTERN, doc_link
 from starpulse.contracts.requests.tool_arguments import Checkpoint
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
+from starpulse.contracts.tasks.lens_note import LensNotes
 from starpulse.contracts.tasks.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
 from starpulse.contracts.tasks.risk import Risks
 from starpulse.contracts.tasks.routing import Level, cause
@@ -36,6 +38,11 @@ DocLink = Annotated[
     ),
 ]
 
+
+#: A lane, a task type and a task kind, each spelled as the board defines it.
+Status = Annotated[str, board_value("status")]
+Type = Annotated[str, board_value("type")]
+Kind = Annotated[str, board_value("kind")]
 
 #: The task key a title may not name when the validation context gives no board's `keys`: a native board's default.
 _DEFAULT_KEY = native_keys().key
@@ -105,7 +112,7 @@ class _Fields(TypedDict, total=False):
     notes: str
     finalSummary: str
     assignee: str
-    kind: str | None
+    kind: Kind | None
     size: Size | None
     model: Model | None
     effort: Effort | None
@@ -119,13 +126,14 @@ class _Fields(TypedDict, total=False):
     duplicateSearch: str
     duplicateResolution: str
     follows: str
-    status: str
+    status: Status
     labels: list[str]
     dependencies: list[str]
     dependencyNeeds: list[str]
     references: list[str]
     modifiedFiles: list[str]
     risks: Risks
+    lensNotes: LensNotes
     acceptanceCriteria: list[Annotated[ChecklistItem, AfterValidator(_proven_item)]]
     definitionOfDone: list[ChecklistItem]
     actorMemory: dict[str, JsonValue]
@@ -133,7 +141,7 @@ class _Fields(TypedDict, total=False):
 
 class _Described(_Fields, total=False):
     documentation: list[DocLink] | None
-    type: str
+    type: Type
     #: A priority, impact, urgency or tier is one of its set, or blank to clear it.
     priority: Priority | Literal[""]
     impact: Level | Literal[""]

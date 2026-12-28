@@ -50,7 +50,7 @@ class Services:
     """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
-    register_inbox: Callable[[str, str, str, str], None] | None = None
+    register_inbox: Callable[[str, str, str, str, bool], None] | None = None
     """Keeps the inbox a session's hook posted: `(session, socket, token, cwd)`."""
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""

@@ -1,10 +1,10 @@
 """The machines the page draws: states, transitions, writers and submachines."""
 
-from typing import Literal
 
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
+from starpulse.contracts.values.state_values import StepKindName
 
 
 class MachineState(_Api):
@@ -74,7 +74,7 @@ class Launch(_Api):
 
 
 class HeldNext(_Api):
-    kind: Literal["skill", "operation"] = Field(description="Whether the next edge runs a skill or an operation.")
+    kind: StepKindName = Field(description="Whether the next edge runs a skill or an operation.")
     name: str = Field(description="The skill or operation the edge hands to.")
 
 

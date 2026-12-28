@@ -2,6 +2,7 @@
 // (its phase, domain, group, steps, times and facts) and whatever the test names for the rest. The server's own derivation is tested in Python.
 import type { Cue, Dag, Domain, JobBody, JobRow, JobsModel, Pool } from "../api";
 import type { DagData } from "../features/dags/dagsModel";
+import { spelled } from "./spelled";
 
 /** The jobs a test draws and what rides beside them; `rows` overrides fields of the row of a job by its name, `detail` those of its one-job read, and `panes` the server's order. */
 export interface JobsSpec {
@@ -100,14 +101,14 @@ export function jobsData({
     pools,
     error: null,
   };
-  return { model, flows, now };
+  return spelled({ model, flows, now });
 }
 
 /** The body the server answers for the one job `name` of `spec`: its list item, its runs and its p95 duration. */
 export function jobBody(spec: JobsSpec, name: string): JobBody {
   const job = spec.dags.find((d) => d.name === name)!,
     row = jobsData(spec).model.rows.find((r) => r.name === name)!;
-  return {
+  return spelled({
     ...row.job,
     active: job.active,
     failed: job.failed,
@@ -115,9 +116,9 @@ export function jobBody(spec: JobsSpec, name: string): JobBody {
     runs: [],
     p95Seconds: null,
     ...spec.detail?.[name],
-  };
+  });
 }
 
 /** A `fetch` answering each one-job read of `spec`. */
 export const serveJobs = (spec: JobsSpec) => async (url: string) =>
-  Response.json(jobBody(spec, url.replace("/api/v1/jobs/", "")));
+  Response.json(spelled(jobBody(spec, url.replace("/api/v1/jobs/", ""))));

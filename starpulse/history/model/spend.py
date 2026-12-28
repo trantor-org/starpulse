@@ -6,10 +6,10 @@ the board machine's Stays hold before the build machine's WORKTREE_READY, less t
 `review_fix` Stay holds (that phase's, or `implement`'s where the rules below move it there), and each session's opening
 step, its first main-thread request, whenever it ran; `discovery` is the build machine's `discovery` Stays; `qa`,
 `deliver` and `review_fix` are the in-progress machine's Stays of those states, less, in `deliver`, the fixes made after
-an `advised` qa round and before delivery's first gate and, in `qa`, the main session's building (its steps before a
-subagent launch, or from an edit until the next one); `implement` is the rest of what the board machine's
-Stays hold, those fixes and that building with it, and all of a task with no WORKTREE_READY. A phase with no step and no
-compaction is not reported, and a Stay of unknown spend counts for nothing.
+an `advised` qa round and before delivery's first gate and, in `qa`, the building: the main session's steps before a
+subagent launch, or from an edit until the next one, and those of a subagent that is no QA lens or judge; `implement` is
+the rest of what the board machine's Stays hold, those fixes and that building with it, and all of a task with no
+WORKTREE_READY. A phase with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
 
 `wte` weighs a step's tokens as the provider prices them against one uncached input token: a cache write 1.25, a
 cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
@@ -38,6 +38,7 @@ from statistics import median
 from typing import Any
 
 from starpulse.contracts.tasks.classification import TIMED_PHASES
+from starpulse.contracts.values.state_values import MachineState
 from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 
 __all__ = [
@@ -74,9 +75,9 @@ PEER_HOURS = 168.0
 #: How many times its cell's median a task's weighted tokens must reach to be flagged.
 FLAG_RATIO = 3
 #: The phases a task passes through, in order.
-PHASES = ("setup", "discovery", *TIMED_PHASES)
+PHASES = ("setup", MachineState.DISCOVERY, *TIMED_PHASES)
 #: The build states WORKTREE_READY enters; history recorded before `discovery` holds `worktree_ready`.
-READY = ("discovery", "worktree_ready")
+READY = (MachineState.DISCOVERY, "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
 #: What a pair counts apart, as `opening_<name>`, for the opening steps among its own.
@@ -98,7 +99,7 @@ _READ = tuple((name, _STORED_NAME.get(name, name)) for name in _COUNTED)
 OWN_PHASES = TIMED_PHASES[1:]
 #: The phases that put a task's norm in the phase medians: a task that ran neither takes its cell's whole-task median.
 #: Each also names the machine whose states `time_in_phases` times as its steps.
-REVIEWED = ("qa", "deliver")
+REVIEWED = (MachineState.QA, MachineState.DELIVER)
 #: The norm cells' phase key for a task's whole spend.
 WHOLE = "whole"
 #: A task's first noted record comes within this of its first stay in the working lane. A later one follows records the
@@ -134,12 +135,12 @@ def _fixes(
     """The totals, within `delivering` (the phase machine's `deliver` Stays), of the fixes an `advised` qa round asked
     for: from its end until the deliver machine next moves to a state after `start`, its first gate. A self-loop, which
     repeats the state, and a move back to `start` are no gate."""
-    advised = [s["enteredAt"] for s in known if s["machine"] == "qa" and s["state"] == "advised"]
+    advised = [s["enteredAt"] for s in known if s["machine"] == "qa" and s["state"] == MachineState.ADVISED]
     steps = [s for s in known if s["machine"] == "deliver"]
     gates = [
         float(stay["enteredAt"])
-        for held, stay in pairwise([{"state": "start", "enteredAt": 0.0}, *steps])
-        if stay["state"] not in (held["state"], "start")
+        for held, stay in pairwise([{"state": MachineState.START, "enteredAt": 0.0}, *steps])
+        if stay["state"] not in (held["state"], MachineState.START)
     ]
     taken: list[dict[str, Any]] = []
     returned: list[dict[str, Any]] = []
@@ -191,7 +192,8 @@ def _past_opening(stay: dict[str, Any]) -> dict[str, Any]:
 
 
 def _building(held: list[dict[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
-    """The totals, within the Stays `held`, of the steps the main session took outside a review round."""
+    """The totals, within the Stays `held`, of the steps taken building (`history.model.ledger`): the main session's
+    outside a review round and every subagent's but a reviewer's."""
     sums: dict[tuple[str, str | None], dict[str, float]] = defaultdict(lambda: dict.fromkeys(_COUNTED, 0))
     for stay in held:
         for pair in stay["spend"]:
@@ -224,7 +226,7 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     rest = _totals(board)
     ready = list(dropwhile(lambda s: s["state"] not in READY, built))  # the build's Stays from WORKTREE_READY on
     after, early, setup = ready or past, [], {}
-    discovering = [stay for stay in built if stay["state"] == "discovery"]
+    discovering = [stay for stay in built if stay["state"] == MachineState.DISCOVERY]
     discovery = _totals(discovering)
     if ready:  # a phase's Stay from before WORKTREE_READY is that phase's, not setup's too
         phase_stays = [s for s in known if s["machine"] == machine]
@@ -239,9 +241,9 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
         _subtract(setup, _totals([*after, *early]))
     # A build left in `discovery` (only shell edits) holds the later phases' points too, which are those phases'.
     _subtract(discovery, _totals(s for stays in own.values() for s in stays if _inside(s, discovering)))
-    sums = {"setup": setup, "discovery": discovery} | {name: _totals(stays) for name, stays in own.items()}
-    _subtract(sums["deliver"], _fixes(known, own["deliver"]))
-    _subtract(sums["qa"], _building(own["qa"]))
+    sums = {"setup": setup, MachineState.DISCOVERY: discovery} | {name: _totals(stays) for name, stays in own.items()}
+    _subtract(sums[MachineState.DELIVER], _fixes(known, own[MachineState.DELIVER]))
+    _subtract(sums[MachineState.QA], _building(own[MachineState.QA]))
     for taken in sums.values():
         _subtract(rest, taken)
     found = {name: rest if name == "implement" else sums[name] for name in PHASES}
@@ -276,6 +278,17 @@ def worked_at_finish(path: list[dict], at: float, working: str, ends: Collection
         worked += left["at"] - entered["at"]
         if left["to"] in ends:
             return worked if isclose(left["at"], at, rel_tol=0, abs_tol=_STORED_S) else None
+    return None
+
+
+def waited_before_start(path: list[dict], at: float, working: str, waiting: str | None) -> bool | None:
+    """Whether a task of `lane_path` `path` had held `waiting` when the move at `at` first took it to `working`; None for
+    any other move."""
+    waited = False
+    for entered in path:
+        if entered["to"] == working:
+            return waited if isclose(entered["at"], at, rel_tol=0, abs_tol=_STORED_S) else None
+        waited = waited or entered["to"] == waiting
     return None
 
 
@@ -331,18 +344,20 @@ def time_in_phases(
     marks = [
         stay
         for stay in held
-        if stay["machine"] == machine and stay["state"] in ("build", *OWN_PHASES) and stay["enteredAt"] > since
+        if stay["machine"] == machine
+        and stay["state"] in (MachineState.BUILD, *OWN_PHASES)
+        and stay["enteredAt"] > since
     ]
     spans: list[tuple[str, float, float]] = []  # each (phase, start, end) the task spent in the lane
     reviewed = []
     for stay in worked:
         start, end = stay["enteredAt"], stay["enteredAt"] + stay["seconds"]
-        name = next((mark["state"] for mark in reversed(marks) if mark["enteredAt"] < start), "build")
+        name = next((mark["state"] for mark in reversed(marks) if mark["enteredAt"] < start), MachineState.BUILD)
         for mark in marks:
             if stay["enteredAt"] <= mark["enteredAt"] < end:
                 spans.append((name, start, mark["enteredAt"]))
                 name, start = mark["state"], mark["enteredAt"]
-                reviewed += [mark] if name == "qa" else []
+                reviewed += [mark] if name == MachineState.QA else []
         spans.append((name, start, end))
     silences = None if quiet is None else list(quiet)
     # the silence from 0 ends at the first record noted: one long after the work began follows records dropped since
@@ -351,7 +366,7 @@ def time_in_phases(
     seconds: dict[str, float] = defaultdict(float)
     silent: dict[str, float] = defaultdict(float)
     for name, start, end in spans:
-        name = "implement" if name == "build" else name
+        name = "implement" if name == MachineState.BUILD else name
         seconds[name] += end - start
         silent[name] += sum(max(0.0, min(end, ended) - max(start, began)) for began, ended in silences or ())
     lensed, weight = _totals(reviewed), defaultdict[str, float](float)
@@ -369,12 +384,12 @@ def _step_seconds(
     held: list[dict[str, Any]], spans: list[tuple[str, float, float]], marks: list[dict[str, Any]], since: float
 ) -> dict[tuple[str, str], float]:
     """`time_in_phases`' seconds per (phase, step), over its `spans`."""
-    built = next((mark["enteredAt"] for mark in marks if mark["state"] != "build"), since)
+    built = next((mark["enteredAt"] for mark in marks if mark["state"] != MachineState.BUILD), since)
     found: dict[tuple[str, str], float] = defaultdict(float)
     for name, start, end in spans:
         if name not in REVIEWED:
             continue
-        floor = since if name == "qa" else built
+        floor = since if name == MachineState.QA else built
         for stay in held:
             if stay["machine"] == name and stay["enteredAt"] >= floor:
                 left = end if stay["seconds"] is None else min(end, stay["enteredAt"] + stay["seconds"])

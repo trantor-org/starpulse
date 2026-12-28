@@ -10,6 +10,7 @@ from pydantic_core import from_json, to_json
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
 from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.changes import Change, outdated
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
@@ -93,7 +94,7 @@ class SummaryMethods(ViewMethods):
                 selection,
                 limit=limit + 1,  # one past the page says whether another follows
                 after=after,
-                attention=self._roles.meant("attention") or "",
+                attention=self._roles.meant(Role.ATTENTION) or "",
             )
         following = None
         if len(rows) > limit:
@@ -103,7 +104,7 @@ class SummaryMethods(ViewMethods):
             following = (datetime.fromisoformat(from_json(rows[-1].card)[at]).timestamp(), rows[-1].id)
         with phase("held_fields"):
             lane = self._roles.meant(
-                "working"
+                Role.WORKING
             )  # read once: it walks the machine's states, and a page holds hundreds of rows
             held = tuple(name for _, name, _ in shape if name in _HELD | _DRAWN)
             return self._with_held(rows, lane, held), following

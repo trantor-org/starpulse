@@ -2,7 +2,9 @@
 // asides, the crumb, the tip and the panel), so this starts the renderer against them from the entry chunk; the React page, a chunk
 // of its own, mounts after that frame and adopts what is held here. A page that opens on another view builds no renderer: a feed holds
 // the Board's data for it, and the renderer is built when the Star Map is first selected.
+import { apiFetch, inTurn } from "./api/apiFetch";
 import { epochResponse } from "./api/instants";
+import { READ_TIMEOUT_MS } from "./api/jobReads";
 import { AdminStore } from "./features/admin/adminPrefs";
 import { BoardKeepStore } from "./features/admin/boardKeep";
 import { readSettings, type Settings } from "./features/admin/adminSettings";
@@ -65,7 +67,11 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // the server wrote Admin's display choices into the page, so the first draw does not wait for the settings read, which
   // goes out behind it for what changed since. A page no server filled draws by that read, so it is asked at once.
   const filled = (globalThis as { __boot?: Settings }).__boot;
-  const readShared = () => void keepBootRead(readSettings()).then((held) => held && adopt(held));
+  // it is one of the load's reads, so it waits its turn behind those the map draws by, and is given up like them
+  const readShared = () =>
+    void keepBootRead(readSettings(inTurn(apiFetch, AbortSignal.timeout(READ_TIMEOUT_MS)))).then(
+      (held) => held && adopt(held),
+    );
   if (filled?.prefs) adopt(filled);
   else readShared();
   // a task the address names has its Detail read already, by index.html's head; failing that it is read now, not when its modal mounts

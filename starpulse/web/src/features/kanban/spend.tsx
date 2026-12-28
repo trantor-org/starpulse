@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SpendPhase } from "../../api";
+import { lower, upper } from "../../shared/upper";
 
 /** Weighted tokens as `812`, `4.2K`, `1.3M`. */
 export function compactWte(wte: number): string {
@@ -9,13 +10,16 @@ export function compactWte(wte: number): string {
   return String(Math.round(wte));
 }
 
+/** A row the rail draws: a phase the read names, or the parts of Build as one. */
+export type PhaseRow = Omit<SpendPhase, "phase"> & { phase: SpendPhase["phase"] | "build" };
+
 const PHASES = ["build", "qa", "deliver", "review_fix"];
 const PHASE_NAME: Record<string, string> = { build: "Build", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
 /** The parts of Build the spend read tells apart. */
 const BUILD = ["setup", "discovery", "implement"];
 
 /** The parts of Build as its one row. A model is a background one there only when no part ran on it otherwise. */
-function buildOf(parts: SpendPhase[]): SpendPhase {
+function buildOf(parts: SpendPhase[]): PhaseRow {
   const sum = (key: "steps" | "wte" | "compactions") => parts.reduce((n, r) => n + r[key], 0),
     models = [...new Set(parts.flatMap((r) => r.models))],
     own = parts.flatMap((r) => r.models.filter((m) => !r.background_models.includes(m)));
@@ -32,11 +36,11 @@ function buildOf(parts: SpendPhase[]): SpendPhase {
 }
 
 /** The task's phases in lifecycle order. */
-export function phasesOf(rows: SpendPhase[], task: string): SpendPhase[] {
+export function phasesOf(rows: SpendPhase[], task: string): PhaseRow[] {
   const mine = rows.filter((r) => r.task === task),
-    parts = mine.filter((r) => BUILD.includes(r.phase));
+    parts = mine.filter((r) => BUILD.includes(lower(r.phase)));
   return [...(parts.length ? [buildOf(parts)] : []), ...mine.filter((r) => !parts.includes(r))].sort(
-    (a, b) => PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase),
+    (a, b) => PHASES.indexOf(lower(a.phase)) - PHASES.indexOf(lower(b.phase)),
   );
 }
 
@@ -46,7 +50,7 @@ const shortModels = (models: string[]): string[] => [
 ];
 
 /** ` · sonnet-5-5 · background: haiku-5-5`: the models the work ran on, then the ones only the harness's background calls used, so the latter never read as the holder's or a lens's. */
-const models = (r: SpendPhase): string => {
+const models = (r: PhaseRow): string => {
   const own = shortModels(r.models.filter((m) => !r.background_models.includes(m)));
   const background = shortModels(r.background_models).filter((m) => !own.includes(m));
   return [own.join(", "), background.length > 0 ? `background: ${background.join(", ")}` : ""]
@@ -59,7 +63,7 @@ const models = (r: SpendPhase): string => {
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A phase's grey line: its steps, the sessions bound to the task (the read counts them on Build alone), its compactions, then its models. */
-const greyLine = (r: SpendPhase): string =>
+const greyLine = (r: PhaseRow): string =>
   [
     plural(r.steps, "step"),
     r.sessions != null && plural(r.sessions, "session"),
@@ -69,13 +73,13 @@ const greyLine = (r: SpendPhase): string =>
     .join(" · ") + models(r);
 
 /** The Spend section's lines, the same in every state so the rail grows only by the grey lines that wrap: the total line, then a row per lifecycle phase, a ghost under each while the read is `pending`. */
-function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: SpendPhase[]; pending?: boolean }) {
+function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: PhaseRow[]; pending?: boolean }) {
   const top = Math.max(...rows.map((r) => r.wte), 1);
   return (
     <div className={pending ? "spend skel" : "spend"} aria-busy={pending}>
       <div className="spend-total">{head}</div>
       {PHASES.map((phase) => {
-        const r = rows.find((row) => row.phase === phase);
+        const r = rows.find((row) => upper(row.phase) === upper(phase));
         const sub = r && greyLine(r);
         return (
           <div className="spend-row" key={phase} data-phase={phase}>
@@ -104,7 +108,7 @@ function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: Spen
 }
 
 /** The task drawer's Spend section body: the task's weighted tokens by phase, flagged when far above its kind and size norm. */
-export function SpendRows({ rows }: { rows: SpendPhase[] }) {
+export function SpendRows({ rows }: { rows: PhaseRow[] }) {
   if (rows.length === 0) return <SpendFrame head={<span className="none">No spend in the last 7 days</span>} />;
   const total = rows[0].task_wte;
   const norm = rows[0].norm_wte;

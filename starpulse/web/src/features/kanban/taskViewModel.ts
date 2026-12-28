@@ -26,6 +26,7 @@ import {
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
+import { lower, upper } from "../../shared/upper";
 
 export interface Item {
   n: number;
@@ -183,13 +184,13 @@ const STRIKERS: Record<string, string> = { agent: " by the agent", operator: " b
 export function proofLine(item: Item, now: number): string {
   const merge = item.machine === "pull-request" && item.event === "PR_MERGED";
   if (!resolved(item))
-    return item.proof === "event" ? `Waiting for the ${merge ? "pull request to merge" : "event"}` : "";
+    return upper(item.proof) === "EVENT" ? `Waiting for the ${merge ? "pull request to merge" : "event"}` : "";
   if (!item.evidence) return "";
   const { by, at } = item.evidence;
   const age = ago(now - at);
   const what = struck(item)
     ? `Struck${STRIKERS[by] ?? ""}`
-    : item.proof === "sign-off"
+    : upper(item.proof) === "SIGN_OFF"
       ? "Approved by operator"
       : merge
         ? "Pull request merged"
@@ -310,7 +311,7 @@ export function taskActivity(
           at: s.at,
           kind: "system",
           who: m.machine,
-          body: `\`${s.event}\` → ${s.state.replace(/_/g, " ")}`,
+          body: `\`${s.event}\` → ${lower(s.state).replace(/_/g, " ")}`,
         })),
     }));
   if (faulted.length) groups.push({ machine: FAULT_GROUP, state: "faulted", at: faulted.at(-1)!.at, steps: faulted });
@@ -606,16 +607,21 @@ export interface StoredCriterion {
 type CriteriaLanes = Pick<Roles, "done" | "waiting">;
 
 /** The kinds only the Waiting lane holds a task on. */
-const WAITS = ["event", "milestone"];
+const WAITS = ["EVENT", "MILESTONE"];
 /** The kinds that record history and are no criterion. */
-const RECORDS = ["past_answer", "rejected_finding"];
+const RECORDS = ["PAST_ANSWER", "REJECTED_FINDING"];
 
 /** The Start Criteria the rail draws: the start gate's but no record kind, none once the task is Done or archived, and no wait outside Waiting. */
 function startCriteria(d: TaskDetail, roles?: CriteriaLanes): StartCriterion[] {
-  if (d.archiveTime || d.state === roles?.done) return [];
-  const outside = roles?.waiting && d.state !== roles.waiting;
+  if (d.archiveTime || upper(d.state) === upper(roles?.done ?? "")) return [];
+  const outside = roles?.waiting && upper(d.state) !== upper(roles.waiting);
   return d.startCriteria
-    .filter((c) => (c.gate ?? "start") === "start" && !RECORDS.includes(c.kind) && !(outside && WAITS.includes(c.kind)))
+    .filter(
+      (c) =>
+        upper(c.gate ?? "start") === "START" &&
+        !RECORDS.includes(upper(c.kind)) &&
+        !(outside && WAITS.includes(upper(c.kind))),
+    )
     .map(
       ({ id, kind, subject, met }) =>
         ({ id, kind, expr: subject, ...(met !== undefined && { status: met ? "met" : "unmet" }) }) as StartCriterion,
@@ -923,7 +929,7 @@ export function docLinks(
     seen.add(id);
     const doc = listed.get(id);
     links.push({
-      kind: specs.has(id) || doc?.type === "specification" ? "Spec" : "Doc",
+      kind: specs.has(id) || upper(doc?.type) === "SPECIFICATION" ? "Spec" : "Doc",
       id,
       title: doc?.title ?? (name.replace(/^doc-\d+ - /, "") || name),
       openable: Boolean(doc),
@@ -1181,11 +1187,12 @@ export function dependencyRows(
 }
 
 /** How many criteria are met. */
-export const metCount = (criteria: StartCriterion[]): number => criteria.filter((c) => c.status === "met").length;
+export const metCount = (criteria: StartCriterion[]): number =>
+  criteria.filter((c) => upper(c.status) === "MET").length;
 
 /** A `time()` criterion waits for a moment, not a measurement. */
 const waitsForTime = (c: StartCriterion): boolean =>
-  c.expr.replace(/\s/g, "") === "time()" && c.cmp === "at_least" && typeof c.want === "number";
+  c.expr.replace(/\s/g, "") === "time()" && upper(c.cmp) === "AT_LEAST" && typeof c.want === "number";
 
 /** `threshold · last value · checked <age>` for a criterion, or `opens <date MST>` for a `time()` one; parts it lacks are left out. */
 export function criterionDetail(c: StartCriterion, now: number): string {
@@ -1193,9 +1200,9 @@ export function criterionDetail(c: StartCriterion, now: number): string {
   const threshold = waitsForTime(c)
     ? `opens ${fmtAt(c.want as number)} MST`
     : c.cmp
-      ? `${c.cmp.replace("_", " ")} ${String(c.want)}`
+      ? `${lower(c.cmp).replace("_", " ")} ${String(c.want)}`
       : "";
-  const last = c.status === "error" || waitsForTime(c) || c.observed == null ? "" : `last ${String(c.observed)}`;
+  const last = upper(c.status) === "ERROR" || waitsForTime(c) || c.observed == null ? "" : `last ${String(c.observed)}`;
   return [threshold, last, Number.isNaN(checked) ? "" : `checked ${ago(now - checked)} ago`]
     .filter(Boolean)
     .join(" · ");
@@ -1260,7 +1267,7 @@ export function ciHistory(task: KanbanTask): CiHistory | null {
 export const unlistedPulls = (task: KanbanTask, history: CiHistory | null): CiPull[] =>
   (history?.pulls ?? [])
     .filter((c) => !task.prs.some((p) => p.number === c.number))
-    .map((c) => (c.state === "merged" ? c : { ...c, state: "closed" }));
+    .map((c) => (upper(c.state) === "MERGED" ? c : { ...c, state: "closed" }));
 
 /** What the Session section draws for a task: the claiming session's link and id, and the line of the phase it is in. */
 export interface SessionView {
@@ -1281,7 +1288,7 @@ export function sessionOf(
 ): SessionView | null {
   const url = unheld ? "" : (record?.session ?? "");
   if (!url) return null;
-  const line = task.phase ? `${task.phase.phase.replace(/_/g, " ")} · ${ago(now - task.phase.entered)} ago` : "";
+  const line = task.phase ? `${lower(task.phase.phase).replace(/_/g, " ")} · ${ago(now - task.phase.entered)} ago` : "";
   return {
     url,
     line,

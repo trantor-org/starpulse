@@ -447,8 +447,8 @@ impl Machine {
                 let initial = flag(state, "initial");
                 let terminal = flag(state, "final");
                 let role = match state.get("role").and_then(Node::as_str) {
-                    _ if initial => Some("initial"),
-                    None if terminal => Some("final"),
+                    _ if initial => Some(starpulse_contracts::role!(initial)),
+                    None if terminal => Some(starpulse_contracts::role!(final)),
                     role => role,
                 };
                 State {

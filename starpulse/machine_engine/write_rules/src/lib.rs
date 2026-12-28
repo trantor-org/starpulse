@@ -1,12 +1,14 @@
-//! The machine rules, once for the writer and for Python: a machine file read, checked against the schema, compiled to
-//! its tables and run through events.
+//! The one rule engine, once for the writer and for Python: a machine file read, checked against the schema, compiled
+//! to its tables and run through events, and a write rule read from its binding and judged over a context's blocks.
 
 mod condition;
 mod described;
+pub mod guard;
 mod machine;
 mod machines;
 mod overlap;
 pub mod pattern;
+pub mod rules;
 mod runner;
 mod schema;
 mod yaml;

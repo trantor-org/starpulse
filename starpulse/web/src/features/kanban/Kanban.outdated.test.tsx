@@ -10,6 +10,7 @@ import { Kanban } from "../../templates/kanban/Kanban";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
 import { card } from "../../tests/cards";
+import { spelled } from "../../tests/spelled";
 
 const hud = { cards: [card("TASK-1")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record = {
@@ -29,7 +30,7 @@ const record = {
 let host: HTMLDivElement, root: Root;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const alert = () => dialog()?.querySelector<HTMLElement>("[role=alert]") ?? null;
-const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => spelled(body) });
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

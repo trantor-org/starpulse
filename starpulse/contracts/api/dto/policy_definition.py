@@ -2,7 +2,7 @@
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
 from collections.abc import Iterator
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
 
@@ -307,6 +307,10 @@ Action = Annotated[
     | AddCriterionAction,
     Field(discriminator="kind"),
 ]
+#: The name of each kind of action.
+ACTION_KINDS: tuple[str, ...] = tuple(
+    get_args(each.model_fields["kind"].annotation)[0] for each in get_args(get_args(Action)[0])
+)
 
 
 class Refusal(_Request):

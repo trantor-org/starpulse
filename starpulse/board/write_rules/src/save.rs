@@ -89,7 +89,7 @@ pub(crate) fn entering(
         |found| found.get(0),
     )?;
     let completed = match role.as_deref() {
-        Some("final") => completed.filter(|_| left_done),
+        Some(starpulse_contracts::role!(final)) => completed.filter(|_| left_done),
         _ if ends(db, state.as_deref())? => completed.or_else(|| Some(at.to_owned())),
         _ => None,
     };

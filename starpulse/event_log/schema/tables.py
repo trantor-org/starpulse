@@ -735,7 +735,8 @@ documents = Table(
 #: at or before the request's own time, so each request is held once, and the row goes with its event. A Stay's spend is
 #: the rows of the events inside it. `background` counts the `steps` that were background calls: a side request with no subagent.
 #: The `opening_*` columns are the part of the row that was a session's opening step, its first main-thread request, and
-#: the `building_*` ones the part that was the main session's steps outside a review round, no opening step among them.
+#: the `building_*` ones the part taken building (the main session's steps outside a review round and a non-reviewing
+#: subagent's), no opening step among them.
 #: Added to as requests arrive and never rebuilt.
 task_spend = Table(
     "task_spend",

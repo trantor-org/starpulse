@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SchedulerCard } from "./SchedulerCard";
 import { SchedulerStore } from "./scheduler";
 import { QuietHoursStore } from "./quietHours";
+import { spelled } from "../../tests/spelled";
 
 const NOW = 10_000;
 const dims = (over: Record<string, number> = {}) =>
@@ -36,7 +37,10 @@ const BY_HARNESS = { "claude-code": { use: 2, limit: 3 }, cursor: { use: 0, limi
 const waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
 /** Push one `scheduler` change into the event stream the card holds open. */
 const send = (data: unknown) =>
-  waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`) });
+  waiting.pop()?.({
+    done: false,
+    value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(spelled(data))}\n\n`),
+  });
 let host: HTMLDivElement,
   root: Root,
   enabled: boolean,
@@ -45,7 +49,8 @@ let host: HTMLDivElement,
   limits: Record<string, number | null>,
   status: () => unknown,
   fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
-const reply = (body: unknown, code = 200) => Promise.resolve(new Response(JSON.stringify(body), { status: code }));
+const reply = (body: unknown, code = 200) =>
+  Promise.resolve(new Response(JSON.stringify(spelled(body)), { status: code }));
 /** The body `/api/v1` refuses with. */
 const refused = (message: string) => ({ error: { message } });
 const settle = () =>
@@ -263,6 +268,13 @@ describe("the Admin view's Autopilot card", () => {
 
     expect(q(".nx")?.className).toContain("waits");
     expect(q(".nx .why")?.textContent).toBe("waits: quiet hours");
+  });
+
+  it("draws the reason as answered, task ids and error text included", async () => {
+    const reason = "TASK-12 holds the tree: OSError ENOSPC";
+    await draw({ next: { task: "TASK-21", title: "Next up", verdict: "waits", reason } });
+
+    expect(q(".nx .why")?.textContent).toBe(`waits: ${reason}`);
   });
 
   it("lists every gate holding admission back, with the start-limit count", async () => {

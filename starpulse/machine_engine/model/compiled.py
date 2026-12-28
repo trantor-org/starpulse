@@ -43,6 +43,7 @@ from typing import Any
 
 from _starpulse_machines import compiled
 
+from starpulse.contracts.values.state_values import MachineType, Role
 from starpulse.machine_engine.model.runner import Machine, State, Transition, machine_class
 
 _LOG = logging.getLogger(__name__)
@@ -168,7 +169,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
             raise MachineDefinitionError(
                 f"{tables['name']}: {name} has `pulls`, and its outcome is no event leaving it"
             )
-    if machine.phase_skills and document.get("type") != "phase machine":
+    if machine.phase_skills and document.get("type") != MachineType.PHASE:
         raise MachineDefinitionError(
             f"{tables['name']}: 'skill' was unexpected: only a phase machine's state names one"
         )
@@ -220,5 +221,7 @@ def sources_of(transition: Mapping[str, Any]) -> list[str]:
 
 def declared_role(declared: Mapping[str, Any]) -> str | None:
     return (
-        "initial" if declared.get("initial") else declared.get("role") or ("final" if declared.get("final") else None)
+        Role.INITIAL
+        if declared.get(Role.INITIAL)
+        else declared.get("role") or (Role.FINAL if declared.get(Role.FINAL) else None)
     )

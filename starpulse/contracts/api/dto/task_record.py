@@ -9,6 +9,7 @@ from pydantic import Field
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task_graph import GraphMove
 from starpulse.contracts.api.dto.v1_tasks import TaskDetailV1, TaskRowV1
+from starpulse.contracts.documents.doc_types import DocType
 
 
 class TaskRecordMilestone(_Api):
@@ -24,7 +25,7 @@ class TaskRecordDoc(_Api):
 
     key: str = Field(..., description="The key it is filed under, such as `doc-45`.")
     title: str
-    type: str
+    type: DocType
 
 
 class TaskRecordFault(_Api):

@@ -1,8 +1,8 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { starMapUrl } from "../api/starReads";
 import { DETAIL_TIMEOUT_MS } from "../features/kanban/taskViewModel";
+import { spelled } from "../tests/spelled";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -51,8 +51,13 @@ const OPEN = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
 /** The one read the Kanban's first cards wait on. */
 const CARDS = ["/api/v1/kanban"];
-/** The one read the Star Map's first draw waits on, for a 1280x720 window less the navigator. */
-const STAR = ["/api/v1/starMap?shape=1.431"];
+/** The reads of the Star Map's first picture the head sends at once, and the one it sends when one of them answers. */
+const STAR = [
+  OPEN,
+  "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
+  "/api/v1/machines?view=FULL&pageSize=25",
+];
+const BOARD = "/api/v1/board";
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
@@ -79,7 +84,7 @@ describe("index.html's early reads", () => {
       __boot?: { prefs: { opensOn: string }; commit: string };
       __earlyRecord?: { id: string; read: unknown };
       __earlyList?: Record<string, Early>;
-      __earlyRead?: { name: string; since?: string; map?: string; urls?: Record<string, Early> };
+      __earlyRead?: { name: string; urls?: Record<string, Early> };
     } = {
       location: { search, pathname, hash },
       innerWidth: 1280,
@@ -96,7 +101,7 @@ describe("index.html's early reads", () => {
       signals[url] = init.signal;
       named.push(init.headers);
       asked.push({ url, ...JSON.parse(String(init.body ?? "{}")) });
-      return Promise.resolve({ ok: true, json: () => (parsed.push(url), Promise.resolve(`read ${url}`)) });
+      return Promise.resolve({ ok: true, json: () => spelled((parsed.push(url), Promise.resolve(`read ${url}`))) });
     };
     new Function("window", "fetch", "document", script)(win, fetched, document);
     return { win, asked, parsed, signals, named };
@@ -156,18 +161,16 @@ describe("index.html's early reads", () => {
     expect(parsed).toEqual(CARDS);
   });
 
-  it("asks for the Star Map's first read alone for a bare address when the server wrote that the Admin opens on it", () => {
-    vi.stubGlobal("innerWidth", 1280);
-    vi.stubGlobal("innerHeight", 720);
+  it("asks for the Star Map's first picture, three reads at once and the Board's when one of them answers", async () => {
     const { win, asked } = start();
 
     expect(win.__earlyRead!.name).toBe("star-map");
-    // no list, machine, row or job read is sent ahead of the map's first draw
-    expect(asked).toEqual(STAR.map((url) => ({ url })));
-    // the page's stream asks by the same URL, so the head's answer is the one it takes
-    expect([win.__earlyRead!.map, starMapUrl()]).toEqual([STAR[0], STAR[0]]);
-    expect(Date.now() - Date.parse(win.__earlyRead!.since!)).toBeLessThan(86_400_000 + 1000);
-    vi.unstubAllGlobals();
+    // no finished task, milestone or job read is sent ahead of the map's first draw
+    expect(asked.map((a) => a.url)).toEqual(STAR);
+    // the Board's is held under its URL from the start, so the page's stream waits on it rather than asking again
+    const board = await win.__earlyRead!.urls![BOARD]!;
+    expect(await board.json()).toBe(`read ${BOARD}`);
+    expect(asked.map((a) => a.url)).toEqual([...STAR, BOARD]);
   });
 
   it.each([
@@ -221,7 +224,10 @@ describe("index.html's early reads", () => {
     const asked: string[] = [];
     new Function("window", "fetch", inline[0]!)(
       win,
-      (url: string) => (asked.push(url), Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url] ?? {}) })),
+      (url: string) => (
+        asked.push(url),
+        Promise.resolve({ ok: true, json: () => spelled(Promise.resolve(bodies[url] ?? {})) })
+      ),
     );
     await win.__earlyList![first];
     await Promise.resolve();

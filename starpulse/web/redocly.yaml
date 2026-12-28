@@ -39,3 +39,66 @@ rules:
       - /api/v1/tasks/{id}/spend
   v1/no-put: error
   v1/refusal-shape: error
+  # `kept`: the lowercase sets a fixed value may still be in. A new set takes no entry; a move to uppercase removes its
+  # own; the names of things stay.
+  v1/upper-case-values:
+    severity: error
+    kept:
+      # names of things
+      - [claude-code, cursor, claude-cloud]
+      - [herdr, ssh]
+      - [starpulse.toml, admin] # `admin` moves with the session values
+      - [StepStarted, StepFinished, WorkflowDeclared, WorkflowChanged]
+      - [deploy]
+      - ["1.0"]
+      # jobs and runs
+      - [not_started, queued, running, succeeded, failed, aborted, skipped]
+      - [running, queued, failed, idle, ok]
+      - [waiting, done, failed]
+      # sessions, accounts and settings
+      - [working, settled, stopped, ended]
+      - [working, idle, unknown]
+      - [opened, settled, ended, active]
+      - [up, down]
+      - [launch, stop, freeze, watch, push]
+      - [closestRefresh, highWater, roundRobin, manualTarget]
+      - [cpu, memory, sessions, review, start-limit]
+      - [starting, waits]
+      - [comfortable, compact]
+      - [star-map, kanban]
+      - [midnight, hours, "off"]
+      - [pass, warn, fail]
+      - [harness, commands]
+      # pull request checks
+      - [passed, failed, pending]
+      - [mergeable, conflicted, unknown]
+      - [pass, failing, pending, none]
+      - [open, closed, merged]
+      - [delivers, cites]
+      - [pending, success, failure]
+      # task fields
+      - [standard, deep]
+      - [low, medium, high, xhigh, max]
+      - [urgent, high, medium, low]
+      - [regression, bug, standard, decide]
+      - [word, event, sign-off]
+      - [event, operator_answer, past_answer, check, pushback, milestone, rejected_finding]
+      - [start, stop]
+      - [archive, redeliver, wait, other]
+      - [pull_request, wait, work, sign_off]
+      - [forced, next]
+      - [setup, discovery, implement, qa, deliver, review_fix]
+      - [specification, guide, readme, postmortem, other]
+      # lanes and machines
+      - [machine, phase machine, sub-machine]
+      - [declared, dag]
+      - [skill, operation]
+      # policies
+      - [is, is_not, in, has, all_match, set, unset, matches, no_match, at_least, unchanged, no_more, retained, last_after]
+      - [task, task_before, session, workspace, criterion, dependency_link, milestone, pull_request, named_task,
+         added_dependency, linked_pull_request, added_pull_request, trail]
+      - [replaced, partly_replaced, open_criteria, hook_blocked]
+      - [transition, task_change, condition, write, fact]
+      - [add_criterion, close_pull_requests, create_task, freeze, launch, make_workspace, merge_pull_requests,
+         open_incident, post_event, post_pull_request_status, remove_workspace, run_command, send_message,
+         set_task_field, sleep, stop, thaw, wake]

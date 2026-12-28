@@ -22,9 +22,11 @@ board never dispatched): every step of the session bills to it from its first re
 no task whatever it claims or checks out. A row settled before a binding landed keeps billing to no task.
 
 The carry is the skill in force, the last shell command a call ran (the repeat check) and whether a review round runs:
-from a subagent launch until the next edit. A main-thread step outside a round is marked
-`building`, which the spend's phases read in the `qa` Stays. A bound session's compaction signals are given out once, as
-`Folded.compacted`, for the task's Trajectory points to count; an unbound session's are not kept.
+from a subagent launch until the next edit. A main-thread step outside a round is marked `building`, and so is every step
+of a subagent that is no reviewer: the `qa` round's lenses and judge are the subagents named `qa-…`, and one the export
+names `custom`, its own name hidden, may be one. The spend's phases read the mark in the `qa` Stays. A bound session's
+compaction signals are given out once, as `Folded.compacted`, for the task's Trajectory points to count; an unbound
+session's are not kept.
 """
 
 import math
@@ -33,7 +35,7 @@ from dataclasses import asdict
 from typing import Any, NamedTuple
 
 from starpulse.contracts.sessions.signals import Signal, signal_of
-from starpulse.history.model.steps import NO_SKILL, owned_of, profile_totals, session_totals
+from starpulse.history.model.steps import NO_SKILL, Owned, owned_of, profile_totals, session_totals
 from starpulse.history.model.traces import cases_of
 
 __all__ = ["Folded", "apply", "cost_of", "given", "steps_of"]
@@ -85,6 +87,12 @@ def _repeats(calls: Iterable[Signal], before: str | None) -> tuple[set[str], str
     return repeated, before
 
 
+def _builds(o: Owned, reviewing: bool) -> bool:
+    if o.step["origin"] == "main":
+        return not reviewing
+    return o.helper not in {"", "custom"} and not o.helper.startswith("qa-")
+
+
 def _fold(
     signals: list[Signal],
     carry: dict[str, Any] | None,
@@ -108,7 +116,7 @@ def _fold(
             reviewing = False
         rows.append(
             {
-                "step": o.step if reviewing or o.step["origin"] != "main" else o.step | {"building": True},
+                "step": o.step | {"building": True} if _builds(o, reviewing) else o.step,
                 "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
                 "wasted": any((c.kind in _OUTCOMES and not c.ok) or c.key in repeated for c in o.calls),
             }

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { KEEP_DEFAULT, keptSince, loadKeeps } from "../../shared/boardKeep";
 import { BoardKeepStore } from "./boardKeep";
+import { spelled } from "../../tests/spelled";
 
 const NOON = Date.UTC(2026, 10, 26, 19, 0) / 1000; // 12:00 America/Denver on 2026-11-26
 
 const answering = (status: number, body: object = {}) =>
-  vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  vi.fn(async () => new Response(JSON.stringify(spelled(body)), { status })) as unknown as typeof fetch;
 
 describe("keptSince", () => {
   // Each row is the start of a 2026 day in its zone, then of the next day, across a clock change for the last two
@@ -35,6 +36,10 @@ describe("loadKeeps", () => {
     });
     expect(loadKeeps(undefined).starmap).toEqual(KEEP_DEFAULT);
     expect(loadKeeps(undefined).timezone).toBe("UTC");
+  });
+
+  it.each(["midnight", "MIDNIGHT"])("reads a saved keep of %s", (keep) => {
+    expect(loadKeeps({ kanban: { keep, hours: 6 } }).kanban).toEqual({ keep: "midnight", hours: 6 });
   });
 });
 

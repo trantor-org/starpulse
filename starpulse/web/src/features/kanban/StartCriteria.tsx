@@ -1,5 +1,6 @@
 // The task view's Start Criteria: one card per criterion the description declares, with the result the board gave it.
 import { criterionDetail, type StartCriterion } from "./taskViewModel";
+import { lower } from "../../shared/upper";
 
 const breakable = (expr: string) =>
   expr.split(/(?<=[._/])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
@@ -11,13 +12,13 @@ export function StartCriteria({ criteria, now }: { criteria: StartCriterion[]; n
   return (
     <div className="crit">
       {criteria.map((c) => {
-        const state = c.status in MARKS ? c.status : "pending";
+        const state = lower(c.status) in MARKS ? lower(c.status) : "pending";
         const detail = criterionDetail(c, now);
         return (
           <div key={c.id} className={`c ${state}`}>
             <div className="top">
               {MARKS[state] && <span className="st">{MARKS[state]}</span>}
-              <span className="kind">{c.kind}</span>
+              <span className="kind">{lower(c.kind)}</span>
               {c.id !== c.expr && (
                 <code className="cid" title={c.id}>
                   {c.id}

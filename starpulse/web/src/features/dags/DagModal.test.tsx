@@ -6,6 +6,7 @@ import { jobBody, jobsData, serveJobs, type JobsSpec } from "../../tests/jobsFix
 import { Dags } from "./Dags";
 import type { Dag, DagStep, Machine, RunStatus } from "../../api";
 import type { DagData } from "./dagsModel";
+import { spelled } from "../../tests/spelled";
 
 const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded", kind?: string): DagStep => ({
   name,
@@ -137,7 +138,7 @@ describe("opening a DAG's modal", () => {
 
     await click(row("pr-watch"));
     expect(q(".dgm h2").textContent).toBe("pr-watch");
-    expect(q(".dgm h2 i.orb.o-ok")).not.toBeNull();
+    expect(q(".dgm h2 i.orb.o-OK")).not.toBeNull();
     await key(document, "Escape");
     expect(host.querySelector("#kbm")).toBeNull();
 
@@ -265,7 +266,7 @@ describe("the modal's read of the job", () => {
     vi.stubGlobal("fetch", read);
     return {
       urls: () => read.mock.calls.map((c) => c[0]),
-      answer: (body: unknown) => act(async () => pending.shift()!(Response.json(body))),
+      answer: (body: unknown) => act(async () => pending.shift()!(Response.json(spelled(body)))),
     };
   };
 
@@ -361,7 +362,7 @@ describe("a DAG modal's step history and rerun safety", () => {
     await drawWith(withSteps("runs/pr-watch", steps), "pr-watch");
 
     expect(hist().map((li) => li.querySelector(".nm")!.textContent)).toEqual(["scan", "fix"]);
-    expect(marks(hist()[0])).toEqual(["", "", "s-succeeded", "s-succeeded", "s-failed"]);
+    expect(marks(hist()[0])).toEqual(["", "", "s-SUCCEEDED", "s-SUCCEEDED", "s-FAILED"]);
     expect(marks(hist()[1])).toEqual(["", "", "", "", ""]);
   });
 

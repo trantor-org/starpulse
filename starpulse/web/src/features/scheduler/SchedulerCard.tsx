@@ -19,6 +19,7 @@ import {
   type CapacityName,
 } from "./scheduler";
 import type { QuietHoursStore } from "./quietHours";
+import { upper } from "../../shared/upper";
 
 const pct = (d: Dimension) => `${Math.min(100, (d.used / d.limit) * 100)}%`;
 
@@ -39,7 +40,7 @@ function Meter({ d }: { d: Dimension }) {
   );
 }
 
-const why = (next: NextPick) => (next.verdict === "starting" ? "starting" : `waits: ${next.reason}`);
+const why = (next: NextPick) => (upper(next.verdict) === "STARTING" ? "starting" : `waits: ${next.reason}`);
 
 const blockText = (b: Block) => [b.name, " ", b.use, "/", b.limit, b.count === null ? "" : " ×" + b.count].join("");
 
@@ -144,7 +145,7 @@ function SessionCapRow({
 }) {
   const [text, setText] = useState(String(cap.limit));
   const valid = WHOLE.test(text.trim());
-  const admin = cap.source === "admin";
+  const admin = upper(cap.source) === "ADMIN";
   return (
     <div className="row">
       <div>
@@ -204,7 +205,7 @@ function CapacityLimitRow({
   const [text, setText] = useState(String(row.limit));
   const value = Number(text);
   const valid = PERCENT.test(text.trim()) && value > 0 && value <= 100;
-  const admin = row.source === "admin";
+  const admin = upper(row.source) === "ADMIN";
   return (
     <div className="row">
       <div>
@@ -311,7 +312,7 @@ export function SchedulerCard({
   // the Sessions dimension also counts slots held for starts not yet running
   const running =
     current.sessionsByHarness[harness]?.use ??
-    dimensions.find((d) => d.name === "sessions")?.used ??
+    dimensions.find((d) => upper(d.name) === "SESSIONS")?.used ??
     inFlight?.length ??
     0;
   const selectedPause = pauses.find((p) => p.harness === harness);

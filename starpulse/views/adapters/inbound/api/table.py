@@ -33,12 +33,14 @@ class ReadRoute(NamedTuple):
 
 
 class WriteRoute(NamedTuple):
-    """The `methods` at `path` (under `/api`), answered by the Starlette endpoint `handler`; `op` as on `ReadRoute`."""
+    """The `methods` at `path` (under `/api`), answered by the Starlette endpoint `handler`; `op` as on `ReadRoute`.
+    `wait_s` is how long the handler may wait on another process, which its request's time limit is longer by."""
 
     path: str
     methods: tuple[str, ...]
     handler: Endpoint
     op: Op | None = None
+    wait_s: float = 0.0
 
 
 ApiRoute = ReadRoute | WriteRoute

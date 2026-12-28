@@ -8,6 +8,7 @@ from starpulse.actor.model.derivation import entered
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import PhaseNotAppended, PhaseNotCurrent, UndeclaredOutcome, Unimplemented
 from starpulse.contracts.api.dto.requests import TaskFinishPhaseRequest
+from starpulse.contracts.values.spelling import spelled
 from starpulse.machine_engine.model.phase import standing
 from starpulse.views.application.commands.guard import held_task, not_held, with_request
 
@@ -57,9 +58,9 @@ def _end_phase(
     if current == initial and current not in path:  # a path that skips the initial phase starts at its own first
         steps.append((current, path[0]))
         current = path[0]
-    if request.phase != current or current not in path[:-1] or states[current].get("pulls"):
+    if spelled(request.phase, states) != current or current not in path[:-1] or states[current].get("pulls"):
         raise refused.refused()
-    if (declared := states[current].get("outcome")) != request.outcome:
+    if (declared := states[current].get("outcome")) != spelled(request.outcome, [declared] if declared else []):
         raise UndeclaredOutcome(phase=current, outcome=request.outcome, declared=declared or "").refused()
     steps.append((current, path[path.index(current) + 1]))
     # reversed: of two events on one step the first declared wins

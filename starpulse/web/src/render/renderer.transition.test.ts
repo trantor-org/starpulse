@@ -6,6 +6,7 @@ import { laidOut } from "../tests/sceneFixtures";
 import type { Ties } from "./dagTies";
 import { HudStore } from "./hud";
 import type { Probe } from "./rendererTypes";
+import { spelled } from "../tests/spelled";
 
 const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void), ties: null as null | Ties }));
 
@@ -83,7 +84,7 @@ describe("a click on what the Board only names", () => {
     vi.stubGlobal("devicePixelRatio", 1);
     vi.stubGlobal("innerWidth", 1000);
     vi.stubGlobal("innerHeight", 900);
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({}) }));
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => spelled({}) }));
   });
   afterEach(() => {
     vi.useRealTimers();

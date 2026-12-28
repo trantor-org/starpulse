@@ -6,6 +6,7 @@ import { TaskView } from "./TaskView";
 import { detailOf, props, record, stubWrites } from "../../tests/taskViewFixtures";
 import { v1Detail } from "../../tests/v1Answers";
 import { mount } from "../../tests/mount";
+import { spelled } from "../../tests/spelled";
 
 describe("editing one section at a time", () => {
   const taskView = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => mount(<TaskView {...props(over)} />).host;
@@ -13,7 +14,7 @@ describe("editing one section at a time", () => {
     vi.unstubAllGlobals();
   });
   const stubWriter = () => {
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ task: "TASK-9" })));
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(spelled({ task: "TASK-9" }))));
     stubWrites(fetcher);
     return fetcher;
   };
@@ -344,7 +345,7 @@ describe("editing one section at a time", () => {
   it("label refused: the board's refusal text draws under Add label, not in the banner", async () => {
     const fetcher = vi.fn<typeof fetch>(
       async () =>
-        new Response(JSON.stringify({ error: { message: 'label "audit" is not on the board\'s list' } }), {
+        new Response(JSON.stringify(spelled({ error: { message: 'label "audit" is not on the board\'s list' } })), {
           status: 409,
         }),
     );
@@ -367,12 +368,12 @@ describe("editing one section at a time", () => {
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (init?.method !== "PATCH")
         return url.startsWith("/api/v1/tasks/")
-          ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, title: "Theirs" }, { etag: "e2" }))))
+          ? new Response(JSON.stringify(spelled(v1Detail(detailOf({ ...record, title: "Theirs" }, { etag: "e2" })))))
           : new Response("{}", { status: 404 });
       writes.push(JSON.parse(String(init.body)));
       return writes.length > 1
-        ? new Response(JSON.stringify({ etag: "e3" }))
-        : new Response(JSON.stringify({ error: { message: "stale", details: [{ reason: "STALE_EDIT" }] } }), {
+        ? new Response(JSON.stringify(spelled({ etag: "e3" })))
+        : new Response(JSON.stringify(spelled({ error: { message: "stale", details: [{ reason: "STALE_EDIT" }] } })), {
             status: 409,
           });
     });
@@ -405,12 +406,14 @@ describe("editing one section at a time", () => {
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (init?.method !== "PATCH")
         return url.startsWith("/api/v1/tasks/")
-          ? new Response(JSON.stringify(v1Detail(detailOf({ ...record, acceptanceCriteria: theirs }, { etag: "e2" }))))
+          ? new Response(
+              JSON.stringify(spelled(v1Detail(detailOf({ ...record, acceptanceCriteria: theirs }, { etag: "e2" })))),
+            )
           : new Response("{}", { status: 404 });
       writes.push(JSON.parse(String(init.body)));
       return writes.length > 1
-        ? new Response(JSON.stringify({ etag: "e3" }))
-        : new Response(JSON.stringify({ error: { message: "stale", details: [{ reason: "STALE_EDIT" }] } }), {
+        ? new Response(JSON.stringify(spelled({ etag: "e3" })))
+        : new Response(JSON.stringify(spelled({ error: { message: "stale", details: [{ reason: "STALE_EDIT" }] } })), {
             status: 409,
           });
     });

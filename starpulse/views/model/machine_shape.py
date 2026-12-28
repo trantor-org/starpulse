@@ -10,6 +10,7 @@ from typing import Any
 
 from starpulse.contracts.api.dto.machine_definition import MachineDefinition, MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
+from starpulse.contracts.values.state_values import MachineType
 
 _LINK = ("machine", "state", "exits", "routes", "when", "skill")
 _LAYOUT = ("main_line", "tiers", "rests")
@@ -51,7 +52,7 @@ def held_machines(
 
 def machine_row(name: str, known: Documents, etag: str | None = None, reason: str | None = None) -> MachineRow:
     held = {"etag": etag} if etag else {}  # left unset, a row that holds no etag sends none
-    kind, parents = known[name].get("type", "machine"), parents_of(name, known)
+    kind, parents = known[name].get("type", MachineType.MACHINE), parents_of(name, known)
     return MachineRow(name=name, type=kind, parents=parents, archiveReason=reason, **held)
 
 
@@ -61,7 +62,7 @@ def record(name: str, documents: Documents) -> dict[str, Any]:
     parents = parents_of(name, documents)
     return {
         "name": name,
-        "type": doc.get("type", "machine"),
+        "type": doc.get("type", MachineType.MACHINE),
         "skill": next((link["skill"] for link in parents if link.get("skill")), ""),
         **({"source": doc["source"]} if "source" in doc else {}),
         "states": [{"id": state, **(declared or {})} for state, declared in doc["states"].items()],

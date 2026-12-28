@@ -1,6 +1,7 @@
 // How each lifecycle machine is entered and where it nests. The In Progress machine is the Board's first submachine.
 
 import type { FlowSnapshot, GraphMachine, Tie } from ".";
+import { upper } from "../shared/upper";
 
 interface Derived {
   ties: Tie[];
@@ -66,13 +67,13 @@ export function deriveTies(flows: Flow[]): Record<string, Derived> {
   }
   const of = (child: string) => {
     const mine = found.filter((t) => t.child === child).map((t) => t.tie);
-    return [...mine.filter((t) => t.kind !== "dag"), ...mine.filter((t) => t.kind === "dag")];
+    return [...mine.filter((t) => upper(t.kind) !== "DAG"), ...mine.filter((t) => upper(t.kind) === "DAG")];
   };
 
   const up = new Map<string, string | null>([...machines.keys()].map((n) => [n, null]));
   if (ip !== null) {
     for (const name of machines.keys()) {
-      const origin = of(name).find((t) => t.kind !== "dag")?.machine;
+      const origin = of(name).find((t) => upper(t.kind) !== "DAG")?.machine;
       up.set(name, origin && origin !== name && machines.has(origin) && origin !== ip ? origin : ip);
     }
     for (const name of machines.keys()) {

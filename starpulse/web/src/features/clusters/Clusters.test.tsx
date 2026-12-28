@@ -5,6 +5,7 @@ import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
 import { listed, tasksPage } from "./fixtures";
 import pkg from "../../../package.json?raw";
+import { spelled } from "../../tests/spelled";
 
 // the drawing is held to a fixed model: `foldClusters.test.ts` and `treemap.test.ts` hold what the page derives
 vi.mock("./pageModel", async () => {
@@ -20,8 +21,8 @@ const answering =
   (...ids: string[]) =>
   async (url: string) =>
     url.startsWith("/api/v1/milestones")
-      ? Response.json({ milestones: [], nextPageToken: "" })
-      : Response.json(tasksPage(ids.map((id) => listed(id))));
+      ? Response.json(spelled({ milestones: [], nextPageToken: "" }))
+      : Response.json(spelled(tasksPage(ids.map((id) => listed(id)))));
 const sources = import.meta.glob<string>("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
 
 let host: HTMLElement, slot: HTMLElement;

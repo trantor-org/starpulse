@@ -67,14 +67,14 @@ def hand(folder: Path, adapters: Mapping[tuple[str, str], Multiplexer], session:
 
 
 def registration(
-    record: Callable[[str, str, str, str], None],
+    record: Callable[[str, str, str, str, bool], None],
     hand_line: Callable[[str, str, str], bool],
     report: Callable[[str, str, datetime, bool], None],
-) -> Callable[[str, str, str, str], None]:
+) -> Callable[[str, str, str, str, bool], None]:
     """What a session's posted inbox does: `record` keeps it, and a session then handed its first line has opened."""
 
-    def register(session: str, socket: str, token: str, cwd: str) -> None:
-        record(session, socket, token, cwd)
+    def register(session: str, socket: str, token: str, cwd: str, turn_ended: bool) -> None:
+        record(session, socket, token, cwd, turn_ended)
         if hand_line(session, socket, token):
             report(session, "opened", datetime.now(UTC), False)
 

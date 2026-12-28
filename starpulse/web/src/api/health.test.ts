@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { openHealth, type Health } from "./health";
+import { spelled } from "../tests/spelled";
 
 const HEALTH: Health = {
   components: [{ name: "board", ready: true, detail: "ok" }],
@@ -11,7 +12,8 @@ const sse = (...nexts: unknown[]) =>
   new Response(
     new ReadableStream({
       start(c) {
-        for (const data of nexts) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`));
+        for (const data of nexts)
+          c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(spelled(data))}\n\n`));
         c.close();
       },
     }),

@@ -6,6 +6,7 @@ draws it apart from a machine StarPulse's own actors move. The config's `[ci]` t
 
 from collections.abc import Collection, Mapping
 
+from starpulse.contracts.values.state_values import MachineType
 from starpulse.machine_engine.adapters.machine_files import load_machine, packaged, read_shared
 from starpulse.machine_engine.model.snapshot import describe
 
@@ -39,7 +40,7 @@ def attach_document(documents: Mapping[str, Mapping], states: Collection[str]) -
     board = documents["board"]
     _check(set(board["states"]), states)
     links = [{"machine": CI.name, "state": state, "exits": {}, "when": WHEN} for state in states]
-    child = {**read_shared(PATH), "type": "sub-machine", "parents": ["board"]}
+    child = {**read_shared(PATH), "type": MachineType.SUB, "parents": ["board"]}
     return {**documents, "board": {**board, "submachines": [*board.get("submachines", []), *links]}, CI.name: child}
 
 

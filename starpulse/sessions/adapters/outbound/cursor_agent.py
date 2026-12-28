@@ -5,6 +5,7 @@ no entrypoint distinction and no bridge id of its own. Every method here that wo
 ``None`` or empty rather than reading a process's ``/proc/<pid>/environ`` to guess at it.
 """
 
+import json
 import subprocess
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -56,6 +57,15 @@ class CursorAgentSessions:
         self._created[chat] = time.time()
         return chat
 
+    def login(self, run: Callable[..., Any], cwd: Path) -> str:
+        command = ["cursor-agent", "status", "--format", "json"]
+        done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
+        try:
+            user = json.loads(done.stdout)["userInfo"]
+            return str(user["userId"])
+        except ValueError, KeyError, TypeError:
+            return ""
+
     def worktree_remove(self, session: str) -> list[str]:
         return []  # `cursor-agent` removes no worktree
 
@@ -83,8 +93,9 @@ class CursorAgentSessions:
         found = cursor_sessions.session_activity(self.transcripts, session, now=now) if session else None
         return {**found, "session": session} if found else {"state": "unknown"}
 
-    def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
-        return cursor_sessions.session_activity(self.transcripts, session, now=now)
+    def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
+        found = (cursor_sessions.session_activity(self.transcripts, session, now=now) for session, _ in asked)
+        return [activity["last_turn_at"] if activity else None for activity in found]
 
     def background_active_at(self, assignee: str) -> float | None:
         return None  # Cursor's transcript records no background command's launch or exit

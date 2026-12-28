@@ -4,6 +4,7 @@ only the runtime may name."""
 from pathlib import Path
 
 from starpulse.cli.setup import init as cli_init
+from starpulse.runtime import account_check
 from starpulse.runtime.config import AccountFile
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
@@ -19,4 +20,4 @@ def route(account: AccountFile, folder: Path) -> Multiplexer:
 
 
 def init(argv: list[str]) -> int:
-    return cli_init.main(argv, route)
+    return cli_init.main(argv, route, account_check.check)

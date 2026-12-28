@@ -138,10 +138,13 @@ impl Drawn for Table {
 }
 
 /// The role key `working` is named by, as `StateRoles.meant`: NULL while no policy that is on names it.
-const WORKING_ROLE: &str = "SELECT CASE WHEN count(r.key) = 0 THEN NULL \
-    ELSE max(CASE WHEN r.key = 'working' THEN r.value END) END FROM policies p JOIN policy_versions v \
+const WORKING_ROLE: &str = concat!(
+    "SELECT CASE WHEN count(r.key) = 0 THEN NULL ELSE max(CASE WHEN r.key = '",
+    starpulse_contracts::role!(working),
+    "' THEN r.value END) END FROM policies p JOIN policy_versions v \
     ON v.id = (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1), \
-    json_each(v.document, '$.roles') r WHERE json_extract(v.document, '$.on')";
+    json_each(v.document, '$.roles') r WHERE json_extract(v.document, '$.on')"
+);
 
 impl Caller for Known<'_, '_> {
     fn drawn(&mut self, name: &str) -> Result<Option<Rc<dyn Drawn>>, Stop> {

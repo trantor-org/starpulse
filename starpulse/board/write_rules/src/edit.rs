@@ -42,7 +42,7 @@ const CHECKLISTS: [(&str, &str, &str); 2] = [
     ("dod", "definitionOfDone", "Definition of Done"),
 ];
 /// Each record field an edit sets as it is, with the column that holds it.
-const COLUMNS: [(&str, &str); 30] = [
+const COLUMNS: [(&str, &str); 31] = [
     ("title", "title"),
     ("type", "type"),
     ("priority", "priority"),
@@ -58,6 +58,7 @@ const COLUMNS: [(&str, &str); 30] = [
     ("follows", "follows"),
     ("causedBy", "caused_by"),
     ("risks", "risks"),
+    ("lensNotes", "lens_notes"),
     ("adrNeeded", "adr_needed"),
     ("duplicateSearch", "duplicate_search"),
     ("duplicateResolution", "duplicate_resolution"),
@@ -1329,7 +1330,7 @@ impl EditTask {
                     };
                     columns.push((name, Sql::Text(document(row, name))));
                 }
-                "risks" => columns.push(("risks", Sql::Text(to_text(value)))),
+                "risks" | "lens_notes" => columns.push((name, Sql::Text(to_text(value)))),
                 name => columns.push((
                     name,
                     match value {

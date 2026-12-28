@@ -18,6 +18,7 @@ from starpulse.board.model import lane_writes
 from starpulse.board.model.judge import Judge
 from starpulse.board.model.writes import Written, chain_depth
 from starpulse.contracts.requests.writer import writer
+from starpulse.contracts.values.state_values import Lane
 from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.machines import held as held_reads
 from starpulse.event_log.readmodel.fold import apply
@@ -68,7 +69,7 @@ class Filing:
         except ValueError as refusal:
             return empty | {"unfit": f"{title}: {refusal}", "status": status}
         created = StoredEvent(
-            "", "task", "new", 1, "TaskCreated", time.time(), actor, WRITER, None, None, None, payload, 1, ""
+            "", "task", Lane.NEW, 1, "TaskCreated", time.time(), actor, WRITER, None, None, None, payload, 1, ""
         )
         row = {key: value for key, value in apply(None, created).items() if key not in _DRAWN}
         status = str(front.get("status") or status)

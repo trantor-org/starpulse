@@ -12,6 +12,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.contracts.events.adapter_records import MachineEvent, TaskKeys
 from starpulse.contracts.sessions.signals import QUIETED, trails
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.store.event_store import UUID
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.transitions import Table
@@ -103,7 +104,7 @@ class Machines:
         return held
 
     def working(self) -> str | None:
-        return None if self._roles is None else self._roles.meant("working")
+        return None if self._roles is None else self._roles.meant(Role.WORKING)
 
     def is_key(self, task: str) -> bool:
         return self._keys is None or self._keys.matches(task)

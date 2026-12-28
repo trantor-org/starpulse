@@ -32,6 +32,7 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.store_values import START_MODES
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
@@ -45,9 +46,6 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     pass
 
 lazy from starpulse.sessions.identity import conversation, holds
-
-#: Modes a start accepts; `interactive` is the Start-session default.
-_START_MODES = frozenset({"interactive", "headless"})
 
 
 def done_hint(refused: Refusal, task: str) -> Refusal:
@@ -227,7 +225,7 @@ def start_task(
     named = {} if actor is None else {"actor": actor.strip()}
     if not harness:
         raise NoHarness().refused()
-    if mode not in _START_MODES:
+    if mode not in START_MODES:
         raise UnknownStartMode().refused()
     if launch is None:
         raise NoSessionStart().refused()

@@ -47,10 +47,13 @@ def register(
     return True
 
 
-def record(config: Path | None, settings: Any, session: str, socket: str, secret: str, cwd: str) -> None:
+def record(
+    config: Path | None, settings: Any, session: str, socket: str, secret: str, cwd: str, turn_ended: bool = False
+) -> None:
     """Keep the inbox of `session`, on `socket` behind the token `secret`, in the registry of `config` and its `[bridge]`
-    `settings`, and tell delivery of the route."""
-    registry_of(config, settings.sessions_dir).put(token(session), Registration(session, socket, secret, cwd))
+    `settings`, and tell delivery of the route. `turn_ended` says the hook that ends a turn posted it."""
+    registration = Registration(session, socket, secret, cwd, turn_ended)
+    registry_of(config, settings.sessions_dir).put(token(session), registration)
     _wake_delivery(settings)
 
 
@@ -90,6 +93,26 @@ def _current_registration(settings: Any, registry: Registry, session: str, recor
         return current()
     # A process just launched is in the records before its hook registers it: the registry holds an earlier process's
     # token, or none, until the registration that signals the wake.
+    return _awaited(settings, current, _REGISTRATION_WAIT_S)
+
+
+def awaited_registration(settings: Any, registry: Registry, session: str, within_s: float) -> Registration | None:
+    """The inbox `session` registers in `registry` within `within_s` seconds, None when it registers none."""
+    return _awaited(settings, lambda: registry.get(token(session)), within_s)
+
+
+def awaited_turn_end(settings: Any, registry: Registry, session: str, within_s: float) -> bool:
+    """Whether `session` ends a turn within `within_s` seconds, by what its hooks post to `registry`."""
+
+    def ended() -> Registration | None:
+        held = registry.get(token(session))
+        return held if held and held.turn_ended else None
+
+    return _awaited(settings, ended, within_s) is not None
+
+
+def _awaited(settings: Any, current: Callable[[], Registration | None], within_s: float) -> Registration | None:
+    """What `current` reads once a registration's signal makes it read one, waiting `within_s` seconds at most."""
     registered = threading.Event()
     with suppress(Unavailable, OSError):
         link = Publisher(
@@ -98,7 +121,7 @@ def _current_registration(settings: Any, registry: Registry, session: str, recor
         with closing(link):
             link.listen(wake_subject(settings.board), registered.set)
             link.run(link.attach)
-            give_up = monotonic() + _REGISTRATION_WAIT_S
+            give_up = monotonic() + within_s
             while not current() and registered.wait(give_up - monotonic()):
                 registered.clear()
     return current()

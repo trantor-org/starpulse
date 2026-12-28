@@ -132,7 +132,7 @@ def _column(record: Record, key: str) -> Any:
         return dict(value) if value else None
     if key in ("type", "priority"):
         return settled(key, value)  # a blank type and an unknown priority are written as what they read as
-    return value if key in SHAPE or key == "risks" else value or ""  # no risks list is not an empty one
+    return value if key in SHAPE or key in ("risks", "lensNotes") else value or ""  # no list stays null, never ""
 
 
 def _request_events() -> list[Event]:

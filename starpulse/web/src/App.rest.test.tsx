@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN } from "./shared/boardMark";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
+import { spelled } from "./tests/spelled";
 
 vi.mock("./api/reload", () => ({ reloadWhenIdle: vi.fn(() => () => {}) }));
 vi.mock("./render/renderer", () => ({
@@ -65,11 +66,11 @@ function events() {
   const response = {
     ok: true,
     status: 200,
-    json: async () => ({}),
+    json: async () => spelled({}),
     body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) },
   } as unknown as Response;
   const send = (data: unknown) => {
-    const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`);
+    const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(spelled(data))}\n\n`);
     const reader = waiting.shift();
     if (reader) reader({ done: false, value });
     else frames.push(value);
@@ -113,10 +114,10 @@ describe("the Admin page's scheduler and health", () => {
         asked.push(String(url));
         if (url === "/api/v1/health") return health.response;
         const read = url.replace(/filter=.*/, "filter="); // the day's instant differs by run
-        if (read in EMPTY) return Response.json(EMPTY[read]);
+        if (read in EMPTY) return Response.json(spelled(EMPTY[read]));
         if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
         if (url === "/api/v1/scheduler?from=1") return scheduler.response;
-        if (url === "/api/v1/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
+        if (url === "/api/v1/scheduler") return new Response(JSON.stringify(spelled({ position: 1, status: STATUS })));
         return new Response("{}", { status: 503 });
       }),
     );

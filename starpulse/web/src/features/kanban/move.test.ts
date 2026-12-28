@@ -11,6 +11,7 @@ import {
   type Post,
   type Reply,
 } from "./move";
+import { spelled } from "../../tests/spelled";
 
 const OK = { allowed: true, reason: "", skill: "" };
 const GUARD = {
@@ -223,8 +224,8 @@ describe("posting a move", () => {
   const server = (status: number, body: unknown, state = "in_progress") =>
     vi.fn(async (_url: unknown, init?: RequestInit) =>
       init?.method
-        ? new Response(JSON.stringify(body), { status })
-        : new Response(JSON.stringify({ state, etag: "e2" })),
+        ? new Response(JSON.stringify(spelled(body)), { status })
+        : new Response(JSON.stringify(spelled({ state, etag: "e2" }))),
     );
 
   it("reads the task and PATCHes its new status over the etag just read", async () => {
@@ -514,7 +515,7 @@ describe("a drop judged by the board's standing guards", () => {
 
 describe("the standing read", () => {
   const reply = (body: unknown, ok = true) =>
-    vi.fn(async (_url: string) => ({ ok, json: async () => body }) as unknown as Response);
+    vi.fn(async (_url: string) => ({ ok, json: async () => spelled(body) }) as unknown as Response);
 
   it("reads the task's moves from their own read and keys each by its column, its actors by name", async () => {
     const moves = [
@@ -522,9 +523,9 @@ describe("the standing read", () => {
     ];
     const fetcher = reply({ items: moves });
     const { to: _to, actors: _actors, ...rest } = moves[0];
-    expect(await fetchStanding("TASK-1", fetcher)).toEqual({
-      review: { ...rest, actors: { agent: { ...OK, warnings: [] } } },
-    });
+    expect(await fetchStanding("TASK-1", fetcher)).toEqual(
+      spelled({ moves: { review: { ...rest, actors: { agent: { ...OK, warnings: [] } } } } }).moves,
+    );
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/v1/tasks/TASK-1/moves"]);
   });
 

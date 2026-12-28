@@ -17,16 +17,18 @@ import {
 import { DAG_COLOR } from "../../render/draw";
 import { orbiterLook } from "../../render/boardDraw";
 import { useId } from "react";
+import { lower, upper } from "../../shared/upper";
 
 /** A step's ink: its status colour, and the slate for a step with no run behind it, which the Star Map's near-black track colour leaves unreadable in a row. */
-const ink = (status: string) => (status === "not_started" ? "var(--slate)" : (DAG_COLOR[status] ?? DAG_COLOR.aborted));
+const ink = (status: string) =>
+  upper(status) === "NOT_STARTED" ? "var(--slate)" : (DAG_COLOR[upper(status)] ?? DAG_COLOR.ABORTED);
 
 /** A step: a ring in its status colour round a core dot, the row showing through, a little dimmer before it runs. */
 export function StepStar({ x, y, r, status }: { x: number; y: number; r: number; status: string }) {
   const c = ink(status),
-    idle = status === "not_started";
+    idle = upper(status) === "NOT_STARTED";
   return (
-    <g className={`step s-${status}`}>
+    <g className={`step s-${upper(status)}`}>
       <circle
         cx={x}
         cy={y}
@@ -62,7 +64,7 @@ function Link({
   to: string;
   bus?: number;
 }) {
-  const hot = from === "running" || to === "running",
+  const hot = upper(from) === "RUNNING" || upper(to) === "RUNNING",
     dx = (b.x - a.x) / 2,
     [x0, x1] = [a.x + r, b.x - r];
   const drop = a.x + r + 14,
@@ -90,29 +92,29 @@ function Link({
   );
 }
 
-const PHASE_STATUS: Record<Phase, string> = {
-  running: "running",
-  queued: "queued",
-  ok: "succeeded",
-  failed: "failed",
-  idle: "not_started",
+const PHASE_STATUS: Record<Uppercase<Phase>, string> = {
+  RUNNING: "running",
+  QUEUED: "queued",
+  OK: "succeeded",
+  FAILED: "failed",
+  IDLE: "not_started",
 };
-const PHASE_TIP: Record<Phase, string> = {
-  running: "running",
-  queued: "queued",
-  ok: "healthy",
-  failed: "last run failed",
-  idle: "never run",
+const PHASE_TIP: Record<Uppercase<Phase>, string> = {
+  RUNNING: "running",
+  QUEUED: "queued",
+  OK: "healthy",
+  FAILED: "last run failed",
+  IDLE: "never run",
 };
 
 /** A DAG's state as the Star Map draws its orbiter (boardDraw `orbiterLook`): a ring round a core dot in the run's colour, the Spinner's quarter-arc
  *  turning while it runs, a dashed outer ring after a failed run, grey while it waits. */
 export const Orb = ({ phase, big = false }: { phase: Phase; big?: boolean }) => {
-  const look = orbiterLook(PHASE_STATUS[phase]),
+  const look = orbiterLook(PHASE_STATUS[upper(phase)]),
     c = look.color,
     lit = look.spin || look.dashed;
   return (
-    <i className={`orb o-${phase}${big ? " big" : ""}`} aria-hidden="true" title={PHASE_TIP[phase]}>
+    <i className={`orb o-${upper(phase)}${big ? " big" : ""}`} aria-hidden="true" title={PHASE_TIP[upper(phase)]}>
       <svg viewBox="-9 -9 18 18">
         <circle r={5} fill="none" stroke={c} strokeOpacity={lit ? 0.95 : 0.6} strokeWidth={1.3} className="ring" />
         <circle r={5 * (look.spin ? 0.45 : 0.4)} fill={c} fillOpacity={lit ? 0.95 : 0.7} className="core" />
@@ -182,12 +184,12 @@ export function StepHistory({ steps, rerun }: { steps: DagStep[]; rerun: Rerun |
               className="runs"
               role="img"
               aria-label={
-                runs.length ? `last runs, oldest first: ${runs.join(", ").replace(/_/g, " ")}` : "no runs yet"
+                runs.length ? `last runs, oldest first: ${lower(runs.join(", ")).replace(/_/g, " ")}` : "no runs yet"
               }
             >
               {Array.from({ length: SLOTS }, (_, i) => {
                 const v = runs[i - (SLOTS - runs.length)];
-                return <i key={i} className={v ? `s-${v}` : ""} title={v?.replace("_", " ")} />;
+                return <i key={i} className={v ? `s-${upper(v)}` : ""} title={lower(v)?.replace("_", " ")} />;
               })}
             </span>
             {note && <span className="note k">{note}</span>}
@@ -248,9 +250,9 @@ export function Strip({
         const v = at(s.name),
           { x, y } = p.at[s.name];
         return (
-          <g key={s.name} className={`sd s-${v}`}>
+          <g key={s.name} className={`sd s-${upper(v)}`}>
             <StepStar x={x} y={y} r={rr} status={v} />
-            {s.kind === "agent" && (
+            {upper(s.kind) === "AGENT" && (
               <circle
                 cx={x}
                 cy={y}
@@ -261,11 +263,11 @@ export function Strip({
               />
             )}
             {big && (
-              <text x={x} y={y + (p.up(s.name) ? -14 : 22)} className={v === "running" ? "hot" : undefined}>
+              <text x={x} y={y + (p.up(s.name) ? -14 : 22)} className={upper(v) === "RUNNING" ? "hot" : undefined}>
                 {p.label[s.name] ?? s.name}
               </text>
             )}
-            <title>{`${s.name}: ${v.replace("_", " ")}${s.kind ? ` (${s.kind} step)` : ""}`}</title>
+            <title>{`${s.name}: ${lower(v).replace("_", " ")}${s.kind ? ` (${lower(s.kind)} step)` : ""}`}</title>
           </g>
         );
       })}
@@ -280,21 +282,21 @@ export function Strip({
 
 /** What a row's last-run cell says: the step a run is in and for how long, the step a run failed at, or when the last run ended and how long it took. */
 export function lastLine(r: Row, now: number): ReactNode {
-  if (r.phase === "running")
+  if (upper(r.phase) === "RUNNING")
     return (
       <>
         <b className="hot">{r.step || "starting"}</b>
         {r.startedOn ? ` · ${took(r.startedOn, now)}` : ""}
       </>
     );
-  if (r.phase === "queued") return <b className="q">queued</b>;
-  if (r.phase === "idle") return "never run";
-  if (r.phase === "failed") {
-    const at = Object.entries(r.steps).find(([, v]) => v === "failed" || v === "aborted")?.[0];
+  if (upper(r.phase) === "QUEUED") return <b className="q">queued</b>;
+  if (upper(r.phase) === "IDLE") return "never run";
+  if (upper(r.phase) === "FAILED") {
+    const at = Object.entries(r.steps).find(([, v]) => upper(v) === "FAILED" || upper(v) === "ABORTED")?.[0];
     return (
       <>
         <span className="bad">
-          {r.job.status === "aborted" ? "aborted" : "failed"}
+          {upper(r.job.status) === "ABORTED" ? "aborted" : "failed"}
           {at ? ` at ${at}` : ""}
         </span>
         {r.finishedOn ? ` · ${ago(now, r.finishedOn)}` : ""}
@@ -313,15 +315,15 @@ export function lastLine(r: Row, now: number): ReactNode {
 /** A Processing row's Elapsed and Progress cells: how long the run has gone, and how many steps are done and running. */
 export function RunCells({ r, now }: { r: Row; now: number }) {
   const states = Object.values(r.steps),
-    done = states.filter((v) => v === "succeeded" || v === "skipped").length,
-    live = states.filter((v) => v === "running").length;
+    done = states.filter((v) => upper(v) === "SUCCEEDED" || upper(v) === "SKIPPED").length,
+    live = states.filter((v) => upper(v) === "RUNNING").length;
   return (
     <>
       <span className="num">
-        {r.phase === "running" && r.startedOn ? took(r.startedOn, now) : <span className="k">waiting</span>}
+        {upper(r.phase) === "RUNNING" && r.startedOn ? took(r.startedOn, now) : <span className="k">waiting</span>}
       </span>
       <span className="last">
-        {r.phase === "queued" ? (
+        {upper(r.phase) === "QUEUED" ? (
           <b className="q">queued</b>
         ) : (
           <>
@@ -344,11 +346,11 @@ export function IdleCells({ r, now }: { r: Row; now: number }) {
   return (
     <>
       <span className="last">
-        {r.phase === "idle" ? (
+        {upper(r.phase) === "IDLE" ? (
           <span className="none">never run</span>
-        ) : r.phase === "failed" ? (
+        ) : upper(r.phase) === "FAILED" ? (
           <>
-            <span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}</span>
+            <span className="bad">{upper(r.job.status) === "ABORTED" ? "aborted" : "failed"}</span>
             {when}
           </>
         ) : (

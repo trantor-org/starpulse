@@ -17,6 +17,9 @@ writes nothing when another of its files exists or an adapter's settings cannot 
 A run again changes none of that, and is refused when an answer differs from what the install holds. Every run prints
 what to add outside StarPulse for each account, writes Cursor's two files on a Cursor account's machine, showing the
 change, and prints the line a session a person opens takes. No Claude Code settings file is written.
+
+A run ends by checking each account that names a multiplexer, once StarPulse is running: it starts a throwaway session
+there, sees it report in, wakes it and closes it, and exits 1 naming the step that failed.
 """
 
 import argparse
@@ -277,7 +280,23 @@ def _reach(accounts: list[AccountFile], harness: str, folder: Path, port: int, r
     return failed
 
 
-def main(argv: list[str], route_to: RouteTo = _no_route) -> int:
+#: Checks the accounts of the settings file given and returns each fault.
+Check = Callable[[Path, list[AccountFile]], list[str]]
+
+
+def _no_check(_settings: Path, _accounts: list[AccountFile]) -> list[str]:
+    return []
+
+
+def _checked(check: Check, settings: Path, accounts: list[AccountFile]) -> int:
+    """Run `check` and print each fault it finds; 1 when it finds any."""
+    faults = check(settings.resolve(), accounts)
+    for fault in faults:
+        print(f"starpulse init: {fault}", file=sys.stderr)
+    return 1 if faults else 0
+
+
+def main(argv: list[str], route_to: RouteTo = _no_route, check: Check = _no_check) -> int:
     parser = argparse.ArgumentParser(
         prog="starpulse init", description="set up a StarPulse install; safe to run again", allow_abbrev=False
     )
@@ -331,9 +350,11 @@ def main(argv: list[str], route_to: RouteTo = _no_route) -> int:
         port = _port(chosen)
         if code := _scaffold(args, accounts, harness, chosen, port, store):
             return code
-        return _reach(accounts, harness, folder, port, route_to)
+        reached = _reach(accounts, harness, folder, port, route_to)
+        return reached | _checked(check, args.dir / SETTINGS, accounts)
     rows = _enabled(args.dir)
     if differences := _differences(args, held, accounts, chosen, rows):
         return _refused(", ".join(differences))
     print(f"{args.dir / SETTINGS} holds these answers already")
-    return _reach(kept, held.get("harness", found), folder, _port(rows), route_to)
+    reached = _reach(kept, held.get("harness", found), folder, _port(rows), route_to)
+    return reached | _checked(check, args.dir / SETTINGS, kept)

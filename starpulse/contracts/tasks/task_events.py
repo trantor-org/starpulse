@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringConstraints, with_config
 
 from starpulse.contracts.tasks.classification import Effort, Model, Size
+from starpulse.contracts.tasks.lens_note import LensNote
 from starpulse.contracts.tasks.operator_ask import AnswerChoice, OperatorAsk, StuckMark
 from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
@@ -195,6 +196,7 @@ class TaskFields(TypedDict, total=False):
     created_by: str | None
     caused_by: str | None
     risks: list[Risk] | None
+    lens_notes: list[LensNote] | None
     frozen: FrozenEdit | None
     adr_needed: str
     duplicate_search: str

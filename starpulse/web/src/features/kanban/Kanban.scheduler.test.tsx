@@ -9,6 +9,7 @@ import { MoveStore } from "./move";
 import { StartStore } from "./start";
 import type { TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
+import { spelled } from "../../tests/spelled";
 
 const hud = { cards: [card("TASK-1"), card("TASK-2")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record: TaskRecord = {
@@ -40,7 +41,7 @@ beforeEach(async () => {
     "fetch",
     vi.fn(async (url: string) => {
       fetched.push(url);
-      return new Response(JSON.stringify({ record }));
+      return new Response(JSON.stringify(spelled({ record })));
     }),
   );
   host = document.body.appendChild(document.createElement("div"));

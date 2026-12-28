@@ -100,6 +100,8 @@ import {
   type SpendPhase,
   type TaskWhole,
   type TaskRecord,
+  lower,
+  upper,
 } from "../../host/kanban";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
@@ -108,17 +110,17 @@ const milestoneName = (milestone: string) => milestone || "No milestone";
 const HOT_S = 120;
 
 /** A model and effort as the start question draws them: `deep · high`. */
-const agentText = (model?: string, effort?: string) => [model, effort].filter(Boolean).join(" · ");
+const agentText = (model?: string, effort?: string) => [model, effort].filter(Boolean).map(lower).join(" · ");
 /** An assignee as a card draws it: a session URL is its nickname. */
 const shortAssignee = (a: string) => sessionNickname(a) ?? a.replace(/^@/, "");
 /** A card draws this many PR chips; the rest fold into one `+N` chip whose hover lists them. */
 const SHOWN_PRS = 3;
 const checksClass = (p: Pull) =>
-  p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks;
+  p.merged ? "merged" : p.closed ? "closed" : upper(p.checks) === "FAILING" ? "fail" : lower(p.checks);
 const pullClass = (p: Pull) => `${checksClass(p)}${p.conflicting && !p.merged && !p.closed ? " conflict" : ""}`;
 const pullState = (p: Pull) =>
   [
-    p.merged ? "merged" : p.closed ? "closed" : `checks ${p.checks}`,
+    p.merged ? "merged" : p.closed ? "closed" : `checks ${lower(p.checks)}`,
     p.conflicting && !p.merged && !p.closed && "merge conflict",
     p.threads && `${p.threads} open review threads`,
   ]
@@ -353,7 +355,7 @@ export function Card({
         <div className="mach sess">
           <span className="p" />
           <b>session</b>
-          <span className="s">· {claim.phase === "starting" ? "starting" : "waiting for claim"}</span>
+          <span className="s">· {upper(claim.phase) === "STARTING" ? "starting" : "waiting for claim"}</span>
         </div>
       ) : task.phase && task.lane === roles.working ? (
         <PhaseTrack at={task.phase} hot={now - task.phase.at < HOT_S} />
@@ -381,7 +383,7 @@ export function Card({
                 · {live.skill}
               </span>
             )}
-            <span className="s">· {live.state.replace(/_/g, " ")}</span>
+            <span className="s">· {lower(live.state).replace(/_/g, " ")}</span>
             <span className="ago">{ago(now - live.at)}</span>
           </div>
         )
@@ -391,7 +393,11 @@ export function Card({
           <span className="p" />
           <b>QA</b>
           <span className="s">
-            · {(task.machines.find((m) => m.machine === "verify")?.state ?? live?.state ?? "merged").replace(/_/g, " ")}
+            ·{" "}
+            {lower(task.machines.find((m) => m.machine === "verify")?.state ?? live?.state ?? "merged").replace(
+              /_/g,
+              " ",
+            )}
           </span>
         </div>
       )}
@@ -507,8 +513,8 @@ function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
     setStreak((s) => ({ from, to, n: (s?.n ?? 0) + 1 }));
     setGlide(Math.max(0.25, (1.6 * Math.abs(to - from)) / 100));
   }
-  const phase = at.phase.replace(/_/g, " "),
-    named = at.skill?.replace(/-/g, " ") === phase;
+  const phase = lower(at.phase).replace(/_/g, " "),
+    named = at.skill !== undefined && upper(at.skill) === upper(at.phase);
   return (
     <div className="ph" title={at.skill && !named ? `${phase} · ${at.skill}` : phase}>
       <div className="chain">
@@ -706,7 +712,7 @@ export function HeldBy({
           onClick={() => open(task.id)}
           onPointerEnter={hover && (() => hover(task.id))}
           onPointerLeave={hover && (() => hover(null))}
-          title={`${task.title} · ${task.lane.replace(/_/g, " ")} · holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}
+          title={`${task.title} · ${lower(task.lane).replace(/_/g, " ")} · holds ${holds} Waiting task${holds === 1 ? "" : "s"}`}
         >
           {task.id}
           <b>⛓{holds}</b>
@@ -1001,7 +1007,7 @@ export function StartQuestion({
                 label="Model"
                 value={p.tier}
                 set={(tier) => pick({ tier })}
-                options={modelsOf(harness, harnesses).map((t) => ({ value: t, text: capital(t) }))}
+                options={modelsOf(harness, harnesses).map((t) => ({ value: t, text: capital(lower(t)) }))}
               />
               <div className="row">
                 <span className="lb">Effort</span>
@@ -1015,7 +1021,7 @@ export function StartQuestion({
                         className={e === p.effort ? "on" : undefined}
                         onClick={() => pick({ effort: e })}
                       >
-                        {capital(e)}
+                        {capital(lower(e))}
                       </button>
                     ))}
                   </span>
@@ -1110,34 +1116,34 @@ function HiddenMenu({
 
 /** Each declared state type's mark: a column header says what kind of state the machine declares it, whatever the state is called. */
 const TYPE_MARKS: Record<string, ReactNode> = {
-  initial: <path className="f" d="M3.3 2.2v5.6L8 5z" />,
-  ready: (
+  INITIAL: <path className="f" d="M3.3 2.2v5.6L8 5z" />,
+  READY: (
     <>
       <circle cx="5" cy="5" r="3.8" />
       <path d="M5 2.9v2.3l1.5 1" />
     </>
   ),
-  working: <circle className="f" cx="5" cy="5" r="3" />,
-  waiting: <circle className="f" cx="5" cy="5" r="1.4" />,
-  review: (
+  WORKING: <circle className="f" cx="5" cy="5" r="3" />,
+  WAITING: <circle className="f" cx="5" cy="5" r="1.4" />,
+  REVIEW: (
     <>
       <circle cx="5" cy="5" r="3.8" />
       <path d="M5 2.9v2.3l1.5 1" />
     </>
   ),
-  attention: (
+  ATTENTION: (
     <>
       <circle className="f" cx="5" cy="3.2" r="1.7" />
       <path className="f" d="M1.8 9.2c.3-2.1 1.6-3.3 3.2-3.3s2.9 1.2 3.2 3.3z" />
     </>
   ),
-  done: (
+  DONE: (
     <>
       <circle cx="5" cy="5" r="3.8" />
       <path d="M3.2 5.1l1.3 1.3 2.4-2.6" />
     </>
   ),
-  final: (
+  FINAL: (
     <>
       <circle cx="5" cy="5" r="3.8" />
       <path d="M3.2 5.1l1.3 1.3 2.4-2.6" />
@@ -1146,8 +1152,8 @@ const TYPE_MARKS: Record<string, ReactNode> = {
 };
 
 function TypeGlyph({ type }: { type?: string | null }) {
-  const known = type && type in TYPE_MARKS ? type : null,
-    name = known ? `Type: ${known}` : "No declared type";
+  const known = type && upper(type) in TYPE_MARKS ? upper(type) : null,
+    name = known ? `Type: ${lower(known)}` : "No declared type";
   return (
     <svg className="rg" data-type={known ?? "none"} viewBox="0 0 10 10" role="img" aria-label={name}>
       <title>{name}</title>
@@ -1226,7 +1232,7 @@ function ModalHost({
       setOffBoard({
         id: missing,
         task,
-        active: !!record && !task && (record.status ?? "").toLowerCase() !== "archived",
+        active: !!record && !task && upper(record.status ?? "") !== "ARCHIVED",
       });
     });
     return () => {

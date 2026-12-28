@@ -103,7 +103,7 @@ class Host:
     account_seams: Callable[[Any, Any, Any], tuple[AccountDirectory, SessionRoutes]]
     #: what a session's posted inbox does, over the config, the base folder, those routes, the call that keeps the inbox
     #: and the call that reports the session (`runtime.capacity`)
-    inbox_registration: Callable[..., Callable[[str, str, str, str], None]]
+    inbox_registration: Callable[..., Callable[[str, str, str, str, bool], None]]
     probes: Any
     static: Path
     listen_fd_env: str

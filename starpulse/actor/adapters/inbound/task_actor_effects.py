@@ -8,6 +8,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, _lint_reco
 from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import CLOSE_MILESTONE, PIN_ASSIGNEE, RELEASE_HOLDER, REQUEST_START, TELL_HOLDER
 from starpulse.board.adapters.milestone_machine import CLOSED, MILESTONE
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.outbox.stream import Unavailable
@@ -56,7 +57,7 @@ class EffectsMixin:
                     on_failure=lambda _error: self._lose(name, unreachable=True),
                 )
         roles = self._feed.roles
-        settled = roles.has("done", target) or roles.has("final", target)
+        settled = roles.has(Role.DONE, target) or roles.has(Role.FINAL, target)
         if (CLOSE_MILESTONE in effects or settled) and (
             milestone := (self._feed.titled([name]).get(name) or {}).get("milestone")
         ):
@@ -74,7 +75,7 @@ class EffectsMixin:
             logger.info("task actor: %s released to %s %.1f s after its event", name, target, lag)
         if not tell:
             return
-        working = self._feed.roles.has("working", target)
+        working = self._feed.roles.has(Role.WORKING, target)
         visit = uuid.uuid4().hex  # told apart from a later release of the task by its failure hook
         if working:
             self._memory.keep(name, released_visit=visit, **({"release_due": True} if self._log is not None else {}))

@@ -384,6 +384,17 @@ class _Limited:
             await _past_limit(scope)(scope, receive, send)
 
 
+class _Waits:
+    """Lets a request of its route run `seconds` past the time limit, which its handler may wait on another process."""
+
+    def __init__(self, app: ASGIApp, seconds: float) -> None:
+        self.app, self._seconds = app, seconds
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        scope[_LIMIT].deadline += self._seconds
+        await self.app(scope, receive, send)
+
+
 class _Traced:
     """Opens a server span for each request of its route, from the request's arrival to the last byte sent, and gives
     it the queue (the wait for a worker thread), compute (the answer built) and write (the answer sent) it passed
@@ -752,7 +763,7 @@ class PageApp:
                     middleware=[observed, traced],
                     include_in_schema=listed,
                 )
-            case WriteRoute(_, methods, handler, op):
+            case WriteRoute(_, methods, handler, op, wait_s):
                 guard = [Depends(write_guard)] if prefix else []  # `prefix` is `/api`: the intake answers to its own
                 return FastRoute(
                     prefix + at,
@@ -760,7 +771,7 @@ class PageApp:
                     op=op,
                     methods=list(methods),
                     dependencies=guard,
-                    middleware=[traced],
+                    middleware=[traced, Middleware(_Waits, seconds=wait_s)],
                 )
 
     async def _page(self, request: Incoming) -> Reply:

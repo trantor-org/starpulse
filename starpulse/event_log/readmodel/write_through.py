@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from sqlalchemy import Connection
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel import card_fields, rows
 from starpulse.event_log.readmodel.fold import Row, fold_into, note
 from starpulse.event_log.store import StoredEvent
@@ -51,7 +52,7 @@ class RowWriter:
     def restates(self, before: Row | None, after: Row) -> bool:
         """Whether a Task folded from `before` (None: new) to `after` has a phase to set or clear: it is in the working
         lane, or was."""
-        working = self._roles and self._roles.meant("working")
+        working = self._roles and self._roles.meant(Role.WORKING)
         return after["state_key"] == working or (before is not None and before["state_key"] == working)
 
     @staticmethod

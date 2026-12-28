@@ -6,6 +6,7 @@ from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.tasks.classification import Model
 
 
 class SchedulerDimension(_Api):
@@ -39,7 +40,9 @@ class SchedulerSession(_Api):
 
     task: str
     title: str
-    model: str = Field(description="The class of model the task's session runs on, empty when it names none.")
+    model: Model | Literal[""] = Field(
+        description="The class of model the task's session runs on, empty when it names none."
+    )
     started: AwareDatetime = Field(description="When the loop started the session.")
     url: str = Field(description="The session's address, as `start` answered it.")
 

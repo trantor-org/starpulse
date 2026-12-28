@@ -9,8 +9,9 @@ first event, so whoever drives a start keeps the reason in the `state` bucket fi
 import json
 import logging
 import time
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Any
+from collections.abc import Collection, Iterable, Mapping
+from datetime import UTC, datetime
+from typing import Any, NamedTuple
 
 import _starpulse_sessions
 from pydantic import TypeAdapter
@@ -384,26 +385,49 @@ def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str,
     return held
 
 
-def listed(engine: Engine, task: str | None) -> Sequence[Any]:
+class Listed(NamedTuple):
+    """A session as `listed` answers it, its fields in the order the read selects them."""
+
+    harness: str
+    session: str
+    runs: str
+    uuid: str
+    key: str
+    state: str
+    settled_on: datetime | None
+    ended_on: datetime | None
+    account: str | None
+    terminal: str | None
+
+
+def _stamp(stored: str | None) -> datetime | None:
+    """A `UtcDateTime` column read as the text it is stored as."""
+    return None if stored is None else datetime.fromisoformat(stored).replace(tzinfo=UTC)
+
+
+def listed(engine: Engine, task: str | None) -> list[Listed]:
     """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
     `ended_on`, `account` and `terminal` of each session bound to `task`, or with none to any open task, oldest binding
-    first."""
+    first. The database answers them as one row: each row stepped gives up the interpreter lock and waits for it
+    again."""
     c = session_tasks.c
     bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
-    found = select(
+    values = func.json_array(
         c.harness,
         c.session,
-        func.coalesce(func.json_extract(c.harness_ids, "$[#-1]"), c.session).label("runs"),
-        c.task_id.label("uuid"),
-        task_uuid.key_of(c.task_id).label("key"),
+        func.coalesce(func.json_extract(c.harness_ids, "$[#-1]"), c.session),
+        c.task_id,
+        task_uuid.key_of(c.task_id),
         c.state,
         c.settled_on,
         c.ended_on,
         c.account,
         c.terminal,
     )
+    packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(bound_to)
     with engine.connect() as db:
-        return db.execute(found.where(bound_to).order_by(c.at, c.id)).all()
+        rows = json.loads(db.execute(packed).scalar_one())
+    return [Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:]]) for row in rows]
 
 
 def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:

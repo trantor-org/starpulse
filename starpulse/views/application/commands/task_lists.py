@@ -11,6 +11,7 @@ from starpulse.contracts.api.dto.errors import ListNameInUse, NoPolicyStore, Und
 from starpulse.contracts.api.dto.policy_definition import Binding
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1
+from starpulse.contracts.values.spelling import spelled
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.store.task_lists import NameInUse, TaskLists
@@ -103,14 +104,17 @@ def apply_kinds(
     phases = declared_phases(documents, machines, phase_machine)
     listed = held.lists.kinds()[0]
     stored = {item["key"]: item["path"] for item in listed}
-    for kind in request.items:
+    items = [
+        kind.model_copy(update={"path": [spelled(phase, phases) for phase in kind.path]}) for kind in request.items
+    ]
+    for kind in items:
         # a path as stored names nothing new, so a board that declares fewer phases can still edit its list
         if kind.path != stored.get(kind.key) and (
             unknown := next((phase for phase in kind.path if phase not in phases), None)
         ):
             raise UndeclaredPhase(kind=kind.key, phase=unknown).refused()
     _refuse_dropped(held, "kind", listed, {kind.key for kind in request.items})
-    _applied(lambda lists: lists.put_kinds([kind.model_dump() for kind in request.items]), held.lists)
+    _applied(lambda lists: lists.put_kinds([kind.model_dump() for kind in items]), held.lists)
     return read_kinds(held)
 
 

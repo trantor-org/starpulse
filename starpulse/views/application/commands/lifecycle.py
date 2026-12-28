@@ -25,6 +25,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.tasks.operator_ask import render
+from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
     AGENT,
@@ -113,7 +114,13 @@ def park_task(
     the task actor then moves it back In Progress. `parked` is told what the task was before the write.
     """
     roles = feed.roles
-    roles_of = {"ready": READY, "review": REVIEW, "waiting": WAITING, "attention": ATTENTION, "working": WORKING}
+    roles_of = {
+        Role.READY: READY,
+        Role.REVIEW: REVIEW,
+        Role.WAITING: WAITING,
+        Role.ATTENTION: ATTENTION,
+        Role.WORKING: WORKING,
+    }
     park = {
         "reason": reason,
         "value": value,

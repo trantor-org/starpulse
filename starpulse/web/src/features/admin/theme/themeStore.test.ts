@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BUILTIN, SLATE, build, type Pack } from "./scheme";
 import { server, saved } from "./testKit";
 import { THEME_DEFAULTS, ThemeStore, loadTheme, type Tokens } from "./themeStore";
+import { spelled } from "../../../tests/spelled";
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -102,8 +103,10 @@ describe("theme store", () => {
     const apply = vi.fn<(t: Tokens) => void>();
     const fetcher = (async (_url: string, init?: { method?: string }) =>
       init?.method === "PATCH"
-        ? new Response(JSON.stringify({ error: { message: "no such pack" } }), { status: 400 })
-        : new Response(JSON.stringify({ theme: { pack: "starpulse", background: "slate", imported: [] } }))) as never;
+        ? new Response(JSON.stringify(spelled({ error: { message: "no such pack" } })), { status: 400 })
+        : new Response(
+            JSON.stringify(spelled({ theme: { pack: "starpulse", background: "slate", imported: [] } })),
+          )) as never;
     const store = new ThemeStore(apply, fetcher);
     store.choosePack("nord");
     await settle();

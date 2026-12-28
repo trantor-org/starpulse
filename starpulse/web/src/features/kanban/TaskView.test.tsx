@@ -14,6 +14,7 @@ import { sessionNickname } from "./nickname";
 import { board, detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { closesOnKey, copyToClipboard, menuKey, onScrim, type StartCriterion } from "./taskViewModel";
 import { card } from "../../tests/cards";
+import { spelled } from "../../tests/spelled";
 
 const styles = readFileSync(new NodeURL("../../style.css", import.meta.url), "utf8");
 
@@ -395,7 +396,7 @@ describe("the task view's right rail", () => {
           if (answer instanceof Error) throw answer;
           const named = answer && { key: "TASK-404", labels: [], state: (answer as { status: string }).status };
           const body = { nextPageToken: "", tasks: named ? [{ ...answer, ...named }] : [] };
-          return Response.json(body, { status: answer === FAILED ? 500 : 200 });
+          return Response.json(spelled(body), { status: answer === FAILED ? 500 : 200 });
         }),
       );
       const open = vi.fn();
@@ -454,7 +455,7 @@ describe("the task view's right rail", () => {
         "fetch",
         vi.fn(async () => {
           if (!answered) throw new TypeError("network");
-          return Response.json({ nextPageToken: "", tasks: [] });
+          return Response.json(spelled({ nextPageToken: "", tasks: [] }));
         }),
       );
       const host = document.body.appendChild(document.createElement("div"));

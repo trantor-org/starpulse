@@ -30,6 +30,8 @@ class Registration:
     socket: str
     token: str
     cwd: str
+    #: Whether the post that made it came from the hook that ends a turn.
+    turn_ended: bool = False
 
 
 class Notifier(Protocol):

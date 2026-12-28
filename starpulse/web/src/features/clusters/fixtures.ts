@@ -1,3 +1,4 @@
+import { spelled } from "../../tests/spelled";
 import type { ClusterCell, ClusterPlace, ClustersModel } from "../../api";
 import { v1Tasks } from "../../tests/v1Answers";
 import type { ClusterTask } from "./foldClusters";
@@ -203,4 +204,4 @@ export const boardTasks = (): ClusterTask[] => [
 ];
 
 /** `tasks` as one page of `GET /api/v1/tasks` answers them. */
-export const tasksPage = (tasks = boardTasks(), position = 1) => v1Tasks(position, tasks);
+export const tasksPage = (tasks = boardTasks(), position = 1) => spelled(v1Tasks(position, tasks));

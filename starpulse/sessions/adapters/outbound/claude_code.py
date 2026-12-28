@@ -1,5 +1,6 @@
 """Claude Code as the configured harness: its session records, transcripts, inbox sockets and launch command."""
 
+import json
 import math
 import re
 import shlex
@@ -64,6 +65,15 @@ class ClaudeCodeSessions:
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
 
+    def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
+        command = ["claude", "auth", "status", "--json"]
+        done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
+        try:
+            said = json.loads(done.stdout)
+            return f"{said['email']} {said['orgId']}" if said["loggedIn"] else None
+        except ValueError, KeyError, TypeError:
+            return ""
+
     def worktree_remove(self, session: str) -> list[str]:
         # It removes only a background session's worktree, and refuses one with uncommitted or unpushed work: never
         # pass the flags it offers to discard them
@@ -106,8 +116,9 @@ class ClaudeCodeSessions:
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)
 
-    def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
-        return claude_sessions.holder_activity(self.transcripts, self._sessions, session, now=now)
+    def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
+        stopped_for = [(session, None if stopped is None else now - stopped) for session, stopped in asked]
+        return claude_sessions.listed_turns(self.transcripts, self._sessions, stopped_for)
 
     def background_active_at(self, assignee: str) -> float | None:
         session = self.local_id(assignee)

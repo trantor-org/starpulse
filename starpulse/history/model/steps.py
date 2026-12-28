@@ -32,11 +32,13 @@ _PROMPT = ("input", "cache_read", "cache_write")
 
 
 class Owned(NamedTuple):
-    """A step row, the seconds its request took and the `tool`, `skill` and `decision` signals it owns."""
+    """A step row, the seconds its request took, the `tool`, `skill` and `decision` signals it owns and the name of the
+    subagent that made it, empty for the main thread and a background call."""
 
     step: dict[str, Any]
     seconds: float
     calls: list[Signal]
+    helper: str
 
 
 def _step(task: str | None, s: Signal) -> dict[str, Any]:
@@ -64,12 +66,14 @@ def owned_of(pairs: list[tuple[str | None, Signal]], skill: str = NO_SKILL) -> l
     `decision` signals it owns, in the order they were exported; `skill` is the one in force before the first."""
     steps: list[dict[str, Any]] = []
     seconds: list[float] = []
+    helpers: list[str] = []
     starts: list[float] = []
     calls: list[Signal] = []
     for task, s in pairs:
         if s.kind == "request":
             steps.append(_step(task, s))
             seconds.append(s.seconds)
+            helpers.append(s.agent if s.agent_id else "")
             starts.append(s.time - s.seconds)
         elif s.kind in {"tool", "skill", "decision"}:
             calls.append(s)
@@ -91,7 +95,7 @@ def owned_of(pairs: list[tuple[str | None, Signal]], skill: str = NO_SKILL) -> l
     for step, load in zip(steps, loads, strict=True):
         current = load or current
         step["skill"] = current
-    return [Owned(*row) for row in zip(steps, seconds, owned, strict=True)]
+    return [Owned(*row) for row in zip(steps, seconds, owned, helpers, strict=True)]
 
 
 def session_totals(steps: list[dict[str, Any]], before: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -79,6 +79,8 @@ The required checks run only the tests a pull request or a merge-queue candidate
 `ci-sp-*` checks of the sp-ci pipeline (`ci/run.sh` is its entry point; `ci/reach.py` skips a job the change cannot reach). The public repository runs no GitHub Actions workflow: the merge queue tests every commit, the full suite runs nightly as the `starpulse-nightly` pipeline (`sp-nightly`; rerun it for a manual run), and a weekly run takes the browser tests (`-m e2e`) that no pull request or nightly run reaches. The canary (`ci/canary_smoke.py`) proves a candidate against a copy of live state or a seeded store (left as a server that ran on it would leave it, so its start is a restart): it migrates a `VACUUM INTO` copy of the store, or the seeded one, to the wheel's head, runs `starpulse init` in an empty directory and boots what it wrote with a bare environment (`/` answers HTTP 200 and every worker the supervisor names is alive on two checks five seconds apart with the same processes), then serves the copy with the `--config` and `--machines` it is given (a pull request's are `init`'s with test adapters; relative reads resolve against the config's directory; writes such as `state_dir` go to scratch, so the run switch is never read; board commands are dropped), runs `starpulse reload` twice, failing at `reload:` when one does not exit 0, an `/api/v1/health` request fails across the two or contexts do not read `all started` after each, holds 60 seconds with no worker restart, then opens the board and a task modal in Chromium and the Star Map with the preview's mock tasks (`?mock=1`), which must grow a phase branch with no page error. `--wheel-python PYTHON`, the interpreter of a virtualenv holding only the built wheel, also proves the out-of-the-box install is the production install: the canary fails at `wheel:` unless StarPulse imports from there, and both boots run from that wheel. It runs with no secrets (each token variable the config names gets a placeholder). A store migrated past the wheel's head fails at `migrate:` before anything serves. This repository is public, so its `ci/public_names.py` check fails
 when a tracked file other than a workflow, the runner-label list or a test names the operator's private hosts; docs, comments and fixtures use neutral names.
 Engine code finds a state through the roles its machine declares and reads no lane label, so the `lane_reads` static check (`ci/lane_reads.py`) fails on a string naming a Trantor lane or phase (`in_progress`, `deliver`), on one compared with a lane, state or phase, and on an import of `lane_id`; a line that must keep one carries `# lane-rule: <why>`.
+The one rule engine is the `starpulse/machine_engine/write_rules` crate. A context registers the blocks its rules read
+(the Board's `BLOCKS` in `starpulse/board/write_rules/src/rules.rs`) and depends on the engine, never the reverse.
 A pull request's CI runs only the test files its changes can reach, chosen by the selector of the repository that holds
 this project from the import graph: changed test files, test files that directly import a changed Python file,
 every test whose pytest run loads a `conftest.py` whose parsed code changed (comments and formatting are no change),
@@ -125,6 +127,8 @@ streams), `outbox`, `readers`, `wakes`, `asks`, `sessions`, `machines`, `tasks`,
 `pnpm --dir starpulse/web run check` typechecks, lints, checks the format, tests and builds the page.
 Prettier formats the page's TypeScript at 120 columns (`starpulse/web/.prettierrc.json`), and
 `pnpm --dir starpulse/web exec prettier --write src/<file>` formats a file.
+`FIXTURE_CASE=upper pnpm --dir starpulse/web exec vitest run` runs the page's tests again with every fixed value, lane and
+machine state of their fake API answers in uppercase; a new fake answer goes through `spelled()` of `web/src/tests/spelled.ts`.
 The page's `web/src` is organized by feature: `api/` (types, `apiFetch`, the event stream), `features/<name>/` (a view with its
 pure model and colocated tests), `render/` (the canvas), and `shared/`. `src/tests/featureBoundaries.test.ts` fails on an import from one
 feature folder into another, and on a feature's non-test code importing the App.
@@ -132,7 +136,9 @@ Every `/api` body is a pydantic model under `starpulse/contracts/api/dto/`, and 
 The OpenAPI document is the one FastAPI generates from the routes the app mounts. It is not tracked, so a changed model or
 route needs no regenerate or commit: the running app builds it on the first read of `/api/openapi` and keeps it. CI's
 `static-checks` job generates it and runs `redocly lint` on it (which file and which rules: `starpulse/web/redocly.yaml`).
-On `/api/v1` paths that config adds the naming, paging, no-PUT and refusal-shape rules in [`ci/openapi_rules.mjs`](../ci/openapi_rules.mjs);
+On `/api/v1` paths that config adds the naming, paging, no-PUT and refusal-shape rules in [`ci/openapi_rules.mjs`](../ci/openapi_rules.mjs).
+Its fixed-value rule reads the whole document: a value is `UPPER_SNAKE_CASE`, and the lowercase exceptions are `kept`
+under `v1/upper-case-values` in `redocly.yaml`. A name of a thing is added there; a new value set is uppercase.
 `ci/test_openapi_rules.py` runs that lint, so it needs the page's dependencies installed.
 `starpulse/web/src/api/types.gen.ts` and `times.gen.ts` (the names a served time is under) are generated by the build from that document and not tracked either: `vite build`, the
 dev server, vitest and `typecheck` each run `pnpm --dir starpulse/web run gen:types`, which writes

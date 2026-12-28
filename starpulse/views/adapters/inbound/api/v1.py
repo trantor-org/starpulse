@@ -51,7 +51,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 from operator import attrgetter
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
@@ -62,6 +62,7 @@ from starlette.responses import Response
 from starpulse.board.model import declared_views
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NoRecord, NoScheduler, NotHere, Unimplemented
+from starpulse.contracts.api.dto.policy_definition import ACTION_KINDS
 from starpulse.contracts.api.dto.report import ReadyReport
 from starpulse.contracts.api.dto.requests import (
     StreamRequest,
@@ -112,11 +113,15 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskTakeRequestV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
-from starpulse.contracts.requests.filters import Term, holds, parse_filter
+from starpulse.contracts.requests.filters import Holds, Term, holds, parse_filter
+from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
-from starpulse.event_log.asks import link_events
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.spelling import spelled
+from starpulse.contracts.values.store_values import ActionOutcome
+from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.database.pinned import pin
-from starpulse.event_log.store.action_runs import ActionRuns
+from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
@@ -194,7 +199,13 @@ _tracer = trace.get_tracer("starpulse")
 _TOKEN = TypeAdapter(tuple[str, str, str])
 #: The most sessions or machine rows a page holds, and how many when `pageSize` names none.
 _MAX_PAGE, _PAGE = 250, 50
-_SESSION_FIELDS = {"session": str, "harness": str, "taskId": str, "state": str, "lastTurnOn": datetime}
+_SESSION_FIELDS = {
+    "session": str,
+    "harness": (*Harness, CLOUD),
+    "taskId": str,
+    "state": get_args(SessionV1.model_fields["state"].annotation),
+    "lastTurnOn": datetime,
+}
 #: What a filter of a Task's rows names.
 _ROW_FIELDS = dict.fromkeys(("machine", "key", "taskId", "state"), str) | {"activeOn": datetime}
 #: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
@@ -209,7 +220,11 @@ _TASK_SPEND_FIELDS = {"completedOn": datetime, "normRatio": float}
 _TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
 
 
-_ACTION_RUN_FIELDS = dict.fromkeys(("taskId", "policy", "rule", "kind", "outcome"), str) | {"startedOn": datetime}
+_ACTION_RUN_FIELDS = dict.fromkeys(("taskId", "policy", "rule"), str) | {
+    "kind": (*ACTION_KINDS, ACTOR_FAULT),
+    "outcome": get_args(ActionOutcome),
+    "startedOn": datetime,
+}
 
 
 class _Wrote(NamedTuple):
@@ -326,7 +341,10 @@ def _row_order(row: dict[str, Any]) -> tuple[bool, str, str]:
 
 def _row_meets(row: dict[str, Any], term: Term) -> bool:
     timed = _ROW_FIELDS[term.field] is datetime
-    return holds(term, datetime.fromisoformat(row[term.field]) if timed else row.get(term.field))
+    held = datetime.fromisoformat(row[term.field]) if timed else row.get(term.field)
+    if term.field == "state" and isinstance(held, str):  # a state its machine declares, named in any spelling
+        term = term._replace(value=spelled(term.value, (held,)))
+    return holds(term, held)
 
 
 @answers("v1_task_spend")
@@ -504,7 +522,7 @@ async def session_read(request: Request) -> Response:
     return await session_page(request)
 
 
-def _parsed(text: str, fields: Mapping[str, type]) -> list[list[Term]]:
+def _parsed(text: str, fields: Mapping[str, Holds]) -> list[list[Term]]:
     """The terms of `text` over `fields`; raises its 400."""
     try:
         return parse_filter(text, fields)
@@ -707,6 +725,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 TaskSwitchRequestV1,
                 description="Restart the task's session on another account and answer the new session",
             ),
+            wait_s=start_intents.SWITCH_WAIT_S,
         ),
         WriteRoute(
             "/v1/tasks/{id:path}:start",

@@ -1,16 +1,16 @@
-//! What a task write must pass before it lands, under a board's rules compiled from its
-//! policies' bindings.
+//! What a task write must pass before it lands: the board's own refusals, and its rules compiled from its policies'
+//! bindings over the blocks it registers.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use starpulse_machine::Group;
+use starpulse_machine::guard::{Rule, RuleSet, refusing_and_warned};
 
 use crate::entry::{self, Effect};
 use crate::refusal::{quoted, truthy};
-use crate::rules::{self, Board, Facts, Record, strip};
+use crate::rules::{BLOCKS, Board, Facts, Record, strip};
 
 pub(crate) const TASK_ACTOR: &str = "starpulse/task-actor";
 
@@ -74,165 +74,23 @@ impl Config {
     }
 }
 
-struct Rule {
-    to: Vec<String>,
-    origin: Vec<String>,
-    /// The write is refused when this holds.
-    refused: Group,
-    reason: String,
-    skill: String,
-    always: bool,
-    staying: bool,
-    created: bool,
-    exempt: Vec<String>,
+/// The blocks of one write, as a rule reads them.
+fn facts<'f, 'r>(
+    config: &'f Config,
+    record: &'f Record<'r>,
+    board: &'f dyn Board,
+) -> Facts<'f, 'r> {
+    let done = config.done.as_deref().unwrap_or_default();
+    Facts {
+        record,
+        board,
+        done,
+    }
 }
 
 fn state(record: &Record, board: &dyn Board) -> String {
     let status = record.front.get("status").filter(|status| truthy(status));
     board.key_of(status.and_then(Value::as_str).unwrap_or_default())
-}
-
-/// What a write does to a task's lane, which picks the rules it can meet.
-#[derive(Clone, Copy)]
-enum Trigger {
-    Create,
-    Move,
-    Stay,
-}
-
-impl Rule {
-    /// Whether a write of `trigger` can meet the rule.
-    fn triggered_by(&self, trigger: Trigger) -> bool {
-        self.always
-            || match trigger {
-                Trigger::Create => self.origin.is_empty(),
-                Trigger::Move => !self.created,
-                Trigger::Stay => self.staying,
-            }
-    }
-
-    /// Whether the rule judges `actor`'s write from the lane `from` (none for a create) to the lane `to`.
-    fn judges(&self, from: Option<&str>, to: &str, actor: &str, board: &dyn Board) -> bool {
-        let among =
-            |names: &[String], state: &str| names.iter().any(|name| board.key_of(name) == state);
-        !self.exempt.iter().any(|exempt| exempt == actor)
-            && (self.to.is_empty() || among(&self.to, to))
-            && (self.origin.is_empty() || from.is_some_and(|from| among(&self.origin, from)))
-    }
-
-    /// Whether the rule judges a move between lanes and no write that holds in every lane.
-    fn moves(&self) -> bool {
-        !(self.always || self.created || self.staying)
-    }
-
-    /// The rule's stable name, a slug of its reason.
-    fn key(&self) -> String {
-        let mut slug = String::new();
-        for letter in self.reason.to_lowercase().chars() {
-            if letter.is_ascii_lowercase() || letter.is_ascii_digit() {
-                slug.push(letter);
-            } else if !slug.ends_with('_') {
-                slug.push('_');
-            }
-        }
-        slug.trim_matches('_').chars().take(64).collect()
-    }
-
-    /// Whether the rule refuses the write `record` is.
-    fn breaks(&self, record: &Record, board: &dyn Board, config: &Config) -> Result<bool, String> {
-        let done = config.done.as_deref().unwrap_or_default();
-        self.refused.holds(&Facts {
-            record,
-            board,
-            done,
-        })
-    }
-}
-
-/// The names `value` lists, one name standing alone; None when one of them is no name.
-fn names(value: &Value) -> Option<Vec<String>> {
-    let items = match value {
-        Value::Array(items) => items,
-        one => std::slice::from_ref(one),
-    };
-    items
-        .iter()
-        .map(|item| {
-            let name = strip(item.as_str()?);
-            (!name.is_empty()).then(|| name.to_owned())
-        })
-        .collect()
-}
-
-/// The states `hook` names under `key`: none without the key, else at least one.
-fn states(hook: &Value, key: &str, place: &str) -> Result<Vec<String>, String> {
-    let Some(value) = hook.get(key) else {
-        return Ok(Vec::new());
-    };
-    names(value)
-        .filter(|named| !named.is_empty())
-        .ok_or_else(|| format!("{place}.on.{key}: expected a state name or a list of them"))
-}
-
-/// Refuses a hook with an unknown key, a flag that is no boolean, more than one scope or none, or `while` without
-/// `to`; a bare point is every write.
-fn scope(hook: &Value, scoped: bool, place: &str) -> Result<(), String> {
-    const KEYS: [&str; 6] = ["point", "to", "from", "while", "write", "create"];
-    let keys = hook.as_object().into_iter().flat_map(Map::keys);
-    let unknown = keys.into_iter().any(|key| !KEYS.contains(&key.as_str()));
-    let flag = |key: &str| hook.get(key).is_none_or(Value::is_boolean);
-    if unknown || !flag("write") || !flag("create") {
-        return Err(format!(
-            "{place}: `on` takes `to`, `from` and `while`, or `write`, or `create`"
-        ));
-    }
-    if !flag("while") {
-        return Err(format!("{place}: `on.while` must be true or false"));
-    }
-    let moves = hook.get("to").is_some() || hook.get("from").is_some();
-    let chosen = [truthy(&hook["write"]), truthy(&hook["create"]), moves];
-    let loose = hook.get("while").is_some() && hook.get("to").is_none();
-    if scoped && (chosen.into_iter().filter(|chosen| *chosen).count() != 1 || loose) {
-        return Err(format!(
-            "{place}: `on` is `write = true` alone, `create = true` alone, or `to` and/or `from` (`while` with `to`)"
-        ));
-    }
-    Ok(())
-}
-
-fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
-    let place = format!("board: guards[{number}]");
-    let (hook, refuse) = (&binding["hook"], &binding["refuse"]);
-    let reason = refuse["reason"].as_str().map(strip).unwrap_or_default();
-    if reason.is_empty() {
-        return Err(format!(
-            "{place}: needs a `reason`, the refusal text both the CLI and the page show"
-        ));
-    }
-    let scoped = hook
-        .as_object()
-        .is_some_and(|hook| hook.keys().any(|key| key != "point"));
-    scope(hook, scoped, &place)?;
-    let exempt = refuse
-        .get("unless_actor")
-        .map_or_else(|| Some(Vec::new()), names);
-    let exempt = exempt.ok_or_else(|| {
-        format!(
-            "{place}.unless_actor: expected a list of actors (`operator`, `agent`, `<instance>/<workflow>`)"
-        )
-    })?;
-    let refused = rules::condition(&binding["condition"], &format!("{place}.condition"))?;
-    Ok(Rule {
-        to: states(hook, "to", &place)?,
-        origin: states(hook, "from", &place)?,
-        refused,
-        reason: reason.to_owned(),
-        skill: refuse["skill"].as_str().unwrap_or_default().to_owned(),
-        always: !scoped || truthy(&hook["write"]),
-        staying: truthy(&hook["while"]),
-        created: truthy(&hook["create"]),
-        exempt,
-    })
 }
 
 /// A write's verdict, as `Written` says it.
@@ -336,67 +194,25 @@ impl Board for Unread<'_> {
     }
 }
 
-/// A board's write rules, grouped by the trigger that meets them.
-pub struct Rules {
-    /// In binding order.
-    rules: Vec<Rule>,
-    /// The places in `rules` each `Trigger` meets, in binding order.
-    triggered: [Vec<usize>; 3],
-}
+/// A board's write rules.
+pub struct Rules(RuleSet);
 
 impl Rules {
     pub fn load(bindings: &[Value]) -> Result<Self, String> {
-        let rules = bindings
-            .iter()
-            .filter(|binding| {
-                binding["hook"]["point"] == "write" && binding.get("refuse").is_some()
-            })
-            .enumerate()
-            .map(|(number, binding)| rule(binding, number))
-            .collect::<Result<Vec<_>, _>>()?;
-        let triggered = [Trigger::Create, Trigger::Move, Trigger::Stay].map(|trigger| {
-            let met = rules.iter().enumerate();
-            met.filter(|(_, rule)| rule.triggered_by(trigger))
-                .map(|(place, _)| place)
-                .collect()
-        });
-        Ok(Self { rules, triggered })
+        RuleSet::from_bindings(bindings, &BLOCKS).map(Self)
     }
 
     /// The rules that judge `actor`'s write of `after` over `before` (none for a create), in binding order.
-    fn met<'a>(
-        &'a self,
+    fn met<'rules: 'read, 'read>(
+        &'rules self,
         before: Option<&Record>,
         after: &Record,
-        actor: &str,
-        board: &dyn Board,
-    ) -> impl Iterator<Item = &'a Rule> {
+        actor: &'read str,
+        board: &'read dyn Board,
+    ) -> impl Iterator<Item = &'rules Rule> + 'read {
         let from = before.map(|before| state(before, board));
         let to = state(after, board);
-        let trigger = match &from {
-            None => Trigger::Create,
-            Some(from) if *from == to => Trigger::Stay,
-            Some(_) => Trigger::Move,
-        };
-        self.triggered[trigger as usize]
-            .iter()
-            .map(|&place| &self.rules[place])
-            .filter(move |rule| rule.judges(from.as_deref(), &to, actor, board))
-    }
-
-    /// The `broken` rules as `actor` meets them: the first refuses, or for a warned actor the first that holds on every
-    /// write refuses and the rules of lane entry or exit are warned. The refusing rules after the first are `also`.
-    fn split<'a>(
-        broken: Vec<&'a Rule>,
-        config: &Config,
-        actor: &str,
-    ) -> (Vec<&'a Rule>, Vec<&'a Rule>) {
-        if config.warn_actors.iter().any(|warned| warned == actor) {
-            let (warned, refusing) = broken.into_iter().partition(|rule| rule.moves());
-            (refusing, warned)
-        } else {
-            (broken, Vec::new())
-        }
+        self.0.met(from, to, actor, |name| board.key_of(name))
     }
 
     /// The verdict on the write by `actor` from `earlier` (none for a create) to `after`, whose lane effects have run.
@@ -429,11 +245,13 @@ impl Rules {
             let record = after.record(before.as_ref());
             let mut broken = Vec::new();
             for rule in self.met(before.as_ref(), &record, actor, board) {
-                if !(config.leaving && rule.staying) && rule.breaks(&record, board, config)? {
+                if !(config.leaving && rule.staying)
+                    && rule.breaks(&facts(config, &record, board))?
+                {
                     broken.push(rule);
                 }
             }
-            let (refusing, warned) = Self::split(broken, config, actor);
+            let (refusing, warned) = refusing_and_warned(broken, &config.warn_actors, actor);
             if let Some(first) = refusing.first() {
                 let also = if earlier.is_none() { refusing.len() } else { 1 };
                 for rule in &refusing[..also] {
@@ -513,11 +331,11 @@ impl Rules {
         let mut broken = Vec::new();
         for rule in self.met(Some(&before), &after, actor, &unread) {
             unread.read.set(false);
-            if rule.breaks(&after, &unread, config)? && !unread.read.get() {
+            if rule.breaks(&facts(config, &after, &unread))? && !unread.read.get() {
                 broken.push(rule);
             }
         }
-        Ok(Self::split(broken, config, actor))
+        Ok(refusing_and_warned(broken, &config.warn_actors, actor))
     }
 
     /// The move update of the board rule that refuses moving `task` to `lane`, or None when none does: the verdict as an
@@ -531,49 +349,7 @@ impl Rules {
     ) -> Result<Option<Value>, String> {
         // judged once: an actor's verdict differs only by the rules that exempt or warn it
         let (every, _) = self.standing_verdict(config, board, task, lane, "", true)?;
-        let verdict = |actor: &str| -> Result<Map<String, Value>, String> {
-            let met = every
-                .iter()
-                .copied()
-                .filter(|rule| !rule.exempt.iter().any(|exempt| exempt == actor))
-                .collect();
-            let (refusing, warned) = Self::split(met, config, actor);
-            let broken = refusing.first();
-            let mut found = Map::new();
-            found.insert("allowed".to_owned(), Value::from(broken.is_none()));
-            let reason = broken.map(|rule| rule.reason.clone());
-            found.insert("reason".to_owned(), Value::from(reason.unwrap_or_default()));
-            let skill = broken.map_or("", |rule| rule.skill.as_str());
-            found.insert("skill".to_owned(), Value::from(skill));
-            if !warned.is_empty() {
-                let warnings = warned
-                    .iter()
-                    .map(|rule| json!({ "reason": rule.reason, "skill": rule.skill }))
-                    .collect::<Vec<_>>();
-                found.insert("warnings".to_owned(), Value::from(warnings));
-            }
-            Ok(found)
-        };
-        let own = verdict("")?;
-        if own["allowed"] == true {
-            return Ok(None);
-        }
-        let named: BTreeSet<&String> = self
-            .rules
-            .iter()
-            .flat_map(|rule| &rule.exempt)
-            .chain(&config.warn_actors)
-            .collect();
-        let mut apart = Map::new();
-        for actor in named {
-            let found = verdict(actor)?;
-            if found != own {
-                apart.insert(actor.clone(), Value::Object(found));
-            }
-        }
-        let mut own = own;
-        own.insert("actors".to_owned(), Value::Object(apart));
-        Ok(Some(Value::Object(own)))
+        Ok(self.0.move_update(&every, &config.warn_actors))
     }
 
     /// The write of `after` over `earlier` by `actor`, once the effects of the lane it enters have run, with the task they leave.

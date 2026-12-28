@@ -16,6 +16,7 @@ fancy-regex = "0.21.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+starpulse-contracts = { path = "../../contracts/write_rules" }
 starpulse-engine = { path = "../../event_log/writer/engine" }
 starpulse-machine = { path = "../../machine_engine/write_rules" }
 sha2 = "0.10.9"

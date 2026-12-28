@@ -123,6 +123,11 @@ class SessionHarness(Protocol):
         """The id of a session to launch in `cwd`; `run` runs the harness's command where the harness mints it."""
         ...
 
+    def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
+        """Which login the harness says it is signed in with, equal only for the same one, "" when it says none and None
+        when it says it is signed out; `run` runs the harness's own command, and no credential is read here."""
+        ...
+
     def worktree_remove(self, session: str) -> list[str]:
         """The command that removes the worktree `session` was launched with, or [] where the harness has none."""
         ...
@@ -159,8 +164,9 @@ class SessionHarness(Protocol):
         """When the background command the session holding a task runs last wrote its output; None when it runs none."""
         ...
 
-    def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
-        """The `state` and `last_turn_at` the session's transcript says, whether or not it runs; None when it says none."""
+    def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
+        """The `last_turn_at` each asked session's transcript says, whether or not it runs; None when it says none.
+        Each is a session and when it last settled or ended, if it has."""
         ...
 
     def transcript_written(self, session: str) -> float | None:

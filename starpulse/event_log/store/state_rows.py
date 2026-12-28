@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select, update
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.machines.held import forget
 from starpulse.event_log.machines.held import held as held_read
 from starpulse.event_log.machines.machine_refs import declare, machine_id
@@ -279,7 +280,7 @@ class StateIndex:
         """The label of the machine's final state, which an archived Task holds; None when it declares none."""
         table = self._held()
         return next(
-            (table.labels.get(key, key) for key, id_ in table.ids.items() if table.roles.get(id_) == "final"), None
+            (table.labels.get(key, key) for key, id_ in table.ids.items() if table.roles.get(id_) == Role.FINAL), None
         )
 
 
@@ -303,7 +304,7 @@ def _table(db: Connection, machine: str) -> StateTable:
     stored = select(board_ends.c.id).order_by(board_ends.c.rests.desc(), board_ends.c.position)
     marked = [state for state in db.execute(stored).scalars() if state in roles]  # none of another machine's
     ends = frozenset(marked)
-    done = next((state for state in marked if roles[state] != "final"), None)
+    done = next((state for state in marked if roles[state] != Role.FINAL), None)
     written = [row.document for row in db.execute(GOVERNING.order_by(policies.c.name))]
     meanings = {
         meaning: key for each in written if each.get("on") for meaning, key in (each.get("roles") or {}).items()

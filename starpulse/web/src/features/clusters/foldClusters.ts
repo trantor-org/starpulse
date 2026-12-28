@@ -2,6 +2,7 @@
 // nested under the blocker it waits on. `treemap.ts` lays the result out.
 import type { ClusterBlocker, ClusterCell, ClusterSector, ClustersModel } from "../../api";
 import { byId } from "../../shared/byId";
+import { lower, upper } from "../../shared/upper";
 
 /** What the chart reads of a listed task, which `id` names by its key. */
 export interface ClusterTask {
@@ -78,8 +79,10 @@ export function foldClusters(
   names: Readonly<Record<string, string>>,
   closed: readonly string[],
 ): ClustersModel {
-  const cards = new Map(tasks.filter((t) => !closed.includes(t.state)).map((t) => [t.id, t]));
-  const drawn = new Set([...cards.values()].filter((t) => t.type !== "retro").map((t) => t.id));
+  const shut = new Set<string>(closed.map(upper));
+  const named = new Map<string, string>(Object.entries(names).map(([state, name]) => [upper(state), name]));
+  const cards = new Map(tasks.filter((t) => !shut.has(upper(t.state))).map((t) => [t.id, t]));
+  const drawn = new Set([...cards.values()].filter((t) => upper(t.type) !== "RETRO").map((t) => t.id));
   const blockers = new Map<string, Set<string>>(),
     waiters = new Map<string, Set<string>>(),
     owners = new Set<string>();
@@ -88,10 +91,11 @@ export function foldClusters(
   for (const id of drawn) {
     for (const { kind, task, done } of cards.get(id)!.dependencies) {
       const owner = task?.id;
-      if (done || (kind !== "TASK" && kind !== "INCIDENT") || !owner || !drawn.has(owner) || owner === id) continue;
+      if (done || (upper(kind) !== "TASK" && upper(kind) !== "INCIDENT") || !owner || !drawn.has(owner) || owner === id)
+        continue;
       link(blockers, id, owner);
       link(waiters, owner, id);
-      if (kind === "INCIDENT") owners.add(owner);
+      if (upper(kind) === "INCIDENT") owners.add(owner);
     }
   }
   const linked = [...new Set([...blockers.keys(), ...waiters.keys()])].sort(byId);
@@ -117,7 +121,7 @@ export function foldClusters(
       id,
       title: card.title,
       state: card.state,
-      lane: names[card.state] ?? card.state,
+      lane: named.get(upper(card.state)) ?? lower(card.state),
       type: card.type,
       milestone: card.milestone || null,
       count,

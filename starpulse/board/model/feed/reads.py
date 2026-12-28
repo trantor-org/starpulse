@@ -18,6 +18,7 @@ from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_task
 from starpulse.contracts.pulls.pull_urls import Changes, link_url
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
@@ -199,7 +200,7 @@ class ReadMethods:
 
     def _read_model_readable(self, summary: Mapping[str, Any]) -> dict[str, str]:
         """The verdict of the board's `readable` rules on an open task's description, which a done task never carries."""
-        done = self._roles.has("done", summary["state_key"])
+        done = self._roles.has(Role.DONE, summary["state_key"])
         return {"readable": "" if done else self._readable(summary, summary["description"])}
 
     def _read_model_task(
@@ -207,7 +208,7 @@ class ReadMethods:
     ) -> dict | None:
         row = row or self._read_model.task(task_id)
         if row is None or (
-            row["archived_on"] is not None and not (settled_done and self._roles.has("done", row["state_key"]))
+            row["archived_on"] is not None and not (settled_done and self._roles.has(Role.DONE, row["state_key"]))
         ):
             return None
         row = {**row, "assignee": row["holder"]}
@@ -222,9 +223,9 @@ class ReadMethods:
                 held.links[task_id] = links
         moves = self._read_model_moves(row)
         task = summary_task(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
-        if task["state"] != self._roles.meant("working") or not task["assignee"]:
+        if task["state"] != self._roles.meant(Role.WORKING) or not task["assignee"]:
             task["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
-        detail = read_model_detail(row, self._roles.meant("attention"), links)
+        detail = read_model_detail(row, self._roles.meant(Role.ATTENTION), links)
         task = task | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
         return task if lean else task | self._read_model_readable(row)
 
@@ -416,7 +417,7 @@ class ReadMethods:
         if (
             row is None
             or row["archived_on"] is not None
-            or not self._roles.has("working", row["state_key"])
+            or not self._roles.has(Role.WORKING, row["state_key"])
             or not row["holder"]
         ):
             return
@@ -482,7 +483,7 @@ class ReadMethods:
     def is_done(self, task_id: str) -> bool:
         """Whether the task is done: completed, or in the done lane; a task the Board does not hold is not."""
         row = self._found(task_id, self._lean)[1]
-        return row is not None and self._roles.has("done", row["state_key"])
+        return row is not None and self._roles.has(Role.DONE, row["state_key"])
 
     def is_archived(self, task_id: str) -> bool:
         """Whether the Board holds the task as archived, a Done one included: it left the lanes by archive."""

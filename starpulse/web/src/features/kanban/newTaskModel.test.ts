@@ -8,8 +8,9 @@ import {
   newTaskKey,
   type NewTaskDraft,
 } from "./newTaskModel";
+import { spelled } from "../../tests/spelled";
 
-const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(spelled(body)), { status });
 const FULL: NewTaskDraft = {
   title: " Write the quickstart ",
   outcome: " Explain the lanes ",
@@ -102,7 +103,7 @@ describe("creating a task", () => {
     let sent: { url: string; init?: RequestInit } | null = null;
     const fetcher = async (url: string, init?: RequestInit) => {
       sent = { url, init };
-      return new Response(JSON.stringify({ key: "TASK-1" }), { status: 201 });
+      return new Response(JSON.stringify(spelled({ key: "TASK-1" })), { status: 201 });
     };
 
     expect(await postCreate(FULL, fetcher)).toEqual({ ok: true, task: "TASK-1" });

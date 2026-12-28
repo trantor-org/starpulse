@@ -35,6 +35,7 @@ from typing import Any
 from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import activity as session_activity
@@ -690,7 +691,7 @@ class Loop:
             state = agent["state"] if agent else None
             machine = phase_machine(self._feed.machines, BOARD, self._working)
             phase = self._feed.machine_task(machine, task) if machine else None
-            waiting_role = self._feed.roles.meanings.get("waiting")
+            waiting_role = self._feed.roles.meanings.get(Role.WAITING)
             if machine and phase and waits(self._feed.machines[machine], phase["state"], waiting_role):
                 state = self._feed.roles.waiting  # whatever lane it still holds
             if state not in (self._lane, self._working):

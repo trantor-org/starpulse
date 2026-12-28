@@ -3,6 +3,7 @@ import { archiveWarnings, postArchive } from "./archive";
 import type { Roles } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 import { ReasonConfirm, useReason, type ReasonState } from "./ReasonConfirm";
+import { lower } from "../../shared/upper";
 
 export interface ArchiveConfirmProps extends ReasonState {
   task: KanbanTask;
@@ -47,7 +48,8 @@ export function ArchiveConfirm({ task, roles, lane, ...state }: ArchiveConfirmPr
         <div className="warn">
           ⚠
           <span>
-            An agent session is working this task ({session.machine} · {session.state}). Archiving does not stop it.
+            An agent session is working this task ({session.machine} · {lower(session.state)}). Archiving does not stop
+            it.
             <span className="k3">The session's next board write will be refused once the task is archived.</span>
           </span>
         </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { lensStates, progressRead, starMapRead, starRead } from "./starReads";
+import { lensStates, progressRead, starRead } from "./starReads";
 import { kanbanReads } from "./kanbanReads";
 import type { Ask } from "./v1";
 import type { RawTask } from ".";
@@ -102,18 +102,43 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
 
 describe("the Star Map's read", () => {
   const since = "2026-12-18T12:00:00.000Z";
+  /** The whole Board: the first picture's reads, then those behind it. */
+  const whole = async (ask: Ask) => (await starRead(ask, kanbanReads(ask))).later(since, () => {});
 
   it("takes the Board's layout from its machine's geometry, and lays a machine's transitions out by source state", async () => {
     const { ask } = fake();
-    const read = await starRead(ask, kanbanReads(ask), since);
+    const read = await whole(ask);
 
     expect([read.board.layout, read.board.review]).toEqual([[{ lines: 1 }], { nodes: [] }]);
     expect(read.board.machines[0]!.transitions.map((t) => t.event)).toEqual(["CREATE", "CUT"]);
   });
 
+  it("draws first from the open tasks, their rows, the machines and the Board, then reads the finished tasks ahead of the rest", async () => {
+    const { ask, asked } = fake({ completedOn: [summary("PROJ-2", "done", { completedOn: 40 })] });
+    const { read, later } = await starRead(ask, kanbanReads(ask));
+
+    const list = "/api/v1/tasks?pageSize=250";
+    expect(asked.filter((url) => !url.includes("pageToken="))).toEqual([
+      `${list}&filter=ended%3Dfalse`,
+      "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
+      "/api/v1/machines?view=FULL&pageSize=25",
+      "/api/v1/board",
+    ]);
+    expect(read.tasks.items).toEqual([]);
+    const first = asked.length;
+    const after = await later(since, () => asked.push("jobs"));
+    expect(asked.slice(first)).toEqual([
+      `${list}&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
+      `${list}&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
+      "jobs",
+      "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
+    ]);
+    expect(after.tasks.items.map((t) => t.id)).toEqual(["PROJ-2"]);
+  });
+
   it("asks for the open Tasks' machine rows alone, every page of them, each holding the key of its Task", async () => {
     const { ask, asked } = fake();
-    const read = await starRead(ask, kanbanReads(ask), since);
+    const read = await whole(ask);
 
     expect(asked.filter((url) => /\/rows/.test(url))).toEqual([
       "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
@@ -128,27 +153,11 @@ describe("the Star Map's read", () => {
   it("orders the machines the Board first then by name without a locale compare, whose first call builds a collator on a cold page", async () => {
     const { ask } = fake();
     const compared = vi.spyOn(String.prototype, "localeCompare");
-    const read = await starRead(ask, kanbanReads(ask), since);
+    const read = await whole(ask);
 
     expect(read.board.machines.map((m) => m.name)).toEqual(["board", "in-progress", "qa"]);
     expect(compared).not.toHaveBeenCalled();
     compared.mockRestore();
-  });
-
-  it("reads the Board, the task lists and the milestones from v1, the finished and archived ones since `since`", async () => {
-    const { ask, asked } = fake();
-    await starRead(ask, kanbanReads(ask), since);
-
-    const list = "/api/v1/tasks?pageSize=250";
-    expect(asked.filter((url) => !/\/machines/.test(url)).sort()).toEqual(
-      [
-        "/api/v1/board",
-        "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
-        `${list}&filter=ended%3Dfalse`,
-        `${list}&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
-        `${list}&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
-      ].sort(),
-    );
   });
 
   it("settles each archived done Task the two lists name once, and draws one no one archived as a card", async () => {
@@ -158,7 +167,7 @@ describe("the Star Map's read", () => {
       completedOn: [gone, kept],
       archivedOn: [gone, summary("PROJ-4", "ready")],
     });
-    const read = await starRead(ask, kanbanReads(ask), since);
+    const read = await whole(ask);
 
     expect(read.tasks.settled.map((s) => [s.id, s.at, s.milestone])).toEqual([["PROJ-2", 40, "m-1"]]);
     expect(read.tasks.items.map((t) => [t.id, t.milestone?.key])).toEqual([["PROJ-3", "m-1"]]);
@@ -166,28 +175,14 @@ describe("the Star Map's read", () => {
 
   it("draws a task finished an hour ago with and without an archive time, and counts neither as archived today", async () => {
     const hourAgo = Date.now() / 1000 - 3600;
-    const ended = (key: string, archivedOn: number | null) => ({
-      key,
-      state: "done",
-      createdOn: 1,
-      completedOn: hourAgo,
-      archivedOn,
-    });
-    const map = {
-      position: 4,
-      taskPrefix: "PROJ",
-      roles: { done: "done", final: "archived", working: "in_progress" },
-      tasks: [],
-      archivedTasks: [ended("PROJ-2", hourAgo), ended("PROJ-3", null)],
-      rows: [],
-      machines: Object.values(RECORDS),
-    };
-    const read = await starMapRead(async <T>() => map as T, "/api/v1/starMap");
+    const ended = (key: string, archiveTime: number | null) =>
+      summary(key, "done", { completeTime: hourAgo, archiveTime });
+    const { ask } = fake({ completedOn: [ended("PROJ-2", hourAgo), ended("PROJ-3", null)] });
+    const { ask: none } = fake({ archivedOn: [ended("PROJ-2", hourAgo)] });
+    const read = await whole(async <T>(url: string) => (url.includes("archivedOn") ? none<T>(url) : ask<T>(url)));
 
-    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([
-      ["PROJ-2", hourAgo],
-      ["PROJ-3", hourAgo],
-    ]);
+    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([["PROJ-2", hourAgo]]);
+    expect(read.tasks.items.map((t) => t.id)).toEqual(["PROJ-3"]);
     expect(read.tasks.archivedToday).toBe(0);
   });
 
@@ -195,18 +190,18 @@ describe("the Star Map's read", () => {
     const { ask } = fake();
     const none: Ask = async <T>(url: string) =>
       url.startsWith("/api/v1/machines?") ? ({ machines: [], nextPageToken: "" } as T) : ask<T>(url);
-    await expect(starRead(none, kanbanReads(none), since)).rejects.toThrow("board's machine");
+    await expect(starRead(none, kanbanReads(none))).rejects.toThrow("board's machine");
   });
 
   it("is refused when a later page of machine definitions goes unanswered, rather than drawing without them", async () => {
     const { ask } = fake();
     const cut: Ask = async <T>(url: string) => (url.includes("pageToken=") ? undefined : ask<T>(url));
-    await expect(starRead(cut, kanbanReads(cut), since)).rejects.toThrow("no answer:");
+    await expect(starRead(cut, kanbanReads(cut))).rejects.toThrow("no answer:");
   });
 
   it("reads every machine definition from the full list, each page of it, and none by name", async () => {
     const { ask, asked } = fake();
-    const read = await starRead(ask, kanbanReads(ask), since);
+    const read = await whole(ask);
 
     expect(read.board.machines.map((m) => m.name)).toEqual(["board", "in-progress", "qa"]);
     expect(asked.filter((url) => /\/machines(\/(?!-)|\?|$)/.test(url))).toEqual([

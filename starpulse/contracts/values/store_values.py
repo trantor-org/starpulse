@@ -15,6 +15,7 @@ __all__ = [
     "PolicyEnd",
     "PullState",
     "RunStatus",
+    "START_MODES",
 ]
 
 #: How a run of a policy action stands.
@@ -31,6 +32,8 @@ Deed = Literal["check", "strike", "removal", "no_reason", "approval"]
 #: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.
 ENTRY_WAITS = ("event", "milestone")
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
+#: The modes a session start takes; `interactive` is the default.
+START_MODES = ("interactive", "headless")
 #: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
 RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]
 #: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.

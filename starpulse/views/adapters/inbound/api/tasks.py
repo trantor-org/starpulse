@@ -124,7 +124,10 @@ def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
     named = (_PAGE_DOC_ID.match(entry) or _PAGE_DOC_ID.match(entry.rsplit("/", 1)[-1]) for entry in entries)
     if not (ids := list(dict.fromkeys(found.group() for found in named if found))):
         return []
-    return [TaskRecordDoc(key=doc["id"], title=doc["title"], type=doc["type"]) for doc in api.board.doc_titles(ids)]
+    return [
+        TaskRecordDoc.model_validate({"key": doc["id"], "title": doc["title"], "type": doc["type"]})
+        for doc in api.board.doc_titles(ids)
+    ]
 
 
 def accepted_of(services: Services) -> Callable[..., Documents]:

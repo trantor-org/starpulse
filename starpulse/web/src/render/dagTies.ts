@@ -5,6 +5,7 @@
 //   cue   — a Board event cues the DAG (the snapshot's `cues`)
 import { bez, binKey, binPoint, sample, type BEdge, type Bins, type Curve, type Pt, type Scene } from "./scene";
 import { PULSE, TRAVEL, type Move, type Sky } from "./sky";
+import { upper } from "../shared/upper";
 
 export type TieKind = "write" | "cue";
 export interface Anchor extends Pt {
@@ -166,7 +167,7 @@ export const TURN_FADE = 0.6;
 export const IDLE = 0.3;
 
 /** A DAG that is running, queued or failed: it shows in full, out of turn. */
-export const activeDag = (status?: string | null) => ["running", "queued", "failed"].includes(status ?? "");
+export const activeDag = (status?: string | null) => ["RUNNING", "QUEUED", "FAILED"].includes(upper(status ?? ""));
 
 /** The DAGs that take a turn: the idle ones tied to a Board state, in hangar order. An active DAG needs no turn, and one with no hangar has nowhere to show. */
 export const turnDags = ({ pivots }: Ties, active: (dag: string) => boolean): string[] =>
@@ -184,7 +185,7 @@ export function dagTurn(dags: readonly string[], now: number): { dag: string; al
 /** The machine a DAG launches: the one the server tied it to, else the flow its launch names when the page holds it. */
 function launchedFlow(sky: Sky, dag: string, flow: string | null): string | null {
   for (const [name, f] of Object.entries(sky.flows))
-    if (f.ties?.some((x) => x.kind === "dag" && x.dag === dag)) return name;
+    if (f.ties?.some((x) => upper(x.kind) === "DAG" && x.dag === dag)) return name;
   return flow && sky.flows[flow] ? flow : null;
 }
 

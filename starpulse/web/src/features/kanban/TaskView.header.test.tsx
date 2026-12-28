@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, stubWrites, task } from "../../tests/taskViewFixtures";
+import { spelled } from "../../tests/spelled";
 
 const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "waiting for the new host" };
 
@@ -29,7 +30,7 @@ const phone = () =>
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   let tag = 0;
-  write = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ etag: `e${++tag}` })));
+  write = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(spelled({ etag: `e${++tag}` }))));
   stubWrites(write);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -60,7 +61,9 @@ describe("Merge when ready", () => {
   });
 
   it("shows why a save was refused and stays as it was before the click", async () => {
-    write.mockResolvedValue(new Response(JSON.stringify({ error: { message: "The task changed." } }), { status: 409 }));
+    write.mockResolvedValue(
+      new Response(JSON.stringify(spelled({ error: { message: "The task changed." } })), { status: 409 }),
+    );
     const shown = vi.fn();
     Element.prototype.scrollIntoView = shown;
     // a busy host can bring the next frame before React has drawn the refusal
@@ -89,7 +92,7 @@ describe("Merge when ready", () => {
 
   it("waits for a save that added a criterion to read it back", async () => {
     let answer!: (response: Response) => void;
-    write.mockResolvedValue(new Response(JSON.stringify({ changed: ["acceptanceCriteria"] })));
+    write.mockResolvedValue(new Response(JSON.stringify(spelled({ changed: ["acceptanceCriteria"] }))));
     // the read back of the task is held open, so it goes past stubWrites, which answers it at once
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
       init?.method ? write(url, init) : new Promise<Response>((done) => (answer = done)),
@@ -106,7 +109,7 @@ describe("Merge when ready", () => {
     await click(merge()!);
     expect(write).toHaveBeenCalledTimes(1);
 
-    write.mockResolvedValue(new Response(JSON.stringify({ changed: ["labels"] })));
+    write.mockResolvedValue(new Response(JSON.stringify(spelled({ changed: ["labels"] }))));
     await act(async () => answer(new Response("{}", { status: 404 })));
     await click(merge()!);
     expect(write).toHaveBeenCalledTimes(2);

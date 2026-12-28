@@ -36,7 +36,7 @@ describe("the Star Map palette", () => {
   it("starts on the StarPulse pack and Slate, before any theme is applied", () => {
     const { t } = build(BUILTIN.starpulse, SLATE);
     boardRoles(LIFECYCLE_ROLES, typed(LIFECYCLE_ROLES));
-    expect([ACT, MUTED, DAG_COLOR.succeeded, BOARD_COLOR.done]).toEqual([t.run, t.slate, t.ok, t.ok]);
+    expect([ACT, MUTED, DAG_COLOR.SUCCEEDED, BOARD_COLOR.done]).toEqual([t.run, t.slate, t.ok, t.ok]);
   });
 
   it("follows a theme applied later, in every export", () => {
@@ -44,7 +44,7 @@ describe("the Star Map palette", () => {
     boardRoles(LIFECYCLE_ROLES, typed(LIFECYCLE_ROLES));
     applyTheme(t);
     expect([ACT, MUTED, MACHINE]).toEqual([t.run, t.slate, t.agent]);
-    expect([DAG_COLOR.failed, DAG_COLOR.not_started]).toEqual([t.fail, t.track]);
+    expect([DAG_COLOR.FAILED, DAG_COLOR.NOT_STARTED]).toEqual([t.fail, t.track]);
     expect([BOARD_COLOR.ready, BOARD_COLOR.completed]).toEqual([t.ready, t.faint]);
     expect(BOARD_COLOR.in_progress).toBe(MACHINE);
     expect([tierColor("deep"), tierColor("standard"), tierColor("")]).toEqual([

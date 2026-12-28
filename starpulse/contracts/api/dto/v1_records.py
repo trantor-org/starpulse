@@ -46,6 +46,7 @@ from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, Milestone
 from starpulse.contracts.api.dto.v1_tasks import RowFieldsV1, View
 from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.tasks.task_events import StartCriteria
+from starpulse.contracts.values.spelling import clash
 
 
 def _etag() -> Any:
@@ -497,6 +498,8 @@ class KeyedListWriteV1(_Request):
         keys = [item.key for item in self.items]
         if len(set(keys)) != len(keys):
             raise ValueError("a list names a key once")
+        if pair := clash(keys):
+            raise ValueError(f"{pair[0]} and {pair[1]} read as one name: keep one")
         if flagged := next((key for key in keys if key in ("initial", "final")), None):
             raise ValueError(f"{flagged} is what a state's flag gives it, so no list names it")
         return self

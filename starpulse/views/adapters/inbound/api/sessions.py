@@ -118,7 +118,8 @@ def _registered(request: Request, payload: dict[str, Any], secret: str) -> Sessi
     if not isinstance(session, str) or not session or not socket:
         return _unreadable()
     register = seams(request).services.register_inbox
-    _or_refused(register, session, socket, secret, str(payload.get("cwd") or ""))
+    cwd, turn_ended = str(payload.get("cwd") or ""), payload.get("hook_event_name") == "Stop"
+    _or_refused(register, session, socket, secret, cwd, turn_ended)
     return SessionHookAnswerV1({})
 
 

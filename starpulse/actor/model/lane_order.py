@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 
 from starpulse.actor.model.derivation import FACTS, REQUESTS
 from starpulse.board.model.bindings import rule_key, tokens
+from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: Every fact that moves a task between lanes, the first that holds and may move winning: a name, or the stored fields a
@@ -63,16 +64,19 @@ def _out_of(event: str, *roles: str) -> dict[str, str]:
 #: The event each named fact fires out of each lane role it is watched in. A fact with none here (`pr_failing`,
 #: `pr_draft`, `pr_conflicting`) moves a task only where the board's policy declares it.
 EVENTS: dict[str, dict[str, str]] = {
-    "merged_finished": _out_of("MERGED", "ready", "working", "attention", "review", "waiting"),
-    "finished": _out_of("FINISHED", "ready", "working", "attention", "review", "waiting"),
-    "pr_closed_unmerged": _out_of("PR_CLOSED_UNMERGED", "ready", "working", "review", "waiting"),
-    "owner_stale": _out_of("CLOSE", "ready"),
-    "start_failed_board": {**_out_of("WAIT_ON_DEPS", "ready"), **_out_of("PARK_ON_CRITERIA", "working", "review")},
-    "pr_ready": _out_of("REVIEW", "working", "attention"),
-    "phase_resumed": _out_of("SEND_BACK", "review"),
-    "session_dispatched": {**_out_of("CLAIM", "ready"), **_out_of("RESUME", "attention")},
-    "start_failed": _out_of("START_FAILED", "ready", "working", "review"),
-    "session_lost_spent": _out_of("NO_PROGRESS", "working"),
+    "merged_finished": _out_of("MERGED", Role.READY, Role.WORKING, Role.ATTENTION, Role.REVIEW, Role.WAITING),
+    "finished": _out_of("FINISHED", Role.READY, Role.WORKING, Role.ATTENTION, Role.REVIEW, Role.WAITING),
+    "pr_closed_unmerged": _out_of("PR_CLOSED_UNMERGED", Role.READY, Role.WORKING, Role.REVIEW, Role.WAITING),
+    "owner_stale": _out_of("CLOSE", Role.READY),
+    "start_failed_board": {
+        **_out_of("WAIT_ON_DEPS", Role.READY),
+        **_out_of("PARK_ON_CRITERIA", Role.WORKING, Role.REVIEW),
+    },
+    "pr_ready": _out_of("REVIEW", Role.WORKING, Role.ATTENTION),
+    "phase_resumed": _out_of("SEND_BACK", Role.REVIEW),
+    "session_dispatched": {**_out_of("CLAIM", Role.READY), **_out_of("RESUME", Role.ATTENTION)},
+    "start_failed": _out_of("START_FAILED", Role.READY, Role.WORKING, Role.REVIEW),
+    "session_lost_spent": _out_of("NO_PROGRESS", Role.WORKING),
 }
 
 #: The condition rules every board gets until its policy has one for the same lane and event: `{role, event, condition}`.
@@ -100,11 +104,11 @@ def watched(
     board has a move for, then every `BUILTIN` rule whose lane and event no declared condition has. A declared row names
     its fact's event."""
     lanes = {
-        "ready": roles.ready,
-        "waiting": roles.waiting,
-        "working": roles.working,
-        "review": roles.review,
-        "attention": roles.attention,
+        Role.READY: roles.ready,
+        Role.WAITING: roles.waiting,
+        Role.WORKING: roles.working,
+        Role.REVIEW: roles.review,
+        Role.ATTENTION: roles.attention,
     }
     drawn = {(source, event.partition(":")[0]) for source, event in moves}
     held = {lane: dict(facts) for lane, facts in declared.items()}

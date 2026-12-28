@@ -13,6 +13,7 @@ import { DETAIL_TIMEOUT_MS, DetailCache, READ_AHEAD_MS, type TaskRecord } from "
 import { card } from "../../tests/cards";
 import { sendThrough } from "../../shared/timings";
 import { detailOf as flatDetail, wholeOf } from "../../tests/taskViewFixtures";
+import { spelled } from "../../tests/spelled";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -95,7 +96,7 @@ const spent = (wte: number) => ({
   overcounted: false,
   no_norm_reason: "no kind or size",
 });
-const reply = (body: object) => ({ ok: true, status: 200, json: async () => body });
+const reply = (body: object) => ({ ok: true, status: 200, json: async () => spelled(body) });
 const whole = (over: object = {}, detail: object = {}) => wholeOf(detailOf(detail), { rows: ROWS, ...over });
 const recordReply = reply(whole());
 
@@ -156,7 +157,12 @@ describe("opening a task's modal", () => {
     );
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string) => reply(url.endsWith("/spend") ? { items: [spent(900)] } : held)),
+      // the moves name the lanes of the cards above, which the test's page state spells itself
+      vi.fn(async (url: string) =>
+        url.endsWith("/spend")
+          ? reply({ items: [spent(900)] })
+          : { ...reply(held), json: async () => ({ ...spelled(held), moves: [move(true)] }) },
+      ),
     );
     act(() => cardOf("TASK-3").click());
     await settle();
@@ -474,7 +480,7 @@ describe("opening a task's modal", () => {
       "fetch",
       vi.fn(async () => {
         if (down) throw new TypeError("network");
-        return reply(whole({ moves: [judged] }));
+        return { ...reply({}), json: async () => ({ ...spelled(whole()), moves: [judged] }) };
       }),
     );
     act(() => cardOf("TASK-3").click());

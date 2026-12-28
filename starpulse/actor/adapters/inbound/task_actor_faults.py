@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import PASS, logger, note_unsettled
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
 
@@ -16,7 +17,7 @@ class FaultsMixin:
 
     def _is_closed(self: TaskActor, target: str) -> bool:
         roles = self._feed.roles
-        return roles.roles.get(target) == "final" and target != roles.done
+        return roles.roles.get(target) == Role.FINAL and target != roles.done
 
     def _no_move(self: TaskActor, lane: str, event: str, target: str | None) -> str:
         return (

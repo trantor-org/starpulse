@@ -61,7 +61,7 @@ from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
 )
 from starpulse.history.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.history.model.spend import delivery_progress, time_in_phases, worked_at_finish
+from starpulse.history.model.spend import delivery_progress, time_in_phases, waited_before_start, worked_at_finish
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
@@ -474,6 +474,22 @@ class HistoryStore:
             return None
         facts = self._facts([task], "kind", "size").get(task, {})
         return facts.get("kind"), facts.get("size"), worked
+
+    def start_time(self, task: str, at: float, working: str, waiting: str | None) -> tuple[bool, float] | None:
+        """Whether the task waited in `waiting` on a task it depends on, and the seconds from its creation to the move at
+        `at`, when that move is its first into `working`; None for any other move."""
+        waited = waited_before_start(self.lane_path(task), at, working, waiting)
+        if waited is None:
+            return None
+        with self.engine.connect() as db:
+            made = rows.creation_facts(db, task)
+            if made is None or made["created_on"] is None:
+                return None
+            return waited and rows.depends(db, task), at - made["created_on"].timestamp()
+
+    def task_labels(self, task: str) -> Sequence[str]:
+        """The task's labels; none for a task with no row."""
+        return self._facts([task], "labels").get(task, {}).get("labels") or ()
 
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""

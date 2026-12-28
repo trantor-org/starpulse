@@ -5,6 +5,7 @@ from typing import Any
 
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.tasks.risk import risk_state
+from starpulse.contracts.values.state_values import Lane
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, finders
 
 #: What an agent reads on the archived move: the move is the task actor's, and an agent asks for it through an edit.
@@ -20,7 +21,7 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
         move = Move.read(raw)
         actors = [{"actor": actor, **verdict.model_dump()} for actor, verdict in move.actors.items()]
         row = {"to": to, **move.model_dump(exclude={"actors"}), "actors": actors}
-        if to == "archived" and move.allowed and not move.reason:
+        if to == Lane.ARCHIVED and move.allowed and not move.reason:
             row["reason"] = ARCHIVE_REQUEST
         out.append(row)
     return out
@@ -39,6 +40,7 @@ def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
         },
         "risks": record.get("risks"),
         "riskState": risk_state(record.get("risks")),
+        "lensNotes": record.get("lensNotes") or [],
         "seed": {"cleared": None, **seed} if (seed := record.get("seed")) else None,
         **{name: record.get(name) or None for name in ("model", "effort")},
         "criteria": _numbered(record.get("acceptanceCriteria")),

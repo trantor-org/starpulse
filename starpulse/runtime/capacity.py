@@ -97,9 +97,9 @@ def inbox_registration(
     config: Config,
     base: Path,
     routes: AccountRoutes,
-    record: Callable[[str, str, str, str], None],
+    record: Callable[[str, str, str, str, bool], None],
     report: Callable[[str, str, datetime, bool], None],
-) -> Callable[[str, str, str, str], None]:
+) -> Callable[[str, str, str, str, bool], None]:
     """What a session's posted inbox does: `record` keeps it, and the session is handed the line held for it."""
     hand = partial(routes.hand_line, directory(base, config.bridge.sessions_dir))
     return held_lines.registration(record, hand, report)

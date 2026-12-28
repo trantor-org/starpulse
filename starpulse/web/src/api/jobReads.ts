@@ -4,6 +4,7 @@
 import { apiFetch } from "./apiFetch";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import type { Domain, JobBody, JobItem, JobRow, JobsChange, JobsModel, JobsV1, TiedJob } from ".";
+import { upper } from "../shared/upper";
 
 /** The first page of the jobs, the largest the server answers; each next one is asked by the token the one before names. */
 export const JOBS_URL = "/api/v1/jobs?pageSize=250";
@@ -108,11 +109,11 @@ function order(a: (string | number | boolean)[], b: (string | number | boolean)[
   return 0;
 }
 const byName = (r: JobRow) => [r.group, r.name.toLowerCase(), r.name];
-const byStart = (r: JobRow) => [r.group, r.phase === "queued", r.startedOn, r.name.toLowerCase(), r.name];
+const byStart = (r: JobRow) => [r.group, upper(r.phase) === "QUEUED", r.startedOn, r.name.toLowerCase(), r.name];
 
 /** What is derived from every row: the panes, ordered by group then name (Processing's by when its run began, a queued job last), and the jobs per Domain in the order each first shows. */
 export function jobsDerived(rows: JobRow[]): Derived {
-  const live = (r: JobRow) => r.phase === "running" || r.phase === "queued";
+  const live = (r: JobRow) => upper(r.phase) === "RUNNING" || upper(r.phase) === "QUEUED";
   const names = (kept: JobRow[], key: (r: JobRow) => (string | number | boolean)[]) =>
     kept.toSorted((a, b) => order(key(a), key(b))).map((r) => r.name);
   const counts = new Map<string, number>();

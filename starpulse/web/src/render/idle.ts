@@ -2,6 +2,7 @@
 // animation frame at all; an input, a snapshot or the tab returning wakes it.
 
 import { FLARE, PULSE, TRAVEL } from "./sky";
+import { upper } from "../shared/upper";
 
 export interface FrameLoop {
   /** Draw a frame now-ish, and keep drawing while `animating()` holds. A no-op when a frame is already pending; `urgent` cuts a wait for the pace short. */
@@ -111,7 +112,8 @@ const MOVE_S = Math.max(TRAVEL + PULSE, FLARE);
 
 // a queued run also puts a job in the `running` phase and moves nothing, so its steps say whether one runs
 const running = (d: Motion["dags"][number]) =>
-  d.status === "running" || (d.phase === "running" && Object.values(d.stepStatus ?? {}).includes("running"));
+  upper(d.status) === "RUNNING" ||
+  (upper(d.phase) === "RUNNING" && Object.values(d.stepStatus ?? {}).some((s) => upper(s) === "RUNNING"));
 
 /** Motion that needs the display's pace: a task move in flight or queued, a fly-to, a transition, a hovered flow line. */
 const driven = (m: Motion) => m.flying || m.transitioning || !!m.onLine || m.moves.some((e) => m.now - e.at < MOVE_S);

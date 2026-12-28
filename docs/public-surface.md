@@ -15,7 +15,11 @@ what this page lists, and imports none of them.
   internal); `starpulse restart-needed OLD NEW`; `starpulse wait-ready`; and `starpulse reload`, which signals `serve`.
 - **HTTP API.** Every operation `GET /api/openapi` describes, as a whole: the `/api/v1` routes and the intake routes
   ([endpoints](endpoints/)). From version 1.0.0 an operation is removed or renamed only after a release marked it
-  deprecated; before 1.0.0 a minor release may remove one.
+  deprecated; before 1.0.0 a minor release may remove one. A write or list filter of `/api/v1` takes a value of a fixed
+  set, and a lane, state, task type or task kind of the board, in any spelling: case is ignored and each character that
+  is not a letter or digit reads as `_`, so `sign-off` and `SIGN_OFF` are one value. An answer holds the declared
+  spelling; the lanes, types, kinds and compared values a policy or machine document names are read as written. A type
+  or kind list naming two keys that share one spelling is refused.
 - **Agent tools.** The MCP tools StarPulse serves to the sessions that work a board, their arguments and their answers
   ([Serving a lane's tools](cli.md#serving-a-lanes-tools-to-the-session-that-holds-it)).
 - **Events.** The events StarPulse publishes and the ones it takes in, with the JSON Schema file of each record

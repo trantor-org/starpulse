@@ -5,12 +5,22 @@ import type { JobBody, RunStatus } from "../../api";
 import { readJob } from "../../api/jobReads";
 import { chartBox, lastLine, Orb, StepHistory, Strip, TieChip } from "./DagParts";
 import { ago, rerunLine, runTook, took, runner, short, ties, type DagData, type Row } from "./dagsModel";
+import { lower, upper } from "../../shared/upper";
 
 const STATE = (r: Row) =>
-  r.phase === "ok" ? "healthy" : r.phase === "idle" ? "never run" : r.phase === "failed" ? r.job.status : r.phase;
+  upper(r.phase) === "OK"
+    ? "healthy"
+    : upper(r.phase) === "IDLE"
+      ? "never run"
+      : lower(upper(r.phase) === "FAILED" ? r.job.status : r.phase);
 
 /** The colour class of a run's status word in the Runs list: `bad` for a failed or aborted run, `hot` while it runs, `q` while it waits. */
-const RUN_CLASS: Partial<Record<RunStatus, string>> = { failed: "bad", aborted: "bad", running: "hot", queued: "q" };
+const RUN_CLASS: Partial<Record<Uppercase<RunStatus>, string>> = {
+  FAILED: "bad",
+  ABORTED: "bad",
+  RUNNING: "hot",
+  QUEUED: "q",
+};
 
 /** The modal's narrowest width, and what its frame takes from the chart's: the body's side padding. */
 const MIN_WIDTH = 640,
@@ -109,7 +119,7 @@ export function DagModal({ data, r, now, close }: { data: DagData; r: Row; now: 
               </div>
               {runs.map((x) => (
                 <div className="k" key={x.key}>
-                  <b className={RUN_CLASS[x.status]}>{x.status}</b>{" "}
+                  <b className={RUN_CLASS[upper(x.status)]}>{lower(x.status)}</b>{" "}
                   {[x.line, runTook(x, now)].filter(Boolean).join(" · ")}
                   {x.url && (
                     <>
@@ -127,7 +137,7 @@ export function DagModal({ data, r, now, close }: { data: DagData; r: Row; now: 
           <table>
             <tbody>
               <tr>
-                <td>{r.phase === "running" || r.phase === "queued" ? "this run" : "last run"}</td>
+                <td>{upper(r.phase) === "RUNNING" || upper(r.phase) === "QUEUED" ? "this run" : "last run"}</td>
                 <td>{lastLine(r, now)}</td>
               </tr>
               <tr>

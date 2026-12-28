@@ -16,11 +16,12 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import _starpulse_sessions
 lazy import psutil
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "holder_activity",
     "session_activity_of",
     "last_turn",
+    "listed_turns",
     "live_process",
     "live_session",
     "live_socket",
@@ -280,14 +282,29 @@ def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str
 
 
 @functools.lru_cache(maxsize=512)
-def _read_activity(root: Path, session: str, tail: int, mtime_ns: int, size: int) -> dict[str, Any] | None:
-    """The activity of `session` without `idle_s`, keyed by its transcript's mtime and size: unchanged, it is read once."""
+def _read_activity(
+    root: Path, session: str, tail: int, mtime_ns: int, size: int, report: bool
+) -> dict[str, Any] | None:
+    """The activity of `session` without `idle_s`, with its `last_report` when `report` is set, keyed by its
+    transcript's mtime and size: unchanged, it is read once."""
     entry = last_turn(root, session, size=tail, ends=True)
     if entry is None:
         return None
-    report = last_report(root, session, size=tail)
+    said = last_report(root, session, size=tail) if report else {}
     state = "idle" if _ended(entry) else "working"
-    return {"state": state, "last_turn_at": entry["timestamp"], **report}
+    return {"state": state, "last_turn_at": entry["timestamp"], **said}
+
+
+def _versions(paths: Sequence[Path]) -> list[tuple[int, int] | None]:
+    """The `(mtime_ns, size)` of each of `paths`, None for one that cannot be read. One pass stats them all: a `stat`
+    each would give up the interpreter lock and wait for it again each time."""
+    return _starpulse_sessions.stats(paths) if paths else []
+
+
+def _activity_at(
+    root: Path, session: str, version: tuple[int, int] | None, tail: int, report: bool
+) -> dict[str, Any] | None:
+    return _read_activity(root, session, tail, *version, report) if version else None
 
 
 def session_activity(
@@ -297,11 +314,7 @@ def session_activity(
     mid-turn, each with the session's `last_report` when it has one; None when `session` names no transcript under
     `root` or none of its last `tail` bytes is a turn. The transcript is read once for each change of its mtime or size."""
     path = transcript_path(root, session, miss_ttl=miss_ttl)
-    try:
-        stat = path.stat() if path is not None else None
-    except OSError:
-        stat = None
-    found = _read_activity(root, session, tail, stat.st_mtime_ns, stat.st_size) if stat else None
+    found = _activity_at(root, session, _versions([path])[0] if path else None, tail, True)
     if found is None:
         return None
     idle = {"idle_s": int(now - _seconds(found["last_turn_at"]))} if found["state"] == "idle" else {}
@@ -389,16 +402,13 @@ _SNAPSHOTS: dict[Path, tuple[float, list[dict[str, Any]], dict[str, list[int]]]]
 """Each directory's last read of its records: when, the records, and where among them each id they hold stands."""
 
 
-def _parsed(entry: Path) -> Any:
+def _parsed(entry: Path, version: tuple[int, int] | None) -> Any:
     """`entry` read and parsed, once for each change of its mtime or size: one holder lookup per held task would otherwise
     read every record again. Claude Code rewrites a record in place, so a read can catch it truncated or half written:
     that read is not kept, and the last whole parse stands until the next change reads it again; None when the file was
     never readable."""
-    try:
-        stat = entry.stat()
-    except OSError:
+    if version is None:
         return None
-    version = (stat.st_mtime_ns, stat.st_size)
     cached = _PARSED.get(entry)
     if cached is not None and cached[0] == version:
         return cached[1]
@@ -431,7 +441,7 @@ def _snapshot(sessions: Path) -> tuple[list[dict[str, Any]], dict[str, list[int]
     present = set(entries)
     for gone in [path for path in list(_PARSED) if path.parent == sessions and path not in present]:
         _PARSED.pop(gone, None)
-    records = [data for data in map(_parsed, entries) if isinstance(data, dict)]
+    records = [data for data in map(_parsed, entries, _versions(entries), strict=True) if isinstance(data, dict)]
     named = _indexed(records)
     _SNAPSHOTS[sessions] = (_clock(), records, named)
     return records, named
@@ -549,15 +559,46 @@ def local_ids(sessions: Path, bridges: Collection[str]) -> set[str]:
 
 
 def _place(root: Path, session: str, cwd: object) -> None:
-    """Adds to the last listing the transcript a running session's `cwd` places it at, when the listing lacks it: a
-    session started since then is read by one stat, not by listing every project directory again."""
+    """Puts in the last listing the transcript a running session's `cwd` places it at: a session started or moved since
+    then is read by one stat, not by listing every project directory again."""
     kept = _LISTINGS.get(root)
-    if kept is None or not cwd or session in kept[1] or not SESSION_ID.fullmatch(session):
+    if kept is None or not cwd or not SESSION_ID.fullmatch(session):
         return
     path = root / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session}.jsonl"
     if path.exists():
         with _LISTING:
-            kept[1].setdefault(session, []).append(path)
+            kept[1][session] = [path]
+
+
+def _kept(root: Path, sessions: Collection[str]) -> dict[str, tuple[int, int]]:
+    """The `(mtime_ns, size)` of each of `sessions`' transcripts the last listing holds and that is still there."""
+    listed = [(session, path) for session in sessions for path in _LISTINGS[root][1].get(session, ())]
+    found = zip(listed, _versions([path for _, path in listed]), strict=True)
+    # reversed, so of a session with two transcripts the first listed stands
+    return {session: version for (session, _), version in reversed(list(found)) if version}
+
+
+def listed_turns(transcripts: Path, sessions: Path, asked: Sequence[tuple[str, float | None]]) -> list[str | None]:
+    """The `last_turn_at` of each `(assignee, stopped_for)` asked, for a read of every session: one with no transcript
+    costs no listing of every project directory. The last listing answers, else where a running record's `cwd` places
+    the transcript. A session that runs no more is listed for again only when that listing is older than `stopped_for`,
+    the seconds since it settled or ended, or with neither, `ABSENT_MISS_TTL_S` old."""
+    named = [(local_id(sessions, assignee), stopped_for) for assignee, stopped_for in asked]
+    known = {session for session, _ in named if SESSION_ID.fullmatch(session)}
+    if known and transcripts not in _LISTINGS:
+        _list_transcripts(transcripts, "", None)
+    found = _kept(transcripts, known) if known else {}
+    for session, stopped_for in named:
+        if session not in known or session in found:
+            continue
+        if (record := record_of(sessions, session)) is not None:
+            _place(transcripts, session, record.get("cwd"))
+        else:
+            max_age = ABSENT_MISS_TTL_S if stopped_for is None else stopped_for
+            _list_transcripts(transcripts, session, None, max_age)
+        found |= _kept(transcripts, [session])
+    turns = (_activity_at(transcripts, session, found.get(session), TAIL_BYTES, False) for session, _ in named)
+    return [turn["last_turn_at"] if turn else None for turn in turns]
 
 
 def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: float) -> dict[str, Any] | None:

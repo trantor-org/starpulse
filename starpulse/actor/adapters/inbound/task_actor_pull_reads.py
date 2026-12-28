@@ -7,6 +7,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, HOLDER_RES
 from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
+from starpulse.contracts.values.state_values import MachineState
 from starpulse.history.adapters.outbound import sieve
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, landed
 
@@ -15,7 +16,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 #: The deliver states after its pull request opened.
-_DELIVERED = frozenset({"pr_opened", "pr_ready"})
+_DELIVERED = frozenset({MachineState.PR_OPENED, MachineState.PR_READY})
 
 
 def _run_ended(delivery: Mapping[str, Any]) -> bool:

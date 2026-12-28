@@ -3,6 +3,7 @@ import { archiveDialogKey, archiveKey, archiveWarnings, postArchive, withoutArch
 import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { layout } from "../../host/derive";
 import { NO_PREFS, type KanbanTask } from "./kanbanModel";
+import { spelled } from "../../tests/spelled";
 
 const task = (id: string, lane: string, over: Partial<KanbanTask> = {}): KanbanTask => ({
   id,
@@ -36,7 +37,7 @@ const pull = (over = {}) => ({
   delivered: true,
   ...over,
 });
-const reply = (status: number, body: object) => async () => new Response(JSON.stringify(body), { status });
+const reply = (status: number, body: object) => async () => new Response(JSON.stringify(spelled(body)), { status });
 
 describe("posting an archive", () => {
   it("deletes the task with the typed reason", async () => {

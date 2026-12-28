@@ -30,6 +30,7 @@ from sqlalchemy import (
     union_all,
 )
 
+from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.schema.tables import milestones, session_tasks, spend_weights, task_links
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
@@ -166,13 +167,13 @@ def _holds(role: str) -> ColumnElement[bool]:
 _BOARD_DRAWS_FINAL = exists(
     select(machine_states.c.id)
     .join(machines, machines.c.id == machine_states.c.machine_id)
-    .where(machines.c.name == TASK_MACHINE, machine_states.c.role == "final")
+    .where(machines.c.name == TASK_MACHINE, machine_states.c.role == Role.FINAL)
 )
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
-ARCHIVED = or_(_holds("final"), and_(tasks.c.archived_on.is_not(None), ~_holds("done"), ~_BOARD_DRAWS_FINAL)).label(
-    "archived"
-)
+ARCHIVED = or_(
+    _holds(Role.FINAL), and_(tasks.c.archived_on.is_not(None), ~_holds(Role.DONE), ~_BOARD_DRAWS_FINAL)
+).label("archived")
 
 SUMMARY = (
     ID,
@@ -321,7 +322,7 @@ def closed_referrers(source_prefix: str, refs: Collection[str], done: str) -> Se
         .where(
             tasks.c.source >= source_prefix,
             tasks.c.source < f"{source_prefix}\U0010ffff",
-            or_(_in_done(done), _holds("final"), tasks.c.archived_on.is_not(None)),
+            or_(_in_done(done), _holds(Role.FINAL), tasks.c.archived_on.is_not(None)),
             select(each.c.value).where(func.upper(each.c.value).in_(refs)).exists(),
         )
         .order_by(tasks.c.created_on)
@@ -464,7 +465,7 @@ def archived_ids(since: float | None = None) -> Select[Any]:
 
 def archived_since(since: float) -> Select[Any]:
     """How many Tasks of the Archived lane were archived at or after `since`: one range of the archive-time index."""
-    return select(func.count()).where(tasks.c.archived_on >= since, _holds("final"))
+    return select(func.count()).where(tasks.c.archived_on >= since, _holds(Role.FINAL))
 
 
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:

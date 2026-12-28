@@ -40,6 +40,7 @@ import type { Renderer } from "./render/rendererTypes";
 import { booted } from "./boot";
 import { search, type Target } from "./features/level/search";
 import { StartStore, fetchHarnesses, postStart } from "./features/kanban/start";
+import { upper } from "./shared/upper";
 
 /** Keep page-wide React reconciliation outside the two-frame reveal and a rapid follow-up switch. */
 const REVEAL_SETTLE_FRAMES = 8;
@@ -296,7 +297,7 @@ export function App() {
             hud={hud}
             moves={moves}
             starts={starts}
-            compact={prefs.density === "compact"}
+            compact={upper(prefs.density) === "COMPACT"}
             searchSlot={searchSlot}
             outlineSlot={outlineSlot}
             starMap={flyToLane}
