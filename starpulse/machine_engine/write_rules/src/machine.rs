@@ -31,12 +31,16 @@ const PROSE_HEADS: [&str; 15] = [
 pub struct Refused {
     pub error: String,
     pub line: Option<u64>,
+    /// The document of a file that read but was refused, when JSON holds all of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub written: Option<Value>,
 }
 
 pub(crate) fn refused(error: impl Into<String>) -> Refused {
     Refused {
         error: error.into(),
         line: None,
+        written: None,
     }
 }
 
@@ -44,6 +48,7 @@ fn at(line: u64, error: impl Into<String>) -> Refused {
     Refused {
         error: error.into(),
         line: Some(line),
+        written: None,
     }
 }
 
@@ -52,6 +57,7 @@ impl From<yaml::Fault> for Refused {
         Self {
             error: fault.message,
             line: fault.line,
+            written: None,
         }
     }
 }
@@ -155,16 +161,24 @@ fn loaded(text: &str) -> Result<(Node, Option<Node>), Refused> {
 /// The document `text` holds, checked against the schema.
 pub(crate) fn document(text: &str) -> Result<Node, Refused> {
     let (document, composed) = loaded(text)?;
-    checked(document, composed.as_ref())
+    match checked(&document, composed.as_ref()) {
+        Ok(()) => Ok(document),
+        Err(refused) => Err(Refused {
+            written: document.is_json().then(|| document.to_json()),
+            ..refused
+        }),
+    }
 }
 
 /// The document a parsed JSON `value` holds, checked against the schema.
 pub(crate) fn document_json(value: &Value) -> Result<Node, Refused> {
-    checked(Node::from_json(value), None)
+    let document = Node::from_json(value);
+    checked(&document, None)?;
+    Ok(document)
 }
 
-/// `document` when the schema takes it; `composed` is the text it was read from, where there is one.
-fn checked(document: Node, composed: Option<&Node>) -> Result<Node, Refused> {
+/// Why the schema refuses `document`, if it does; `composed` is the text it was read from, where there is one.
+fn checked(document: &Node, composed: Option<&Node>) -> Result<(), Refused> {
     let line = |path: &[Step]| line_of(composed, path);
     if document.get("subflows").is_some() {
         return Err(at(
@@ -188,7 +202,7 @@ fn checked(document: Node, composed: Option<&Node>) -> Result<Node, Refused> {
             ),
         ));
     }
-    if let Some(fault) = schema::refusal(&SCHEMA, &document) {
+    if let Some(fault) = schema::refusal(&SCHEMA, document) {
         let named: Vec<String> = fault
             .path
             .iter()
@@ -204,7 +218,7 @@ fn checked(document: Node, composed: Option<&Node>) -> Result<Node, Refused> {
         };
         return Err(at(line(&fault.path), format!("{named}: {}", fault.message)));
     }
-    Ok(document)
+    Ok(())
 }
 
 /// A cue's bare `on:` key is the word it is, though YAML 1.1 loads it as `true`.

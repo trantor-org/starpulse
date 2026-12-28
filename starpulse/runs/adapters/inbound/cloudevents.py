@@ -204,15 +204,15 @@ class CloudEventsIngest:
             return run_events.entry(
                 event.type, data["workflow"], None, None, now=self._at(event), instance=event.source, facts=facts
             )
-        if isinstance(fault := run_event({**data, "event": event.type, "run_id": event.subject}), str):
-            raise _Refused(400, fault)
+        if isinstance(read := run_event({**data, "event": event.type, "run_id": event.subject}), str):
+            raise _Refused(400, read)
         if isinstance(facts := run_facts(data), str):
             raise _Refused(400, facts)
         return run_events.entry(
             event.type,
             data["workflow"],
             event.subject,
-            data["status"],
+            read["status"],
             now=self._at(event),
             step=data.get("step"),
             depends=data.get("depends"),

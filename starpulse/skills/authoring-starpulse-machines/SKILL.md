@@ -34,7 +34,7 @@ a task is past its deadline `grace_days` after its latest Start Criteria `expect
      SEND_BACK: [{actor: operator, trigger: the board page}]
    ```
 
-2. `states` need exactly one `initial: true`; ids are lower-case `[a-z][a-z0-9_]*`. A `final` state ends the flow.
+2. `states` need exactly one `initial: true`; ids are lower-case `[a-z][a-z0-9_]*` or upper-case `[A-Z][A-Z0-9_]*`. A `final` state ends the flow.
    A state may declare a `role`, a key on the owner's role list (`GET /api/v1/roles`): it is optional, the engine acts only on the roles a policy's `roles` section names, and a role no state declares is off for that machine.
 3. Each `events` entry is a list of transitions: `from` is one state or a list, `to` is one state, and both must be
    declared. A transition may carry `if` or `unless`. Also give every non-final state an outgoing transition, and a path to a final state.

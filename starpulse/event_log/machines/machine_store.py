@@ -15,6 +15,7 @@ import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
 from starpulse.contracts.requests.writer import writer
+from starpulse.contracts.values.spelling import spelled
 from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.log import events
 from starpulse.event_log.machines import held as held_reads
@@ -120,6 +121,7 @@ class MachineStore:
         """The hash `document` is activated under over `base`, the board's Tasks moved with it."""
         from starpulse.event_log.writer.writes import ActivateMachine  # noqa: PLC0415 -- loading a board loads no pydantic
 
+        document = self._listed_roles(document)
         validate(document)
         name = document["name"]
         compile_document(dict(document), Path(name))
@@ -135,6 +137,20 @@ class MachineStore:
             by=writer(),
         )
         return self._saved(write, _starpulse_board.activate_machine)
+
+    def _listed_roles(self, document: Mapping[str, Any]) -> Mapping[str, Any]:
+        """`document` with each state's `role` spelled as the role list names it."""
+        states = document.get("states")
+        if not isinstance(states, Mapping):
+            return document  # the schema refuses it
+        keys = [role["key"] for role in self.roles()[0]]
+        named = {
+            key: {**body, "role": spelled(body["role"], keys)}
+            if isinstance(body, Mapping) and isinstance(body.get("role"), str)
+            else body
+            for key, body in states.items()
+        }
+        return {**document, "states": named}
 
     def _saved(self, write: Any, rules: Callable[[Connection, str], str]) -> Any:
         """What `write` answered, made by the store's writer, or here by its `rules` when none holds the store; a refusal

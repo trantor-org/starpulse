@@ -11,6 +11,7 @@ from typing import Literal, get_args
 
 from starpulse.contracts.tasks.routing import LEVELS
 from starpulse.contracts.tasks.tiers import OVERRIDE
+from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.state_values import MachineState
 from starpulse.contracts.values.task_values import EffortLevel, ModelClass, PriorityName
 
@@ -50,7 +51,8 @@ def settled(field: str, value: object) -> str | None:
     named = str(value or "").strip()
     if field == "type":
         return named or "chore"
-    return named.lower() if named.lower() in CHECKED[field] else None
+    held = spelled(named, CHECKED[field])
+    return held if held in CHECKED[field] else None
 
 
 def from_labels(labels: list[str]) -> dict[str, str | int]:
@@ -86,7 +88,8 @@ def refuse_shape(labels: Iterable[str]) -> None:
 #: The profile string an older Event or task file holds in place of `model` and `effort`: `@agent-<model>-<effort>`
 #: (`@agent-<model>` with no effort). `fast`, retired as a class, reads as `standard`.
 _PROFILE = re.compile(
-    rf"@agent-(?P<model>fast|{'|'.join(get_args(Model))})(?:-(?P<effort>{'|'.join(get_args(Effort))}))?"
+    rf"@agent-(?P<model>fast|{'|'.join(get_args(Model))})(?:-(?P<effort>{'|'.join(get_args(Effort))}))?",
+    re.IGNORECASE,
 )
 
 
@@ -95,4 +98,6 @@ def split_profile(profile: str | None) -> tuple[str | None, str | None]:
     named = _PROFILE.fullmatch(profile or "")
     if not named:
         return None, None
-    return (ModelClass.STANDARD if named["model"] == "fast" else named["model"]), named["effort"]
+    model = ModelClass.STANDARD if named["model"].lower() == "fast" else named["model"]
+    effort = named["effort"] and spelled(named["effort"], get_args(Effort))
+    return spelled(model, get_args(Model)), effort

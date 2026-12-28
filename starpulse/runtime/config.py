@@ -36,6 +36,7 @@ from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.contracts.tasks.classification import ALLOWED
+from starpulse.contracts.values.spelling import respelled, spelled
 from starpulse.event_log.database.location import DEFAULT_FILE, database_url, project_folder
 from starpulse.github.model.settings import GitHub, parse_github
 from starpulse.harness.model.analytics import Analytics, AnalyticsError, parse_analytics
@@ -477,6 +478,14 @@ def _refusal(exc: ValidationError) -> ConfigError:
     return ConfigError(f"{where}: {text}" if where else text, unknown)
 
 
+def _file(written: Mapping[str, Any]) -> ConfigFile:
+    """The settings `written`, each fixed value in any spelling; only a file the model refuses pays for the lookup."""
+    try:
+        return ConfigFile.model_validate(written)
+    except ValidationError:
+        return ConfigFile.model_validate(respelled(ConfigFile.model_json_schema(), written))
+
+
 def _alert_rules(file: ConfigFile, path: Path | None) -> Path | None:
     """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park."""
     name = file.board.get("alert_rules")
@@ -536,6 +545,8 @@ def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> Non
         if not isinstance(cell, dict) or cell.keys() != {"model", "effort"}:
             raise ConfigError(f"board: default_profiles.{where} must be a table of `model` and `effort`")
         for name, value in cell.items():
+            if isinstance(value, str):
+                cell[name] = value = spelled(value, map(str, ALLOWED[name]))
             if value not in ALLOWED[name]:
                 allowed = ", ".join(map(str, ALLOWED[name]))
                 raise ConfigError(f"board: default_profiles.{where}.{name} is {value!r}: use one of {allowed}")
@@ -659,7 +670,8 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         if key.startswith("event_log_"):
             raise ConfigError(f"{key} removed: no events table is kept to prune or archive", [key])
     try:
-        file = ConfigFile.model_validate(overlay(_without_deprecated(raw), os.environ))
+        written = overlay(_without_deprecated(raw), os.environ)
+        file = _file(written)
     except ValidationError as exc:
         raise _refusal(exc) from exc
     if file.harness not in ADAPTERS:

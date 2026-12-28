@@ -156,7 +156,7 @@
   },
   "$defs": {
     "name": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"},
-    "identifier": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "identifier": {"type": "string", "pattern": "^([a-z][a-z0-9_]*|[A-Z][A-Z0-9_]*)$"},
     "state": {
       "type": "object",
       "additionalProperties": false,

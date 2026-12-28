@@ -33,7 +33,7 @@ _INITIAL = re.compile(rf"\[\*\]\s*-->\s*(?P<id>{_ID})$")
 _FINAL = re.compile(rf"(?P<id>{_ID})\s*-->\s*\[\*\]$")
 _TRANSITION = re.compile(rf"(?P<source>{_ID})\s*-->\s*(?P<target>{_ID})(?:\s*:\s*(?P<label>.*))?$")
 _GUARD = re.compile(r"\s*\[[^\]]*\]\s*$")
-_STATE_ID = re.compile(r"[a-z][a-z0-9_]*")
+_STATE_ID = re.compile(r"[a-z][a-z0-9_]*|[A-Z][A-Z0-9_]*")
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,9 @@ class Diagram:
 
     def declare(self, name: str, line: str) -> None:
         if not _STATE_ID.fullmatch(name):
-            raise MachineDefinitionError(f"{line!r}: state id {name!r} must be lowercase letters, digits and _")
+            raise MachineDefinitionError(
+                f"{line!r}: state id {name!r} must be lowercase or uppercase letters, digits and _"
+            )
         if name not in self.states:
             self.states.append(name)
 

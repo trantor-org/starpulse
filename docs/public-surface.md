@@ -19,8 +19,9 @@ what this page lists, and imports none of them.
   set, and a lane, state, task type or task kind of the board, in any spelling: case is ignored and each character that
   is not a letter or digit reads as `_`, so `sign-off` and `SIGN_OFF` are one value. An answer holds the declared
   spelling. A [condition](#board-guards) compares a fixed-value field in any spelling too; every other lane, type or
-  kind a policy or machine document names is read as written. A type or kind list naming two keys that share one
-  spelling is refused.
+  kind a policy or machine document names is read as written. A run event's status, a machine file's values of a fixed
+  set and the config file's, with the lanes it names, are taken in any spelling too. A type or kind list naming two keys
+  that share one spelling is refused.
 - **Agent tools.** The MCP tools StarPulse serves to the sessions that work a board, their arguments and their answers
   ([Serving a lane's tools](cli.md#serving-a-lanes-tools-to-the-session-that-holds-it)).
 - **Events.** The events StarPulse publishes and the ones it takes in, with the JSON Schema file of each record

@@ -22,6 +22,16 @@ const FACTS: [(&str, &str); 7] = [
     ("url", "url"),
     ("params", "params"),
 ];
+/// The run statuses as `RunStatus` declares them.
+const STATUSES: [&str; 7] = [
+    "not_started",
+    "queued",
+    "running",
+    "succeeded",
+    "failed",
+    "skipped",
+    "aborted",
+];
 const WORKFLOW_FACTS: [&str; 4] = ["schedule", "pool", "rerun", "start_url"];
 
 /// The rows a fold reads and leaves, by their keys: `(instance, workflow, run_id)` and `(instance, workflow)`, in the
@@ -90,7 +100,7 @@ fn blank_run() -> Row {
 /// Fold `entry` onto a run's row. A run's own start never reopens one that has ended, so entries that arrive out of
 /// order leave it ended; the engine's `raw` status is replaced whenever the status it explains is.
 fn fold_run(row: &mut Row, event: &str, entry: &Entry) -> Result<(), String> {
-    let status = required(entry, "status")?;
+    let status = &declared(required(entry, "status")?);
     let at = required(entry, "time")?;
     for (fact, column) in FACTS {
         if let Some(value) = entry.get(fact) {
@@ -125,6 +135,20 @@ fn fold_run(row: &mut Row, event: &str, entry: &Entry) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `status` as `STATUSES` declares it, in whichever case and punctuation the entry wrote it.
+fn declared(status: &Value) -> Value {
+    let form = |text: &str| {
+        let plain = |c: char| if c.is_alphanumeric() { c } else { '_' };
+        text.chars().map(plain).collect::<String>().to_lowercase()
+    };
+    // an entry nearly always names one as declared, which costs no allocation to tell
+    let found = status
+        .as_str()
+        .filter(|said| !STATUSES.contains(said))
+        .and_then(|said| STATUSES.iter().find(|each| form(each) == form(said)));
+    found.map_or_else(|| status.clone(), |each| json!(each))
 }
 
 /// The step `entry` names once folded onto the run's `steps`; a late start never reopens a step that has ended.

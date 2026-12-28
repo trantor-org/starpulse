@@ -24,7 +24,7 @@ from starpulse.contracts.values.task_values import Resolution
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
 _WORDS = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 _EVENT = r"^[A-Za-z][A-Za-z0-9_]*$"
-_IDENTIFIER = r"^[a-z][a-z0-9_]*$"
+_IDENTIFIER = r"^([a-z][a-z0-9_]*|[A-Z][A-Z0-9_]*)$"
 _UUID = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 _RESERVED = ("event", "event_data", "machine", "model", "source", "state", "target", "transition")
 
