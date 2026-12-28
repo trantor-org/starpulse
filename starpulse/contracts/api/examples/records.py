@@ -59,10 +59,21 @@ _ROLES = [{"key": "operator", "label": "Operator", "retired": False}]
 _TYPES = [{"key": "feature", "label": "Feature", "retired": False}]
 _KIND = {"key": "execute", "label": "Execute", "path": ["build", "qa", "review"]}
 
+VIEWS: dict[str, dict[str, Any]] = {
+    "DocRecordV1": {"BASIC": _DOC, "FULL": _DOC_RECORD},
+    "DocsV1": {
+        view: {"docs": [doc], "nextPageToken": "", "totalSize": 1}
+        for view, doc in (("BASIC", _DOC), ("FULL", _DOC_RECORD))
+    },
+    "MachineRecord": {"BASIC": _MACHINE_ROW, "FULL": s.MACHINE_RECORD},
+    "MachinesV1": {
+        view: {"machines": [machine], "nextPageToken": "", "totalSize": 1}
+        for view, machine in (("BASIC", _MACHINE_ROW), ("FULL", s.MACHINE_RECORD))
+    },
+}
+
 BODIES: dict[str, Any] = {
-    "DocRecordV1": _DOC_RECORD,
     "DocSummaryV1": _DOC,
-    "DocsV1": {"docs": [_DOC_RECORD], "nextPageToken": "", "totalSize": 1},
     "DocCreateRequestV1": {
         "title": s.DOC_TITLE,
         "type": "specification",
@@ -76,7 +87,6 @@ BODIES: dict[str, Any] = {
     "MilestonePatchRequestV1": {"etag": s.ETAG, "fields": {"retro": "Paging cut the list's p95 to 80 ms."}},
     "MachineRecord": s.MACHINE_RECORD,
     "MachineRow": _MACHINE_ROW,
-    "MachinesV1": {"machines": [s.MACHINE_RECORD], "nextPageToken": "", "totalSize": 1},
     "MachinePatchV1": {
         "etag": s.ETAG,
         "states": s.MACHINE_RECORD["states"],

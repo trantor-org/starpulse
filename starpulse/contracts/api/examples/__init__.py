@@ -8,6 +8,8 @@ from starpulse.contracts.api.examples import records, runtime, samples, tasks
 __all__ = ["add_examples"]
 
 _BODIES: dict[str, Any] = tasks.BODIES | records.BODIES | runtime.BODIES
+#: The bodies of a read whose two views differ, by schema name (a union's first) and then by view.
+_VIEWS: dict[str, dict[str, Any]] = tasks.VIEWS | records.VIEWS | runtime.VIEWS
 #: The bodies that differ from their schema's, by operation and by where the operation holds them.
 _OWN: dict[tuple[str, str], Any] = tasks.OWN | records.OWN | runtime.OWN
 
@@ -113,7 +115,10 @@ def add_examples(document: dict[str, Any]) -> None:
         for method, operation in item.items():
             if method == "servers":
                 continue
+            default = None
             for parameter in operation.get("parameters", []):
+                if parameter["name"] == "view":
+                    default = parameter["schema"]["default"]
                 if parameter["name"] == "filter" and path in _FILTERS:
                     parameter["examples"] = {
                         name: {"summary": keeps, "value": text} for name, keeps, text in _FILTERS[path]
@@ -123,10 +128,12 @@ def add_examples(document: dict[str, Any]) -> None:
             bodies = [("request", operation.get("requestBody", {})), *operation["responses"].items()]
             for where, body in bodies:
                 for media, content in body.get("content", {}).items():
-                    if (
-                        media.endswith("json")
-                        and (shown := _body(operation["operationId"], where, content)) is not None
-                    ):
+                    if not media.endswith("json"):
+                        continue
+                    if default and (views := _VIEWS.get(_model(content))):
+                        first = {default: views[default]}  # the docs page opens on the first
+                        content["examples"] = {view: {"value": shown} for view, shown in (first | views).items()}
+                    elif (shown := _body(operation["operationId"], where, content)) is not None:
                         content["example"] = shown
 
 
@@ -139,11 +146,15 @@ def _parameter(path: str, parameter: dict[str, Any]) -> Any:
     return _QUERIES.get(name)
 
 
+def _model(content: dict[str, Any]) -> str:
+    """The name of the schema of `content`; a union's is its first, fuller shape."""
+    schema = content["schema"]
+    return schema.get("anyOf", [schema])[0].get("$ref", "").rsplit("/", 1)[-1]
+
+
 def _body(operation: str, where: str, content: dict[str, Any]) -> Any:
     if (operation, where) in _OWN:
         return _OWN[operation, where]
     if where in runtime.REFUSALS:
         return runtime.REFUSALS[where]
-    schema = content["schema"]
-    first = schema.get("anyOf", [schema])[0]  # a union shows its first, fuller shape
-    return _BODIES.get(first.get("$ref", "").rsplit("/", 1)[-1])
+    return _BODIES.get(_model(content))
