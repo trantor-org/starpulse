@@ -106,7 +106,12 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/v1/accountPick",
             account_pick_v1,
-            op=Op("Which account takes the next session", BODIES["v1_account_pick"], bare=NoScheduler),
+            op=Op(
+                "Get account pick",
+                BODIES["v1_account_pick"],
+                bare=NoScheduler,
+                description="Which account takes the next session",
+            ),
         ),
         ReadRoute(
             "/v1/admin/adapters",
@@ -139,11 +144,11 @@ def routes(api: Api) -> list[ApiRoute]:
             ("PATCH",),
             returned("v1_account_pick", pick),
             op=Op(
-                "Change which account takes the next session, naming only what changes",
+                "Update account pick",
                 BODIES["v1_account_pick"],
                 AccountPick,
                 query=("requestId",),
-                description="Change any of Admin's settings, naming only those; it answers them all",
+                description="Change which account takes the next session, naming only what changes",
             ),
         ),
         WriteRoute(

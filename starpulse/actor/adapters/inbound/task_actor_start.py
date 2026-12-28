@@ -279,7 +279,7 @@ class StartMixin:
             try:
                 # The task may have moved while this waited its turn or was retried: act on it as it stands now.
                 if fresh := policy.resolve(entry):
-                    policy.run(entry, fresh, self.policy_start, self.policy_move, self.policy_wake)
+                    policy.run(entry, fresh, self.policy_start, self.policy_move, self.policy_sleep, self.policy_wake)
             except Exception as error:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
@@ -288,6 +288,11 @@ class StartMixin:
             self._queue(moment[0]["id"], ack)
 
         self.queued(moment[0]["id"], act)
+
+    def policy_sleep(self: TaskActor, name: str, holder: str) -> None:
+        """A policy's `sleep` is about to stop `holder`: its end is no loss of `name`'s holder, however late it is heard."""
+        with self._lock:
+            self._memory.keep(name, slept=holder or None)
 
     def policy_wake(self: TaskActor, name: str, done: Callable[[], None]) -> None:
         """A policy's `wake` of `name`: in the working or review lane, its kept session is reused or resumed once, as on

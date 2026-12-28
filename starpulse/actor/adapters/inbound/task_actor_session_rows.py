@@ -57,12 +57,19 @@ class SessionRowsMixin:
                 if kept.get("answer_due"):  # asked again after the bound: the transcript may not show its prompt yet
                     self._retry_later(name, partial(self._submit_answer, name))
             self._memory.keep(name, **move.changes)
+            if event == STARTED and self._slept(name, session):
+                self._memory.keep(name, slept=None)  # at work again: its next end is its own
             if move.works and not kept.get("question_turn"):  # the turn on the board's own question is no work on it
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:
             holder = self._holder(name) if session else ""
             if not holder or holds(holder, session, self._feed.continuation(name)):
                 self._give_back(name)
+
+    def _slept(self: TaskActor, name: str, session: str) -> bool:
+        """Whether `session` is the one a sleep of `name` stops."""
+        slept = self._memory.of(name).get("slept")
+        return bool(slept and session) and holds(slept, session, self._feed.continuation(name))
 
     def _lift_start_ask(self: TaskActor, name: str) -> None:
         """Clear the mark of a start that failed, now that the task's holder is at work: it needs no operator answer, and
@@ -179,8 +186,10 @@ class SessionRowsMixin:
             if event not in ROW_EVENTS or not record:
                 return
             with self._lock, self._memory.batched():
-                asleep = bool(
-                    event == derivation.SESSION_ENDED
+                ended = event == derivation.SESSION_ENDED
+                slept = ended and self._slept(name, session)  # heard after the wake, the task no longer waits
+                asleep = slept or bool(
+                    ended
                     and self._wakes_by_rule()
                     and (agent := self._feed.task(name, lean=True))
                     and agent["state"] == self._feed.roles.waiting
@@ -195,7 +204,7 @@ class SessionRowsMixin:
                     again=again,
                     asleep=asleep,
                 )
-                self._memory.keep(name, **changes)
+                self._memory.keep(name, **changes, **({"slept": None} if slept else {}))
                 if event == derivation.SESSION_DISPATCHED and (
                     why := "no session"
                     if not session
