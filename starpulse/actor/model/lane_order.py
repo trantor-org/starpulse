@@ -5,104 +5,107 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from starpulse.actor.model.derivation import FACTS, REQUESTS
-from starpulse.board.model.bindings import rule_key, tokens
+from starpulse.actor.model.derivation import FIELDS, REQUESTS
+from starpulse.board.model.bindings import SESSION_FIELDS, rule_key, tokens
 from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-#: Every fact that moves a task between lanes, the first that holds and may move winning: a name, or the stored fields a
-#: condition reads, a rule taking the place of the most fields it reads all of. Line 1, a lane placed by hand or frozen,
-#: is `kept`; a few facts sit off their line, each said beside it.
-ORDER: tuple[str | frozenset[str], ...] = (
-    # 2. A question for the operator.
-    "pr_failing",
-    # 3. The work is finished; a merge outside Review passes through Review first, where the same fact closes it. A
-    # closed delivery whose work is finished asks nothing, so these go before the question it asks.
-    "merged_finished",
-    "finished",
-    "pr_closed_unmerged",
-    frozenset({"requests:ask"}),
-    frozenset({"unblocked", "question"}),
-    # 4. A blocker is open. A failure's owner closes only when nothing blocks it.
-    frozenset({"open_dependencies"}),
-    frozenset({"requests:wait"}),
-    "owner_stale",
-    "start_failed_board",
-    # 5. Ready for review, which the board's rules for entering Review must pass too.
-    "pr_ready",
-    frozenset({"unblocked", "reviewable"}),
-    # What takes a task back out of Review.
-    frozenset({"owed_criteria"}),
-    "phase_resumed",
-    "pr_draft",
-    "pr_conflicting",
-    # A finished task waits where its open proof belongs.
-    frozenset({"unmet_sign_off"}),
-    frozenset({"unproven"}),
-    # 6. The actor gave up on the holder; a session dispatched since then holds the task instead.
-    "session_dispatched",
-    "start_failed",
-    "session_lost_spent",
-    # 7. In Progress if it was ever started, else Ready.
-    frozenset({"moot_question"}),
-    frozenset({"unblocked", "!question"}),
-    frozenset({"unused_answer"}),
-    frozenset({"unblocked"}),
-    frozenset({"heard_waits"}),
-    # A wait past its expectation that nothing above releases.
-    frozenset({"past_deadline"}),
+#: Every stored field whose rule moves a task between lanes, the first that holds and may move winning, a rule taking the
+#: place of the most fields it reads all of. Line 1, a lane placed by hand or frozen, is `kept`; a few sit off their line,
+#: each said beside it.
+ORDER: tuple[frozenset[str], ...] = tuple(
+    frozenset(line.split())
+    for line in (
+        # 2. A question for the operator.
+        "failing_pulls",
+        # 3. The work is finished; a merge outside Review passes through Review first, where the same fact closes it. A
+        # closed delivery whose work is finished asks nothing, so these go before the question it asks.
+        "finished_merge",
+        "finished_unmerged",
+        "closed_pulls",
+        "requests:ask",
+        "unblocked question",
+        # 4. A blocker is open. A failure's owner closes only when nothing blocks it.
+        "open_dependencies",
+        "requests:wait",
+        "stale_owner",
+        "board_start_failure",
+        # 5. Ready for review, which the board's rules for entering Review must pass too.
+        "ready_pulls",
+        "unblocked reviewable",
+        # What takes a task back out of Review.
+        "owed_criteria",
+        "resumed_phase",
+        "draft_pulls",
+        "conflicting_pulls",
+        # A finished task waits where its open proof belongs.
+        "unmet_sign_off",
+        "unproven",
+        # 6. The actor gave up on the holder; a session dispatched since then holds the task instead.
+        "dispatch_in",
+        "failed_start",
+        "lost_again",
+        # 7. In Progress if it was ever started, else Ready.
+        "moot_question",
+        "unblocked !question",
+        "unused_answer",
+        "unblocked",
+        "heard_waits",
+        # A wait past its expectation that nothing above releases.
+        "past_deadline",
+    )
 )
 
 #: The requests carried out before any lane is chosen, so no rule reading one takes part in the order.
 CARRIED = tuple(f"requests:{kind}" for kind in ("archive", "close", "freeze", "unfreeze", "move"))
 
+#: The fields about pull requests, sessions, starts, finishes and stale owners. The built-in rule on one gives way only
+#: to a policy rule testing that field, and such a policy rule leaves every other built-in rule in place.
+_OWN_RULE = SESSION_FIELDS | frozenset(
+    [
+        "finished_merge",
+        "finished_unmerged",
+        "closed_pulls",
+        "ready_pulls",
+        "failing_pulls",
+        "draft_pulls",
+        "conflicting_pulls",
+        "resumed_phase",
+        "stale_owner",
+        "dispatch_in",
+        "failed_start",
+        "lost_again",
+        "board_start_failure",
+    ]
+)
 
-def _out_of(event: str, *roles: str) -> dict[str, str]:
-    return dict.fromkeys(roles, event)
-
-
-#: The event each named fact fires out of each lane role it is watched in. A fact with none here (`pr_failing`,
-#: `pr_draft`, `pr_conflicting`) moves a task only where the board's policy declares it.
-EVENTS: dict[str, dict[str, str]] = {
-    "merged_finished": _out_of("MERGED", Role.READY, Role.WORKING, Role.ATTENTION, Role.REVIEW, Role.WAITING),
-    "finished": _out_of("FINISHED", Role.READY, Role.WORKING, Role.ATTENTION, Role.REVIEW, Role.WAITING),
-    "pr_closed_unmerged": _out_of("PR_CLOSED_UNMERGED", Role.READY, Role.WORKING, Role.REVIEW, Role.WAITING),
-    "owner_stale": _out_of("CLOSE", Role.READY),
-    "start_failed_board": {
-        **_out_of("WAIT_ON_DEPS", Role.READY),
-        **_out_of("PARK_ON_CRITERIA", Role.WORKING, Role.REVIEW),
-    },
-    "pr_ready": _out_of("REVIEW", Role.WORKING, Role.ATTENTION),
-    "phase_resumed": _out_of("SEND_BACK", Role.REVIEW),
-    "session_dispatched": {**_out_of("CLAIM", Role.READY), **_out_of("RESUME", Role.ATTENTION)},
-    "start_failed": _out_of("START_FAILED", Role.READY, Role.WORKING, Role.REVIEW),
-    "session_lost_spent": _out_of("NO_PROGRESS", Role.WORKING),
-}
-
-#: The condition rules every board gets until its policy has one for the same lane and event: `{role, event, condition}`.
+#: The condition rules every board gets until its policy takes their place (`watched`): `{role, event, condition}`.
 BUILTIN: list[dict[str, Any]] = json.loads(Path(__file__).with_name("builtin_moves.json").read_text())
+
+
+#: The `(condition, event)` of each built-in rule on a field of `_OWN_RULE`: a policy rule on one that says its own words
+#: words a move the board makes by itself.
+OWN_MOVES = tuple((row["condition"], row["event"]) for row in BUILTIN if tokens(rule_key(row["condition"])) & _OWN_RULE)
 
 
 def rank(fact: str) -> int | None:
     """The place of `fact` in `ORDER`, after every listed one for a condition no line names; None for a fact that takes
     no part in choosing a lane."""
-    if fact in ORDER:
-        return ORDER.index(fact)
-    if not fact.startswith(("{", "requests:")):
+    if not fact.startswith(("{", "requests:")) and fact not in FIELDS:
         return None
     reads = tokens(fact)
-    if reads.intersection(CARRIED):
+    if reads & SESSION_FIELDS or reads.intersection(CARRIED):
         return None
-    matched = [(len(line), -at) for at, line in enumerate(ORDER) if isinstance(line, frozenset) and line <= reads]
+    matched = [(len(line), -at) for at, line in enumerate(ORDER) if line <= reads]
     return -max(matched)[1] if matched else len(ORDER)
 
 
 def watched(
     declared: Mapping[str, Mapping[str, str]], roles: StateRoles, moves: Mapping[tuple[str, str], str]
 ) -> dict[str, dict[str, str]]:
-    """Each lane's `{fact: event}`: the policy's `declared` rows, and for a lane with a role every fact of `EVENTS` the
-    board has a move for, then every `BUILTIN` rule whose lane and event no declared condition has. A declared row names
-    its fact's event."""
+    """Each lane's `{fact: event}`: the policy's `declared` rows, and for a lane with a role every `BUILTIN` rule no
+    declared condition takes the place of, where the board has a move for it. A condition takes the place of the rules of
+    its lane and event: one testing a field of `_OWN_RULE` only of the rule on that field, any other of the rest."""
     lanes = {
         Role.READY: roles.ready,
         Role.WAITING: roles.waiting,
@@ -112,15 +115,18 @@ def watched(
     }
     drawn = {(source, event.partition(":")[0]) for source, event in moves}
     held = {lane: dict(facts) for lane, facts in declared.items()}
-    for fact, events in EVENTS.items():
-        for role, event in events.items():
-            if (lane := lanes[role]) and (lane, event) in drawn:
-                held.setdefault(lane, {}).setdefault(fact, event)
-    ruled = {(lane, event) for lane, facts in declared.items() for fact, event in facts.items() if fact.startswith("{")}
+    ruled = {
+        (lane, event, field)
+        for lane, facts in declared.items()
+        for fact, event in facts.items()
+        if fact.startswith("{")
+        for field in tokens(fact) & _OWN_RULE or {""}
+    }
     for row in BUILTIN:
-        lane, event = lanes[row["role"]], row["event"]
-        if lane and (lane, event) in drawn and (lane, event) not in ruled:
-            held.setdefault(lane, {}).setdefault(rule_key(row["condition"]), event)
+        lane, event, key = lanes[row["role"]], row["event"], rule_key(row["condition"])
+        field = next(iter(tokens(key) & _OWN_RULE), "")
+        if lane and (lane, event) in drawn and (lane, event, field) not in ruled:
+            held.setdefault(lane, {}).setdefault(key, event)
     return held
 
 
@@ -133,18 +139,14 @@ def moves_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], str]:
     }
 
 
-def unread(
-    declared: Mapping[str, Mapping[str, str]], roles: StateRoles, machine: Mapping[str, Any]
-) -> list[tuple[str, str]]:
-    """The `(lane, fact)` rows of `declared` that the task actor never reads on the drawn board `machine`: an unknown
-    fact, a task field only a condition can test, or a row its own lane order already supplies."""
-    supplied = watched({}, roles, moves_of(machine))
-    named = FACTS.keys() | REQUESTS
+def unread(declared: Mapping[str, Mapping[str, str]]) -> list[tuple[str, str]]:
+    """The `(lane, fact)` rows of `declared` that the task actor never reads: a bare name that is no pending request, such
+    as an unknown one or a task field only a condition can test."""
     return [
         (lane, fact)
         for lane, facts in declared.items()
-        for fact, event in facts.items()
-        if not fact.startswith("{") and (fact not in named or supplied.get(lane, {}).get(fact) == event)
+        for fact in facts
+        if not fact.startswith("{") and fact not in REQUESTS
     ]
 
 

@@ -11,6 +11,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.board.adapters import item_uuid, native_docs
@@ -214,9 +215,13 @@ def _made(
 
     def state() -> dict[str, Any]:
         held = _held_state(row)
-        if write.request is not None and write.request.get("etag") is not None:
+        if (write.request or {}).get("etag") is not None or (write.reopening or {}).get("etag") is not None:
             held["etag"] = history.etag(task)
         return held
+
+    if write.reopening is not None:  # no writer took it: `_reopener` sends a routed reopen there first
+        write, status = history.reopened(write, state())
+        parked = {"status": status}
 
     trials: list[dict[str, Any]] = []
     if write.moving is not None:  # no writer took it: `_editor` sends a routed move there first
@@ -294,18 +299,15 @@ def _edited(
     *,
     audit: bool = False,
     over: str = "",
-    takes: Callable[[Row], None] = lambda _: None,
 ) -> Written:
     """Make the edit `edit_of` draws from the row of `task` (`_made`); an `audit` names the task as it stood as
-    `version`. With `over`, a task that is not the one an audit named is `_CHANGED`. `takes` raises for a row that takes
-    no such write.
+    `version`. With `over`, a task that is not the one an audit named is `_CHANGED`.
 
     A task whose History moved between the read and the write is read and edited again, so another writer's change is
     kept; after `_ATTEMPTS` such races the edit is refused."""
     for _ in range(_ATTEMPTS):
         if (row := shelf.row(task)) is None:
             return shelf.absent(task)
-        takes(row)
         version = _version(shelf.drawn(row)) if audit or over else ""
         if over and version != over:
             return _CHANGED
@@ -657,45 +659,31 @@ def _writer(
     return write
 
 
-class _Unheld(Exception):
-    """The task file no longer holds the State a write judged."""
-
-
 def _reopener(
     shelf: _Shelf, history: TaskHistory, roles: StateRoles, guard: Judge = _NO_RULES
 ) -> Callable[..., Written]:
-    """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
-    as the comment the Board machine's REOPEN requires, and an archived Done task off the archive; a task that is not
-    Done is refused untouched."""
-    working = shelf.spelled.get(roles.meant(WORKING) or "", "")
-    ready_lane = shelf.spelled.get(roles.meant(READY) or "", "")
+    """A board writer that returns a Done task to the working State, or to Ready while a pull request it links is open,
+    in one write, `reason` as the comment the Board machine's REOPEN requires, and an archived Done task off the archive.
+    `asked` is what the request says of itself, which the reopen is refused by; the writer reads the task."""
 
-    def reopen(task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
-        landing = ready_lane if ready else working
-        text = f"Reopened from Done: {reason.strip()}"
-
-        def done(held: str) -> None:
-            if not roles.has(Role.DONE, shelf.spelled.key_of(held)):
-                raise _Unheld(f"{task} is {held or 'without a status'}, not Done")
-
+    def reopen(
+        task: str, reason: str, /, actor: str = TASK_ACTOR, asked: Mapping[str, Any] = MappingProxyType({})
+    ) -> Written:
         edit = {
             "actor": actor,
-            "changes": {"status": landing},
-            "comments": _stored_comment(text, actor),
+            "changes": {},
+            "comments": _stored_comment(f"Reopened from Done: {reason.strip()}", actor),
             "reopens": True,
+            "reopening": {**asked, "working": roles.meant(WORKING), "ready": roles.meant(READY)},
         }
-        try:
-            written = _edited(
-                shelf,
-                history,
-                task,
-                lambda _: edit,
-                guard,
-                takes=lambda row: done(str(shelf.front(row).get("status") or "")),
-            )
-        except _Unheld as unheld:
-            return Written(False, str(unheld))
-        return _moved(written, landing)
+        written = history.edit_by_writer(history.edit_write(task, None, edit)) if history.routed() else None
+        if written is None:
+            written = _edited(shelf, history, task, lambda _: edit, guard)
+        else:
+            write_steps.step("land")
+            shelf.view.release()
+        status = (written.parked or {}).get("status", "")  # none until a batch's write lands
+        return _moved(written, status)
 
     return reopen
 

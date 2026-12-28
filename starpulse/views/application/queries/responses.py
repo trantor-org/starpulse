@@ -4,7 +4,6 @@ import logging
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.pulls.pull_urls import Changes, pull_at
 from starpulse.history.model.spend import PEER_HOURS, task_spend
 from starpulse.views.model.encoding import encode
 
@@ -14,23 +13,7 @@ _NO_TELEMETRY = "this instance receives no harness telemetry, so it cannot repor
 _UNREADABLE = "the telemetry log cannot be read"
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
-    from starpulse.pulls.adapters.outbound.pulls import StoredPulls
     from starpulse.views.ports.signal_folds import SignalFoldReader
-
-
-def _cited(changes: Changes, links: list[str]) -> list[tuple[str, int]]:
-    """The (repository, number) of each pull request page in `links`."""
-    return [(pull.repo, pull.number) for url in links if (pull := pull_at(changes, url))]
-
-
-def cited_pulls(changes: Changes, pulls: StoredPulls | None, links: list[str]) -> list[dict[str, Any]]:
-    """The stored pull requests `links` name, each one's state and checks, so a task record shows them as the pull
-    requests page does."""
-    if not pulls:
-        return []
-    keys = _cited(changes, links)
-    stored = pulls.cited(keys)
-    return [stored[key] for key in keys if key in stored]
 
 
 def spend_reports(

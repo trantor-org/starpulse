@@ -1,24 +1,39 @@
-"""What a watched fact holds for a task: a name's answer, or a condition's judgement on the stored fields it reads.
+"""What a watched fact holds for a task: a field's answer, or a condition's judgement on the stored fields it reads.
 
 A condition is the `rule_key` of a move rule's blocks. The fields StarPulse works out (`derivation.FIELDS`) are read
 only as far as the blocks before them pass, and stored on the task; every other field is the task record's own.
 """
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from functools import lru_cache
 from typing import Any
 
 from _starpulse_machines import Conditions
 
-from starpulse.actor.model.derivation import FACTS, FIELDS, REQUESTS, Agent, Held, TaskFacts
-from starpulse.board.model.bindings import tokens
+from starpulse.actor.model.derivation import FIELDS, REQUESTS, Agent, Held, TaskFacts
+from starpulse.board.model.bindings import SESSION_FIELDS, tokens
 from starpulse.board.model.task_fields import RECORD_FIELDS
 
-__all__ = ["holds", "reads_field"]
+__all__ = ["holds", "reads_field", "session_field", "watches_field"]
 
 #: The fields that only test: a move they allow records the words of another field.
 _WORDLESS = frozenset(("question", "dependency_finished", "reviewable"))
+#: The fields whose held value the task actor unpacks, so it outranks the words of another field a rule tests.
+_UNPACKED = frozenset(
+    [
+        "dispatch_in",
+        "dispatch_held",
+        "lost_session",
+        "lost_again",
+        "idle_settle",
+        "failed_start",
+        "failing_pulls",
+        "closed_pulls",
+        "unmet_sign_off",
+        "board_start_failure",
+    ]
+)
 #: The fields whose value is the list that identifies it; the rest but `unused_answer` are true.
 _LISTED = frozenset(("open_dependencies", "heard_waits", "moot_question"))
 
@@ -76,10 +91,13 @@ def _judge(facts: TaskFacts, agent: Agent, rule: str) -> Held:
             return None
     _store(facts, agent, worked)
     read = [key for clause in _clauses(condition) for key in _worked_out(clause) if key not in _WORDLESS]
-    # a passed deadline holds the ask its move writes, so it outranks the words of another field
-    return next(
-        (held for key in sorted(read, key=lambda key: key != "past_deadline") if (held := worked.get(key))), None
-    ) or (True, "")
+    session = session_field(rule)
+
+    def behind(key: str) -> tuple[bool, bool, bool]:
+        # a passed deadline holds the ask its move writes, and the rest of `_UNPACKED` what carries their move out
+        return key != session, key != "past_deadline", key not in _UNPACKED
+
+    return next((held for key in sorted(read, key=behind) if (held := worked.get(key))), None) or (True, "")
 
 
 def _value(field: str, worked: Mapping[str, Held]) -> Any:
@@ -104,12 +122,22 @@ def _store(facts: TaskFacts, agent: Agent, worked: Mapping[str, Held]) -> None:
 
 
 def holds(facts: TaskFacts, agent: Agent, fact: str) -> Held:
-    """What `fact` holds for `agent`, a name of `FACTS` or the `rule_key` of a condition; None for one nothing answers."""
+    """What `fact` holds for `agent`, a key of `FIELDS` or the `rule_key` of a condition; None for one nothing answers."""
     if fact.startswith("{"):
         return _judge(facts, agent, fact)
-    return answer(facts, agent) if (answer := FACTS.get(fact) or FIELDS.get(fact)) else None
+    return answer(facts, agent) if (answer := FIELDS.get(fact)) else None
 
 
 def reads_field(fact: str, *fields: str) -> bool:
     """Whether the watched `fact` is a condition that tests one of `fields` as present, or the name of one."""
     return not tokens(fact).isdisjoint(fields)
+
+
+def session_field(fact: str) -> str:
+    """The one session field the watched `fact` is carried out as, the same for every reader; empty where it tests none."""
+    return min(tokens(fact) & SESSION_FIELDS, default="")
+
+
+def watches_field(watches: Iterable[str], field: str) -> bool:
+    """Whether a rule among a lane's `watches` reads `field`."""
+    return any(reads_field(fact, field) for fact in watches)

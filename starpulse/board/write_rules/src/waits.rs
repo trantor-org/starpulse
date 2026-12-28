@@ -206,6 +206,12 @@ fn never_fires(db: &dyn Store, subject: &str) -> rusqlite::Result<Option<String>
                 "pull request {run} publishes merged and checks.<passed|failing|pending>, so {subject} never fires"
             )));
         }
+        // the bridge publishes the bare number and a wait matches it as text
+        if run.starts_with('0') {
+            return Ok(Some(format!(
+                "pull requests are published without leading zeros, so {subject} never fires"
+            )));
+        }
         // a subject names no repository, so two that hold the number leave no row the one it means
         let held: i64 = db.query_row(
             "SELECT count(*) FROM (SELECT 1 FROM pull_requests WHERE number = CAST(?1 AS INTEGER) LIMIT 2)",

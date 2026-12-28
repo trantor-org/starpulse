@@ -52,11 +52,11 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    options, the question a move into Needs attention asks. In each text `{task}` is the task's key and
                    `{reason}` the failed action's reason. A failure's move into Needs attention tells no session.
                    A `post_event` on a `condition` hook carries the words the task actor writes as the fact moves a
-                   task: `ask` for `pr_failing`, `pr_closed_unmerged`, `sign_off_owed`, `overdue`, `start_failed` and
-                   `session_lost_spent`, and `reason` for the closing comment of `owner_stale` (`{sha}`). Its texts
-                   also take `{reason}` (`pr_failing`, `start_failed`, `session_lost_spent`), `{what}` (the last two),
+                   task: `ask` for `failing_pulls`, `closed_pulls`, `sign_off_owed`, `overdue`, `failed_start` and
+                   `lost_again`, and `reason` for the closing comment of `stale_owner` (`{sha}`). Its texts
+                   also take `{reason}` (`failing_pulls`, `failed_start`, `lost_again`), `{what}` (the last two),
                    `{criteria}` (`sign_off_owed` and the `open_criteria` case), `{pulls}` and `{replacements}`
-                   (`pr_closed_unmerged`), and `{days}`, `{sle}` and `{gate}` (`overdue`). `ask.cases` replaces texts
+                   (`closed_pulls`), and `{days}`, `{sle}` and `{gate}` (`overdue`). `ask.cases` replaces texts
                    for one case: `replaced` (a later pull request replaced the closed ones), `partly_replaced` (only
                    some of them), `open_criteria` (a silent holder left criteria open) and `hook_blocked` (a Stop hook
                    holds its turn). Such a row is read even where the order already supplies the fact, and there adds

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _RESTARTED, _STARTED, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.actor.model.move_rules import watches_field
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.writes import Raced, locked
 from starpulse.event_log.asks import start_requests
@@ -132,7 +133,7 @@ class RestartMixin:
             self._memory.keep(name, restarting=None, resumed=True)
             self._withdraw_restart_checkpoint(name)
             agent = self._feed.task(name, lean=True)
-            if agent is not None and "start_failed" in self._waits.get(agent["state"], {}):
+            if agent is not None and watches_field(self._waits.get(agent["state"], {}), "failed_start"):
                 self._fail_start(name, why, "could not be restarted", fault=derivation.RESTART_FAULT)
                 return
         self._not_restarted(name, holder, why)
@@ -140,7 +141,7 @@ class RestartMixin:
     def _lose(self: TaskActor, name: str, **flags: Any) -> None:
         """`name` lost its holder with no end heard, as the `flags` say (a release owed its start, a resume the room held, a
         nudge no session could take): the loss is marked on its record, which a
-        restart keeps, and the task touched; its `session_lost` row answers it."""
+        restart keeps, and the task touched; its `lost_session` row answers it."""
         with self._lock:
             self._memory.keep(name, lost=True, **flags)
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])
@@ -210,7 +211,7 @@ class RestartMixin:
             self._memory.keep(name, revive=None)
             if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
                 self._count_phase_resume(name)
-        self._ran_watch(name, lane, "session_lost")
+        self._ran_watch(name, lane, "lost_session")
 
     def _count_phase_resume(self: TaskActor, name: str) -> None:
         """Count a working holder's resume against the phase it is in: a phase-final event since starts the count anew."""

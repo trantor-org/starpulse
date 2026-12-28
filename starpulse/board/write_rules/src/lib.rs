@@ -26,6 +26,7 @@ pub mod park;
 pub mod policies;
 pub mod policy_checks;
 pub mod policy_writes;
+pub mod reopening;
 pub mod request;
 pub mod roles;
 pub mod rules;

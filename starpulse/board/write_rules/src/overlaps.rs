@@ -50,19 +50,18 @@ impl fmt::Display for Pair {
 }
 
 /// Whether a rule only words a move the task actor's lane order makes by itself, so it adds no move.
-fn only_words(hook: &Value, action: &Value, lane_events: &Map<String, Value>) -> bool {
-    let fact = hook["fact"].as_str().unwrap_or_default();
-    hook["point"] == "condition"
+fn only_words(binding: &Value, own_moves: &[(Value, String)]) -> bool {
+    let action = &binding["action"];
+    binding["hook"]["point"] == "condition"
         && (truthy(&action["ask"]) || truthy(&action["reason"]))
-        && lane_events
-            .get(fact)
-            .and_then(Value::as_object)
-            .is_some_and(|fired| fired.values().any(|event| *event == action["event"]))
+        && own_moves.iter().any(|(condition, event)| {
+            *condition == binding["condition"] && action["event"] == event.as_str()
+        })
 }
 
 fn movers<'a>(
     policy: &'a Value,
-    lane_events: &'a Map<String, Value>,
+    own_moves: &'a [(Value, String)],
 ) -> impl Iterator<Item = Mover> + 'a {
     let on = policy["on"].as_bool().unwrap_or_default();
     let bindings = policy["bindings"].as_array().filter(|_| on);
@@ -70,7 +69,7 @@ fn movers<'a>(
         let action = &binding["action"];
         if action["kind"] != "post_event"
             || action["machine"] != BOARD
-            || only_words(&binding["hook"], action, lane_events)
+            || only_words(binding, own_moves)
         {
             return None;
         }
@@ -193,12 +192,12 @@ pub fn overlaps(
     policies: &[&Value],
     board: Option<&Value>,
     one_record: &BTreeSet<String>,
-    lane_events: &Map<String, Value>,
+    own_moves: &[(Value, String)],
     involving: Option<&str>,
 ) -> Vec<Pair> {
     let found: Vec<Mover> = policies
         .iter()
-        .flat_map(|policy| movers(policy, lane_events))
+        .flat_map(|policy| movers(policy, own_moves))
         .collect();
     let mut pairs = Vec::new();
     for (place, one) in found.iter().enumerate() {

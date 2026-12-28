@@ -203,8 +203,8 @@ class ActionAskCase(_Request):
 class ActionAsk(_Request):
     """What a board move by a policy asks the operator. `{task}` in a text is the task's key, `{reason}` the reason of the
     failed action the moment reports, or of the fact a watch holds. A watch also fills what its fact finds: `{criteria}`
-    (`sign_off_owed`, `open_criteria`), `{pulls}` and `{replacements}` (`pr_closed_unmerged`), `{days}`, `{sle}` and
-    `{gate}` (`overdue`), and `{what}` (`start_failed`, `session_lost_spent`)."""
+    (`sign_off_owed`, `open_criteria`), `{pulls}` and `{replacements}` (`closed_pulls`), `{days}`, `{sle}` and
+    `{gate}` (`overdue`), and `{what}` (`failed_start`, `lost_again`)."""
 
     happened: Text
     blocker: Text

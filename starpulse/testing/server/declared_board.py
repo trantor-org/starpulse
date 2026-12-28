@@ -10,20 +10,14 @@ import yaml
 from pydantic import BaseModel
 
 from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
-from starpulse.actor.model.derivation import FACTS
-from starpulse.actor.model.lane_order import unread
 from starpulse.board.adapters.holder_idle import started
 from starpulse.board.adapters.lane_requests import LaneRequests
-from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.machine_engine import load_machine
-from starpulse.machine_engine.model.snapshot import describe
-from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.config_file import settings_path
 from starpulse.runtime.delivery_wiring import archiving, github_pulls, task_links
@@ -35,7 +29,7 @@ from starpulse.views.application.commands.milestones import create_milestone
 from starpulse.views.application.commands.tasks import Into, Onto, apply_edit, create_one
 from starpulse.views.application.commands.tasks_v1 import archive_task_v1
 
-__all__ = ["DeclaredBoard", "declared_board", "unread_watches"]
+__all__ = ["DeclaredBoard", "declared_board"]
 
 _LOCAL = "127.0.0.1"
 _STATUSES = ["Ready", "Planned", "Waiting", "In Progress", "Review", "Needs attention", "Done"]  # lane-rule: scratch
@@ -101,25 +95,6 @@ class DeclaredBoard(NamedTuple):
     delete: Callable[[str, Mapping[str, str]], tuple[int, dict[str, Any]]]
 
 
-def unread_watches(
-    bindings: Sequence[Mapping[str, Any]],
-    machine: Path,
-    read_as_declared: set[tuple[str, str]],
-    meanings: Mapping[str, str],
-) -> list[tuple[str, str]]:
-    """The `(lane, fact)` watch rows of `bindings` that the task actor never reads on the board `machine`: an unknown
-    fact, or a row its own lane order already supplies, unless `read_as_declared` names it. `meanings` is the role key
-    the board's policy names each engine meaning by."""
-    watches = waits_of(policy_of(bindings))
-    loaded = load_machine(machine)
-    roles = StateRoles.of_machine(dataclasses.replace(loaded, waits=watches), meanings)
-    return [
-        (lane, fact)
-        for lane, fact in unread(watches, roles, describe(loaded.machine))
-        if fact not in FACTS or (lane, fact) not in read_as_declared
-    ]
-
-
 def declared_board(
     base: Path, host: Path, bindings: Sequence[Mapping[str, Any]], roles: Mapping[str, str] | None = None
 ) -> DeclaredBoard:
@@ -149,7 +124,7 @@ def declared_board(
             made.append(reply["task"])
         return status, reply
 
-    onto = Onto(feed, built, lambda _: False, lambda _: False, lambda _: False, None, None, None)
+    onto = Onto(feed, built, lambda _: False, None, None, None)
 
     def patch(path: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         status, reply = _answered(lambda: _patch(_LOCAL, json.dumps(body).encode(), path.rsplit("/", 1)[-1], onto), 200)

@@ -278,6 +278,15 @@ fn park_plan(
     spelled(&planned.map_err(stopped)?)
 }
 
+/// The reopen of the `EditTask` `write`, planned over the `held` state its caller read and the store it reads the rest
+/// of on `connection`, as JSON; `{refused, ...}` for one the task does not take.
+#[pyfunction]
+fn reopen_plan(connection: &Bound<'_, PyAny>, write: &str, held: &str) -> PyResult<String> {
+    let write: EditTask = parsed(write)?;
+    let planned = write.plan_reopen(&Caller(connection), parsed(held)?);
+    spelled(&planned.map_err(stopped)?)
+}
+
 /// The move of the writer's `edit_task` record `write`, planned over the task's `record` and `held` state, as JSON.
 #[pyfunction]
 fn move_plan(write: &str, record: &str, held: &str) -> PyResult<String> {
@@ -416,7 +425,7 @@ fn policy_overlaps(
     policies: &str,
     board: &str,
     one_record: Vec<String>,
-    lane_events: &str,
+    own_moves: &str,
 ) -> PyResult<String> {
     let policies = parsed::<Vec<Value>>(policies)?;
     let board = parsed::<Value>(board)?;
@@ -424,7 +433,7 @@ fn policy_overlaps(
         &policies.iter().collect::<Vec<_>>(),
         (!board.is_null()).then_some(&board),
         &one_record.into_iter().collect(),
-        &parsed::<Map<String, Value>>(lane_events)?,
+        &parsed::<Vec<(Value, String)>>(own_moves)?,
         None,
     );
     spelled(&found)
@@ -548,6 +557,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(made_edit, module)?,
         wrap_pyfunction!(park_plan, module)?,
         wrap_pyfunction!(move_plan, module)?,
+        wrap_pyfunction!(reopen_plan, module)?,
         wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,

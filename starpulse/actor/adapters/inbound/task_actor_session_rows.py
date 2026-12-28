@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import _RETRY, _run_left, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation, session_memory
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
+from starpulse.actor.model.move_rules import session_field
 from starpulse.actor.model.session_memory import BLOCKED_STOPS, ROW_EVENTS, STARTED
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model import start_criteria
@@ -244,22 +245,23 @@ class SessionRowsMixin:
         locked, or a holder too busy to be nudged, is carried out again by the next derivation. A row that runs a hook
         (a nudge, a resume, the end of a session) does so on a notifier thread, after the lock is released."""
         name = agent["id"]
-        if fact == "session_lost":
+        field = session_field(fact)
+        if field == "lost_session":
             self._queue(name, lambda: self._answer_lost(name))
             return
         visit = (agent["state"], derivation.entered(agent))
-        sent = (evidence, visit) if fact == "session_open" else evidence  # each visit owes its own cleanup
-        if not self._sent_row(name, fact, sent):
+        sent = (evidence, visit) if field == "open_session" else evidence  # each visit owes its own cleanup
+        if not self._sent_row(name, field, sent):
             return
-        if fact == "session_ended":
+        if field == "ended_session":
             if (heard := self._session_of(name)) is not None:
                 self._end_lease(name, heard.session, replaced=heard.event == derivation.SESSION_REPLACED)
-        elif fact == "session_pinned":
+        elif field == "dispatch_held":
             if not self._pin(name, *evidence[:2]):
-                self._unsend_row(name, fact)
-        elif fact == "session_open":
+                self._unsend_row(name, field)
+        elif field == "open_session":
             self._queue(name, lambda: self._close_open(name, visit))
-        elif fact == "settled_idle":
+        elif field == "idle_settle":
             self._queue(name, lambda: self._answer_settle(name, evidence, visit))
 
     def _answer_lost(self: TaskActor, name: str) -> None:
@@ -284,12 +286,12 @@ class SessionRowsMixin:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or (agent["state"], derivation.entered(agent)) != visit:
-                self._unsend_row(name, "settled_idle")
+                self._unsend_row(name, "idle_settle")
                 return  # queued behind a hook of an earlier visit: that visit's settle is not this one's
             if self.answered_since(name, evidence.at):
                 return  # the nudge this settle queued behind came back after it: the Stop hook's second turn is answered
-            if (held := derivation.settled_idle(self._port, agent)) is None:
-                self._unsend_row(name, "settled_idle")
+            if (held := derivation.idle_settle(self._port, agent)) is None:
+                self._unsend_row(name, "idle_settle")
                 return  # it stopped qualifying while queued
             idle: derivation.IdleAnswer = held[0]  # its wake counts at the progress the task has now
             before = self._memory.of(name).get("settle_answered")
@@ -299,7 +301,7 @@ class SessionRowsMixin:
         if not answered:
             with self._lock:
                 self._memory.keep(name, settle_answered=before)
-                self._unsend_row(name, "settled_idle")  # busy: the settle is answered again once it is not
+                self._unsend_row(name, "idle_settle")  # busy: the settle is answered again once it is not
 
     def _settle_busy(self: TaskActor, data: dict[str, Any]) -> None:
         name = data["id"]

@@ -32,7 +32,7 @@ def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[
     keeps its lane."""
     if target == source:
         return ()
-    if fact == "session_dispatched":
+    if "dispatch_in" in tokens(fact):
         return (COMMENT, PIN_ASSIGNEE)  # the dispatch pins the session in the move's own write and tells no holder
     effects = {COMMENT}
     working, parked = roles.has(Role.WORKING, target), source == roles.waiting

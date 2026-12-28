@@ -450,7 +450,7 @@ def _finished(facts: TaskFacts, agent: Agent, ending: bool) -> str | None:
     return "The task has no criteria and its final summary is recorded."
 
 
-def finished(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
+def finished_unmerged(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
     """The statement when a task with no merged pull request is finished (`_finished`), else None. A Needs attention
     task whose ask its live holder has yet to act on stays."""
     if _merged(facts, agent) is not False or (statement := _finished(facts, agent, ending)) is None:
@@ -476,7 +476,7 @@ def _note_unlanded(facts: TaskFacts, agent: Agent) -> None:
             return
 
 
-def merged_finished(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
+def finished_merge(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
     """The merge evidence when a task with a merged pull request is finished (`_finished`), else None: it passes through
     Review, where the same fact closes it."""
     if not _merged(facts, agent):
@@ -511,7 +511,7 @@ def _open_proof(facts: TaskFacts, agent: Agent, ending: bool) -> list[Mapping[st
     records = [facts.record(url) for url in facts.own_prs(agent)]
     if any(record is None or record["state"] == "OPEN" for record in records):
         return []
-    if pr_closed_unmerged(facts, agent) is not None:
+    if closed_pulls(facts, agent) is not None:
         return []
     if ending:
         return proofs
@@ -570,7 +570,8 @@ def closes(facts: TaskFacts, agent: Agent) -> bool:
     """Whether a turn ending now on the task leaves a lifecycle rule to take it: it closes, or waits on its proof. An open
     pull request is still its holder's to finish, as a board rule may hold the close on it."""
     return not open_pull(facts, agent) and any(
-        rule(facts, agent, ending=True) is not None for rule in (finished, merged_finished, unmet_sign_off, unproven)
+        rule(facts, agent, ending=True) is not None
+        for rule in (finished_unmerged, finished_merge, unmet_sign_off, unproven)
     )
 
 
@@ -587,7 +588,7 @@ def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] |
     return _pull_proof(facts, agent, proved), _asked(
         facts,
         agent,
-        "pr_closed_unmerged",
+        "closed_pulls",
         f"Closed without merging: {pulls}",
         case,
         pulls=pulls,
@@ -627,7 +628,7 @@ def _successors(facts: TaskFacts, agent: Agent) -> list[str]:
     return found
 
 
-def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
+def closed_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
     """`closed_unmerged`, the operator's ask, unless the task's pull requests were `superseded` outside Review: it
     then keeps its lane and moves on its dependencies and open criteria."""
     closed = closed_unmerged(facts, agent)
@@ -690,7 +691,7 @@ def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
     return bool(ask) and "pull_request" not in lifted_by(agent)
 
 
-def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def ready_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """`delivery_ready`, held in the working and attention lanes while `holder_at_work`: Review says the agent has
     stopped. A turn's end is judged on `delivery_ready`, as its holder is stopping."""
     ready = delivery_ready(facts, agent)
@@ -766,13 +767,13 @@ def pr_checks_failed(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     )
 
 
-def pr_failing(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
+def failing_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
     """The open pull requests whose required checks failed, with the ask that says so, else None."""
     failing = pr_checks_failed(facts, agent)
-    return failing and (failing[0], _asked(facts, agent, "pr_failing", failing[1], reason=failing[1]))
+    return failing and (failing[0], _asked(facts, agent, "failing_pulls", failing[1], reason=failing[1]))
 
 
-def pr_draft(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def draft_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The open pull requests that are drafts, else None."""
     return open_pulls(facts, agent, "Pull request is a draft", lambda record: record["verdict"]["draft"])
 
@@ -781,7 +782,7 @@ def _conflicts(record: dict[str, Any]) -> bool:
     return record["verdict"]["conflict"] == "conflicted"
 
 
-def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def conflicting_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The open pull requests that conflict with their base, else None."""
     return open_pulls(facts, agent, "Pull request conflicts with its base", _conflicts)
 
@@ -793,7 +794,7 @@ def rebase_target(facts: TaskFacts, agent: Agent) -> str:
     return " and ".join(f"origin/{base}" for base in bases)
 
 
-def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
+def resumed_phase(facts: TaskFacts, agent: Agent) -> Held:
     """The time and comment of the newest step of a phase in `[sequences]` the task's session took after the task
     entered its lane: the session going back to work is the event that sends the task back."""
     if review_unchanged(facts, agent):
@@ -959,7 +960,7 @@ def reviewable(facts: TaskFacts, agent: Agent) -> Held:
     the pull request it cites is no reason to review it again."""
     if facts.started(agent["id"]) and facts.memory(agent["id"]).get("parked_out"):
         return None
-    return (True, "") if pr_ready(facts, agent) else None
+    return (True, "") if ready_pulls(facts, agent) else None
 
 
 def answer_key(agent: Agent) -> str | None:
@@ -1083,11 +1084,11 @@ def heard_waits(facts: TaskFacts, agent: Agent) -> Held:
 
 def unresolved_waits(facts: TaskFacts, agent: Agent) -> Held:
     """The dependencies that are not done, when there are any, else what an answered `wait` waits on
-    (`_answered_waits`). A task `pr_closed_unmerged` asks about is held by that ask instead until an answer to it keeps
+    (`_answered_waits`). A task `closed_pulls` asks about is held by that ask instead until an answer to it keeps
     the task open: waiting on a dependency would move it back out of Needs attention, or out of reach of the settle
     that archives or closes it."""
     open_ = unmet(facts, agent) or _answered_waits(facts, agent)
-    if not open_ or ((closed := pr_closed_unmerged(facts, agent)) and not _keeps_open(agent, closed[1])):
+    if not open_ or ((closed := closed_pulls(facts, agent)) and not _keeps_open(agent, closed[1])):
         return None
     return open_, f"Not done: {', '.join(open_)}."
 
@@ -1109,7 +1110,7 @@ def _keeps_open(agent: Agent, ask: OperatorAsk) -> bool:
     return answer["choice"] != "other" or not ticks or not all(ticks)
 
 
-def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def stale_owner(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The green main SHA and the closing note when the task owns a failure (`owner_source`), main passed its required
     checks, and no open task lists it as a dependency; a red main names no signature, so it closes nothing."""
     if not facts.owns_failure(agent["id"]):
@@ -1120,7 +1121,7 @@ def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     sha = None if waited_on else facts.main_green()
     if not sha:
         return None
-    said = facts.words("owner_stale", agent["state"]).get("reason") or OWNER_CLOSED
+    said = facts.words("stale_owner", agent["state"]).get("reason") or OWNER_CLOSED
     return sha, _filled(said, {"sha": sha, "task": agent["id"]})
 
 
@@ -1237,7 +1238,7 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
     return Dispatch(session, "move" if moving else "rebind" if rebound else "pin", answered, seen.at)
 
 
-def session_dispatched(facts: TaskFacts, agent: Agent) -> Held:
+def dispatch_in(facts: TaskFacts, agent: Agent) -> Held:
     """A session was dispatched to a Ready task, or to a Needs attention one the operator answered: it moves In, pinned."""
     dispatch = dispatch_of(facts, agent)
     if dispatch is None or dispatch.kind != "move":
@@ -1245,7 +1246,7 @@ def session_dispatched(facts: TaskFacts, agent: Agent) -> Held:
     return (dispatch.session, dispatch.answered, dispatch.at), f"{DISPATCHED_NOTE} {dispatch.session} holds it."
 
 
-def session_pinned(facts: TaskFacts, agent: Agent) -> Held:
+def dispatch_held(facts: TaskFacts, agent: Agent) -> Held:
     """A session was dispatched to a task that keeps its lane: it is pinned as the holder, or the holder it has is kept."""
     dispatch = dispatch_of(facts, agent)
     if dispatch is None or dispatch.kind == "move":
@@ -1280,18 +1281,18 @@ def failed_start(facts: TaskFacts, agent: Agent) -> Held:
     failure = _failure(facts, agent)
     if failure is None or failure.fault:
         return None
-    return failure.reason, stuck_on(facts, agent, "start_failed", failure)
+    return failure.reason, stuck_on(facts, agent, "failed_start", failure)
 
 
 def start_fault_reason(facts: TaskFacts, agent: Agent, failure: StartFailure) -> str:
     """The reason kept for a start that never came, which names a conflicting pull request after it."""
-    conflicting = pr_conflicting(facts, agent)
+    conflicting = conflicting_pulls(facts, agent)
     if not conflicting:
         return failure.reason
     return f"{failure.reason}. {conflicting[1]} Rebase it on {rebase_target(facts, agent)} first"
 
 
-def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
+def board_start_failure(facts: TaskFacts, agent: Agent) -> Held:
     """A start failed on the board's own fault and a deploy is declared that fixes it: the task waits on that deploy."""
     failure = _failure(facts, agent)
     if failure is None or not failure.board_fault or not facts.deploy_event():
@@ -1530,7 +1531,7 @@ def _phase_spent(facts: TaskFacts, agent: Agent, exempt: bool) -> StartFailure |
     )
 
 
-def session_lost(facts: TaskFacts, agent: Agent) -> Held:
+def lost_session(facts: TaskFacts, agent: Agent) -> Held:
     """The holder lost its session with its one resume unspent: it is resumed, once. A parked holder whose reopen is
     spent holds it once more, for the actor to say the task stays closed."""
     lost = lost_of(facts, agent)
@@ -1539,15 +1540,15 @@ def session_lost(facts: TaskFacts, agent: Agent) -> Held:
     return (lost.seq, lost.key, lost.unreachable, lost.owed, lost.boot), ""
 
 
-def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
+def lost_again(facts: TaskFacts, agent: Agent) -> Held:
     """The holder lost its session again after its one resume with no progress: the task is parked in Needs attention."""
     lost = lost_of(facts, agent)
     if lost is None or lost.spent is None:
         return None
-    return (lost.seq, "spent"), stuck_on(facts, agent, "session_lost_spent", lost.spent)
+    return (lost.seq, "spent"), stuck_on(facts, agent, "lost_again", lost.spent)
 
 
-def session_open(facts: TaskFacts, agent: Agent) -> Held:
+def open_session(facts: TaskFacts, agent: Agent) -> Held:
     """The session of a task out of the working lane settled or ended: the start waiting for it is withdrawn and, in a lane
     that ends sessions, the session is ended. An end in Needs attention or Review ends nothing more: Review resumes it,
     Needs attention waits for the operator's answer."""
@@ -1559,7 +1560,7 @@ def session_open(facts: TaskFacts, agent: Agent) -> Held:
     return seen.seq, ""
 
 
-def settled_idle(facts: TaskFacts, agent: Agent) -> Held:
+def idle_settle(facts: TaskFacts, agent: Agent) -> Held:
     """The holder settled idle: the settle is answered once. Only an ended wait, or an answer or a move that brought
     the task back, wakes it; any other idle holder was told by its refused stop (`TaskActor.turn_end`)."""
     settle = settle_of(facts, agent)
@@ -1569,7 +1570,7 @@ def settled_idle(facts: TaskFacts, agent: Agent) -> Held:
     return IdleAnswer(seen.seq, settle.key, settle.wait_ended, seen.at, wake), ""
 
 
-def session_silent(facts: TaskFacts, agent: Agent) -> Held:
+def silent_session(facts: TaskFacts, agent: Agent) -> Held:
     """Never holds on a derivation: the actor's silence deadline decides it, when a watch binds it."""
     return None
 
@@ -1603,29 +1604,6 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
     )
 
 
-#: Each fact a lane's watch names, and the function that answers it.
-FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
-    "merged_finished": merged_finished,
-    "finished": finished,
-    "pr_closed_unmerged": pr_closed_unmerged,
-    "pr_ready": pr_ready,
-    "pr_failing": pr_failing,
-    "pr_draft": pr_draft,
-    "pr_conflicting": pr_conflicting,
-    "phase_resumed": phase_resumed,
-    "owner_stale": owner_stale,
-    "session_ended": ended_session,
-    "session_dispatched": session_dispatched,
-    "session_pinned": session_pinned,
-    "session_open": session_open,
-    "session_lost": session_lost,
-    "session_lost_spent": session_lost_spent,
-    "session_silent": session_silent,
-    "settled_idle": settled_idle,
-    "start_failed": failed_start,
-    "start_failed_board": failed_start_board,
-}
-
 #: Each stored field of a task a move condition reads that StarPulse works out, a member of the list `requests` as
 #: `requests:<kind>`, and the function that does: None where the field holds nothing, else what identifies its value and
 #: the words the move it causes records.
@@ -1649,6 +1627,25 @@ FIELDS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "unproven": unproven,
     "owed_criteria": owed_criteria,
     "past_deadline": past_deadline,
+    "finished_merge": finished_merge,
+    "finished_unmerged": finished_unmerged,
+    "closed_pulls": closed_pulls,
+    "ready_pulls": ready_pulls,
+    "failing_pulls": failing_pulls,
+    "draft_pulls": draft_pulls,
+    "conflicting_pulls": conflicting_pulls,
+    "resumed_phase": resumed_phase,
+    "stale_owner": stale_owner,
+    "ended_session": ended_session,
+    "dispatch_in": dispatch_in,
+    "dispatch_held": dispatch_held,
+    "open_session": open_session,
+    "lost_session": lost_session,
+    "lost_again": lost_again,
+    "silent_session": silent_session,
+    "idle_settle": idle_settle,
+    "failed_start": failed_start,
+    "board_start_failure": board_start_failure,
 }
 #: The keys of `FIELDS` that are members of the list `requests`.
 REQUESTS = tuple(key for key in FIELDS if key.startswith("requests:"))

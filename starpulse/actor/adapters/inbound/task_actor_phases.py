@@ -61,7 +61,7 @@ class PhasesMixin:
                 phase, event, sent = due
                 target = self._moves.get((phase["state"], event)) if parent == BOARD else None
                 if target == self._feed.roles.review and derivation.holder_at_work(self._port, task):
-                    continue  # unsent: the `pr_ready` fact moves the task once its holder stops
+                    continue  # unsent: the `ready_pulls` field moves the task once its holder stops
                 exited[parent] = sent
                 if target:  # the Board's lane is the task's status: the exit is that write, not an event beside it
                     self._memory.keep(

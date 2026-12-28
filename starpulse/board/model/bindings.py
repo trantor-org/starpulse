@@ -16,7 +16,7 @@ from functools import lru_cache
 from typing import Any
 
 __all__ = [
-    "SESSION_FACTS",
+    "SESSION_FIELDS",
     "RULES",
     "documents",
     "WATCHES",
@@ -39,9 +39,9 @@ __all__ = [
 #: The named policies the board's rules and watches are bindings of.
 RULES = "board-rules"
 WATCHES = "board-watches"
-#: The facts whose watch looks after the task's session and moves no task.
-SESSION_FACTS = frozenset(
-    {"session_ended", "session_pinned", "session_open", "session_lost", "session_silent", "settled_idle"}
+#: The fields whose watch looks after the task's session and moves no task.
+SESSION_FIELDS = frozenset(
+    {"ended_session", "dispatch_held", "open_session", "lost_session", "silent_session", "idle_settle"}
 )
 
 
@@ -130,7 +130,7 @@ def watch(lane: str, fact: str, event: str, words: Mapping[str, Any] | None = No
     """The binding that posts `event` when `fact` becomes true in `lane`, `fact` a name or a `rule_key`."""
     action = {
         "kind": "post_event",
-        "machine": "harness" if fact in SESSION_FACTS else "board",
+        "machine": "harness" if tokens(fact) & SESSION_FIELDS else "board",
         "event": event,
         **(words or {}),
     }
@@ -187,9 +187,9 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
 
 
 def _watches(fact: str, action: Mapping[str, Any]) -> bool:
-    """Whether `action` is a watch on `fact`: it posts a board event, or for a session fact a harness one. A stored
-    policy may still post a session fact's event to the board."""
-    machines = ("board", "harness") if fact in SESSION_FACTS else ("board",)
+    """Whether `action` is a watch on `fact`: it posts a board event, or for a session field a harness one. A stored
+    policy may still post a session field's event to the board."""
+    machines = ("board", "harness") if tokens(fact) & SESSION_FIELDS else ("board",)
     return action.get("kind") == "post_event" and action.get("machine") in machines
 
 
