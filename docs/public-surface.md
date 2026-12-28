@@ -47,7 +47,8 @@ The config key `reload_port` and the `claude_code` setting `port` load with a de
   lacks it. Each is optional and a role no state declares answers none; a state flagged `initial` has that role already, and one flagged `final` has it unless it declares a role. StarPulse code reads roles,
   never a deployment's state names. The snapshot serves it as the `role` of each `Machine.states` entry in
   the OpenAPI document (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
-  names ends the lifecycle though an event leaves it, so it is served as `final`.
+  names ends the lifecycle though an event leaves it: the machine read lists it in `layout.rests` and flags only a
+  declared `final` state `final`, `GET /api/v1/board` answers `ended: true` for both, and the page draws both as final.
 - A phase machine state's optional `outcome` key: the one value that ends the phase, which
   [`POST /api/v1/tasks/{id}:finishPhase`](endpoints/tasks.md) takes. Its optional `pulls` key says the task's own pull
   requests report it instead: the `outcome` is then an event leaving the state, which the task actor sends once they

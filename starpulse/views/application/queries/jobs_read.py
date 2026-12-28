@@ -10,7 +10,7 @@ from pydantic_core import to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1_records import JobRowV1
-from starpulse.runs.adapters.outbound.run_history import listed_jobs, stored_job, stored_job_names, stored_jobs
+from starpulse.runs.adapters.outbound.run_history import job_list, listed_jobs, stored_job, stored_job_names
 from starpulse.views.model.job_rows import job_rows
 
 
@@ -29,13 +29,11 @@ def read_listed_jobs(feed: BoardFeed, now: float | None = None, names: Collectio
 def read_job_list(feed: BoardFeed) -> dict[str, Any]:
     """`read_listed_jobs` with the name of every workflow, listed or not, and in `tied` each unlisted one the Board's
     writers or cues name: a launch draws from its machine alone, so it needs no job."""
-    now = time.time()
-    listed, names = read_listed_jobs(feed, now), stored_job_names(feed.engine)
-    board = feed.machines["board"]
+    beside, board = feed.jobs_beside(), feed.machines["board"]
     tied = {writer["actor"] for writers in board.get("writers", {}).values() for writer in writers}
-    tied |= {cue["dag"] for cue in listed["cues"]}
-    quiet = tied.intersection(names).difference(dag["name"] for dag in listed["dags"])
-    return {**listed, "workflows": names, "tied": stored_jobs(feed.engine, now, quiet)}
+    tied |= {cue["dag"] for cue in beside["cues"]}
+    listed, quiet, names = job_list(feed.engine, time.time(), tied)
+    return {"dags": listed, **beside, "workflows": names, "tied": quiet}
 
 
 def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:

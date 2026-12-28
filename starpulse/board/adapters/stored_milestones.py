@@ -108,8 +108,9 @@ def _records(
     ]
 
 
-def _named(milestone: str) -> Any:
-    return or_(milestones.c.key == milestone, milestones.c.id == milestone)
+def _named(*names: object) -> Any:
+    """The milestones `names` name by id or UUID."""
+    return or_(milestones.c.key.in_(names), milestones.c.id.in_(names))
 
 
 def _row(db: Connection, milestone: str) -> Any:
@@ -152,16 +153,18 @@ def pager(engine: Engines, done: str | None) -> Callable[..., tuple[list[tuple[t
         if (bound := engine()) is None:
             return [], 0
         number = cast(func.substr(milestones.c.key, 3), Integer)
-        kept = conditions(
-            groups,
-            {
-                "id": lambda value: or_(milestones.c.key == value, milestones.c.id == value),
-                "archived": lambda value: milestones.c.archived.is_(value),
-                "closed": lambda value: (
-                    milestones.c.closed_on.is_not(None) if value else milestones.c.closed_on.is_(None)
-                ),
-            },
-        )
+        columns = {
+            "id": _named,
+            "archived": lambda value: milestones.c.archived.is_(value),
+            "closed": lambda value: milestones.c.closed_on.is_not(None) if value else milestones.c.closed_on.is_(None),
+        }
+        # a group of ids is one `IN`: a condition for each id cost more than reading the rows
+        kept = [
+            _named(*(term.value for term in group))
+            if all((term.field, term.op) == ("id", "=") for term in group)
+            else conditions([group], columns)[0]
+            for group in groups
+        ]
         following = [tuple_(number, milestones.c.id) > after] if after else []
         with bound.connect() as db:
             found = _records(db, done, *kept, *following, order=(number, milestones.c.id), limit=limit)
@@ -183,7 +186,7 @@ def reader(engine: Engines, done: str | None) -> Callable[[Sequence[str]], list[
         if (bound := engine()) is None:
             return [None for _ in named]
         with bound.connect() as db:
-            found = _records(db, done, or_(milestones.c.key.in_(named), milestones.c.id.in_(named)))
+            found = _records(db, done, _named(*named))
         held = {name: record for record in found for name in (record["id"], record["uuid"])}
         return [held.get(name) for name in named]
 
