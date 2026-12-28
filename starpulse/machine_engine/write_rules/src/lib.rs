@@ -11,6 +11,7 @@ pub mod pattern;
 pub mod rules;
 mod runner;
 mod schema;
+mod spelling;
 mod yaml;
 
 pub use condition::{Conditions, Field, Group, Subjects, same, strip, text, texts};
