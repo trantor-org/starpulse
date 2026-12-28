@@ -60,3 +60,19 @@ class StubMultiplexer:
         except OSError as error:
             raise MultiplexerError(str(error)) from error
         return Completed(done.returncode, done.stdout.decode(errors="replace"))
+
+
+class AwayMultiplexer(StubMultiplexer):
+    """A machine that runs no command: it keeps each command's input. `down` is the reason its route answers with, and
+    `answer` what a command answers."""
+
+    def __init__(self, down: str = "", answer: Completed = Completed(0, "")) -> None:  # noqa: B008 - frozen
+        super().__init__()
+        self.down, self.answer = down, answer
+        self.inputs: list[str] = []
+
+    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
+        if self.down:
+            raise MultiplexerError(self.down)
+        self.inputs.append(stdin or "")
+        return self.answer

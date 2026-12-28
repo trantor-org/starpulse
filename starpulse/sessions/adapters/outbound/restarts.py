@@ -1,7 +1,6 @@
 """A restart over the harness's own seams: its process registry, and the `[bridge] resume` command, else its terminal."""
 
 import logging
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -11,7 +10,8 @@ from sqlalchemy import Engine
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log import session_tasks
 from starpulse.sessions import hook_rules
-from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
+from starpulse.sessions.adapters.outbound import held_lines
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name
 from starpulse.sessions.adapters.outbound.claude_code_notify import resume_with
 from starpulse.sessions.identity import running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
@@ -37,16 +37,6 @@ def account_env(engine: Engine, harness: str, accounts: Sequence[Account]) -> Ca
     return lambda session: account.env if (account := account_of(session)) else {}
 
 
-def _kept(folder: Path, session: str, line: str) -> Path:
-    """`line` in the owner-only file the reopened session's start hook reads it from: a terminal's command line is too
-    short for a batch of events."""
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    kept = folder / f"{session}.line"
-    with os.fdopen(os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-        handle.write(line)
-    return kept
-
-
 def terminal_reopen(
     harness: SessionHarness,
     terminal: Terminal,
@@ -70,13 +60,20 @@ def terminal_reopen(
         # an adapter's folder is on the agents' machine, where this one cannot look
         if not route and not (terminal.automatic and (not listed or routes.launches(account)) and folder.is_dir()):
             return False
-        name = f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
+        name = session_name(engine, session)
         try:
-            if not (command := harness.reopen(session, _kept(lines, session, line), routes.reached(account, server))):
+            # a file, as a terminal's command line is too short for a batch of events
+            kept = None if route else held_lines.write_private(lines / f"{session}.line", line)
+            if not (command := harness.reopen(session, kept, routes.reached(account, server))):
                 return False
             issued = hook_rules.issued(session, command, routes.env(account))
-            if route:
-                route.start(name, issued, PurePosixPath(folder))
+            if route and account:  # its machine runs no StarPulse command to read a file kept here
+                held_lines.hold(lines, harness.name, account.name, session, line)
+                try:
+                    route.start(name, issued, PurePosixPath(folder))
+                except MultiplexerError:
+                    held_lines.drop(lines, session)
+                    raise
             else:
                 terminal.start(name, issued, folder)
         except (StartFailedError, MultiplexerError, OSError) as exc:  # a terminal that is not installed: `OSError`

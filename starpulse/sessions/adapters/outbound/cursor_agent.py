@@ -16,6 +16,7 @@ from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -56,14 +57,20 @@ class CursorAgentSessions:
         return chat
 
     def launch(
-        self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str, server: str
+        self,
+        task: str,
+        verb: str,
+        agent: tuple[str, str | None] | None,
+        session: str,
+        server: str,
+        hold: Callable[[str], None] | None = None,  # Cursor takes no message: its line is its prompt
     ) -> list[str]:
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
         # effort, so only the model of `agent` is passed.
         model = ["--model", agent[0]] if agent else []
         return ["cursor-agent", "--resume", session, *model, "--force", f"{verb} {task}"]
 
-    def reopen(self, session: str, line: Path, server: str) -> list[str] | None:
+    def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:
         return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
@@ -126,9 +133,10 @@ class CursorAgentSessions:
         *,
         env_of: Callable[[str], Mapping[str, str]],
         reopen: Callable[[Registration, str], bool] | None = None,
+        routes: SessionReach = THIS_MACHINE,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
-            resume=cursor_agent_notify.resume_with(resume, env_of),
+            resume=cursor_agent_notify.resume_through(routes, cursor_agent_notify.resume_with(resume, env_of)),
             now=time.monotonic,
             delivered=delivered,
         )

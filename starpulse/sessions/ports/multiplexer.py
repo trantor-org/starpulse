@@ -4,7 +4,7 @@ Every adapter starts a command under a name, tells whether it still runs, closes
 input to a command is an extra: an adapter declares it with `takes_input`, and one without it refuses the input.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Protocol
@@ -50,3 +50,32 @@ class Multiplexer(Protocol):
     def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
         """Run `command` in `cwd` to its end; a non-zero exit is an answer, not a failure."""
         ...
+
+
+def _on_this_machine(session: str) -> None:
+    return None
+
+
+def _starting_none(session: str, command: Sequence[str], cwd: PurePosixPath) -> bool:
+    return False
+
+
+@dataclass(frozen=True)
+class SessionReach:
+    """What reaches each session on its account's machine; by default every session is on this one."""
+
+    #: The adapter a session's machine is reached through, None for a session on this one.
+    of: Callable[[str], Multiplexer | None] = _on_this_machine
+    #: Whether a session an adapter opened still runs, None for one opened through none.
+    running: Callable[[str], bool | None] = _on_this_machine
+    #: Starts `command` in `cwd` on the machine of a session `of` reaches, under the session's name and with its
+    #: account's variables; False where this server starts none.
+    start: Callable[[str, Sequence[str], PurePosixPath], bool] = _starting_none
+
+    def runs(self, session: str, here: Callable[[str], bool]) -> bool:
+        """Whether `session` runs: as its adapter says, else, for one opened through none, as `here` says."""
+        up = self.running(session)
+        return here(session) if up is None else up
+
+
+THIS_MACHINE = SessionReach()

@@ -2,6 +2,9 @@
 its in-flight runs with the board feed the slot holders, as no context imports both."""
 
 from collections.abc import Callable
+from datetime import datetime
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -22,8 +25,10 @@ from starpulse.scheduler.model.inputs import slot_holders
 from starpulse.scheduler.model.session_caps import SessionCapSetting
 from starpulse.scheduler.model.settings import WAKE
 from starpulse.scheduler.model.state import INFLIGHT_KEY, SchedulerState
+from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, Accounts, AccountStates
 from starpulse.sessions.adapters.outbound.probe import LocalProbe
+from starpulse.sessions.adapters.outbound.registry import directory
 from starpulse.sessions.capacity import Capacity
 from starpulse.sessions.harness import ROOM_ALERTED
 
@@ -83,6 +88,18 @@ def account_seams(config: Config, log: EventLog, feed: BoardFeed) -> tuple[Accou
         live=lambda harness: account_sessions(log, feed, harness)(),
     )
     return accounts, routes
+
+
+def inbox_registration(
+    config: Config,
+    base: Path,
+    routes: AccountRoutes,
+    record: Callable[[str, str, str, str], None],
+    report: Callable[[str, str, datetime, bool], None],
+) -> Callable[[str, str, str, str], None]:
+    """What a session's posted inbox does: `record` keeps it, and the session is handed the line held for it."""
+    hand = partial(routes.hand_line, directory(base, config.bridge.sessions_dir))
+    return held_lines.registration(record, hand, report)
 
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

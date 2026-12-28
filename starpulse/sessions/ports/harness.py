@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
@@ -103,17 +104,25 @@ class SessionHarness(Protocol):
         ...
 
     def launch(
-        self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str, server: str
+        self,
+        task: str,
+        verb: str,
+        agent: tuple[str, str | None] | None,
+        session: str,
+        server: str,
+        hold: Callable[[str], None] | None = None,
     ) -> list[str]:
         """The command that starts `task`'s session under the id `session` that `new_session` answered, `agent` the
         harness's `(model, effort)`. It hands the session the one line `verb task`, through its inbox where the harness
         has one. `server` is StarPulse's address as the session's machine reaches it, for a harness that takes its hooks
-        and tool server on the command."""
+        and tool server on the command. With `hold`, the session's machine runs no StarPulse command: a harness with an
+        inbox gives `hold` the line, which StarPulse writes there once the session registers it."""
         ...
 
-    def reopen(self, session: str, line: Path, server: str) -> list[str] | None:
+    def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:
         """The command that reopens the ended conversation `session` and hands it the text of the file `line` through its
-        inbox, removing the file; `server` is as `launch` takes it. None where the harness reopens none."""
+        inbox, removing the file; with no `line` StarPulse writes it there itself. `server` is as `launch` takes it.
+        None where the harness reopens none."""
         ...
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
@@ -188,10 +197,11 @@ class SessionHarness(Protocol):
         *,
         env_of: Callable[[str], Mapping[str, str]],
         reopen: Callable[[Registration, str], bool] | None = None,
+        routes: SessionReach = THIS_MACHINE,
     ) -> Notifier:
         """The notifier that posts to a live session's inbox, else runs `resume` to wake it, in the environment `env_of`
         adds for that session, or `reopen` when `resume` is empty; `delivered` hears each delivery. `refresh` runs before a post to a live session and says
-        whether it replaced the session's process."""
+        whether it replaced the session's process. A session `routes` puts on an account's machine is reached there."""
         ...
 
     def refresh_with(

@@ -145,6 +145,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             readiness=_readiness,
             state_bucket=buckets.state,
             account_seams=capacity.account_seams,
+            inbox_registration=capacity.inbox_registration,
             collector=collector,
             attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,

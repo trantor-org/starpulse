@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from starpulse.event_log.incident_scope import token
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import ACTION_ABILITIES, SessionHarness
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -23,8 +24,10 @@ class HarnessHost:
         others: Mapping[str, Callable[[str], str]] | None = None,
         can_watch: Callable[[str], bool] = lambda session: True,
         queue: Callable[[str, str], bool] = lambda session, text: False,
+        routes: SessionReach = THIS_MACHINE,
     ) -> None:
         self._harness, self._registry, self._notifier = harness, registry, notifier
+        self._routes = routes
         self._others = others or {}
         self._can_watch = can_watch
         self._queue = queue
@@ -33,9 +36,12 @@ class HarnessHost:
         return self._can_watch(session)
 
     def running(self, session: str) -> bool:
-        """Whether the session has a running process, or the harness confirms it live where it keeps none (Cursor)."""
-        process = self._harness.process(self._harness.consumer_id(session) or session)
-        return process is not None or self._harness.identity().live(session)
+        """Whether the session has a running process, or the harness confirms it live where it keeps none (Cursor); as
+        its account's adapter says for a session one opened."""
+        return self._routes.runs(
+            self._harness.consumer_id(session) or session,
+            lambda local: self._harness.process(local) is not None or self._harness.identity().live(session),
+        )
 
     def message(self, session: str, text: str) -> None:
         self._needs("send_message")
@@ -46,8 +52,13 @@ class HarnessHost:
             if self.running(session) and self._queue(session, text):
                 return
             raise SessionRefused(f"{session} has no inbox to post to")
-        if not self._notifier.notify(registration, [Line(_SUBJECT, text)]):
-            raise SessionRefused(f"{session} did not take the message")
+        refused = f"{session} did not take the message"
+        try:
+            taken = self._notifier.notify(registration, [Line(_SUBJECT, text)])
+        except MultiplexerError as down:
+            raise SessionRefused(f"{refused}: {down}") from down
+        if not taken:
+            raise SessionRefused(refused)
 
     def pause(self, task: str, holder: str) -> None:
         """A holder with no running process has nothing to halt, unless another harness runs it."""

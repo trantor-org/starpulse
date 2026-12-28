@@ -346,12 +346,16 @@ def default_starters(
             ),
             heard,
         )
+        routes = session_reopen.account_routes(config).sessions(
+            log.engine, harness.name, config.accounts, starts=config.start_sessions
+        )
         notifier = harness.notifier(
             config.bridge.resume if config.start_sessions else (),
             wakes,
             refresh,
             env_of=account_env(log.engine, harness.name, config.accounts),
             reopen=session_reopen.reopener(config, harness, log, base),
+            routes=routes,
         )
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
@@ -394,11 +398,12 @@ def default_starters(
                 if config.task_actor and config.start_sessions
                 else None,
                 continuation=continuation_of(lambda: built[1] if (built := shared.peek()) else None),
+                routes=routes,
             ),
-            forget_ended(registry, harness),
+            forget_ended(registry, harness, routes),
             exit_watcher(log, registry, harness, held_by, session_ledger()),
             events,
-            running(harness),
+            running(harness, routes),
             lambda name: shared.peek() is None or held_by(name) is not None,
             bound_task(log.engine, harness),
             state=state,

@@ -140,6 +140,12 @@ connection it keeps. A Claude Code session is held in Claude Code's own backgrou
 session is a detached tmux session. An account names it with `adapter = "ssh"` ([settings](serving.md)), and the
 built-in starter opens, watches and closes that account's sessions through it.
 
+A message for a session on an account that names an adapter is written into the session's inbox by a command the adapter
+runs on that machine, and is never typed into the session. The token goes on the command's input. That machine needs
+`python3`, or an `nc` with `-N` and `-U`; with neither, or with the route down, the message fails with that reason. A
+Cursor session is resumed there. The first line of a launched or reopened Claude Code session is held until the session
+posts its inbox, then written the same way; one the route cannot write then is kept for the session's next post.
+
 The same connection carries the way back. The adapter takes StarPulse's own addresses, each under the variable a session
 reads it from, opens each on the far machine's loopback, and gives the session the address there. The far port is the
 same across reconnections and restarts and differs between accounts, so two share a machine. Whichever command makes the

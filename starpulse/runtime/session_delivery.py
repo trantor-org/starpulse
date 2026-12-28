@@ -76,6 +76,7 @@ from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.identity import held_tasks, running_session
 from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
@@ -333,9 +334,18 @@ def _woke_by(subject: str) -> str:
     return f"task.{parts[-1]}" if parts[2:3] == ["task"] else ".".join(parts[2:])
 
 
-def running(harness: SessionHarness) -> Callable[[str], bool]:
-    """Whether the consumer `name` names, a local session id or a holder URL, has a running process."""
-    return lambda name: harness.process(harness.consumer_id(name) or name) is not None
+def running(
+    harness: SessionHarness,
+    routes: SessionReach = THIS_MACHINE,
+) -> Callable[[str], bool]:
+    """Whether the consumer `name` names, a local session id or a holder URL, has a running process: as its account's
+    adapter says for a session one opened, which has none here."""
+
+    def runs(name: str) -> bool:
+        session = harness.consumer_id(name) or name
+        return routes.runs(session, lambda local: harness.process(local) is not None)
+
+    return runs
 
 
 def bound_task(engine: Engine, harness: SessionHarness) -> Callable[[str], str | None]:
@@ -446,6 +456,7 @@ def route(
     waiting: Callable[[str], bool] | None = None,
     hand_over: HandOver | None = None,
     continuation: Callable[[str], str] | None = None,
+    routes: SessionReach = THIS_MACHINE,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -500,7 +511,7 @@ def route(
             key, registration = registered(kept, name)
             if registration is None:
                 return None
-            if not _routes(harness, registration):
+            if not _routes(harness, registration, routes):
                 logger.warning("registration %s was routed before and is gone: nothing in this process removed it", key)
                 kept.delete(key)
                 return None
@@ -553,7 +564,7 @@ def route(
                 received.update(before)
                 keep_heard()
 
-            recipient, alive = target, running(harness)(key)
+            recipient, alive = target, running(harness, routes)(key)
             if (
                 lines
                 and not alive
@@ -577,6 +588,9 @@ def route(
                     notified = notifier.notify(recipient, lines) if lines else True
                 else:
                     notified = taken
+            except MultiplexerError as down:
+                logger.warning("session %s: wake failed: %s", name, down)
+                notified = False
             except Exception:
                 if resuming:
                     forget()
@@ -610,30 +624,35 @@ def route(
     return find
 
 
-def _routes(harness: SessionHarness, registration: Registration) -> bool:
-    return harness.socket(registration.session) == registration.socket or harness.socket_runs(registration.socket)
+def _routes(harness: SessionHarness, registration: Registration, routes: SessionReach) -> bool:
+    return bool(
+        harness.socket(registration.session) == registration.socket
+        or harness.socket_runs(registration.socket)
+        or routes.running(registration.session)  # asked last: it calls the session's machine
+    )
 
 
-def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
+def forget_ended(
+    registry: Registry,
+    harness: SessionHarness,
+    routes: SessionReach = THIS_MACHINE,
+) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
-    has lost its directory, so no resume can reach it: nothing is delivered to it, and a session that returns
+    has lost its directory, so no resume can reach it (a session on an account's machine is resumed through its adapter,
+    wherever its directory is): nothing is delivered to it, and a session that returns
     registers again at its next prompt, where the project's own harness hook registers it. A registration whose socket
     a running process carries stays, whatever id the process holds yet. A routed copy whose session no longer runs on
     its socket is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
     registration reaches and no process runs."""
     kept = registry.routed()
 
-    alive = running(harness)
+    alive = running(harness, routes)
 
     def reached(name: str) -> bool:
         keys = [key for key in (name, harness.consumer_id(name)) if key]
-        return alive(name) or any(store.get(key) for store in (registry, kept) for key in keys)
+        return any(store.get(key) for store in (registry, kept) for key in keys) or alive(name)
 
     def forget(names: Collection[str]) -> tuple[set[str], set[str]]:
-        for key in kept.keys():
-            copy = kept.get(key)
-            if not (copy and _routes(harness, copy)):
-                kept.delete(key)
         wanted = set(names)
         wanted |= harness.consumer_ids(names)
         removed = set()
@@ -644,7 +663,8 @@ def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Colle
                 and (
                     harness.socket(registration.session)
                     or harness.socket_runs(registration.socket)
-                    or (key in wanted and Path(registration.cwd).is_dir())
+                    or (key in wanted and (routes.of(registration.session) or Path(registration.cwd).is_dir()))
+                    or routes.running(registration.session)  # asked last: it calls the session's machine
                 )
             ):
                 logger.info(
@@ -652,6 +672,15 @@ def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Colle
                 )
                 registry.delete(key)
                 removed.add(key)
+                if registration:
+                    kept.delete(key)  # nothing runs it, so nothing is to put it back
+        for key in kept.keys():
+            copy = kept.get(key)
+            # `find` reads a copy only once the registration is gone, so until then no account's machine is asked
+            if copy and registry.get(key) and routes.of(copy.session):
+                continue
+            if not (copy and _routes(harness, copy, routes)):
+                kept.delete(key)
         return removed, {name for name in names if not reached(name)}
 
     return forget
