@@ -250,6 +250,16 @@ def is_open() -> ColumnElement[bool]:
     return and_(tasks.c.archived_on.is_(None), ~_AT_END)
 
 
+def delivered_by_open(ref: ColumnElement[str]) -> ColumnElement[bool]:
+    """Whether an open Task (`is_open`) holds a `delivers` link to the change `ref` of the enclosing statement."""
+    other = task_links.alias()
+    return exists(
+        select(other.c.task_id)
+        .join(tasks, tasks.c.uuid == other.c.task_id)
+        .where(other.c.ref == ref, other.c.role == "delivers", is_open())
+    )
+
+
 def open_task(done: str) -> ColumnElement[bool]:
     """The open Tasks (`is_open`) outside the done lane, whatever their age."""
     return and_(is_open(), tasks.c.state_id.is_not(state_named(done)))

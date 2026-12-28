@@ -303,11 +303,13 @@ impl Stored<'_> {
 
 /// The pull request links of the task `uuid`, as `(role, repository, number)`.
 pub(crate) fn linked(db: &dyn Store, uuid: &str) -> rusqlite::Result<Vec<(String, String, i64)>> {
-    let links = texts(
-        db,
-        "SELECT role, ref FROM task_links WHERE task_id = ?1 AND role IN ('delivers', 'cites') ORDER BY at",
-        bound![uuid],
-    )?;
+    let query = format!(
+        "SELECT CASE WHEN l.role = 'cites' AND EXISTS (SELECT 1 FROM task_links o JOIN tasks t ON t.id = o.task_id \
+         WHERE o.ref = l.ref AND o.role = 'delivers' AND t.archived_on IS NULL \
+         AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0)) THEN 'reference' ELSE l.role END, l.ref \
+         FROM task_links l WHERE l.task_id = ?1 AND l.role IN ('delivers', 'cites') ORDER BY l.at"
+    );
+    let links = texts(db, &query, bound![uuid])?;
     Ok(links
         .into_iter()
         .filter_map(|(role, named)| {

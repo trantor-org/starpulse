@@ -23,7 +23,16 @@ from starpulse.board.adapters.native_scan import (
     assigned_fields,
 )
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import ADD_CRITERION, appended, evidence_of, proof_of, proven, signs_off, worded
+from starpulse.board.model.acceptance import (
+    ADD_CRITERION,
+    appended,
+    counts_merge,
+    evidence_of,
+    proof_of,
+    proven,
+    signs_off,
+    worded,
+)
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import OPERATOR
 from starpulse.contracts.documents.doc_links import upcast
@@ -733,6 +742,7 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "unchecked_criteria": [item["text"] for item in items if not item["checked"]],
         "unchecked_word_criteria": [item["text"] for item in items if not item["checked"] and worded(item)],
         "sign_off_criteria": [item["text"] for item in items if signs_off(item)],
+        "merge_criteria": [item["text"] for item in items if counts_merge(item)],
         "comments": [item["text"] for item in record.get("comments") or []],
     }
 
