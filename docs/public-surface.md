@@ -78,7 +78,8 @@ Done), all served at 0 before the first event, and `starpulse_board_open_tasks{l
 `starpulse_board_waiting_depth_max`, `starpulse_board_stale_waiting_tasks` and `starpulse_board_open_asks` (open tasks holding an operator ask) count the open board at the scrape. The counters carry on across a worker replacement.
 `starpulse_task_phase_seconds{phase,size,effort,model}` is a histogram observed once when a task reaches Done: the
 seconds it held the working lane since its last Done in each phase of the `[board] phase_machine` (`implement`, `qa`,
-`deliver`, `review_fix`; a resumed task continues in the phase it left), under the task's `size` and `effort`
+`deliver`, `review_fix`; a resumed task continues in the phase it left), and in `ci_wait` instead the silent time
+(below) the task's pull request had no verdict on its checks, under the task's `size` and `effort`
 fields and the `model` that spent most outside `qa`, each `unknown` when unrecorded. At start, each phase, declared size
 and `low`, `medium` and `high` effort is served at 0 for every model the main work of a session bound in the last 30 days
 ran on, so `increase()` counts its first task; any other series starts at its first task. A board naming no phase machine
@@ -98,8 +99,8 @@ phase, and a lens with no end recorded observes nothing.
 between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` rows (and the tail to Review),
 by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_review_seconds_total` adds those stays' seconds.
 `starpulse_task_budget_total{kind,size,budget}` counts each task once, at the move that first takes it from the working lane
-to review or done: `budget` is `within` or `over` the `[board.time_budgets]` minutes of its kind and size, by all its
-working-lane seconds till then, or `none` for a cell with no budget. A park is no such move. Nothing is backfilled.
+to review or done: `budget` is `within` or `over` the `[board.time_budgets]` minutes of its kind and size, by its
+working-lane seconds till then less its CI wait, or `none` for a cell with no budget. A park is no such move. Nothing is backfilled.
 `starpulse_task_attention_total{step}` counts each entry into the attention lane by the delivery step the task was in:
 `review` from the review lane, the last `machine:state` of the `deliver`, `pull-request` or `ci` machine from the
 working lane, else `(none)`. `starpulse_task_reached_total{flow,state}` counts, as a task reaches done, each state of

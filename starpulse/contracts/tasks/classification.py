@@ -18,6 +18,8 @@ Priority = Literal[PriorityName.URGENT, PriorityName.HIGH, PriorityName.MEDIUM, 
 Size = Literal[1, 2, 3, 5, 8]
 #: The phases a task's In Progress time is timed in.
 TIMED_PHASES = ("implement", MachineState.QA, MachineState.DELIVER, MachineState.REVIEW_FIX)
+#: The phase of the In Progress time a task's stopped session waits on its pull request's checks: no work phase.
+CI_WAIT = "ci_wait"
 Model = Literal[ModelClass.STANDARD, ModelClass.DEEP]
 Effort = Literal[EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH, EffortLevel.MAX]
 

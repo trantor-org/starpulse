@@ -37,7 +37,7 @@ from math import inf, isclose
 from statistics import median
 from typing import Any
 
-from starpulse.contracts.tasks.classification import TIMED_PHASES
+from starpulse.contracts.tasks.classification import CI_WAIT, TIMED_PHASES
 from starpulse.contracts.values.state_values import MachineState
 from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 
@@ -107,6 +107,40 @@ WHOLE = "whole"
 _DROPPED_S = 3 * 24 * 3600.0
 #: The store keeps a time to the microsecond, a lane entry's `at` as the clock read it: two this close are one move.
 _STORED_S = 1e-5
+#: The machine and state a task holds while its pull request's checks have no verdict.
+_AWAITING = ("pull-request", "open")
+
+
+def _dropped(quiet: Iterable[tuple[float, float]], began: float) -> bool:
+    """Whether the records of work that `began` then were dropped since: the silence from 0 ends at the first noted."""
+    return any(start == 0 and end - began > _DROPPED_S for start, end in quiet)
+
+
+def _overlap(start: float, end: float, intervals: Iterable[tuple[float, float]]) -> float:
+    return sum(max(0.0, min(end, ended) - max(start, began)) for began, ended in intervals)
+
+
+def _ci_waits(held: Iterable[Mapping[str, Any]], quiet: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The times, oldest first, the session was silent (`quiet`) while the task of `held` waited on its checks."""
+    pending = [
+        (stay["enteredAt"], inf if stay["seconds"] is None else stay["enteredAt"] + stay["seconds"])
+        for stay in held
+        if (stay["machine"], stay["state"]) == _AWAITING
+    ]
+    return sorted((max(a, c), min(b, d)) for a, b in quiet for c, d in pending if max(a, c) < min(b, d))
+
+
+def _apart(spans: list[tuple[str, float, float]], waits: list[tuple[float, float]]) -> list[tuple[str, float, float]]:
+    """`spans` with each part of one inside the `waits` made a `CI_WAIT` span."""
+    found = []
+    for name, start, end in spans:
+        for began, ended in waits:
+            if began < end and start < ended:
+                found += [(name, start, began)] if start < began else []
+                found.append((CI_WAIT, max(start, began), min(end, ended)))
+                start = min(end, ended)
+        found += [(name, start, end)] if start < end else []
+    return found
 
 
 def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
@@ -268,14 +302,25 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     return rows
 
 
-def worked_at_finish(path: list[dict], at: float, working: str, ends: Collection[str | None]) -> float | None:
-    """The seconds a task of `lane_path` `path` held `working` up to the move at `at`, when that move is the first to take
-    it from there to a lane of `ends`; None for any other move."""
+def worked_at_finish(
+    path: list[dict],
+    at: float,
+    working: str,
+    ends: Collection[str | None],
+    held: Iterable[Mapping[str, Any]] = (),
+    quiet: Iterable[tuple[float, float]] | None = None,
+) -> float | None:
+    """The seconds of work a task of `lane_path` `path` did in `working` up to the move at `at`, when that move is the
+    first to take it from there to a lane of `ends`; None for any other move. The time it waited on its checks, from
+    its `held` Stays and its session's silences `quiet`, is no work."""
+    began = next((step["at"] for step in path if step["to"] == working), 0.0)
+    silences = list(quiet or ())
+    waits = [] if _dropped(silences, began) else _ci_waits(held, silences)
     worked = 0.0
     for entered, left in pairwise(path):
         if entered["to"] != working:
             continue
-        worked += left["at"] - entered["at"]
+        worked += left["at"] - entered["at"] - _overlap(entered["at"], left["at"], waits)
         if left["to"] in ends:
             return worked if isclose(left["at"], at, rel_tol=0, abs_tol=_STORED_S) else None
     return None
@@ -328,6 +373,7 @@ def time_in_phases(
     and the model that did that work ("" for none). The phase is the one `machine`
     holds: its `build` is `implement`, as is the time before its first Stay, and its `qa`, `deliver` and `review_fix`
     each open their own, so a stay in the lane resumes the phase the task left in and the phases sum to the lane's time.
+    The silent time the task's pull request had no verdict on its checks is the phase `CI_WAIT` instead, and no step's.
     The model weighs most in those lane stays outside `qa`, whose lenses run a cheaper one.
 
     With them, the seconds per (phase, step) of `qa` and `deliver`: each is also a machine and a step one of its states,
@@ -360,15 +406,15 @@ def time_in_phases(
                 reviewed += [mark] if name == MachineState.QA else []
         spans.append((name, start, end))
     silences = None if quiet is None else list(quiet)
-    # the silence from 0 ends at the first record noted: one long after the work began follows records dropped since
-    if silences and worked and any(a == 0 and b - worked[0]["enteredAt"] > _DROPPED_S for a, b in silences):
+    if silences and worked and _dropped(silences, worked[0]["enteredAt"]):
         silences = None
+    spans = _apart(spans, _ci_waits(held, silences or ()))
     seconds: dict[str, float] = defaultdict(float)
     silent: dict[str, float] = defaultdict(float)
     for name, start, end in spans:
         name = "implement" if name == MachineState.BUILD else name
         seconds[name] += end - start
-        silent[name] += sum(max(0.0, min(end, ended) - max(start, began)) for began, ended in silences or ())
+        silent[name] += _overlap(start, end, silences or ())
     lensed, weight = _totals(reviewed), defaultdict[str, float](float)
     for pair, row in _totals(worked).items():
         if pair[0] and row["steps"] > lensed[pair]["steps"]:

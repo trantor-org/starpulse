@@ -13,7 +13,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, tzinfo
 from typing import Any, NamedTuple, Protocol
 
-from starpulse.actor.model.met import PULLS
+from starpulse.actor.model.met import PULLS, names_approval
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.acceptance import open_sign_off, resolved, struck, worded
@@ -274,11 +274,11 @@ def latest_merge(facts: TaskFacts, agent: Agent) -> tuple[float, Mapping[str, An
 
 def owed(facts: TaskFacts, agent: Agent) -> list[tuple[int, str]]:
     """The word criteria the task still owes before Review, each as its number and text: neither checked nor struck
-    through, and not naming the render approval. The merge checks one that opens with it, before a Review or Needs
-    attention task closes. An event or a sign-off meets its criterion later."""
+    through, and not opening with the render approval, which the merge checks before a Review or Needs attention task
+    closes. An event or a sign-off meets its criterion later."""
     criteria = filter(worded, agent.get("criteria", ()))
     phrase = facts.render_approval()
-    return [(n, text) for n, text in unresolved(criteria) if not (phrase and phrase in text)]
+    return [(n, text) for n, text in unresolved(criteria) if not names_approval(text, phrase)]
 
 
 def pushed_back_at(agent: Agent) -> float:

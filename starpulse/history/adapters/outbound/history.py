@@ -465,11 +465,17 @@ class HistoryStore:
         return delivery_progress(self.trajectory(task), at, machines, working, review, done)
 
     def finish_time(
-        self, task: str, at: float, working: str, ends: Collection[str | None]
+        self,
+        task: str,
+        at: float,
+        working: str,
+        ends: Collection[str | None],
+        quiet: Iterable[tuple[float, float]] | None = None,
     ) -> tuple[str | None, object, float] | None:
-        """The task's `kind`, `size` and `working`-lane seconds, when the move at `at` is the first to take it from
-        `working` to a lane of `ends` (`spend.worked_at_finish`); None for any other move."""
-        worked = worked_at_finish(self.lane_path(task), at, working, ends)
+        """The task's `kind`, `size` and seconds of work in `working`, when the move at `at` is the first to take it from
+        there to a lane of `ends` (`spend.worked_at_finish`); None for any other move."""
+        held = () if quiet is None else task_stays(self.engine, [task], "pull-request", live=True)[task]
+        worked = worked_at_finish(self.lane_path(task), at, working, ends, held, quiet)
         if worked is None:
             return None
         facts = self._facts([task], "kind", "size").get(task, {})
