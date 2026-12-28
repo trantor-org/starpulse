@@ -215,13 +215,15 @@ def _role_routes(api: Api) -> list[ApiRoute]:
     answered = BODIES["v1_roles"]
     return [
         ReadRoute(
-            "/v1/roles", role_list, op=Op("The owner's role list and its version", answered, bare=NoMachineStore)
+            "/v1/roles",
+            role_list,
+            op=Op("List roles", answered, bare=NoMachineStore, description="The owner's role list and its version"),
         ),
         WriteRoute(
             "/v1/roles",
             ("PATCH",),
             returned("v1_roles", patched),
-            op=Op("Apply the owner's role list whole", answered, KeyedListWriteV1),
+            op=Op("Update role list", answered, KeyedListWriteV1, description="Apply the owner's role list whole"),
         ),
     ]
 
@@ -252,24 +254,39 @@ def _list_routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/v1/taskKinds",
             kind_list,
-            op=Op("The owner's task kinds and each kind's path", BODIES["v1_task_kinds"], bare=NoPolicyStore),
+            op=Op(
+                "List task kinds",
+                BODIES["v1_task_kinds"],
+                bare=NoPolicyStore,
+                description="The owner's task kinds and each kind's path",
+            ),
         ),
         WriteRoute(
             "/v1/taskKinds",
             ("PATCH",),
             returned("v1_task_kinds", kinds),
-            op=Op("Apply the owner's task kinds whole", BODIES["v1_task_kinds"], TaskKindListWriteV1),
+            op=Op(
+                "Update task kind list",
+                BODIES["v1_task_kinds"],
+                TaskKindListWriteV1,
+                description="Apply the owner's task kinds whole",
+            ),
         ),
         ReadRoute(
             "/v1/taskTypes",
             type_list,
-            op=Op("The owner's task types", BODIES["v1_task_types"], bare=NoPolicyStore),
+            op=Op("List task types", BODIES["v1_task_types"], bare=NoPolicyStore, description="The owner's task types"),
         ),
         WriteRoute(
             "/v1/taskTypes",
             ("PATCH",),
             returned("v1_task_types", types),
-            op=Op("Apply the owner's task types whole", BODIES["v1_task_types"], KeyedListWriteV1),
+            op=Op(
+                "Update task type list",
+                BODIES["v1_task_types"],
+                KeyedListWriteV1,
+                description="Apply the owner's task types whole",
+            ),
         ),
     ]
 
@@ -339,25 +356,43 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
             "/v1/machines",
             ("POST",),
             returned("v1_machine_written", created, 201, read=row),
-            op=Op("Add a machine", written, MachineRecord, query=("requestId",), status=("201",), writer=True),
+            op=Op("Create machine", written, MachineRecord, query=("requestId",), status=("201",), writer=True),
         ),
         WriteRoute(
             "/v1/machines/{name}:undelete",
             ("POST",),
             returned("v1_machine_written", undeleted, read=row),
-            op=Op("Restore an archived machine's last version", written, query=("requestId",), writer=True),
+            op=Op(
+                "Undelete machine",
+                written,
+                query=("requestId",),
+                writer=True,
+                description="Restore an archived machine's last version",
+            ),
         ),
         WriteRoute(
             "/v1/machines/{name}",
             ("PATCH",),
             returned("v1_machine_written", patched, read=row),
-            op=Op("Change the fields named of a machine, over the etag read", written, MachinePatchV1, writer=True),
+            op=Op(
+                "Update machine",
+                written,
+                MachinePatchV1,
+                writer=True,
+                description="Change the fields named of a machine, over the etag read",
+            ),
         ),
         WriteRoute(
             "/v1/machines/{name}",
             ("DELETE",),
             returned("v1_machine_written", archived, read=row),
-            op=Op("Archive a machine, keeping every version", written, query=("reason", "requestId"), writer=True),
+            op=Op(
+                "Delete machine",
+                written,
+                query=("reason", "requestId"),
+                writer=True,
+                description="Archive a machine, keeping every version",
+            ),
         ),
     ]
 
@@ -388,25 +423,43 @@ def _policy_writes(api: Api) -> list[ApiRoute]:
             "/v1/policies",
             ("POST",),
             returned("v1_policy", created, 201, read=written),
-            op=Op("Create a policy", answered, PolicyCreateV1, status=("201",), writer=True),
+            op=Op("Create policy", answered, PolicyCreateV1, status=("201",), writer=True),
         ),
         WriteRoute(
             "/v1/policies/{name}:undelete",
             ("POST",),
             returned("v1_policy", undeleted, read=written),
-            op=Op("Restore an archived policy's last version", answered, query=("requestId",), writer=True),
+            op=Op(
+                "Undelete policy",
+                answered,
+                query=("requestId",),
+                writer=True,
+                description="Restore an archived policy's last version",
+            ),
         ),
         WriteRoute(
             "/v1/policies/{name}",
             ("PATCH",),
             returned("v1_policy", patched, read=written),
-            op=Op("Change the fields named of a policy", answered, PolicyPatchV1, writer=True),
+            op=Op(
+                "Update policy",
+                answered,
+                PolicyPatchV1,
+                writer=True,
+                description="Change the fields named of a policy",
+            ),
         ),
         WriteRoute(
             "/v1/policies/{name}",
             ("DELETE",),
             returned("v1_policy", archived, read=written),
-            op=Op("Archive a policy, keeping every version", answered, query=("reason", "requestId"), writer=True),
+            op=Op(
+                "Delete policy",
+                answered,
+                query=("reason", "requestId"),
+                writer=True,
+                description="Archive a policy, keeping every version",
+            ),
         ),
     ]
 
@@ -479,36 +532,56 @@ def _record_writes(board: NativeBoard, one: str, kind: str, writes: _Writes) -> 
             one.rpartition("/")[0],
             ("POST",),
             returned(kind, created, 201, read=answered),
-            op=Op(f"Create a {noun}", body, writes.create_body, status=("201",), writer=True),
+            op=Op(f"Create {noun}", body, writes.create_body, status=("201",), writer=True),
         ),
         WriteRoute(
             f"{one}:undelete",
             ("POST",),
             returned(kind, restored, read=answered),
-            op=Op(f"Restore an archived {noun}", body, query=("requestId",), writer=True),
+            op=Op(
+                f"Undelete {noun}",
+                body,
+                query=("requestId",),
+                writer=True,
+                description=f"Restore an archived {noun}",
+            ),
         ),
         WriteRoute(
             one,
             ("PATCH",),
             returned(kind, edited, read=answered),
-            op=Op(f"Write the fields of a {noun} over its etag", body, writes.patch_body, writer=True),
+            op=Op(
+                f"Update {noun}",
+                body,
+                writes.patch_body,
+                writer=True,
+                description=f"Write the fields of a {noun} over its etag",
+            ),
         ),
         WriteRoute(
             one,
             ("DELETE",),
             returned(kind, archived, read=answered),
-            op=Op(f"Archive a {noun}", body, query=("reason", "requestId"), writer=True),
+            op=Op(
+                f"Delete {noun}",
+                body,
+                query=("reason", "requestId"),
+                writer=True,
+                description=f"Archive a {noun}",
+            ),
         ),
     ]
 
 
-def _list(path: str, endpoint, kind: str, summary: str, extra: tuple = ()) -> ReadRoute:
+def _list(path: str, endpoint, kind: str, summary: str, description: str, extra: tuple = ()) -> ReadRoute:
     params = frozenset(RecordsRequestV1.model_fields) | ({"from"} if extra else frozenset())
-    return ReadRoute(path, endpoint, params, op=Op(summary, BODIES[kind], extra=extra))
+    return ReadRoute(path, endpoint, params, op=Op(summary, BODIES[kind], extra=extra, description=description))
 
 
-def _record(path: str, endpoint, kind: str, summary: str) -> ReadRoute:
-    return ReadRoute(path, endpoint, frozenset(RecordRequestV1.model_fields), op=Op(summary, BODIES[kind]))
+def _record(path: str, endpoint, kind: str, summary: str, description: str) -> ReadRoute:
+    return ReadRoute(
+        path, endpoint, frozenset(RecordRequestV1.model_fields), op=Op(summary, BODIES[kind], description=description)
+    )
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -530,30 +603,43 @@ def routes(api: Api) -> list[ApiRoute]:
         *_list_routes(api),
         *writes,
         _list(
-            "/v1/docs", doc_list, "v1_docs", "A page of the docs a filter keeps. `filter` takes id, type and archived"
+            "/v1/docs",
+            doc_list,
+            "v1_docs",
+            "List docs",
+            "A page of the docs a filter keeps. `filter` takes id, type and archived",
         ),
-        _record("/v1/docs/{id:path}", doc_read, "v1_doc", "A doc by its id or key, an archived one's too"),
+        _record("/v1/docs/{id:path}", doc_read, "v1_doc", "Get doc", "A doc by its id or key, an archived one's too"),
         _list(
             "/v1/milestones",
             milestone_list,
             "v1_milestones",
+            "List milestones",
             "A page of the milestones a filter keeps. `filter` takes id, archived and closed",
         ),
-        _record("/v1/milestones/{id}", milestone_read, "v1_milestone", "A milestone by its id or key"),
+        _record("/v1/milestones/{id}", milestone_read, "v1_milestone", "Get milestone", "A milestone by its id or key"),
         _list(
             "/v1/machines",
             machine_list,
             "v1_machines",
+            "List machines",
             "A page of the machines a filter keeps. `filter` takes name and archived",
         ),
-        _record("/v1/machines/{name}", machine_read, "v1_machine", "A machine by its name, a retired one too"),
+        _record(
+            "/v1/machines/{name}",
+            machine_read,
+            "v1_machine",
+            "Get machine",
+            "A machine by its name, a retired one too",
+        ),
         ReadRoute(
             "/v1/machines/{name}/rows",
             machine_rows,
             frozenset(RowsRequestV1.model_fields),
             op=Op(
-                "A page of the rows one machine holds, or with `-` every one but the Board's, none with a trail",
+                "List machine rows",
                 BODIES["v1_machine_rows"],
+                description="A page of the rows one machine holds, or with `-` every one but the Board's, none with a trail",
             ),
         ),
         ReadRoute(
@@ -561,12 +647,19 @@ def routes(api: Api) -> list[ApiRoute]:
             machine_row_counts,
             frozenset(RowCountsRequestV1.model_fields),
             op=Op(
-                "A page of how many rows sit in each state of each machine but the Board's",
+                "List machine row counts",
                 BODIES["v1_machine_row_counts"],
+                description="A page of how many rows sit in each state of each machine but the Board's",
             ),
         ),
-        _list("/v1/policies", policy_list, "v1_policies", "A page of the policies a filter keeps"),
-        _record("/v1/policies/{name}", policy_read, "v1_policy", "A policy by its name or id, an archived one too"),
-        _record("/v1/jobs/{name:path}", job_read, "v1_job", "One job by its name"),
-        _list("/v1/jobs", or_events(job_list, job_changes), "v1_jobs", "A page of the jobs", (stream,)),
+        _list("/v1/policies", policy_list, "v1_policies", "List policies", "A page of the policies a filter keeps"),
+        _record(
+            "/v1/policies/{name}",
+            policy_read,
+            "v1_policy",
+            "Get policy",
+            "A policy by its name or id, an archived one too",
+        ),
+        _record("/v1/jobs/{name:path}", job_read, "v1_job", "Get job", "One job by its name"),
+        _list("/v1/jobs", or_events(job_list, job_changes), "v1_jobs", "List jobs", "A page of the jobs", (stream,)),
     ]

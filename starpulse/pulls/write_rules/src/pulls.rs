@@ -141,10 +141,10 @@ fn held(transaction: &Transaction, repo: &str, number: i64) -> Result<Option<Hel
         .optional()?)
 }
 
-/// `pull` as it may be saved over `held`, none when it would undo a pull request's end: a merged record never changes
-/// state, a closed one reopens only for a read no older than the close, a ready one goes back to draft only for a write
-/// no older than the ready event, and a write older than the stored record of the same head keeps its required checks,
-/// read time and rollup.
+/// `pull` as it may be saved over `held`, none when it is numbered below 1, which no forge holds and every read of is
+/// refused, or would undo a pull request's end: a merged record never changes state, a closed one reopens only for a
+/// read no older than the close, a ready one goes back to draft only for a write no older than the ready event, and a
+/// write older than the stored record of the same head keeps its required checks, read time and rollup.
 ///
 /// # Errors
 ///
@@ -154,6 +154,9 @@ pub fn admitted(pull: &Pull, held: Option<&Held>) -> Result<Option<Pull>, Stop> 
         if !pull.fields.contains_key(*name) {
             return Err(Stop::Malformed(format!("a pull request names no {name}")));
         }
+    }
+    if pull.number < 1 {
+        return Ok(None);
     }
     let mut row = pull.clone();
     if let Some(stored) = held

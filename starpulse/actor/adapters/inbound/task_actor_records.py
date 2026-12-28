@@ -122,6 +122,9 @@ class RecordsMixin:
                 self._forget(name)
                 self.touch(self._dependency_touched(self._dependents(name), name), observed)
                 return "derived"
+            read_lane, since = self._memory.of(name).get("lane_entered") or (agent["state"], 0.0)
+            if agent["state"] != read_lane and derivation.entered(agent) < since:
+                return "quiet"  # drawn before a move already read: indexing it would make that move happen again
             regated = self._watch(name, agent)
             held = self._memory.of(name).get("lint_held")
             repaired = held is not None and held != digest(_lint_record(agent))

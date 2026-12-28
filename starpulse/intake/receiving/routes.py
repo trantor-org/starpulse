@@ -71,7 +71,7 @@ _CLOUDEVENT = (
 
 JOB = IntakeRoute(
     "job",
-    "Publish a job event",
+    "Publish job event",
     f"{_CLOUDEVENT} The event is a run's step or a workflow's own fact.",
     "application/cloudevents+json",
     CloudEventV1,
@@ -80,7 +80,7 @@ JOB = IntakeRoute(
 )
 DEPLOY = IntakeRoute(
     "deploy",
-    "Publish a deploy event",
+    "Publish deploy event",
     f"{_CLOUDEVENT} The event is the `deploy` machine's.",
     "application/cloudevents+json",
     CloudEventV1,
@@ -90,7 +90,7 @@ DEPLOY = IntakeRoute(
 )
 GITHUB = IntakeRoute(
     "github",
-    "Receive a GitHub webhook delivery",
+    "Receive GitHub webhook delivery",
     "A delivery of the GitHub App's webhook, signed with its secret. Served by the intake receiver, not under /api/v1.",
     "application/json",
     GitHubDelivery,

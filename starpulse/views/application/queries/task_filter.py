@@ -186,6 +186,6 @@ def _values(field: str, listed: Mapping[str, Any]) -> tuple[str, ...]:
         return tuple(card["labels"])
     if field == "assignee":
         if not (holder := listed["holder"]):
-            return ()
+            return (holder,)
         return (holder, *(held for session, ids in listed["links"] for held in (session, *(ids or ()))))
     return (card[field],)

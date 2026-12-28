@@ -68,6 +68,12 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/incidents",
             ("POST",),
             returned("v1_incident", write, 202),
-            op=Op("Open an incident through the task actor", BODIES["v1_incident"], IncidentRequest, status=("202",)),
+            op=Op(
+                "Create incident",
+                BODIES["v1_incident"],
+                IncidentRequest,
+                status=("202",),
+                description="Open an incident through the task actor",
+            ),
         )
     ]

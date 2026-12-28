@@ -146,7 +146,8 @@ mounts a JSON route the document omits; a served route that is no JSON API route
 `starpulse/views/adapters/inbound/asgi_app.py`. A handler returns its model, never a
 `Response`, a `JSONResponse` or a `(status, body)` tuple. Each route takes one tag from the first segment of
 its path (`TAGS` and `tag` in `starpulse/contracts/api/declared.py`); a route whose segment has no tag fails the build, so
-add the segment there.
+add the segment there. An operation's summary is its AIP method name (`List tasks`, `Get task`, `Link task`), and the
+explanation goes in `description`, which the MCP tools read; the same test fails a summary that opens otherwise.
 
 Each JSON body and each path or query parameter shows an example, written by hand in `starpulse/contracts/api/examples/`:
 a body's is named by its schema, and `samples.py` holds the task, milestone and doc they share.
