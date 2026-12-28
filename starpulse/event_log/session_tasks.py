@@ -194,6 +194,7 @@ _ROW = select(
     session_tasks.c.at,
     session_tasks.c.account,
     session_tasks.c.terminal,
+    session_tasks.c.session.label("issued"),
 ).where(session_tasks.c.harness == bindparam("harness"))
 _BOUND = _ROW.where(session_tasks.c.session == bindparam("session"))
 #: The row that lists `session` as the harness's own id; only rows with a list are read, through their partial index.
@@ -248,6 +249,22 @@ def opened_by(engine: Engine, session: str) -> tuple[str, str, str] | None:
         for harness in Harness:
             if (row := _row(db, harness.value, session)) and row.account and row.terminal:
                 return harness.value, row.account, row.terminal
+    return None
+
+
+_OPENED = select(
+    *(session_tasks.c[name] for name in ("session", "harness_ids", "ended_on", "account", "terminal"))
+).where(session_tasks.c.harness == bindparam("harness"), session_tasks.c.session == bindparam("session"))
+
+
+def opened_row(engine: Engine, session: str) -> tuple[str, Any] | None:
+    """The harness and row of the session `session` names, under any of its ids, when a launch opened it through a
+    terminal adapter; None for any other session."""
+    with engine.connect() as db:
+        for harness in Harness:
+            if (found := _row(db, harness.value, session)) and found.account and found.terminal:
+                named = {"harness": harness.value, "session": found.issued}
+                return harness.value, db.execute(_OPENED, named).one()
     return None
 
 

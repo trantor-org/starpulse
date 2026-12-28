@@ -13,7 +13,10 @@ GET /api/openapi   The OpenAPI 3.2 document FastAPI generates from the routes it
                    (no file is read or tracked). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON
                    API route
 GET /swagger       Scalar's API reference drawing that document, always dark; its script is the web build's `/scalar.js`, and
-                   the page asks no other host for anything. A resource's custom methods sit under its `Actions` group
+                   the page asks no other host for anything. The sidebar opens with the Introduction (the document's
+                   `info.description`), then the resource groups `TAGS` in `contracts/api/declared.py` lists and after them
+                   the resources it puts under no group; a resource's custom methods sit under its `Actions` group, and
+                   operations are ordered by HTTP method
 GET /api/v1/health {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
                    context this `serve` supervises has started. A server that is not ready refuses with reason `NOT_READY`, 503,
                    its `components` in the `metadata`, naming each component (`store`, `board`, `writer`,

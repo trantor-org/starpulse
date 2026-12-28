@@ -1,11 +1,12 @@
 """The session host over a harness adapter: its inbox notifier, its freeze and its stop."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 from starpulse.event_log.incident_scope import token
+from starpulse.sessions.adapters.outbound.account_routes import Holding
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import ACTION_ABILITIES, SessionHarness
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -13,7 +14,10 @@ _SUBJECT = "starpulse.policy.message"
 
 
 class HarnessHost:
-    """`others` maps each other harness's name to its `local_id`, to tell its sessions from ones that ended."""
+    """`others` maps each other harness's name to its `local_id`, to tell its sessions from ones that ended.
+
+    `holding` answers a session opened through an account's adapter, which freezes on that adapter's machine, and
+    `task_routes` the adapters a task's sessions were opened through."""
 
     def __init__(
         self,
@@ -25,12 +29,15 @@ class HarnessHost:
         can_watch: Callable[[str], bool] = lambda session: True,
         queue: Callable[[str, str], bool] = lambda session, text: False,
         routes: SessionReach = THIS_MACHINE,
+        holding: Callable[[str], Holding | None] = lambda session: None,
+        task_routes: Callable[[str], Sequence[Multiplexer]] = lambda task: (),
     ) -> None:
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._routes = routes
         self._others = others or {}
         self._can_watch = can_watch
         self._queue = queue
+        self._holding, self._task_routes = holding, task_routes
 
     def can_watch(self, session: str) -> bool:
         return self._can_watch(session)
@@ -61,11 +68,22 @@ class HarnessHost:
             raise SessionRefused(refused)
 
     def pause(self, task: str, holder: str) -> None:
-        """A holder with no running process has nothing to halt, unless another harness runs it."""
+        """A holder with no running process has nothing to halt, unless another harness runs it. One opened through an
+        adapter is halted on that adapter's machine, where a session whose processes are not found is refused."""
+        name = holder and (self._harness.consumer_id(holder) or holder)
+        if name and (far := self._holding(name)):
+            if far.harness != self._harness.name:
+                raise SessionRefused(f"{holder} is a {far.harness} session, which {self._harness.name} cannot freeze")
+            if not far.ended:
+                try:
+                    self._harness.freeze_through(task, far.ids, far.route)
+                except OSError as exc:
+                    raise SessionRefused(f"the freeze failed: {exc}") from exc
+            return
         self._needs("freeze")
         if not holder:
             return
-        if running := self._harness.running_session(self._harness.consumer_id(holder) or holder):
+        if running := self._harness.running_session(name):
             try:
                 self._harness.freeze(task, running)
             except OSError as exc:
@@ -74,11 +92,23 @@ class HarnessHost:
         self._refuse_other_harness(holder, "freeze")
 
     def resume(self, task: str) -> None:
-        self._needs("thaw")
-        try:
-            self._harness.thaw(task)
-        except OSError as exc:
-            raise SessionRefused(f"the thaw failed: {exc}") from exc
+        """Thaw on each machine the task's sessions were opened on, and here where this host can freeze."""
+        routes = self._task_routes(task)
+        failed: list[str] = []
+        for route in routes:
+            try:
+                self._harness.thaw_through(task, route)
+            except OSError as exc:
+                failed.append(str(exc))
+        if not routes:
+            self._needs("thaw")
+        if ACTION_ABILITIES["thaw"] in self._harness.abilities:
+            try:
+                self._harness.thaw(task)
+            except OSError as exc:
+                failed.append(str(exc))
+        if failed:
+            raise SessionRefused(f"the thaw failed: {'; '.join(failed)}")
 
     def stop(self, session: str) -> None:
         """A session with no running process has nothing to end, unless another harness runs it."""

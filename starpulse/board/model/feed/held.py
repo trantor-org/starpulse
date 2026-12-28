@@ -269,7 +269,8 @@ class HeldSnapshot:
                     held[drawn] = value
             if returned:
                 self._place_instances(drawn)
-        found = self._feed.settled(task_id)
+        open_ = (kept := board.get(task_id)) is not None and kept["state"] != self._feed.roles.resting_end
+        found = {} if open_ else self._feed.settled(task_id)  # only a Done task has a settled entry
         if task_id not in found:
             self._settled.pop(task_id, None)
         for key, entry in found.items():

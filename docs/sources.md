@@ -43,6 +43,18 @@ session id, and no branch or command names its task.
 The receiver decodes each export but publishes only which session moved, on which event and when; prompt,
 reply and tool text is never stored.
 
+## Read a session's tool calls
+
+The MCP tool `board_session_records` answers a Claude Code session's transcript records, each tool call's input and
+result among them, grouped by the task each belongs to. The files are read when asked, and no record is stored.
+
+- A session on an account that names a multiplexer adapter is read on that account's machine, through the adapter, from
+  `CLAUDE_CONFIG_DIR` (the account's `env`, else that machine's own), else `~/.claude`. That machine needs `sh`, `tail`,
+  `head`, `tr` and `base64`. A large transcript is read in pieces and answered whole. A machine that cannot be read
+  answers the reason, not an empty list.
+- Any other session is read from `[board] transcripts` on StarPulse's machine.
+- The tool's `transcripts` argument reads the directory it names on StarPulse's machine.
+
 ## Fold what each session did
 
 The same receiver also reads each Claude Code export for what a session did, and the server folds each batch into

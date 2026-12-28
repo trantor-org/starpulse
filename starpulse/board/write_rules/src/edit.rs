@@ -493,6 +493,13 @@ impl EditTask {
         held: &Held,
         allowed: &Allowed,
     ) -> Result<Made, String> {
+        // archive means a task should not continue, which a finished one has no use for
+        if self.archived == Some(true)
+            && !held.archived
+            && self.board.done.as_ref() == Some(&held.state)
+        {
+            return Err("a Done task is not archived: reopen it first".to_owned());
+        }
         let mut made = Made {
             record: record.clone(),
             ..Made::default()
@@ -588,8 +595,8 @@ impl EditTask {
         }
     }
 
-    /// An archive's `Archived`, which moves a task outside Done into the final lane. A completed task holds one
-    /// already, so it takes nothing more.
+    /// An archive's `Archived`, which moves the task into the final lane. An archived task holds one already, so it takes
+    /// nothing more.
     fn leave_board(&self, held: &Held, made: &mut Made) {
         if self.archived != Some(true) {
             return;
@@ -601,7 +608,6 @@ impl EditTask {
         }
         made.events.push(("Archived".to_owned(), json!({})));
         if let Some(status) = &self.final_status
-            && self.board.done.as_ref() != Some(&held.state)
             && self.board.final_lane.as_ref() != Some(&held.state)
         {
             made.moved = Some((self.board.key_of(status), status.clone()));

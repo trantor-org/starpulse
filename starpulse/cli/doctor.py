@@ -150,7 +150,18 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
         return [_result("rules", False, policies)]
     if policies is None or isinstance(config, str):
         return []
-    abilities = {ability for harness in config.session_harnesses().values() for ability in harness.abilities}
+    harnesses = config.session_harnesses()
+    abilities = {ability for harness in harnesses.values() for ability in harness.abilities}
+    nobody = "no harness adapter has"
+    # a freeze halts on the session's own machine: an account's adapter reaches it, whatever this host can freeze
+    if config.accounts:
+        nobody = "no account's adapter declares"
+        abilities.discard("freeze")
+        for account in config.accounts:
+            own = harnesses[account.harness]
+            # the class's list is not cut to what this host can do
+            declarer: Any = type(own) if account.adapter else own
+            abilities |= {"freeze"} & set(declarer.abilities)
     # a session-start service opens sessions itself, so `terminal` is unused beside it
     # an account's adapter opens sessions too, whatever the terminal is
     adapted = any(account.adapter for account in config.accounts)
@@ -161,7 +172,7 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
             kind = (binding.get("action") or {}).get("kind")
             check = f"rule:{policy['name']}/{binding['name']}"
             if (needed := ACTION_ABILITIES.get(kind)) and needed not in abilities:
-                found.append(_result(check, False, f"{kind} needs the {needed} ability, which no harness adapter has"))
+                found.append(_result(check, False, f"{kind} needs the {needed} ability, which {nobody}"))
             elif kind == "launch" and manual:
                 found.append(_result(check, False, 'launch needs a terminal that opens sessions; "plain" opens none'))
     return found

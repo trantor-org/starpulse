@@ -5,6 +5,9 @@ until no new one appears, so a running command halts too. A refused freeze relea
 `agent-scope-holds/<group name>/task-N` under the user's runtime directory, and a halt of the host's own marks it
 `overload-holds/<group name>` beside that. A thaw removes the task's marks and thaws only a group with none left. A
 group this user cannot write is a unit of the system manager, so systemd is asked to freeze or thaw it.
+
+For an account reached through a route, this file is also sent to that machine and run there by its `python3`, so it
+imports only the standard library and keeps to syntax Python 3.10 reads.
 """
 
 import errno
@@ -12,10 +15,12 @@ import os
 import re
 import select
 import subprocess
+import sys
 import time
 from collections.abc import Collection, Generator
 from contextlib import contextmanager, suppress
-from pathlib import Path
+from itertools import pairwise
+from pathlib import Path, PurePosixPath
 lazy import fcntl
 
 _SYSTEMD_TIMEOUT_S = 30
@@ -61,9 +66,9 @@ def _members(group: Path) -> set[int]:
 def _subtree(group: Path) -> set[int]:
     """What a freeze of `group` halts: its members and those of every group below it."""
     found = _members(group)  # a `group` that is gone raises; one below it that goes during the walk does not
-    for folder, _, _ in group.walk():
+    for name, _, _ in os.walk(group):
         try:
-            found |= _members(folder)
+            found |= _members(folder := Path(name))
         except OSError as exc:
             if folder == group or exc.errno not in (errno.ENOENT, errno.ENODEV):
                 raise
@@ -116,6 +121,11 @@ class CgroupFreezer:
     def _holds(self) -> Path:  # read on use: only a POSIX host has a uid
         return self._given_holds or Path(f"/run/user/{os.getuid()}/agent-scope-holds")
 
+    @property
+    def places(self) -> tuple[str, str, str]:
+        """The folders this freezer was given, as `main` takes them; empty holds are the far user's own."""
+        return str(self._root), str(self._proc), str(self._given_holds or "")
+
     def supported(self) -> bool:
         return (self._root / "cgroup.controllers").is_file()
 
@@ -123,21 +133,34 @@ class CgroupFreezer:
         """Halt the group of `pid`, then of every command it runs, held for `task`. A group that also holds this server,
         one of the other `sessions` or a process that started `pid` is not the session's own, so it is left running and
         `OSError` says so. A refused freeze releases only what this call newly held."""
+        self._freeze(task, {pid}, sessions)
+
+    def _freeze(self, task: str, pids: set[int], sessions: Collection[int]) -> None:
+        """`freeze` each of `pids`, the processes of one session, all or none."""
         who = _holder(task)
         with _locked(self._holds, who):
-            if (own := self._group(pid)) is None:
-                raise OSError(f"pid {pid} has no control group of its own")
-            parents = self._parents()
-            others = set(sessions) | _ancestors(parents, pid)
-            strangers = {os.getpid()} | (others - {pid} - _descendants(parents, {pid}))
             marked: dict[Path, bool] = {}  # each group this call newly holds: whether it was frozen with no holder
             try:
-                self._halt(own, who, strangers, marked)
+                for pid in sorted(pids):
+                    if (own := self._group(pid)) is None:
+                        raise OSError(f"pid {pid} has no control group of its own")
+                    parents = self._parents()
+                    others = set(sessions) | _ancestors(parents, pid)
+                    strangers = {os.getpid()} | (others - pids - _descendants(parents, pids))
+                    self._halt(own, who, strangers, marked)
             except OSError:
                 for group, was_frozen in reversed(marked.items()):
                     with suppress(OSError):
                         self._release(group, who, keep_frozen=was_frozen)
                 raise
+
+    def freeze_session(self, task: str, program: str, *sessions: str) -> None:
+        """`freeze` each `program` process whose command names one of `sessions`, the ids one session has had;
+        `OSError` where there is none, so a session whose processes cannot be told apart is never reported halted."""
+        running = self._running(program)
+        if not (found := {pid for pid, named in running.items() if named in sessions}):
+            raise OSError(f"no process of session {sessions[0]} was found")
+        self._freeze(task, found, running.keys() - found)
 
     def thaw(self, task: str) -> None:
         """Let go of what `freeze` halted for `task`."""
@@ -153,6 +176,17 @@ class CgroupFreezer:
                 if line.startswith("0::/") and line != "0::/":
                     return self._root / line.removeprefix("0::/")
         return None
+
+    def _running(self, program: str) -> dict[int, str]:
+        """The session each running `program` process was started for, empty where its command names none."""
+        found: dict[int, str] = {}
+        for cmdline in self._proc.glob("[0-9]*/cmdline"):
+            with suppress(FileNotFoundError, ProcessLookupError):  # it ended during the scan
+                command = cmdline.read_bytes().decode(errors="replace").split("\0")
+                if program in (PurePosixPath(part).name for part in command[:2]):  # a script follows its interpreter
+                    named = (after for flag, after in pairwise(command) if flag in ("--session-id", "--resume"))
+                    found[int(cmdline.parent.name)] = next(named, "")
+        return found
 
     def _parents(self) -> dict[int, int]:
         parents: dict[int, int] = {}
@@ -201,3 +235,22 @@ class CgroupFreezer:
         if (self._holds.parent / "overload-holds" / group.name).exists():
             return True
         return any(other != marker for other in marker.parent.glob("*"))
+
+
+def main(argv: list[str]) -> None:
+    """`<cgroup root> <proc> <holds> freeze <task> <program> <session>...`, or `... thaw <task>`."""
+    root, proc, holds, verb, *rest = argv
+    freezer = CgroupFreezer(Path(root), Path(proc), Path(holds) if holds else None)
+    try:
+        if verb == "thaw":
+            freezer.thaw(*rest)
+        elif freezer.supported():
+            freezer.freeze_session(*rest)
+        else:
+            raise OSError("this machine has no cgroup freezer")
+    except OSError as exc:
+        sys.exit(str(exc))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

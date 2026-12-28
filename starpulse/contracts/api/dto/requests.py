@@ -130,8 +130,8 @@ class TaskPatchRequest(_Writer):
       it: tasks (`TASK-N#K`: one criterion), the typed `OperatorAsk` of a park on the operator, or events;
     - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
       not Done: 409; cited by an open pull request: into Ready. A session asks with `move_to`: `comment`, no `reason`;
-    - `archived: true` alone archives, recording `reason` when given: an agent's archive of a task not Done only asks
-      the task actor, and answers `requested: true`; `archived: false` alone unarchives;
+    - `archived: true` alone archives a task not Done (Done: 409), recording `reason` when given: an agent's archive only
+      asks the task actor, and answers `requested: true`; `archived: false` alone unarchives;
     - `frozen: {"reason": ...}` asks to freeze in its lane, `frozen: null` to lift it: only the operator or the freezer may
       (anyone lifts an agent's freeze of a never-started task);
     - `assignee` is refused: `POST /api/v1/tasks/{id}:start` pins it.

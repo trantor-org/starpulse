@@ -15,6 +15,7 @@ from pydantic_core import ErrorDetails
 lazy import httpx2
 
 from starpulse.cli import agent_wire
+from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 lazy from starpulse.cli.lane_verbs import verb_tools
 
 __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
@@ -56,9 +57,11 @@ _BATCH = (
 )
 _ARCHIVED = {
     "type": "boolean",
-    "description": "true archives the task, recording `reason`, and an agent's archive of one not Done only asks the "
+    "description": "true archives a task that is not Done, recording `reason`, and an agent's archive only asks the "
     "task actor; false restores it. It goes alone, with `reason`.",
 }
+#: The actor a tool call writes as, which the server otherwise takes from a session the call may not have.
+_AGENT = "agent"
 _EDIT = "board_edit"
 _TASK = "board_task"
 #: The most comments one page of a task's comments read holds.
@@ -100,6 +103,8 @@ class ApiTool:
     params: Mapping[str, str]
     #: The one argument that is the whole body, when the body is not an object with properties.
     whole: bool = False
+    #: The writer header a call sends when no session names one; none when empty.
+    unnamed: str = ""
     #: A verb tool's body for a call's arguments, `base` being the server it is sent to; the body names only what the
     #: tool writes, and a call of it is sent under a `request_key`.
     body: Callable[[Mapping[str, Any], str], dict[str, Any]] | None = None
@@ -238,8 +243,11 @@ def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()
 
 
 def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[str, str]) -> dict[str, Any]:
-    """`body` with each writer field `schema` declares and the call left out; the server reads the writer from the body."""
-    return {**{field: value for field, value in writer.items() if field in schema.get("properties", {})}, **body}
+    """`body` with each writer field `schema` declares and the call left out, and `actor`, which a tool call never chooses,
+    set to `agent`; the server reads the writer from the body."""
+    declared = schema.get("properties", {})
+    filled = {field: value for field, value in writer.items() if field in declared}
+    return {**filled, **body, **({"actor": _AGENT} if "actor" in declared else {})}
 
 
 def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> httpx2.Request:
@@ -267,6 +275,7 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
             **signed,
             **tool.body(arguments, base),
             **({"requestId": rest["requestId"]} if "requestId" in rest else {}),
+            "actor": _AGENT,
         }
     else:
         body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
@@ -278,7 +287,12 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
         tool.method,
         url,
         content=json.dumps(body).encode() if tool.method not in {"GET", "DELETE"} or body else None,
-        headers={"Content-Type": "application/json", **agent_wire.auth(base, environ), **identity},
+        headers={
+            "Content-Type": "application/json",
+            **({WRITER_HEADER: tool.unnamed} if tool.unnamed else {}),
+            **agent_wire.auth(base, environ),
+            **identity,
+        },
     )
 
 
@@ -351,7 +365,8 @@ def _send_archive(
     ):
         raise agent_wire.CliError("usage", "`changes.archived` is true or false and goes alone, with `reason`")
     if archived:
-        call = replace(tool, method="DELETE", params={"id": "path", "reason": "query"}, schema={})
+        # a DELETE has no body to name the actor in, and a header naming none is recorded anonymous
+        call = replace(tool, method="DELETE", params={"id": "path", "reason": "query"}, schema={}, unnamed=_AGENT)
         kept = ("id", "reason")
     else:
         call = replace(tool, method="POST", path=f"{tool.path}:undelete", schema={})

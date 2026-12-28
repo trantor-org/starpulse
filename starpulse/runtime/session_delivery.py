@@ -95,7 +95,8 @@ _DATA_PAIRS = 20
 #: An incident older than this is no news: a new consumer replays the last one of every key, so it is acked unannounced.
 INCIDENT_FRESH_S = 6 * 3600
 SELF = "self"
-_SEEN_MAX = 256
+#: Keys, not events: most events record two (`_seen_keys`).
+_SEEN_MAX = 512
 #: The key of the `state` bucket keeping what each session heard, so a restarted process does not send it again, and how many
 #: sessions it keeps, the least recently delivered to forgotten first.
 _HEARD_STATE = "bridge.delivery.heard"
@@ -287,8 +288,8 @@ def _failure_keys(event: Event) -> list[str]:
 def _seen_keys(event: Event) -> list[tuple[str, str]]:
     """What hearing `event` records, the first being what a repeat of it is known by. An incident carries no event id:
     it is one per owner task (a board-down one, naming none, is keyed by its time). A failing checks verdict is known
-    by its commit and the failure it names, by its commit alone when it names none. Another event only a wildcard covers
-    is known by a digest of its words, not its id."""
+    by its commit and the failure it names, by its commit alone when it names none. Any other is known by its id when a
+    subscription names it, else by a digest of its words, and records both: a resubscribe may change which covers it."""
     if (body := _incident(event)) is not None:
         return [(event.subject, str(body.get("task") or body.get("at")))]
     if failures := _failure_keys(event):
@@ -297,9 +298,9 @@ def _seen_keys(event: Event) -> list[tuple[str, str]]:
         event_id = str(json.loads(event.body)["event_id"])
     except ValueError, KeyError, TypeError:
         return []
-    if event.named:
-        return [(event.subject, event_id)]
-    return [(event.subject, hashlib.sha256(line_for(event).payload.encode()).hexdigest()[:16])]
+    by_id = (event.subject, event_id)
+    by_words = (event.subject, hashlib.sha256(line_for(event).payload.encode()).hexdigest()[:16])
+    return [by_id, by_words] if event.named else [by_words, by_id]
 
 
 def _repeat(event: Event, heard: Collection[tuple[str, str]]) -> bool:

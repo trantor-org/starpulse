@@ -211,32 +211,33 @@ def write_link(
 ) -> dict[str, Any]:
     """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`.
     `beside` may make the write with its answer in one (`TaskLinks.put`)."""
-    uuid, handle = _task(tasks, token)
-    named = _target(request, forges)
-    ref, who = _text(named), f"session:{request.harness}:{request.session}"
-    answered = None if beside is None else (lambda write, made: beside(write, _link(made, handle, forges)))
-    try:
-        with EDIT_LOCK, feed.recording_of(handle):
-            _require_holder(feed, handle, request.session, request.harness)
-            _require_open(named, ref, pulls, reads, request.role)
-            try:
-                link, written = links.put(uuid, request.role, ref, who, answered)
-            except DeliveredElsewhere as other:
-                if not _release(other.task, handle, named, who, feed, tasks, links, pulls, reads, live, relink):
-                    raise
-                link, written = links.put(uuid, request.role, ref, who, answered)
-    except DeliveredElsewhere as other:
-        owner = tasks.task(other.task)
-        body = {
-            "error": f"{ref} already delivers another task",
-            "ref": ref,
-            "task": other.task,
-            "handle": str(owner["id"]) if owner is not None else other.task,
-        }
-        raise LinkRefused("delivered-elsewhere", body) from None
-    if written:
-        relink(handle)
-    return _link(link, handle, forges)
+    with tasks.pinned():  # the reads share one connection: on a busy host each checkout waits for the interpreter
+        uuid, handle = _task(tasks, token)
+        named = _target(request, forges)
+        ref, who = _text(named), f"session:{request.harness}:{request.session}"
+        answered = None if beside is None else (lambda write, made: beside(write, _link(made, handle, forges)))
+        try:
+            with EDIT_LOCK, feed.recording_of(handle):
+                _require_holder(feed, handle, request.session, request.harness)
+                _require_open(named, ref, pulls, reads, request.role)
+                try:
+                    link, written = links.put(uuid, request.role, ref, who, answered)
+                except DeliveredElsewhere as other:
+                    if not _release(other.task, handle, named, who, feed, tasks, links, pulls, reads, live, relink):
+                        raise
+                    link, written = links.put(uuid, request.role, ref, who, answered)
+        except DeliveredElsewhere as other:
+            owner = tasks.task(other.task)
+            body = {
+                "error": f"{ref} already delivers another task",
+                "ref": ref,
+                "task": other.task,
+                "handle": str(owner["id"]) if owner is not None else other.task,
+            }
+            raise LinkRefused("delivered-elsewhere", body) from None
+        if written:
+            relink(handle)
+        return _link(link, handle, forges)
 
 
 def remove_link(

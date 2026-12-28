@@ -46,6 +46,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
 from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
 lazy from starpulse.cli import agent_commands, agent_wire, board_tools
@@ -816,6 +817,7 @@ def session_tools(
     lane_in: Callable[[str], str | None],
     route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
     address_of: Callable[[Caller], str] = lambda caller: "",
+    machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -826,7 +828,8 @@ def session_tools(
     the tools built from it; the lane and the checkout are the caller's own, read for it alone. `lane_in` answers a task's lane inside the
     server's own process. `route_of` answers the adapter of the caller's account, which its worktree is scoped and its
     command steps run through; a caller it names none for has both on this machine. `address_of` answers StarPulse's
-    address as that account's machine reaches it, `base` when it names none."""
+    address as that account's machine reaches it, `base` when it names none. `machine_of` is
+    `board_tools.records_of_session`'s."""
     reads = reads or Reads()
     route, named = route_of(caller), caller.worktree
     if caller.worktree and not _is_session_folder(caller.worktree):
@@ -844,7 +847,7 @@ def session_tools(
         task = None  # a header that names no task of this board is a session on none
     elif task is not None:
         task = keys.canonical(task)
-    board = board_tools.tools(server, environ, search_url)
+    board = board_tools.tools(server, environ, search_url, machine_of=machine_of)
     if route:  # the far machine has its own environment, so none of the service's goes with a step
         folder = named if named and named.is_absolute() else None
         address = address_of(caller)
@@ -918,13 +921,14 @@ def mcp_app(
     lane_in: Callable[[str], str | None],
     route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
     address_of: Callable[[Caller], str] = lambda caller: "",
+    machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
     listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
-    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `route_of` and `address_of` are
-    `session_tools`'s."""
+    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `route_of`, `address_of` and
+    `machine_of` are `session_tools`'s."""
     reads = Reads(activation)
     make = partial(
         session_tools,
@@ -936,6 +940,7 @@ def mcp_app(
         lane_in=lane_in,
         route_of=route_of,
         address_of=address_of,
+        machine_of=machine_of,
     )
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False

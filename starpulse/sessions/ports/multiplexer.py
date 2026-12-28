@@ -48,7 +48,8 @@ class Multiplexer(Protocol):
         ...
 
     def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
-        """Run `command` in `cwd` to its end; a non-zero exit is an answer, not a failure."""
+        """Run `command` in `cwd` to its end; a non-zero exit is an answer, not a failure. An adapter returns at least
+        8 MiB of output whole and raises past what it keeps."""
         ...
 
 
