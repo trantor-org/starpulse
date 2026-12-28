@@ -514,9 +514,9 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 @keyframes skel { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { #kbm .tv .spend.skel .ghost, #kbm .tv .sec.skel .bar { animation: none; } }
 #kbm .ask .sh, #kbm .tv .sh { display: flex; align-items: center; gap: 8px; font-size: calc(10px * var(--fs)); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-#kbm .tv .sh .n { letter-spacing: 0; text-transform: none; color: var(--slate-4); }
+#kbm .tv .sh .n { letter-spacing: 0; text-transform: none; white-space: nowrap; color: var(--slate-4); }
 /* Per-section editing (approved mockup, starpulse#90): a faint ✎ beside each heading, and the open section outlined with its bar. */
-#kbm .tv .pen { all: unset; margin-left: auto; padding: 1px 8px; border-radius: 5px; color: var(--dim); font-size: calc(11px * var(--fs)); letter-spacing: 0; text-transform: none; opacity: .55; }
+#kbm .tv .pen { all: unset; margin-left: auto; padding: 1px 8px; border-radius: 5px; color: var(--dim); font-size: calc(11px * var(--fs)); letter-spacing: 0; text-transform: none; white-space: nowrap; opacity: .55; }
 #kbm .tv .sec:hover .pen, #kbm .tv .titlerow:hover .pen, #kbm .tv .pen:focus-visible { opacity: 1; }
 #kbm .tv .pen:hover { color: var(--agent-hi); background: color-mix(in srgb, var(--agent) 12%, transparent); }
 #kbm .tv .pen:focus-visible { outline: 1px solid color-mix(in srgb, var(--agent) 60%, transparent); }
@@ -642,6 +642,9 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kbm .tv .ritem .how .savebtn { margin-left: auto; }
 #kbm .tv .ritem .how .savebtn[aria-disabled=true] { opacity: .4; }
 #kbm .tv .ritem .how .savebtn:focus-visible { outline: 1px solid color-mix(in srgb, var(--ok) 60%, transparent); }
+#kbm .tv .ritem .went { position: relative; padding: 1px 6px; margin-right: 4px; border-radius: 8px; font-weight: 600; white-space: nowrap; text-decoration: none; background: color-mix(in srgb, currentColor 12%, transparent); }
+#kbm .tv .ritem .went.dropped { color: var(--danger); } #kbm .tv .ritem .went.rewritten { color: var(--run); } #kbm .tv .ritem .went.moved { color: var(--agent); }
+#kbm .tv .ritem .became { flex-basis: 100%; line-height: 1.6; overflow-wrap: anywhere; color: var(--ink-3); } #kbm .tv .ritem .by { flex-basis: 100%; margin: -4px 0 6px; }
 #kbm .tv .ritem .editrefusal { display: block; margin-top: 6px; }
 /* read by a screen reader, never drawn */
 #kbm .tv .announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -650,6 +653,8 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
   #kbm .tv .ritem .how { gap: 8px 10px; margin-top: 7px; font-size: calc(12px * var(--fs)); }
   #kbm .tv .ritem .how .proof { margin-top: 0; font-size: calc(11px * var(--fs)); }
   #kbm .tv .ritem .how a { display: inline-flex; align-items: center; min-height: 32px; }
+  #kbm .tv .ritem .by { flex: 1 1 0; order: 1; margin: 0 0 6px; } #kbm .tv .ritem .became ~ * { align-self: baseline; }
+  #kbm .tv .ritem .how .became a { display: inline; } #kbm .tv .ritem .went::after { content: ""; position: absolute; inset: -8px 0; }
   #kbm .tv .ritem .how .savebtn { flex: 1 0 100%; margin-left: 0; text-align: center; box-sizing: border-box; min-height: 40px; }
   #kbm .tv .ritem .editrefusal { font-size: calc(12px * var(--fs)); }
 }

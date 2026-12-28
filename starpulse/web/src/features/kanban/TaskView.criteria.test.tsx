@@ -55,11 +55,6 @@ describe("what proves a criterion", () => {
     ["an open event of a user's machine", video, "Waiting for the event"],
     ["an event of a user's machine that arrived", { ...video, ...met("studio", NOW - 10) }, "Event arrived · just now"],
     ["an approval", { ...signOff, text: "Designed", ...met("operator", NOW - 120) }, "Approved by operator · 2m ago"],
-    [
-      "the agent's strike",
-      { ...merge, text: "~~The pull request is merged~~ already on main", evidence: { by: "agent", at: NOW - 60 } },
-      "Struck by the agent · 1m ago",
-    ],
   ])("says in plain words what %s waits for or was met by", (_name, item: Item, said) => {
     const host = view(item);
 
@@ -93,7 +88,55 @@ describe("what proves a criterion", () => {
     expect(row(host, 2).querySelectorAll("a")).toHaveLength(1);
   });
 
-  it("draws a struck criterion's checkbox as struck and counts it as met", () => {
+  const struck = (evidence: Partial<NonNullable<Item["evidence"]>>): Item => ({
+    ...merge,
+    text: "~~The pull request is merged~~ already on main, see TASK-9",
+    evidence: { by: "agent", at: NOW, ...evidence },
+  });
+
+  it.each([
+    ["dropped", {}, "Dropped", null],
+    ["rewritten", { to: { task: null, n: 1 } }, "Rewritten as #1", "#ac1"],
+    ["moved", { to: { task: "TASK-7", n: 2 } }, "Moved to TASK-7 #2", "?view=kanban&task=TASK-7"],
+  ])("tags a %s criterion with where it went, over its reason and who struck it", (_name, evidence, tag, href) => {
+    const host = view(word, struck(evidence));
+
+    const [went, reason] = line(host, 3)!.firstElementChild!.children;
+    const by = line(host, 3)!.lastElementChild!;
+    expect([went.textContent, went.getAttribute("href")]).toEqual([tag, href]);
+    expect(reason.textContent).toBe("Jan 1 · already on main, see TASK-9");
+    expect(reason.querySelector("a")?.textContent).toBe("TASK-9");
+    expect(by.textContent).toBe("by agent");
+    expect(row(host, 3).querySelector(".tx > del")?.textContent).toBe("The pull request is merged");
+  });
+
+  it("opens the task a moved criterion went to", () => {
+    const open = vi.fn();
+    const moved = struck({ to: { task: "TASK-7", n: 2 } });
+    const { host } = mount(
+      <TaskView {...props({ record: { ...record, acceptanceCriteria: [moved] }, now: NOW, open })} />,
+    );
+
+    act(() => line(host, 3)!.querySelector<HTMLElement>("a")!.click());
+
+    expect(open).toHaveBeenCalledWith("TASK-7");
+  });
+
+  it.each([
+    [{ words: "yes, split it", citation: "msg 7" }, "by agent · approved: “yes, split it”"],
+    [{ citation: "msg 7" }, "by agent · approved: msg 7"],
+    [{ by: "operator" }, "by operator"],
+  ])("says who struck a criterion and who approved it", (evidence, said) => {
+    expect(line(view(struck(evidence)), 3)!.lastElementChild!.textContent).toBe(said);
+  });
+
+  it("tags a strike older than its evidence as dropped, with its reason alone", () => {
+    const host = view({ ...word, checked: false, text: "~~Every state is drawn~~ no page left" });
+
+    expect(line(host, 1)?.textContent).toBe("Dropped no page left");
+  });
+
+  it("draws a struck criterion's checkbox as struck and counts it apart from the met ones", () => {
     const host = view(
       word,
       { ...merge, n: 2, text: "~~The pull request is merged~~ already on main" },
@@ -103,7 +146,8 @@ describe("what proves a criterion", () => {
     const boxes = [1, 2, 3].map((n) => row(host, n).querySelector<HTMLInputElement>("input")!);
     expect(boxes.map((box) => box.indeterminate)).toEqual([false, true, false]);
     expect(boxes[1].getAttribute("aria-label")).toBe("Acceptance criteria #2 struck");
-    expect(count(host)).toBe("2/3");
+    expect(count(host)).toBe("1 met · 1 struck");
+    expect(count(view(word, signOff))).toBe("1/2");
   });
 });
 

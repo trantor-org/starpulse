@@ -276,13 +276,14 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
             .unwrap_or_else(|| json!(""))
     };
     let criteria = items(record, "acceptanceCriteria");
-    let of = |checked: Option<bool>| {
+    let texts = |kept: fn(&Value) -> bool| {
         criteria
             .iter()
-            .filter(|item| checked.is_none_or(|checked| truthy(&item["checked"]) == checked))
+            .filter(|item| kept(item))
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>()
     };
+    let open = |item: &Value| !truthy(&item["checked"]) && !struck(item);
     let ask = asked_by(record).unwrap_or(&Value::Null);
     let answer = items(record, "startCriteria")
         .iter()
@@ -306,12 +307,12 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         "stuck_lifts": lifts,
         "operator_answer": answer,
         "owed_answer": if owed { criteria_kind::OPERATOR_ANSWER } else { "" },
-        "acceptance_criteria": of(None),
-        "checked_criteria": of(Some(true)),
-        "unchecked_criteria": of(Some(false)),
+        "acceptance_criteria": texts(|_| true),
+        "checked_criteria": texts(|item| truthy(&item["checked"])),
+        "unchecked_criteria": texts(open),
         "unchecked_word_criteria": criteria
             .iter()
-            .filter(|item| !truthy(&item["checked"]) && item["proof"].as_str().is_none_or(|proof| proof == proof_kind::WORD))
+            .filter(|item| open(item) && item["proof"].as_str().is_none_or(|proof| proof == proof_kind::WORD))
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>(),
         "sign_off_criteria": criteria

@@ -124,7 +124,7 @@ def _steps_laid_out(suns: Sequence[tuple[str, str]], moves: Sequence[tuple[str, 
     return [
         {**level, "states": _tenths(level["states"]), "paths": _tenths(_lines(level["paths"]))}
         for canvas in CANVAS_SHAPES
-        for level in board.levels(canvas)
+        for level in board.levels(canvas, pickable=True)
     ]
 
 

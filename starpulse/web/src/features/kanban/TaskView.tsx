@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { ago, fmtAt } from "../../shared/clock";
+import { ago, fmtAt, fmtDay } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
 import { columnsOf } from "../../host/derive";
@@ -65,7 +65,10 @@ import {
   fetchComments,
   type TaskComment,
   setArea,
-  struck,
+  checkCount,
+  strikeOf,
+  strikerLine,
+  wentTo,
   taskActivity,
   taskBody,
   unlistedPulls,
@@ -634,11 +637,54 @@ type CriterionProps = Pick<
   item: Item;
 };
 
-/** A criterion as it reads: one an event or a sign-off proves carries its label, and a line with its link, what it waits for or what met it, and Approve while a sign-off is open. */
+/** Bring the criterion `n` of the dialog a pressed link is in into view and flash it, as the approved mockup does. */
+function jump(event: MouseEvent<HTMLAnchorElement>, n: number) {
+  event.preventDefault();
+  const row = event.currentTarget.closest(".modal")?.querySelector(`#ac${n}`);
+  if (!row) return;
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  row.classList.add("flash");
+  setTimeout(() => row.classList.remove("flash"), 1400);
+}
+
+/** What became of a struck criterion, linking to where it went, then when and why, and under them who struck it and who approved it. */
+function Struck({ item, reason, open }: { item: Item; reason: string; open: (id: string) => void }) {
+  const to = item.evidence?.to;
+  const day = item.evidence && fmtDay(item.evidence.at);
+  const by = strikerLine(item);
+  return (
+    <>
+      <span className="became">
+        {to ? (
+          <a
+            className={`went ${to.task ? "moved" : "rewritten"}`}
+            href={to.task ? `?view=kanban&task=${to.task}` : `#ac${to.n}`}
+            onClick={(event) => {
+              if (!to.task) return jump(event, to.n);
+              event.preventDefault();
+              open(to.task);
+            }}
+          >
+            {wentTo(item)}
+          </a>
+        ) : (
+          <span className="went dropped">{wentTo(item)}</span>
+        )}{" "}
+        <span>
+          {day && `${day} · `}
+          <Inline text={reason} open={open} />
+        </span>
+      </span>
+      {by && <span className="by">{by}</span>}
+    </>
+  );
+}
+
+/** A criterion as it reads: one an event or a sign-off proves carries its label, and a line with its link, what it waits for or what met it, and Approve while a sign-off is open. A struck one's line says what became of it. */
 function Criterion({ item, name, open, now, phone, approve, approving, approvalRefusal }: CriterionProps) {
-  const isStruck = struck(item);
+  const strike = strikeOf(item);
   const proof = upper(item.proof) === "EVENT" || upper(item.proof) === "SIGN_OFF" ? lower(item.proof) : "";
-  const { text, link } = proof ? linkOf(item.text) : { text: item.text, link: "" };
+  const { text, link } = proof && !strike ? linkOf(item.text) : { text: item.text, link: "" };
   const proofText = proof && proofLine(item, now);
   const signable = upper(proof) === "SIGN_OFF" && !resolved(item);
   const label = proof && <span className="proof">{proof}</span>;
@@ -648,17 +694,18 @@ function Criterion({ item, name, open, now, phone, approve, approving, approvalR
       <input
         type="checkbox"
         ref={(box) => {
-          if (box) box.indeterminate = isStruck;
+          if (box) box.indeterminate = strike !== null;
         }}
         checked={item.checked}
         disabled
-        aria-label={`${name} #${item.n} ${isStruck ? "struck" : "done"}`}
+        aria-label={`${name} #${item.n} ${strike ? "struck" : "done"}`}
       />
       <span className="nn">#{item.n}</span>
       <span className="tx">
-        <Inline text={text} open={open} />
-        {proof && (phone || link || proofText || signable) && (
+        <Inline text={strike ? `~~${strike.text}~~` : text} open={open} />
+        {(strike || (proof && (phone || link || proofText || signable))) && (
           <span className="how">
+            {strike && <Struck item={item} reason={strike.reason} open={open} />}
             {phone && label}
             {link && <Inline text={link} open={open} />}
             {proofText && <span>{proofText}</span>}
@@ -1164,15 +1211,6 @@ export function TaskView(p: TaskViewProps) {
   // a comment's Session Link line outranks the notes', and the holder outranks both
   const link = !p.detail?.assignee && linkedSession(written.map((c) => c.text));
   const sessionRecord = p.record && link ? { ...p.record, session: link } : p.record;
-  /** A checkpoint's AC tag brings its criterion into view and flashes it, as the approved mockup does. */
-  const jump = (event: MouseEvent<HTMLAnchorElement>, n: number) => {
-    event.preventDefault();
-    const row = event.currentTarget.closest(".modal")?.querySelector(`#ac${n}`);
-    if (!row) return;
-    row.scrollIntoView({ block: "center", behavior: "smooth" });
-    row.classList.add("flash");
-    setTimeout(() => row.classList.remove("flash"), 1400);
-  };
   const ev = (e: ActivityEvent) => (
     <div key={e.key} className="ev" data-kind={e.kind}>
       <span className="dot" />
@@ -1353,7 +1391,7 @@ export function TaskView(p: TaskViewProps) {
         approving={unavailable}
         approvalRefusal={approvalRefusal}
       />,
-      `${items.filter(section === "acceptanceCriteria" ? resolved : (i) => i.checked).length}/${items.length}`,
+      section === "acceptanceCriteria" ? checkCount(items) : `${items.filter((i) => i.checked).length}/${items.length}`,
     );
   };
   // A section the record has yet to fill: a placeholder while it loads, nothing once the read failed.

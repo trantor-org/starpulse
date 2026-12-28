@@ -31,6 +31,7 @@ from starpulse.board.model.acceptance import (
     evidence_of,
     proof_of,
     proven,
+    resolved,
     signs_off,
     worded,
 )
@@ -732,8 +733,9 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
 
 def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of `record` the lane rules judge beyond its front matter: its description, plan, notes, ask text, criteria (all,
-    checked and unchecked) and comments as the record holds them, never as a file renders them."""
+    checked, and unchecked but not struck) and comments as the record holds them, never as a file renders them."""
     items = record.get("acceptanceCriteria") or []
+    unchecked = [item for item in items if not resolved(item)]
     return {
         "description": record.get("description") or "",
         "plan": record.get("plan") or "",
@@ -746,8 +748,8 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         else "",
         "acceptance_criteria": [item["text"] for item in items],
         "checked_criteria": [item["text"] for item in items if item["checked"]],
-        "unchecked_criteria": [item["text"] for item in items if not item["checked"]],
-        "unchecked_word_criteria": [item["text"] for item in items if not item["checked"] and worded(item)],
+        "unchecked_criteria": [item["text"] for item in unchecked],
+        "unchecked_word_criteria": [item["text"] for item in unchecked if worded(item)],
         "sign_off_criteria": [item["text"] for item in items if signs_off(item)],
         "merge_criteria": [item["text"] for item in items if counts_merge(item)],
         "comments": [item["text"] for item in record.get("comments") or []],

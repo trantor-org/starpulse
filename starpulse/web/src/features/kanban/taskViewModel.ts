@@ -1,6 +1,7 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
 import type {
   CreateRequestV1,
+  CriterionEvidence,
   NumberedCriterion,
   TaskDetailV1,
   TaskRecordFault,
@@ -38,8 +39,8 @@ export interface Item {
   proof?: NumberedCriterion["proof"];
   machine?: string | null;
   event?: string | null;
-  /** Who or what met or struck it, and when (epoch seconds, as `instants.ts` reads an `at`). */
-  evidence?: { by: string; at: number } | null;
+  /** Who or what met or struck it, and when (epoch seconds, as `instants.ts` reads an `at`); where a struck one went, none for one dropped, and the operator's words that approved it. */
+  evidence?: (Omit<CriterionEvidence, "at"> & { at: number }) | null;
 }
 
 /** One Start Criterion of a task as the board reader evaluates it: `status` is `met`, `unmet`, `error` or `not evaluated`, and `checked` an ISO time. */
@@ -165,14 +166,23 @@ export function newlyChecked(base: TaskRecord, draft: TaskRecord): number[] {
   return draft.acceptanceCriteria.filter((item) => item.checked && !was.get(item.n)).map((item) => item.n);
 }
 
-/** Whether an item's text opens with its one struck span, as the board reads it: `~~text~~`, then any reason. */
-export function struck({ text }: Item): boolean {
+/** The one struck span an item's text opens with and the reason after it, as the board reads it (`~~text~~ reason`); null for an item not struck. */
+export function strikeOf({ text }: Item): { text: string; reason: string } | null {
   const [lead, span, ...rest] = text.trim().split("~~");
-  return lead === "" && !!span?.trim() && rest.length === 1;
+  return lead === "" && span?.trim() && rest.length === 1 ? { text: span, reason: rest[0].trim() } : null;
 }
 
-/** Whether a criterion counts as met. */
+const struck = (item: Item): boolean => strikeOf(item) !== null;
+
+/** Whether nothing is left to do for a criterion: it is met or struck. */
 export const resolved = (item: Item): boolean => item.checked || struck(item);
+
+/** A checklist's count: met of all, or `1 met · 2 struck` once a criterion is struck. */
+export function checkCount(items: Item[]): string {
+  const cut = items.filter(struck).length;
+  const met = items.filter((item) => item.checked && !struck(item)).length;
+  return cut ? `${met} met · ${cut} struck` : `${met}/${items.length}`;
+}
 
 /** A labelled criterion's text and the link it ends with, which is drawn on the line under it. */
 export function linkOf(text: string): { text: string; link: string } {
@@ -180,23 +190,31 @@ export function linkOf(text: string): { text: string; link: string } {
   return link ? { text: before, link } : { text, link: "" };
 }
 
-const STRIKERS: Record<string, string> = { agent: " by the agent", operator: " by operator" };
+/** What became of a struck criterion: dropped, or where it went. */
+export function wentTo({ evidence }: Item): string {
+  const to = evidence?.to;
+  if (!to) return "Dropped";
+  return to.task ? `Moved to ${to.task} #${to.n}` : `Rewritten as #${to.n}`;
+}
 
-/** What an event or sign-off criterion waits for, or what met or struck it, in words: never its machine's or event's name. Empty for an open sign-off, whose button says it, and for one resolved with no evidence. */
+/** Who struck a criterion, by role, and the operator's approval of it; empty where neither is known. */
+export function strikerLine({ evidence }: Item): string {
+  const { by, words, citation } = evidence ?? {};
+  const approval = words ? `“${words}”` : citation;
+  return [(by === "agent" || by === "operator") && `by ${by}`, approval && `approved: ${approval}`]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** What an event or sign-off criterion waits for, or what met it, in words: never its machine's or event's name. Empty for an open sign-off, whose button says it, for a struck one and for one met with no evidence. */
 export function proofLine(item: Item, now: number): string {
   const merge = item.machine === "pull-request" && item.event === "PR_MERGED";
   if (!resolved(item))
     return upper(item.proof) === "EVENT" ? `Waiting for the ${merge ? "pull request to merge" : "event"}` : "";
-  if (!item.evidence) return "";
-  const { by, at } = item.evidence;
-  const age = ago(now - at);
-  const what = struck(item)
-    ? `Struck${STRIKERS[by] ?? ""}`
-    : upper(item.proof) === "SIGN_OFF"
-      ? "Approved by operator"
-      : merge
-        ? "Pull request merged"
-        : "Event arrived";
+  if (!item.evidence || struck(item)) return "";
+  const age = ago(now - item.evidence.at);
+  const what =
+    upper(item.proof) === "SIGN_OFF" ? "Approved by operator" : merge ? "Pull request merged" : "Event arrived";
   return `${what} · ${age === "now" ? "just now" : `${age} ago`}`;
 }
 

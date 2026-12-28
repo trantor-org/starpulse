@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.views.model import board_route
-from starpulse.views.model.board_route import Body, Drawn, route, sample
+from starpulse.views.model.board_route import Body, Drawn, Footprints, route, sample
 from starpulse.views.model.held_layout import HeldLayout, Level, apart
 
 SUN_R = 34
@@ -24,6 +24,11 @@ COUNT_ROOM = 9999
 ZOOM_MAX = 16
 ZOOM_MIN = 0.05
 GROW_KEEP = 0.5
+WRAP_GAIN = 1.05
+#: Against the largest zoom before it, a zoom over `SURE_GAIN` is always taken and one up to `NEVER_GAIN` never is, since the best so far is at
+#: least that largest over `WRAP_GAIN`. Exact bounds would be 1.05 and 1: the gap is room for the page's own zooms, which round about 0.1% apart.
+SURE_GAIN = 1.06
+NEVER_GAIN = 0.99
 LARGEST_TEXT = 1.5
 AXIS_Y = 675
 EDGE_PAD = 10
@@ -52,9 +57,21 @@ def pick_rows(zooms: Sequence[float]) -> int:
     """The line count to wrap into, given the zoom each allows (one line first): a wrap must buy more than 5% to be taken."""
     best, rows = 0.0, 1
     for i, zoom in enumerate(zooms):
-        if zoom > 1.05 * best:
+        if zoom > WRAP_GAIN * best:
             best, rows = zoom, i + 1
     return rows
+
+
+def may_pick(zooms: Sequence[float]) -> list[int]:
+    """The positions a page must hold for `pick_rows` to pick from them what it picks from all of `zooms`."""
+    most, kept = 0.0, list[int]()
+    for i, zoom in enumerate(zooms):
+        if zoom > SURE_GAIN * most:
+            kept = [i]
+        elif zoom > NEVER_GAIN * most:
+            kept.append(i)
+        most = max(most, zoom)
+    return kept
 
 
 def _breaks(parts: list[str], sep: str) -> list[list[str]]:
@@ -401,21 +418,23 @@ class BoardLayout:
         assert best
         return best
 
-    def levels(self, canvas: tuple[float, float]) -> list[dict[str, Any]]:
-        """The Board laid out for each line count that holds, as `board.layout` carries it."""
+    def levels(self, canvas: tuple[float, float], pickable: bool = False) -> list[dict[str, Any]]:
+        """The Board laid out for each line count that holds, as `board.layout` carries it. With `pickable`, only for those `may_pick` keeps."""
         grids = [self.grid(True), self.grid(False)] if self.pull else [self.grid(False)]
         grown, fixed = self.choose(grids, canvas, True), self.choose(grids, canvas, False)
         # fixed suns are kept only while every one still holds its name
         named = all(self.fit(grids[fixed[0]], fixed[2], fixed[1], canvas, False).lines.values())
         grow = (grown[2] >= GROW_KEEP * fixed[2] or not named) and grown[2] > ZOOM_MIN
         grid = grids[(grown if grow else fixed)[0]]
-        out = []
+        held = []
         for rows in range(1, len(grid.cols) + 1):
             zoom = self.zoom(grid, rows, canvas, grow)
             laid = self.fit(grid, zoom, rows, canvas, grow)
             if laid.ok:
-                out.append(self._level(rows, zoom, laid, canvas))
-        return out
+                held.append((rows, zoom, laid))
+        if pickable:
+            held = [held[i] for i in may_pick([zoom for _, zoom, _ in held])]
+        return [self._level(rows, zoom, laid, canvas) for rows, zoom, laid in held]
 
     def _level(self, rows: int, zoom: float, laid: _Fit, canvas: tuple[float, float]) -> dict[str, Any]:
         width = laid.sw
@@ -450,7 +469,7 @@ class BoardLayout:
         for t in self.transitions:
             pairs.setdefault((t["source"], t["target"]), None)
         joined = {(t["source"], t["target"]) for t in self.transitions}
-        drawn = Drawn()
+        states, drawn = Footprints(bodies), Drawn()
         there: dict[Pair, tuple] = {}
         paths = []
         for source, target in pairs:
@@ -468,7 +487,7 @@ class BoardLayout:
                 else ((a.x + b.x) / 2 - dy / length * length * side, (a.y + b.y) / 2 + dx / length * length * side)
             )
             back = there.get((target, source))
-            curve = (back[2], back[1], back[0]) if back else route(a, b, c0, bodies, drawn, sky)
+            curve = (back[2], back[1], back[0]) if back else route(a, b, c0, states, drawn, sky)
             there[(source, target)] = curve
             if not back:
                 drawn.add(sample(curve, 30))
@@ -533,4 +552,13 @@ def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | 
     return [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
 
 
-__all__ = ["BoardLayout", "board_layout", "board_level", "label_scale", "pick_rows", "shapes_drawn", "sun_texts"]
+__all__ = [
+    "BoardLayout",
+    "board_layout",
+    "board_level",
+    "label_scale",
+    "may_pick",
+    "pick_rows",
+    "shapes_drawn",
+    "sun_texts",
+]

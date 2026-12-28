@@ -152,7 +152,7 @@ CriterionKind = Literal["ac", "dod"]
 #: What proves an Acceptance Criterion: the agent's word, an event a machine posts or the operator's sign-off.
 Proof = Literal[ProofKind.WORD, ProofKind.EVENT, ProofKind.SIGN_OFF]
 #: What a write does to an Acceptance Criterion that its writer may not do.
-Deed = Literal["check", "strike", "removal", "no_reason", "approval"]
+Deed = Literal["check", "strike", "removal", "rewording", "no_reason", "approval"]
 #: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.
 ENTRY_WAITS = (CriteriaKind.EVENT, CriteriaKind.MILESTONE)
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
