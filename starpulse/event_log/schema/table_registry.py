@@ -12,6 +12,7 @@ KINDS = ("durable", "derived", "ephemeral", "dead")
 CLASSES: dict[str, str] = {
     "action_runs": "durable",
     "adapter_config": "durable",
+    "board_ends": "derived",
     "documents": "durable",
     "event_outbox": "ephemeral",
     "github_pulls": "durable",
@@ -84,6 +85,7 @@ UNREAD_ROLES = frozenset[str]()
 READERS: dict[str, str] = {
     "action_runs": "`GET /api/v1/actionRuns` and the task actor, which closes the runs a restart cut off",
     "adapter_config": "the adapters the Admin API configures and the config loader runs",
+    "board_ends": "each write and read that asks whether a task's state ends it, and the milestone triggers",
     "documents": "the board's doc reads",
     "event_outbox": "the event log's publish to JetStream",
     "github_pulls": "the GitHub adapter's pull request working values",

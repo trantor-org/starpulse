@@ -23,11 +23,13 @@ use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
 use starpulse_board::pattern::{self, Reuse};
 use starpulse_board::policies::{PutPolicy, RetirePolicy};
+use starpulse_board::policy_writes::WritePolicy;
 use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
 use starpulse_board::task_lists::{PutTaskKinds, PutTaskTypes};
 use starpulse_board::workspaces::{EndWorkspace, KeepWorkspace};
 use starpulse_board::{criteria, entry, links, sections};
+use starpulse_board::{overlaps, policy_checks};
 use starpulse_engine::{Stop, Store};
 
 use crate::store::{Caller, carried, stopped};
@@ -394,6 +396,40 @@ fn put_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
     saved(connection, record, PutPolicy::apply)
 }
 
+/// `WritePolicy::apply`.
+#[pyfunction]
+fn write_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, WritePolicy::apply)
+}
+
+/// The pairs of rules of `policies` that could move one task at once on the `board` machine's document, as JSON.
+#[pyfunction]
+fn policy_overlaps(
+    policies: &str,
+    board: &str,
+    one_record: Vec<String>,
+    lane_events: &str,
+) -> PyResult<String> {
+    let policies = parsed::<Vec<Value>>(policies)?;
+    let board = parsed::<Value>(board)?;
+    let found = overlaps::overlaps(
+        &policies.iter().collect::<Vec<_>>(),
+        (!board.is_null()).then_some(&board),
+        &one_record.into_iter().collect(),
+        &parsed::<Map<String, Value>>(lane_events)?,
+        None,
+    );
+    spelled(&found)
+}
+
+/// The values of the task field `field` that the policy binding `binding` names by text.
+#[pyfunction]
+fn policy_named(binding: &str, field: &str) -> PyResult<Vec<String>> {
+    Ok(policy_checks::named(&parsed(binding)?, field)
+        .into_iter()
+        .collect())
+}
+
 /// `RetirePolicy::apply`.
 #[pyfunction]
 fn retire_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
@@ -523,6 +559,9 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(end_workspace, module)?,
         wrap_pyfunction!(put_policy, module)?,
         wrap_pyfunction!(retire_policy, module)?,
+        wrap_pyfunction!(write_policy, module)?,
+        wrap_pyfunction!(policy_overlaps, module)?,
+        wrap_pyfunction!(policy_named, module)?,
         wrap_pyfunction!(put_roles, module)?,
         wrap_pyfunction!(put_task_kinds, module)?,
         wrap_pyfunction!(put_task_types, module)?,

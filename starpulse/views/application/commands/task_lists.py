@@ -1,11 +1,14 @@
 """The owner's kinds and types: read a list, or apply it whole."""
 
+import json
 import re
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
+import _starpulse_board
+
 from starpulse.contracts.api.dto.errors import ListNameInUse, NoPolicyStore, UndeclaredPhase
-from starpulse.contracts.api.dto.policy_definition import Binding, CreateTaskAction, SetTaskFieldAction
+from starpulse.contracts.api.dto.policy_definition import Binding
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1
 from starpulse.event_log.machines.machine_store import MachineStore
@@ -43,25 +46,12 @@ def _spelled(binding: Binding, field: str, keys: set[str]) -> set[str]:
     return {key for key in keys if any(re.search(rf"\b{re.escape(key)}\b", pattern) for pattern in patterns)}
 
 
-def named(binding: Binding, field: str) -> set[str]:
-    """The values of the task field `field` (`kind` or `type`) that `binding` names by text."""
-    action, found = binding.action, []
-    if isinstance(action, CreateTaskAction):
-        found.append(action.task_kind if field == "kind" else action.type)
-    elif isinstance(action, SetTaskFieldAction) and action.field == field:
-        found.append(action.value)
-    for op, value in _values(binding, field):
-        if binding.refuse is None or op in ("is", "is_not", "in"):
-            found += value if isinstance(value, list) else [value]
-    return {value for value in found if isinstance(value, str)}
-
-
 def _policy_naming(registry: PolicyRegistry, field: str, dropped: set[str]) -> tuple[str, str] | None:
     """The first governing policy that names one of `dropped` for `field`, with that name."""
     for found in registry.governing():
         for stored in found.document["bindings"]:
-            binding = Binding.model_validate(stored)
-            if held := sorted((named(binding, field) & dropped) | _spelled(binding, field, dropped)):
+            named = set(_starpulse_board.policy_named(json.dumps(stored), field))  # as a policy write reads it
+            if held := sorted((named & dropped) | _spelled(Binding.model_validate(stored), field, dropped)):
                 return found.document["name"], held[0]
     return None
 

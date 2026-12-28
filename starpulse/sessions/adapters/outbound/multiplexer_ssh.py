@@ -122,9 +122,10 @@ class SshMultiplexer:
             opening = ["tmux", "new-session", "-d", "-s", name, "--", *inner]
             started = self._far(opening, cwd, needs=program, wait=_ANSWER_S)
         elif _BACKGROUND_PROGRAM in command:
-            # a launch wraps it in what sets the session's environment, so the flags go after the program itself
+            # a launch wraps it in what sets the session's environment, so `--bg` goes after the program itself
             at = command.index(_BACKGROUND_PROGRAM) + 1
-            held = [*command[:at], "--bg", "-n", name, *command[at:]]
+            # last, as the launch may name the session too and the last name given is the one kept
+            held = [*command[:at], "--bg", *command[at:], "-n", name]
             started = self._far(held, cwd, needs=_BACKGROUND_PROGRAM, wait=_ANSWER_S)
         else:
             raise MultiplexerError(f"{name} is not started: {program} has no background mode")

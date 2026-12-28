@@ -24,36 +24,22 @@ static BOARD_DOC: LazyLock<Pattern> = LazyLock::new(|| {
         .expect("a fixed pattern compiles")
 });
 
-/// The Board states that end a task, each with its role and its place: each one the active version names in `rests`,
-/// in that order, then each it marks final. `CROSS JOIN` keeps the document scan outside the state lookup: the planner
-/// else parses the document once per state.
-macro_rules! ending {
-    () => {
-        "(SELECT s.id, s.role, 0 AS later, r.\"key\" AS n FROM machines m JOIN machine_active a ON a.machine_id = m.id \
-        JOIN machine_versions v ON v.id = a.machine_version_id, json_each(v.document, '$.rests') AS r \
-        CROSS JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = r.value WHERE m.name = 'board' \
-        UNION ALL SELECT s.id, s.role, 1, 0 FROM machines m JOIN machine_active a ON a.machine_id = m.id \
-        JOIN machine_versions v ON v.id = a.machine_version_id, json_each(v.document, '$.states') AS j \
-        CROSS JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = j.key \
-        WHERE m.name = 'board' AND json_extract(j.value, '$.final'))"
-    };
-}
 /// The ids of the ends a task is done in: every one but the final states that declare no role of their own.
 macro_rules! resting {
     () => {
-        concat!("SELECT id FROM ", ending!(), " WHERE role IS NOT 'final'")
+        "SELECT e.id FROM board_ends e JOIN machine_states s ON s.id = e.id WHERE s.role IS NOT 'final'"
     };
 }
 /// The id of the Done state, the first resting end: where the work is done, as `StateRoles.done` finds it.
 macro_rules! done {
     () => {
-        concat!(resting!(), " ORDER BY later, n LIMIT 1")
+        concat!(resting!(), " ORDER BY e.rests DESC, e.position LIMIT 1")
     };
 }
 pub const RESTING_STATE_IDS: &str = resting!();
 /// The ids of the Board states that end a task: each one the active version marks final or names in `rests`, whatever
-/// its role. A state no active version declares ends none. `state_rows.END_STATE_IDS` answers the same ids.
-pub const END_STATE_IDS: &str = concat!("SELECT id FROM ", ending!());
+/// its role. A state no active version declares ends none. Each activation stores them.
+pub const END_STATE_IDS: &str = "SELECT id FROM board_ends";
 /// Whether a task row is archived: it holds a final state, or, on a Board that declares none, it has an archive time and
 /// is not Done.
 pub const ARCHIVED: &str = concat!(

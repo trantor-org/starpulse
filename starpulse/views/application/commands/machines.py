@@ -143,7 +143,7 @@ def _refusal(error: Exception) -> Refusal:
     return InvalidMachine(error=str(error)).refused()
 
 
-def refuse_overlaps(pairs: Sequence[Pair], report: bool) -> None:
+def refuse_overlaps(pairs: Sequence[Pair | str], report: bool) -> None:
     """422 naming every pair of rules in `pairs`; with `report`, log them instead."""
     if not pairs:
         return

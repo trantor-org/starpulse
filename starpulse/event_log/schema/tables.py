@@ -469,6 +469,17 @@ machine_states = Table(
     UniqueConstraint("machine_id", "id", name="uq_machine_states_machine_id_id"),
 )
 
+#: The states of the active Board version that end a task, those it names in `rests` first, then those it marks final,
+#: each at its `position` there. `id` is the state's `machine_states.id`, held by no foreign key: a row is no reference
+#: that pins a state's id. Each Board activation rewrites the rows in its transaction.
+board_ends = Table(
+    "board_ends",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("rests", Boolean, nullable=False),
+    Column("position", Integer, nullable=False),
+)
+
 #: The owner's role list, applied whole: a key never changes and its label can. A dropped role keeps its row, `retired`,
 #: for the history that names it; `position` orders the listed ones and `version` counts the applies.
 roles = Table(

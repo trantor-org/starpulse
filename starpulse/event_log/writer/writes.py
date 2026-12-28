@@ -64,6 +64,7 @@ __all__ = [
     "PutTaskLink",
     "PutTaskTypes",
     "PutUiPreferences",
+    "WritePolicy",
     "RecordLane",
     "RememberTask",
     "RetireMachine",
@@ -758,6 +759,20 @@ class PutPolicy(Write):
     document: dict[str, Any]
     digest: str
     states: list[dict[str, str]]
+    by: str
+
+
+class WritePolicy(Write):
+    """Judge the write `act` names of a policy over the store and make it, with `document` the policy to store; the answer
+    is the policy's `name`, `id`, `version` and `overlaps`, or under `refused` why nothing was written. An edit or restore
+    whose `act` names no `judged` version writes nothing, takes the fields the request gives and answers the `document`
+    it would store and the `version` that is over. Never sent again, as each send that writes keeps a version."""
+
+    name: ClassVar[str] = "write_policy"
+    act: dict[str, str | None]
+    document: dict[str, Any]
+    report_overlaps: bool
+    declared: dict[str, Any]
     by: str
 
 
