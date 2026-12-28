@@ -433,7 +433,7 @@ fn policy_overlaps(
         &policies.iter().collect::<Vec<_>>(),
         (!board.is_null()).then_some(&board),
         &one_record.into_iter().collect(),
-        &parsed::<Vec<(Value, String)>>(own_moves)?,
+        &parsed::<Vec<overlaps::OwnMove>>(own_moves)?,
         None,
     );
     spelled(&found)

@@ -9,7 +9,7 @@ from typing import Any
 from starpulse.board.model.acceptance import resolved, worded
 from starpulse.contracts.values.task_values import ProofKind
 
-__all__ = ["PULLS", "awaits", "met", "opened"]
+__all__ = ["PULLS", "awaits", "met", "names_approval", "opened"]
 
 #: The machine whose runs are pull requests, each one a task delivers, else each it cites.
 PULLS = "pull-request"
@@ -19,14 +19,20 @@ _MERGED = "PR_MERGED"
 Events = Sequence[tuple[str, str | None, datetime, str, str | None]]
 
 
+def names_approval(text: str, approval: str) -> bool:
+    """Whether a criterion's `text` opens with the board's render `approval` phrase, in any case, as the board's Review
+    guard matches it; a board with none has no such criterion."""
+    return bool(approval) and text.lstrip().lower().startswith(approval.lower())
+
+
 def _met_by(item: Mapping[str, Any], approval: str) -> tuple[str, str] | None:
     """The machine and event that meet `item` while it is open, None for one they never meet."""
     if resolved(item):
         return None
     if item.get("proof") == ProofKind.EVENT:
         return item["machine"], item["event"]
-    # merging approves the render; matched by the criterion's opening, as the board's Review guard does
-    if approval and worded(item) and item["text"].lstrip().lower().startswith(approval.lower()):
+    # merging approves the render
+    if worded(item) and names_approval(item["text"], approval):
         return PULLS, _MERGED
     return None
 

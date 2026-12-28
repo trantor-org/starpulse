@@ -8,11 +8,12 @@ run took from its first event to its machine's final state. `starpulse_task_phas
 each task reaching done, per phase, its series for recently used models made at 0 at start, and
 `starpulse_task_phase_time_seconds` those seconds split by `time`: `silent`
 while its session's records left a silence (`session_activity.quiet`) with no job of it running in the background, else
-`working`. A task whose silences were not all kept observes no split. The jobs' intervals, from a settle that lists one
+`working`. A task whose silences were not all kept observes no split. The silent time its pull request had no verdict on
+its checks is the phase `ci_wait`, never a work phase's. The jobs' intervals, from a settle that lists one
 running to the session's next settle, end or replacement, are kept in the `state` bucket until the task is done.
 `starpulse_task_budget_total` counts each task at the move that first takes it from the working lane to review or done,
-`within` or `over` its kind and size's time budget by all its working-lane seconds till then, or `none` for a cell
-with no budget.
+`within` or `over` its kind and size's time budget by its working-lane seconds till then less that CI wait, or `none`
+for a cell with no budget.
 `starpulse_task_step_seconds` is the seconds of the `qa` and `deliver` phases per state of the phase's machine, and
 `starpulse_task_lens_seconds` those each qa lens ran, from its own start to its own end.
 `starpulse_task_attention_total{step}` counts each entry into the attention lane by the delivery step the task was in:
@@ -42,7 +43,7 @@ from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.holder_idle import waiting
-from starpulse.contracts.tasks.classification import TIMED_PHASES, Size
+from starpulse.contracts.tasks.classification import CI_WAIT, TIMED_PHASES, Size
 from starpulse.contracts.values.task_values import EffortLevel
 from starpulse.event_log.log import events, lane_events
 from starpulse.event_log.log.event_log import Entry, EventLog
@@ -90,7 +91,8 @@ JOB_SECONDS_HELP = (
 )
 PHASE_SECONDS_METRIC = "starpulse_task_phase_seconds"
 PHASE_SECONDS_HELP = (
-    "In Progress seconds of a task per phase, observed when it reaches done, by size, effort and model."
+    "In Progress seconds of a task per phase, observed when it reaches done, by size, effort and model; ci_wait is the "
+    "time its stopped session waited on its pull request's checks."
 )
 PHASE_TIME_METRIC = "starpulse_task_phase_time_seconds"
 PHASE_TIME_HELP = (
@@ -106,7 +108,7 @@ _SEEDED_EFFORTS = (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH)
 BUDGET_METRIC = "starpulse_task_budget_total"
 BUDGET_HELP = (
     "Tasks first leaving the working lane for review or done, by kind, size and budget: within or over the cell's time "
-    "budget by all their working-lane seconds till then, or none for a cell with no budget."
+    "budget by their working-lane seconds till then less CI wait, or none for a cell with no budget."
 )
 STEP_SECONDS_METRIC = "starpulse_task_step_seconds"
 STEP_SECONDS_HELP = (
@@ -254,7 +256,7 @@ class FlowAggregates:
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
         )
-        for seeded in product(TIMED_PHASES, map(str, get_args(Size)), _SEEDED_EFFORTS, models):
+        for seeded in product((*TIMED_PHASES, CI_WAIT), map(str, get_args(Size)), _SEEDED_EFFORTS, models):
             self._phase_hist.labels(*seeded)
         self._split_hist = Histogram(
             PHASE_TIME_METRIC,
@@ -489,19 +491,24 @@ def start(
                 return step["from"], path[index - 1]["at"] if index else None
         return None, None
 
-    def timed(task: str, at: float) -> PhaseTime | None:
-        if phase_time is None or not feed.phase_machine:
-            return None
+    def silences(task: str) -> list | None:
         quiet = session_activity.quiet(state, task)
         if quiet is not None:
             for start, end in aggregates.background().get(task, []):  # a job with no end still runs
                 quiet = session_activity.without(quiet, start, math.inf if end is None else end)
-        return phase_time(task, at, feed.phase_machine, feed.roles.meant(WORKING), feed.roles.resting_end, quiet)
+        return quiet
+
+    def timed(task: str, at: float) -> PhaseTime | None:
+        if phase_time is None or not feed.phase_machine:
+            return None
+        working, done = feed.roles.meant(WORKING), feed.roles.resting_end
+        return phase_time(task, at, feed.phase_machine, working, done, silences(task))
 
     def finished(task: str, at: float) -> tuple[str | None, object, float] | None:
         if finish_time is None:
             return None
-        return finish_time(task, at, feed.roles.meant(WORKING), (feed.roles.meant(REVIEW), feed.roles.resting_end))
+        ends = (feed.roles.meant(REVIEW), feed.roles.resting_end)
+        return finish_time(task, at, feed.roles.meant(WORKING), ends, silences(task))
 
     def begun(task: str, at: float) -> tuple[bool, float] | None:
         if start_time is None:

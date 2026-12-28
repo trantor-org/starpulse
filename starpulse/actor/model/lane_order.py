@@ -83,9 +83,11 @@ _OWN_RULE = SESSION_FIELDS | frozenset(
 BUILTIN: list[dict[str, Any]] = json.loads(Path(__file__).with_name("builtin_moves.json").read_text())
 
 
-#: The `(condition, event)` of each built-in rule on a field of `_OWN_RULE`: a policy rule on one that says its own words
-#: words a move the board makes by itself.
-OWN_MOVES = tuple((row["condition"], row["event"]) for row in BUILTIN if tokens(rule_key(row["condition"])) & _OWN_RULE)
+#: The `(role, condition, event)` of each built-in rule on a field of `_OWN_RULE`: a policy rule on one, in that role's
+#: lane, that says its own words words a move the board makes by itself.
+OWN_MOVES = tuple(
+    (row["role"], row["condition"], row["event"]) for row in BUILTIN if tokens(rule_key(row["condition"])) & _OWN_RULE
+)
 
 
 def rank(fact: str) -> int | None:
