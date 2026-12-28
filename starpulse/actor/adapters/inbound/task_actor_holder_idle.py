@@ -48,11 +48,11 @@ def _refusal_step(refusal: str) -> str:
     return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
 
 
-def _last_wait(overdue: Mapping[str, Any] | None, call: float | None, background: float | None) -> str:
+def _last_wait(late: Mapping[str, Any] | None, call: float | None, background: float | None) -> str:
     """What a silent session was last waiting on: the checks past their bound, else its tool call or background command
     that stopped holding, else nothing."""
-    if overdue:
-        return f"the checks of pull request #{overdue['pr']}"
+    if late:
+        return f"the checks of pull request #{late['pr']}"
     for at, what in ((call, "a tool call started"), (background, "a background command last active")):
         if at is not None:
             return f"{what} at {datetime.fromtimestamp(at, _FREEZE_ZONE):%H:%M %Z}"
@@ -375,12 +375,12 @@ class HolderIdleMixin:
             checks = self._feed.machine_task(_CHECKS, name) or {}
             pipeline = checks.get("active") if checks.get("state") == _PENDING else None
             call = heard["since"] if heard["calls"] else None
-            overdue = self._awaits(agent)  # no wait within its bound is left, so this is one past it
+            late = self._awaits(agent)  # no wait within its bound is left, so this is one past it
         background = self._background_at(name)  # off the lock: it reads the transcript
         if held(Waits(call, background, pipeline), now, silence):
             return
         if spent:
-            self._park_silent(name, key, (heard["at"], nudged), _last_wait(overdue, call, background))
+            self._park_silent(name, key, (heard["at"], nudged), _last_wait(late, call, background))
         else:
             self._send_nudge(name, "session_silent", lambda: self._count_nudge(name, key))
 

@@ -1,19 +1,31 @@
 """A task's workspace: the folder its sessions work in, made before the first and kept when one replaces another.
 
 StarPulse assumes no checkout and no git. The owner chooses the kind in `[workspace]`: `commands` runs the owner's own
-two argvs, `harness` leaves the folder to the harness's own feature and records the project it starts in, and `none`
-keeps no record at all.
+two argvs, `harness` starts each session with the harness's own worktree feature, records the project it starts in and
+closes with the harness's own remove, and `none` keeps no record at all. Each runs on the machine of the session's
+account, through its route, else on this one.
 """
 
 import subprocess
 from collections.abc import Callable, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 if TYPE_CHECKING:  # a config load reads the settings alone, so it loads no store and no SQLAlchemy
     from starpulse.event_log.store.workspaces import WorkspaceRecords
 
-__all__ = ["NO_WORKSPACE", "REASON_CAP", "Run", "WorkspaceKind", "WorkspaceSettings", "Workspaces", "command_run"]
+__all__ = [
+    "NO_WORKSPACE",
+    "REASON_CAP",
+    "HeldSession",
+    "Run",
+    "WorkspaceKind",
+    "WorkspaceSettings",
+    "Workspaces",
+    "command_run",
+]
 
 #: How long a command run for a policy may take.
 _COMMAND_S = 60.0
@@ -21,11 +33,21 @@ _COMMAND_S = 60.0
 _WORKSPACE_COMMAND_S = 600.0
 #: How much of a failed command's output a logged reason keeps.
 REASON_CAP = 2000
+# A route merges the two outputs, so what the command printed is held back until its errors are out
+_PRINTED_LAST = """out=$("$@"); code=$?; printf '%s\\n' "$out"; exit "$code" """
 
 WorkspaceKind = Literal["harness", "commands", "none"]
 
 #: Runs an argv in the project, and answers why it failed, or None, with what it printed.
 Run = Callable[[Sequence[str]], tuple[str | None, str]]
+
+
+class HeldSession(NamedTuple):
+    """A session that used a task's workspace: the route to its machine, None for this one, and the argv its harness
+    removes its worktree with there, empty where the harness has none."""
+
+    route: Multiplexer | None
+    remove: tuple[str, ...]
 
 
 class WorkspaceSettings(NamedTuple):
@@ -57,6 +79,21 @@ def command_run(cwd: Path | None, limit: float = _COMMAND_S) -> Run:
     return ran
 
 
+def _route_run(route: Multiplexer, cwd: Path) -> Run:
+    """A `Run` in `cwd` on the machine `route` reaches, printing errors first and the command's own output last."""
+
+    def ran(argv: Sequence[str]) -> tuple[str | None, str]:
+        try:
+            done = route.run(["sh", "-c", _PRINTED_LAST, "sh", *argv], PurePosixPath(cwd))
+        except MultiplexerError as exc:
+            return str(exc)[:REASON_CAP], ""
+        if done.exit_code == 0:
+            return None, done.output
+        return f"exit {done.exit_code}: {done.output.strip()[-REASON_CAP:]}", done.output
+
+    return ran
+
+
 def _filled(argv: Sequence[str], **values: str) -> list[str]:
     for name, value in values.items():
         argv = [part.replace("{" + name + "}", value) for part in argv]
@@ -65,7 +102,7 @@ def _filled(argv: Sequence[str], **values: str) -> list[str]:
 
 class Workspaces:
     """Makes and removes the workspaces `records` keeps, as `settings` says, running the owner's commands in
-    `project`."""
+    `project`, on the machine of the `route` a call names, else on this one."""
 
     def __init__(self, records: WorkspaceRecords, settings: WorkspaceSettings, project: Path) -> None:
         self._records = records
@@ -77,7 +114,10 @@ class Workspaces:
         """The record of the task with UUID `task_id`, removed or not."""
         return self._records.read(task_id)
 
-    def make(self, task_id: str, task: str, title: str) -> str | None:
+    def _runner(self, route: Multiplexer | None) -> Run:
+        return _route_run(route, self._project) if route else self._run
+
+    def make(self, task_id: str, task: str, title: str, route: Multiplexer | None = None) -> str | None:
         """Make the workspace of the task with UUID `task_id` and key `task`, unless it has one; why it failed, or
         None. The `make` command's `{id}` is the key and `{title}` the task's title, and the last line it prints is the
         folder it made."""
@@ -87,18 +127,24 @@ class Workspaces:
             return None
         folder = str(self._project)
         if kind == "commands":
-            failed, printed = self._run(_filled(self._settings.make, id=task, title=title))
+            run = self._runner(route)
+            failed, printed = run(_filled(self._settings.make, id=task, title=title))
             if failed is not None:
                 return failed
             folder = next((line.strip() for line in reversed(printed.splitlines()) if line.strip()), "")
-            if not (Path(folder).is_absolute() and Path(folder).is_dir()):
+            there = (lambda: run(["test", "-d", folder])[0] is None) if route else Path(folder).is_dir
+            if not (Path(folder).is_absolute() and there()):
                 return "the make command printed no folder"
         self._records.keep(task_id, kind, folder)
         return None
 
-    def remove(self, task_id: str, task: str, *, ended: bool) -> str | None:
+    def remove(self, task_id: str, task: str, *, ended: bool, sessions: Sequence[HeldSession] = ()) -> str | None:
         """Remove the workspace of a task that has `ended`; why it failed or was kept, or None. A task with none has
-        nothing to remove. StarPulse reads no checkout for unsaved work, so it keeps every folder of an open task."""
+        nothing to remove. StarPulse reads no checkout for unsaved work, so it keeps every folder of an open task.
+
+        The `remove` command runs on the machine of the latest of `sessions`. A harness's workspace is removed by the
+        harness, oldest session first, as only the session that made a worktree removes it; the first refusal keeps the
+        record."""
         held = self._records.read(task_id)
         if held is None or held["removedOn"] is not None:
             return None
@@ -107,8 +153,16 @@ class Workspaces:
         if held["kind"] == "commands":
             if not self._settings.remove:
                 return "no remove command is configured"
-            failed, _ = self._run(_filled(self._settings.remove, id=task, folder=held["folder"]))
+            route = sessions[-1].route if sessions else None
+            failed, _ = self._runner(route)(_filled(self._settings.remove, id=task, folder=held["folder"]))
             if failed is not None:
                 return failed
+        else:
+            for session in sessions:
+                failed = "its harness removes no worktree"
+                if session.remove:
+                    failed, _ = self._runner(session.route)(session.remove)
+                if failed is not None:
+                    return f"{task}'s worktree is kept: {failed}"
         self._records.end(task_id)
         return None

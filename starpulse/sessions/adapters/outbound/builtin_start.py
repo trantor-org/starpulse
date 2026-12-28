@@ -30,7 +30,7 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.session_start import starter
-from starpulse.sessions.ports.harness import Account, SessionHarness
+from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 from starpulse.sessions.ports.terminal import Terminal
 
@@ -42,6 +42,9 @@ SERVED = "http://127.0.0.1:8766"
 _PLACING = threading.Lock()  # one start picks its account at a time
 #: Each task whose session a start is opening, to its account: no row names it yet.
 _OPENING: dict[str, str] = {}
+
+#: Opens a session as the policy's launch rules say: the task, what opens it, and the route to the machine it starts on.
+Rules = Callable[[str, Callable[[], str], Multiplexer | None], str]
 
 
 def scheduler_starter(
@@ -55,12 +58,13 @@ def scheduler_starter(
     held: Callable[[str], Collection[str]] = lambda harness: (),
     allow_full: Callable[[], bool] = lambda: False,
     log: EventLog | None = None,
-    rules: Callable[[str, Callable[[], str]], str] | None = None,
+    rules: Rules | None = None,
     running: Callable[[], Mapping[str, str]] = dict,
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
     lines: Path | None = None,
+    usage: Callable[[], Mapping[str, Windows]] = dict,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -79,6 +83,7 @@ def scheduler_starter(
         routes=routes,
         down=down,
         lines=lines,
+        usage=usage,
     )
 
 
@@ -89,6 +94,7 @@ def _next_account(
     allow_full: Callable[[], bool],
     routes: AccountRoutes,
     down: Callable[[str], Mapping[str, str]],
+    usage: Callable[[], Mapping[str, Windows]],
     sessions: Mapping[str, int],
 ) -> Account | None:
     named = [account for account in accounts if account.harness == adapter.name]
@@ -105,7 +111,7 @@ def _next_account(
     }
     stopped = held(adapter.name)
     usable = [a for a in mine if a.name not in stopped and a.name not in capped and a.name not in unreached]
-    free = next(iter(adapter.accounts_with_room(usable)), None)
+    free = next(iter(adapter.accounts_with_room(usable, usage())), None)
     if free is None and usable and allow_full():
         free = usable[0]  # full by its usage, not refusing: a stopped one stays refused
     if free is None:
@@ -156,7 +162,7 @@ def builtin_starter(
     held: Callable[[str], Collection[str]] = lambda harness: (),
     allow_full: Callable[[], bool] = lambda: False,
     log: EventLog | None = None,
-    rules: Callable[[str, Callable[[], str]], str] | None = None,
+    rules: Rules | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
     running: Callable[[], Mapping[str, str]] = dict,
@@ -164,6 +170,7 @@ def builtin_starter(
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
     lines: Path | None = None,
+    usage: Callable[[], Mapping[str, Windows]] = dict,
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -173,10 +180,10 @@ def builtin_starter(
     are not asked; one `routes` does not launch is never picked. The first line of a session opened through one is held
     in `lines` until it registers its inbox.
 
-    With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on that `held`
-    does not name, and its row names it. With none, `allow_full` takes a full one `held` does not name,
-    else `StartFailedError`. An account `down` names, as its route does not answer, takes no start at all.
-    An account with a `session_limit` takes no start while `running`, each task holding a
+    With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on, by each
+    meter's `usage`, that `held` does not name, and its row names it. With none, `allow_full` takes a full one `held`
+    does not name, else `StartFailedError`. An account `down` names, as its route does not answer, takes no start at
+    all. An account with a `session_limit` takes no start while `running`, each task holding a
     session slot to its account, names it that many times, whatever `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
@@ -188,14 +195,17 @@ def builtin_starter(
     does not offer passes neither.
     """
 
-    def folder(task: str) -> Path:
-        """The folder `task`'s session opens in: its workspace unless it has none or it was removed, else `cwd`."""
+    def folder(task: str) -> tuple[Path, str]:
+        """The folder `task`'s session opens in, its workspace unless it has none or it was removed, else `cwd`; and the
+        worktree its harness is to make there, "" for none."""
         if log is None:
-            return cwd
+            return cwd, ""
         with log.engine.connect() as db:
             uuid = db.execute(select(task_uuid.of(task))).scalar_one()
         made = WorkspaceRecords(log.engine).read(uuid)
-        return Path(made["folder"]) if made and made["removedOn"] is None else cwd
+        if not made or made["removedOn"] is not None:
+            return cwd, ""
+        return Path(made["folder"]), task if made["kind"] == "harness" else ""
 
     def _check_terminal() -> None:
         """Refuse a start this machine's terminal cannot make, before `new_session`, which may create a chat."""
@@ -230,13 +240,13 @@ def builtin_starter(
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
         counted = running if any(a.session_limit for a in accounts) else dict
         account = _claim_account(
-            task, partial(_next_account, adapter, accounts, held, allow_full, routes, down), counted
+            task, partial(_next_account, adapter, accounts, held, allow_full, routes, down, usage), counted
         )
         opened = partial(open_session, task, verb, known, model, effort, account)
         try:
             if routes.of(account) is None:
                 _check_terminal()
-            return opened() if rules is None else rules(task, opened)
+            return opened() if rules is None else rules(task, opened, routes.of(account))
         finally:
             _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
@@ -249,7 +259,7 @@ def builtin_starter(
         account: Account | None,
     ) -> str:
         env = account.env if account else {}
-        opens_in = folder(task)
+        opens_in, worktree = folder(task)
         route = routes.of(account)
         name = f"starpulse-{task}"
         here = partial(run, env={**os.environ, **env}) if env else run
@@ -261,7 +271,7 @@ def builtin_starter(
                 if account and route and lines
                 else None
             )
-            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold)
+            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree)
             if route:
                 try:
                     route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))

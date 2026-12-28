@@ -1,6 +1,8 @@
 """The task actor's fact functions: a pure derivation over the lane checks, reading and writing through `TaskFacts`.
 
-A fact function answers `(proof, comment)` when the fact holds for a task, else None. It imports nothing that does I/O:
+A fact function answers `(proof, comment)` when the fact holds for a task, else None. A move condition reads the stored
+fields of `FIELDS`, each worked out by such a function (`move_rules` judges the condition). It imports nothing that does
+I/O:
 every read of the board, the pull request store, the holder probe or the actor's own memory is a `TaskFacts` read,
 and every effect (a hold comment, the unsettled flag, the pin and held sets) a `TaskFacts` command, so the actor's
 adapter alone touches the world (ADR Every Task State Re-Derives on One Trigger Set Through the Task Actor).
@@ -196,6 +198,7 @@ class TaskFacts(Protocol):
     def unsettled(self) -> None: ...
     def note_hold(self, agent: Agent, reasons: tuple[str, ...], prefix: str = HELD) -> None: ...
     def pin_held(self, name: str, on: bool) -> None: ...
+    def keep_fields(self, name: str, values: Mapping[str, Any]) -> None: ...
     def untime_merge(self, name: str, record: Mapping[str, Any]) -> None: ...
 
 
@@ -518,7 +521,7 @@ def _open_proof(facts: TaskFacts, agent: Agent, ending: bool) -> list[Mapping[st
     return proofs if rested or settled else []
 
 
-def sign_off_owed(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, OperatorAsk] | None:
+def unmet_sign_off(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, OperatorAsk] | None:
     """The open sign-off criteria and the ask that puts them to the operator, else None."""
     signs = [each for each in _open_proof(facts, agent, ending) if each["proof"] == "sign-off"]
     if not signs:
@@ -532,7 +535,7 @@ def sign_off_owed(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tu
     )
 
 
-def proof_awaited(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
+def unproven(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
     """The open event criteria a finished task waits on when no sign-off is open, else None."""
     proofs = _open_proof(facts, agent, ending)
     if not proofs or any(each["proof"] == "sign-off" for each in proofs):
@@ -551,8 +554,7 @@ def closes(facts: TaskFacts, agent: Agent) -> bool:
     """Whether a turn ending now on the task leaves a lifecycle rule to take it: it closes, or waits on its proof. An open
     pull request is still its holder's to finish, as a board rule may hold the close on it."""
     return not open_pull(facts, agent) and any(
-        rule(facts, agent, ending=True) is not None
-        for rule in (finished, merged_finished, sign_off_owed, proof_awaited)
+        rule(facts, agent, ending=True) is not None for rule in (finished, merged_finished, unmet_sign_off, unproven)
     )
 
 
@@ -834,7 +836,7 @@ def resumed_at(phase: str, placed: dict[str, Any], entered: float, delivery: str
     return newest
 
 
-def operator_pushback(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def owed_criteria(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The criteria a Review task still owes, which an operator's pushback adds: the move they cause sends them back to
     the holder, whose session they wake. Checking or striking one through is the reply."""
     if not (open_ := owed(agent)):
@@ -844,7 +846,7 @@ def operator_pushback(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 
 def _requested(kind: str) -> Callable[[TaskFacts, Agent], Held]:
-    """The fact that the task's pending request is of `kind`: the request's version, and its words, the comment a move
+    """That the task's pending request is of `kind`: the request's version, and its words, the comment a move
     makes."""
 
     def requested(facts: TaskFacts, agent: Agent) -> Held:
@@ -854,8 +856,6 @@ def _requested(kind: str) -> Callable[[TaskFacts, Agent], Held]:
     return requested
 
 
-wait_requested = _requested("wait")
-ask_requested = _requested("ask")
 _archive_comment = _requested("archive")
 
 
@@ -873,14 +873,14 @@ def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
     return f"{ARCHIVE_DROPPED} a pull request of the task merged, so it is not abandoned"
 
 
-def close_requested(facts: TaskFacts, agent: Agent) -> Held:
+def close_request(facts: TaskFacts, agent: Agent) -> Held:
     """The task's pending reasoned close, and the comment that records its reason and requester."""
     if (asked := facts.request(agent)) is None or asked.kind != "close":
         return None
     return f"close:{asked.version}", close_comment(asked.reason, asked.by)
 
 
-def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
+def archive_request(facts: TaskFacts, agent: Agent) -> Held:
     """The task's pending archive request, else, once its holder's turn ends, the recorded answer that chose archive,
     to any ask, so the choice archives whether or not the session wrote the request. An open own pull request does not hold it: the `archived`
     hook closes the pull request. A merged one drops it (`archive_dropped`)."""
@@ -895,17 +895,13 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     return (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == "archive" else None
 
 
-freeze_requested = _requested("freeze")
-unfreeze_requested = _requested("unfreeze")
-
-
 def requested_lane(facts: TaskFacts, agent: Agent) -> str:
     """The lane the task's pending move request names."""
     request = facts.request(agent)
     return request.lane if request is not None else ""
 
 
-def move_requested(facts: TaskFacts, agent: Agent) -> Held:
+def move_request(facts: TaskFacts, agent: Agent) -> Held:
     """The pending move request: the request, and the words it gives, which the move records (only the operator's gives
     none, so such a move is recorded as made at the operator's request)."""
     held = _requested("move")(facts, agent)
@@ -914,7 +910,7 @@ def move_requested(facts: TaskFacts, agent: Agent) -> Held:
     return held[0], held[1] or f"Moved to {requested_lane(facts, agent)} at the operator's request."
 
 
-def deps_done(facts: TaskFacts, agent: Agent) -> Held:
+def released(facts: TaskFacts, agent: Agent) -> Held:
     """The dependencies once every one is done and merged, an empty tuple when the task has none, and no Start
     Criteria gate it."""
     dependencies = tuple(agent["dependencies"])
@@ -936,14 +932,14 @@ def _pinned(facts: TaskFacts, agent: Agent) -> bool:
     return bool(waiting)
 
 
-def deps_done_with_pr(facts: TaskFacts, agent: Agent) -> Held:
-    """`deps_done` for a task that cites a ready or merged pull request, which a state returns to Review rather than Ready.
+def reviewable(facts: TaskFacts, agent: Agent) -> Held:
+    """That the task cites a ready or merged pull request, which a state returns to Review rather than Ready.
 
-    A started task parked out of Review or Needs attention resumes In Progress instead (`deps_done`): its park
-    asked for more work, so the pull request it cites is no reason to review it again."""
+    A started task parked out of Review or Needs attention resumes In Progress instead: its park asked for more work, so
+    the pull request it cites is no reason to review it again."""
     if facts.started(agent["id"]) and facts.memory(agent["id"]).get("parked_out"):
         return None
-    return deps_done(facts, agent) if pr_ready(facts, agent) else None
+    return (True, "") if pr_ready(facts, agent) else None
 
 
 def answer_key(agent: Agent) -> str | None:
@@ -968,10 +964,10 @@ def held_answer(agent: Agent) -> dict[str, Any] | None:
     return answer if holds else None
 
 
-def answer_recorded(facts: TaskFacts, agent: Agent) -> Held:
+def unused_answer(facts: TaskFacts, agent: Agent) -> Held:
     """The answer a Needs attention task carries (`answer_key`), which a follow-up ask replaces. An answer the task
     already left the lane with moves nothing again, though a met criterion outlives the move. A `wait` answer never
-    resumes: an open dependency, milestone or event wait parks the task (`deps_unresolved`), else it stays. Neither
+    resumes: an open dependency, milestone or event wait parks the task (`unresolved_waits`), else it stays. Neither
     does one that leaves its ask's sign-off open (`held_answer`)."""
     section = answer_key(agent)
     if section is None or _chose_wait(agent) or held_answer(agent):
@@ -985,7 +981,7 @@ def _chose_wait(agent: Agent) -> bool:
     return (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == "wait"
 
 
-def ask_moot(facts: TaskFacts, agent: Agent) -> Held:
+def moot_question(facts: TaskFacts, agent: Agent) -> Held:
     """Why the task's unanswered ask no longer asks anything: every fix task it names has ended, or the alert it names
     has resolved. None for an ask naming neither."""
     if not (ask := unanswered(agent)):
@@ -997,21 +993,18 @@ def ask_moot(facts: TaskFacts, agent: Agent) -> Held:
     return None
 
 
-def deps_done_unasked(facts: TaskFacts, agent: Agent) -> Held:
-    """`deps_done` for a Needs attention task with dependencies and no question pending, once one reached Done after the
-    task entered the lane: one already Done then, as on an operator's move there, never held it."""
-    if not agent["dependencies"] or question(agent):
-        return None
+def dependency_finished(facts: TaskFacts, agent: Agent) -> Held:
+    """That a dependency of the task reached Done after the task entered its lane: one already Done then, as on an
+    operator's move there, never held it."""
     since = entered(agent)
     if not any((dep := facts.task(name)) and entered(dep) > since for name in agent["dependencies"]):
         return None
-    return deps_done(facts, agent)
+    return True, ""
 
 
-def deps_done_asked(facts: TaskFacts, agent: Agent) -> Held:
-    """`deps_done` for a Waiting task that kept its question when it parked on a board fix: the fix finished, so the
-    question goes back to the operator."""
-    return deps_done(facts, agent) if question(agent) else None
+def questioned(facts: TaskFacts, agent: Agent) -> Held:
+    """That a question is pending on the task."""
+    return (True, "") if question(agent) else None
 
 
 def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
@@ -1038,9 +1031,9 @@ def moving(facts: TaskFacts, agent: Agent) -> bool:
     )
 
 
-def overdue(facts: TaskFacts, agent: Agent) -> Held:
+def past_deadline(facts: TaskFacts, agent: Agent) -> Held:
     """The deadline and the ask naming what gates the task, when it is past its service level
-    expectation; None when nothing gates it, as `deps_done` releases it."""
+    expectation; None when nothing gates it, as `released` releases it."""
     due = deadline(facts, agent)
     now = facts.now()
     if not due or due[0] > now:
@@ -1059,7 +1052,7 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
     )
 
 
-def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
+def heard_waits(facts: TaskFacts, agent: Agent) -> Held:
     """The subjects heard, once every wait has cleared: each event and milestone one, and each dependency. An event can
     be heard for a wait an edit has just dropped, before the actor indexes the edit."""
     heard = set(facts.heard(agent["id"]))
@@ -1072,7 +1065,7 @@ def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
     return tuple(arrived), f"Event {', '.join(arrived)} arrived."
 
 
-def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
+def unresolved_waits(facts: TaskFacts, agent: Agent) -> Held:
     """The dependencies that are not done, when there are any, else what an answered `wait` waits on
     (`_answered_waits`). A task `pr_closed_unmerged` asks about is held by that ask instead until an answer to it keeps
     the task open: waiting on a dependency would move it back out of Needs attention, or out of reach of the settle
@@ -1587,36 +1580,17 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
     )
 
 
-#: Each fact kind a lane's `waits` name, and the function that answers it.
+#: Each fact a lane's watch names, and the function that answers it.
 FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "merged_finished": merged_finished,
     "finished": finished,
     "pr_closed_unmerged": pr_closed_unmerged,
     "pr_ready": pr_ready,
-    "sign_off_owed": sign_off_owed,
-    "proof_awaited": proof_awaited,
     "pr_failing": pr_failing,
     "pr_draft": pr_draft,
     "pr_conflicting": pr_conflicting,
     "phase_resumed": phase_resumed,
-    "operator_pushback": operator_pushback,
-    "wait_requested": wait_requested,
-    "ask_requested": ask_requested,
-    "archive_requested": archive_requested,
-    "close_requested": close_requested,
-    "freeze_requested": freeze_requested,
-    "unfreeze_requested": unfreeze_requested,
-    "move_requested": move_requested,
-    "deps_done": deps_done,
-    "deps_done_with_pr": deps_done_with_pr,
-    "deps_done_asked": deps_done_asked,
-    "deps_done_unasked": deps_done_unasked,
-    "ask_moot": ask_moot,
-    "answer_recorded": answer_recorded,
-    "deps_unresolved": deps_unresolved,
-    "criteria_met": criteria_met,
     "owner_stale": owner_stale,
-    "overdue": overdue,
     "session_ended": ended_session,
     "session_dispatched": session_dispatched,
     "session_pinned": session_pinned,
@@ -1627,4 +1601,29 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "settled_idle": settled_idle,
     "start_failed": failed_start,
     "start_failed_board": failed_start_board,
+}
+
+#: Each stored field of a task a move condition reads that StarPulse works out, a member of the list `requests` as
+#: `requests:<kind>`, and the function that does: None where the field holds nothing, else what identifies its value and
+#: the words the move it causes records.
+FIELDS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
+    "requests:wait": _requested("wait"),
+    "requests:ask": _requested("ask"),
+    "requests:archive": archive_request,
+    "requests:close": close_request,
+    "requests:freeze": _requested("freeze"),
+    "requests:unfreeze": _requested("unfreeze"),
+    "requests:move": move_request,
+    "open_dependencies": unresolved_waits,
+    "unblocked": released,
+    "question": questioned,
+    "dependency_finished": dependency_finished,
+    "reviewable": reviewable,
+    "heard_waits": heard_waits,
+    "unused_answer": unused_answer,
+    "moot_question": moot_question,
+    "unmet_sign_off": unmet_sign_off,
+    "unproven": unproven,
+    "owed_criteria": owed_criteria,
+    "past_deadline": past_deadline,
 }

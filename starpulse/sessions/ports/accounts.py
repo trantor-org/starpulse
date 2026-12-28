@@ -22,6 +22,10 @@ class AccountDirectory(Protocol):
         """Each account's name."""
         ...
 
+    def meters(self, name: str) -> set[str]:
+        """The usage meters of the accounts named `name`; empty for no such account."""
+        ...
+
     def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:
         """Call `changed` once now and each time an account goes down or comes back, until `stop`."""
         ...

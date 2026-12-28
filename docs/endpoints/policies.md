@@ -33,7 +33,9 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    has ended and no session of it is working. An action's `condition` is built from the blocks
                    below, and an owner adds none. A group is one key over a list of blocks: `all` (each holds; an
                    empty list holds), `any` (one or more holds) or `none` (no one holds), `any` and `none` taking at
-                   least one. The top block is a group. A clause, `{subject, field, op, value?}`, tests one stored
+                   least one. The top block is a group. A `condition` hook with no `fact` is a rule the task actor judges: its
+                   `condition` tests the task's stored fields, those StarPulse works out about dependencies, requests,
+                   answers, deadlines and criteria among them ([Task actor](../serving.md#task-actor)). A clause, `{subject, field, op, value?}`, tests one stored
                    field with one of these ops:
                    `is` and `is_not` compare it with `value`; `in` holds when it is one of the list `value`; `has`
                    when it is a list holding `value`; `all_match` when it is a non-empty list whose every item the
@@ -69,7 +71,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    point, or a `create_task` with no `task_kind` or `size`, or a binding naming a kind the kind list
                    (`GET /api/v1/taskKinds`) lacks, or a `create_task` whose `type` the type list
                    (`GET /api/v1/taskTypes`) lacks. So is a binding that would never run: a `condition` hook's `fact` the
-                   task actor does not derive, or a `task_change` `field` no task change raises (a lane move is a
+                   task actor does not derive, one with neither a `fact` nor a binding `condition`, a rule testing a subject other than the task
+                   or a kind of request there is none of, or a `task_change` `field` no task change raises (a lane move is a
                    `transition`, so `status` is none).
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)

@@ -41,6 +41,7 @@
 - `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
   `:collect` answers the messages waiting for it and marks them delivered.
 - `POST /api/v1/sessions:hook?harness=` takes a harness's hook input as it wrote it (`sessions.hook`).
+- `POST /api/v1/accounts/{name}:reportUsage` takes the usage an account's status line posts.
 - `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
@@ -85,7 +86,7 @@ from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
 from starpulse.contracts.api.dto.v1_judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
-from starpulse.contracts.api.dto.v1_sessions import SessionReportV1
+from starpulse.contracts.api.dto.v1_sessions import SessionReportV1, UsageReportV1
 from starpulse.contracts.api.dto.v1_tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
@@ -989,6 +990,17 @@ def routes(api: Api) -> list[ApiRoute]:
                 query=("requestId",),
                 description="At most 100 a call: call again until none is left. A call whose answer was lost is sent "
                 "again with its `requestId`, which answers the same messages.",
+            ),
+        ),
+        WriteRoute(
+            "/v1/accounts/{name}:reportUsage",
+            ("POST",),
+            recorded(sessions.report_usage),
+            op=Op(
+                "An account's status line posts the usage the harness handed it",
+                request=UsageReportV1,
+                status=("202",),
+                description="Every account that names the same usage meter shows this usage.",
             ),
         ),
         ReadRoute(

@@ -59,36 +59,6 @@ __all__ = [
 
 #: The top-level keys that only change how the page draws a machine.
 DRAWING = ("type", "parents", "tiers", "main_line", "rests", "submachines", "launches", "next", "star_map", "views")
-#: The fact kinds a lane's watch may name: what the task actor derives from a task's pull request, dependencies and criteria.
-WAIT_FACTS = (
-    "merged_finished",
-    "finished",
-    "pr_closed_unmerged",
-    "pr_ready",
-    "sign_off_owed",
-    "proof_awaited",
-    "pr_failing",
-    "pr_draft",
-    "pr_conflicting",
-    "phase_resumed",
-    "operator_pushback",
-    "wait_requested",
-    "ask_requested",
-    "archive_requested",
-    "close_requested",
-    "freeze_requested",
-    "unfreeze_requested",
-    "move_requested",
-    "deps_done",
-    "deps_done_with_pr",
-    "deps_done_asked",
-    "deps_done_unasked",
-    "deps_unresolved",
-    "answer_recorded",
-    "criteria_met",
-    "owner_stale",
-    "overdue",
-)
 
 
 class MachineDefinitionError(ValueError):

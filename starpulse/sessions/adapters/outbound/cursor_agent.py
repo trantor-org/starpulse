@@ -15,7 +15,7 @@ from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
-from starpulse.sessions.ports.harness import Ability, Account, RunningSession
+from starpulse.sessions.ports.harness import Ability, Account, RunningSession, Windows
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
@@ -35,7 +35,7 @@ class CursorAgentSessions:
         self._written = cursor_sessions.transcript_written(self.transcripts)
         self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
 
-    def accounts_with_room(self, accounts: Sequence[Account]) -> Sequence[Account]:
+    def accounts_with_room(self, accounts: Sequence[Account], usage: Mapping[str, Windows]) -> Sequence[Account]:
         return accounts  # reports no room
 
     def identity(self) -> CursorAgentIdentity:
@@ -56,6 +56,9 @@ class CursorAgentSessions:
         self._created[chat] = time.time()
         return chat
 
+    def worktree_remove(self, session: str) -> list[str]:
+        return []  # `cursor-agent` removes no worktree
+
     def launch(
         self,
         task: str,
@@ -64,11 +67,13 @@ class CursorAgentSessions:
         session: str,
         server: str,
         hold: Callable[[str], None] | None = None,  # Cursor takes no message: its line is its prompt
+        worktree: str = "",
     ) -> list[str]:
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
         # effort, so only the model of `agent` is passed.
         model = ["--model", agent[0]] if agent else []
-        return ["cursor-agent", "--resume", session, *model, "--force", f"{verb} {task}"]
+        own = ["--worktree", worktree] if worktree else []
+        return ["cursor-agent", "--resume", session, *model, *own, "--force", f"{verb} {task}"]
 
     def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:
         return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen

@@ -281,5 +281,11 @@ class ActorFacts:
         received = self._actor._store.merge_webhook_at(record["repo"], record["number"])
         self._actor._memory.keep(name, receipt_timed=received)  # the write reads this receipt as already timed
 
+    def keep_fields(self, name: str, values: Mapping[str, Any]) -> None:
+        """Store the fields a move condition read, over those stored before; None drops one."""
+        held = self._actor._memory.of(name).get("fields") or {}
+        kept = {field: value for field, value in {**held, **values}.items() if value is not None}
+        self._actor._memory.keep(name, fields=kept or None)
+
     def pin_held(self, name: str, on: bool) -> None:
         self._actor._memory.keep(name, pin_held=True if on else None)

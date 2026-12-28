@@ -19,7 +19,7 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import cgroup_freeze, claude_code_notify, claude_code_usage
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
-from starpulse.sessions.ports.harness import Ability, Account, RunningSession
+from starpulse.sessions.ports.harness import Ability, Account, RunningSession, Windows
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
@@ -55,14 +55,19 @@ class ClaudeCodeSessions:
         self._socket_runs = claude_sessions.socket_runs(self._sessions)
         self._identity = ClaudeCodeIdentity(self._sessions)
 
-    def accounts_with_room(self, accounts: Sequence[Account]) -> Sequence[Account]:
-        return claude_code_usage.with_room(accounts, time.time())
+    def accounts_with_room(self, accounts: Sequence[Account], usage: Mapping[str, Windows]) -> Sequence[Account]:
+        return claude_code_usage.with_room(accounts, usage, time.time())
 
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity
 
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
+
+    def worktree_remove(self, session: str) -> list[str]:
+        # It removes only a background session's worktree, and refuses one with uncommitted or unpushed work: never
+        # pass the flags it offers to discard them
+        return ["claude", "rm", session]
 
     def launch(
         self,
@@ -72,13 +77,15 @@ class ClaudeCodeSessions:
         session: str,
         server: str,
         hold: Callable[[str], None] | None = None,
+        worktree: str = "",
     ) -> list[str]:
         # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
         if hold:
             hold(line)
+        own = ["--worktree", worktree] if worktree else []
         # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
-        return [*command, *self._reporting("startup", None if hold else [line], server)]
+        return [*command, *own, *self._reporting("startup", None if hold else [line], server)]
 
     def reopen(self, session: str, line: Path | None, server: str) -> list[str]:
         handed = ["--resumed", str(line)] if line else None

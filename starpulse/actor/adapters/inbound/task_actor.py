@@ -33,7 +33,7 @@ park, so an event racing the park releases at once; a wait met before the park r
 
 Nothing derives a lane on a period. A task moves when a fact its lane watches changes: its own record, a dependency's
 lane or checked criteria, a pull request, an event it waits on, or its deadline. Each derivation of a task in a lane that
-waits on `deps_done` comments once, as `Flagged in Waiting: <reason>`, when a dependency nothing will finish (the board
+waits on `unblocked` comments once, as `Flagged in Waiting: <reason>`, when a dependency nothing will finish (the board
 holds no such task). A dependency Done or Archived is met.
 
 This module wires the actor. Each concern is a `task_actor_<concern>` sibling holding its methods and the state only

@@ -2,10 +2,37 @@
 
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, Field, RootModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
 from starpulse.contracts.api._base import RequestId, _Request
 from starpulse.contracts.requests.refusals import Sent as _Api
+
+
+class UsageReportV1(BaseModel):
+    """The JSON a harness hands its status line, as it wrote it; for Claude Code its `rate_limits` windows."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+class UsageWindow(BaseModel):
+    """One usage window of a `UsageReportV1`: the share used and the epoch second it resets."""
+
+    used_percentage: float
+    resets_at: float
+
+
+class RateLimits(BaseModel):
+    """The windows read of a `UsageReportV1`; a harness's other windows are ignored."""
+
+    five_hour: UsageWindow | None = None
+    seven_day: UsageWindow | None = None
+
+
+class ReportedUsage(BaseModel):
+    """What is read of a `UsageReportV1`; one without `rate_limits` says nothing of the usage."""
+
+    rate_limits: RateLimits | None = None
+
 
 #: What a session may say of itself.
 SessionReport = Literal["opened", "settled", "ended", "active"]

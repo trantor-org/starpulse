@@ -202,15 +202,6 @@ class AccountFile(_Table):
             "configuration directory; never a secret, as they show in the process list."
         ),
     )
-    usage_file: str = Field(
-        default="",
-        description=(
-            "The file the account's status line writes with the JSON Claude Code hands it, whose `rate_limits` say each "
-            "window's use and reset; a relative path is from beside this file. An account at 99% of a window takes no "
-            "session until it resets; unset or missing, the account counts as one with room. Cursor reads none."
-        ),
-    )
-
     adapter: Literal["herdr", "ssh"] | None = Field(
         default=None,
         description=(
@@ -230,7 +221,13 @@ class AccountFile(_Table):
         description="The file holding the SSH private key, never the key; a relative path is from beside this file.",
     )
     usage_meter: str = Field(
-        default="", description="The usage meter's name; accounts that are one login name the same one."
+        default="",
+        description=(
+            "The usage meter's name; accounts that are one login name the same one. An account's status line posts its "
+            "usage to `POST /api/v1/accounts/{name}:reportUsage`, the JSON Claude Code hands it, whose `rate_limits` "
+            "say each window's use and reset. An account at 99% of a window takes no session until it resets; with none "
+            "posted it counts as one with room. Cursor reads none."
+        ),
     )
     session_limit: int | None = Field(
         default=None,
@@ -522,11 +519,15 @@ class WorkspaceFile(_Table):
         default="none",
         description=(
             "The folder a task's sessions work in, made and removed by a policy's `make_workspace` and "
-            "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs. `harness`: the harness's own "
-            "feature makes and removes it; the record names the project's folder. `none`: no record, and no git or "
-            "checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as "
-            "failed and the workspace record stays as it was. Only the command's own process is killed, so what it "
-            "started may run on."
+            "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine "
+            "of the session's account through its adapter, or on StarPulse's own for an account that names none. "
+            "`harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the "
+            "harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a "
+            "background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; "
+            "any other worktree stays until a person removes it, and the action records why. Cursor Agent removes "
+            "none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command run on StarPulse's "
+            "machine has 10 minutes: one still running then is recorded as failed and the workspace record stays as "
+            "it was. Only the command's own process is killed, so what it started may run on."
         ),
     )
     make: list[str] = Field(
@@ -803,7 +804,7 @@ class ConfigFile(_Table):
     accounts: Annotated[list[AccountFile], AfterValidator(_named_once)] = Field(
         default=[],
         description=(
-            "Each harness's accounts. The built-in starter skips one that its usage file or a usage-limit stop says is "
+            "Each harness's accounts. The built-in starter skips one that its posted usage or a usage-limit stop says is "
             "full, takes one under 95% of every window before one over it, then the one whose week resets soonest, else "
             "the first listed, and the session records it. A harness with none listed launches as it is. An account is down "
             "when a call on its route fails and the route then does not answer: the log holds the whole error once, "

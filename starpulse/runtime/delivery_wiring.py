@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -64,7 +64,7 @@ from starpulse.runtime.session_reopen import TERMINALS, account_routes, reopener
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.account_routes import AccountStates
-from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
+from starpulse.sessions.adapters.outbound.builtin_start import Rules, builtin_starter, scheduler_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
@@ -78,7 +78,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.event_log.event_log import EventLog
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
-    from starpulse.sessions.ports.harness import SessionHarness
+    from starpulse.sessions.ports.harness import SessionHarness, Windows
 lazy from starpulse.event_log.store.policy_registry import follow_written
 lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
@@ -278,7 +278,7 @@ def _scheduler_start(
     base: Path,
     feed: BoardFeed,
     log: EventLog,
-    rules: Callable[[str, Callable[[], str]], str] | None,
+    rules: Rules | None,
 ) -> Callable[..., str]:
     terminal = TERMINALS[config.terminal]()
     return scheduler_starter(
@@ -298,6 +298,7 @@ def _scheduler_start(
         account_routes(config),
         _down(config),
         lines=directory(base, config.bridge.sessions_dir),
+        usage=_usage(config),
     )
 
 
@@ -311,6 +312,11 @@ def _down(config: Config) -> Callable[[str], dict[str, str]]:
     return lambda harness: AccountStates(buckets.state(config)).down(harness)
 
 
+def _usage(config: Config) -> Callable[[], Mapping[str, Windows]]:
+    """Each usage meter's last posted windows."""
+    return lambda: usage_limits.usage(buckets.state(config))
+
+
 def _launcher(
     config: Config,
     harness: SessionHarness,
@@ -318,7 +324,7 @@ def _launcher(
     selected: Callable[[], str],
     feed: BoardFeed,
     log: EventLog,
-    rules: Callable[[str, Callable[[], str]], str] | None = None,
+    rules: Rules | None = None,
 ) -> Callable[[str], Any]:
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in starter."""
     start = _scheduler_start(config, harness, base, feed, log, rules) if config.start_sessions else _no_session
@@ -333,7 +339,7 @@ def _resumer(
     feed: BoardFeed,
     dispatch: Callable[..., bool],
     log: EventLog,
-    rules: Callable[[str, Callable[[], str]], str] | None = None,
+    rules: Rules | None = None,
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
     on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
@@ -355,6 +361,7 @@ def _resumer(
         routes=account_routes(config),
         down=_down(config),
         lines=directory(base, config.bridge.sessions_dir),
+        usage=_usage(config),
     )
     if not config.start_sessions:
         start = _no_session
@@ -412,7 +419,7 @@ def _policy_session(
     selected: Callable[[], str],
     feed: BoardFeed,
     log: EventLog,
-    rules: Callable[[str, Callable[[], str]], str] | None = None,
+    rules: Rules | None = None,
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder."""
@@ -467,6 +474,7 @@ def policy_actions(
         return None
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions  # it opens the database stack
 
+    routes, harnesses = account_routes(config), config.session_harnesses()
     return PolicyActions(
         log,
         feed,
@@ -482,6 +490,7 @@ def policy_actions(
         workspace=config.workspace,
         # a session-start service makes its own workspace and launches: the rules decide only the built-in starts
         decides_starts=config.start_sessions and not config.session_start_url,
+        held=lambda task: routes.held(log.engine, task, config.accounts, harnesses),
     )
 
 

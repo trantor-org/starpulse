@@ -4,10 +4,15 @@ A rule is a binding on a write hook point that refuses; a watch is a binding on 
 the harness machine for a condition about the task's session, which moves no task, else of the board. `policy_of`
 reads the bindings of the governing policies into the `Policy` a board is handed, and `guards_of` and `waits_of` give the tables
 `judge.compiled_guards` and the task actor's scan read.
+
+A watch names its fact, or has none and is known by its condition on stored fields: `rule_key` is that condition as the
+name the tables hold it by, and `tokens` says what it reads.
 """
 
+import json
 from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 __all__ = [
@@ -21,7 +26,10 @@ __all__ = [
     "Watches",
     "guards_of",
     "policy_of",
+    "request_name",
     "rule",
+    "rule_key",
+    "tokens",
     "waits_of",
     "watch",
 ]
@@ -84,13 +92,54 @@ def rule(
     }
 
 
+def rule_key(condition: Mapping[str, Any]) -> str:
+    """The name a watch with no fact goes by: its condition, so two that test differently are two names."""
+    return json.dumps(condition, sort_keys=True, separators=(",", ":"))
+
+
+@lru_cache(maxsize=1024)
+def tokens(fact: str) -> frozenset[str]:
+    """What a watched fact reads: a name reads as itself, a `rule_key` as each field its condition tests, a list's member
+    as `field:value` and a test for absence as `!field`."""
+    if not fact.startswith("{"):
+        return frozenset((fact,))
+    return frozenset(_tokens(json.loads(fact), False))
+
+
+def _tokens(block: Mapping[str, Any], negated: bool) -> Iterator[str]:
+    if "subject" in block:
+        op, value = block["op"], block.get("value")
+        name = f"{block['field']}:{value}" if op == "has" else block["field"]
+        absent = op in ("unset", "is_not") or (op == "is" and value is False)
+        yield f"!{name}" if negated != absent else name
+        return
+    for group, blocks in block.items():
+        for each in blocks or ():
+            yield from _tokens(each, negated != (group == "none"))
+
+
 def watch(lane: str, fact: str, event: str) -> dict[str, Any]:
-    """The binding that posts `event` when `fact` becomes true in `lane`."""
-    return {
-        "name": f"{lane}-{fact}",
-        "hook": {"point": "condition", "lane": lane, "fact": fact},
-        "action": {"kind": "post_event", "machine": "harness" if fact in SESSION_FACTS else "board", "event": event},
-    }
+    """The binding that posts `event` when `fact` becomes true in `lane`, `fact` a name or a `rule_key`."""
+    action = {"kind": "post_event", "machine": "harness" if fact in SESSION_FACTS else "board", "event": event}
+    hook = {"point": "condition", "lane": lane}
+    if fact.startswith("{"):
+        label = "-".join(sorted(tokens(fact))).replace(":", "-").replace("!", "no-")
+        return {"name": f"{lane}-{label}", "hook": hook, "condition": json.loads(fact), "action": action}
+    return {"name": f"{lane}-{fact}", "hook": {**hook, "fact": fact}, "action": action}
+
+
+def request_name(fact: str) -> str:
+    """The name a binding's `fact` is watched by: `<kind>_requested` is how a stored policy spells the task's pending
+    requests of that kind."""
+    kind = fact.removesuffix("_requested")
+    return fact if kind == fact else f"requests:{kind}"
+
+
+def _fact_of(binding: Mapping[str, Any]) -> str:
+    """The name a condition binding is watched by, empty where it has neither a fact nor a condition."""
+    if fact := binding["hook"].get("fact"):
+        return request_name(fact)
+    return rule_key(condition) if (condition := binding.get("condition")) else ""
 
 
 def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
@@ -112,8 +161,12 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
                     list(refuse.get("unless_actor", [])),
                 )
             )
-        elif hook["point"] == "condition" and _watches(hook["fact"], action := each.get("action", {})):
-            watches.append(Watch(hook["lane"], hook["fact"], action["event"], len(watches)))
+        elif (
+            hook["point"] == "condition"
+            and (fact := _fact_of(each))
+            and _watches(fact, action := each.get("action", {}))
+        ):
+            watches.append(Watch(hook["lane"], fact, action["event"], len(watches)))
     return Policy(tuple(watches), tuple(rules))
 
 

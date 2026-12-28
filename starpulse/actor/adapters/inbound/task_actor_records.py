@@ -19,6 +19,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model import met as criteria
 from starpulse.actor.model.lane_order import watched
+from starpulse.actor.model.move_rules import reads_field
 from starpulse.board.model import start_criteria
 from starpulse.board.model.bindings import Watches
 from starpulse.history.adapters.outbound import sieve
@@ -30,20 +31,13 @@ if TYPE_CHECKING:  # annotation only
 
 #: How many record changes of a task a write handled after them can still pair with.
 _PAIRED = 8
-#: The facts a comment or a description write alone raises, which the view does not show.
-_COMMENTED = frozenset(
-    (
-        "answer_recorded",
-        "operator_pushback",
-        "wait_requested",
-        "ask_requested",
-        "archive_requested",
-        "close_requested",
-        "move_requested",
-        "freeze_requested",
-        "unfreeze_requested",
-    )
-)
+#: What a comment or a description write alone raises, which the view does not show: a fact reading one of these is
+#: derived on such a write.
+_COMMENTED = ("unused_answer", "owed_criteria", *(key for key in derivation.FIELDS if key.startswith("requests:")))
+
+
+def _reading(waits: Mapping[str, Mapping[str, str]], field: str) -> set[str]:
+    return {lane for lane, facts in waits.items() if any(reads_field(fact, field) for fact in facts)}
 
 
 class RecordsMixin:
@@ -137,7 +131,9 @@ class RecordsMixin:
                 start_criteria.expect_dates(agent["start_criteria"])
             ) != self._open.dates.get(name, ())
             waits = self._waits.get(agent["state"], {})
-            pushable = not remembered and bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
+            pushable = not remembered and any(
+                reads_field(fact, *_COMMENTED) for fact in waits
+            )  # a comment leaves the view as it was
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
                 return "quiet"
             unsettled = before == now and (pushable or regated)
@@ -220,7 +216,9 @@ class RecordsMixin:
     def _quiet(self: TaskActor, name: str, agent: dict[str, Any], remembered: bool) -> bool:
         """Whether a record change leaves everything `_changed` compares as it was, read without the lock so the
         changes nothing waits on never queue behind it (an echo of the actor's own memory write is one)."""
-        commented = not remembered and _COMMENTED.intersection(self._waits.get(agent["state"], {}))
+        commented = not remembered and any(
+            reads_field(fact, *_COMMENTED) for fact in self._waits.get(agent["state"], {})
+        )
         if self._open.seen.get(name) != _view(agent) or commented:
             return False
         held = self._memory.of(name).get("lint_held")
@@ -324,11 +322,16 @@ class RecordsMixin:
         """Derive on `waits` from here on."""
         self._waits = waits
         #: The lanes that wait on the service level expectation.
-        self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
-        #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
-        self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
+        self._timed_lanes = _reading(waits, "past_deadline")
+        #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends. A rule that
+        #: also waits for a dependency to finish resumes a parked task, so it waits on none.
+        self._sweep_lanes = {
+            lane
+            for lane, facts in waits.items()
+            if any(reads_field(fact, "unblocked") and not reads_field(fact, "dependency_finished") for fact in facts)
+        }
         #: The lanes that wait on a task's Start Criteria.
-        self._gated_lanes = {lane for lane, facts in waits.items() if "criteria_met" in facts}
+        self._gated_lanes = _reading(waits, "heard_waits")
 
     def _reread_watches(self: TaskActor, *, moved: bool = False) -> None:
         """Take the watches a policy write left, and keep every open task to derive on them: none when unchanged,
