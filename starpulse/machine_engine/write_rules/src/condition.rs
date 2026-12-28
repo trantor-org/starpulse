@@ -9,6 +9,7 @@ use starpulse_contracts::repr;
 
 use crate::pattern::Pattern;
 use crate::runner::equal;
+use crate::spelling::{fixed, form, formed};
 
 /// A field of a subject, as `(subject, field)`.
 pub type Field = (String, String);
@@ -124,6 +125,8 @@ pub(crate) enum Test {
         last: Vec<(String, Vec<String>)>,
         after: String,
     },
+    /// A whole-value comparison of a fixed-value field, its value in the shared form, with that value as written.
+    Spelled(Box<Test>, Value),
 }
 
 /// The finds of `pattern` in the texts of `value`, or the number of texts without one.
@@ -185,15 +188,27 @@ impl Test {
             Self::NoMatch(pattern) => hits(held, Some(pattern))? == 0,
             Self::AtLeast(least, pattern) => hits(held, pattern.as_ref())? >= *least,
             Self::LastAfter { last, after } => last_after(held, last, after),
+            Self::Spelled(test, _) => test.passes(&formed(held))?,
             Self::Unchanged | Self::NoMore(_) | Self::Retained => {
                 return Err("this test compares a write with the record it replaces".to_owned());
             }
         })
     }
 
+    /// The comparison the test makes, in whichever spelling.
+    pub(crate) fn comparison(&self) -> &Self {
+        match self {
+            Self::Spelled(test, _) => test,
+            test => test,
+        }
+    }
+
     /// Whether the test reads the record a write replaces.
     pub(crate) fn compares(&self) -> bool {
-        matches!(self, Self::Unchanged | Self::NoMore(_) | Self::Retained)
+        matches!(
+            self.comparison(),
+            Self::Unchanged | Self::NoMore(_) | Self::Retained
+        )
     }
 
     /// Whether `held` passes against `before`, none on a create.
@@ -203,6 +218,7 @@ impl Test {
         };
         Ok(match self {
             Self::Unchanged => same(held, before),
+            Self::Spelled(test, _) => test.compared(&formed(held), Some(&formed(before)))?,
             Self::NoMore(pattern) => {
                 counted(held, pattern.as_ref())? <= counted(before, pattern.as_ref())?
             }
@@ -235,7 +251,8 @@ fn last_after(held: &Value, last: &[(String, Vec<String>)], after: &str) -> bool
             let before = at.checked_sub(1).and_then(|at| trail[at]["state"].as_str());
             trail[at]["event"] == event.as_str()
                 && (from.is_empty()
-                    || before.is_some_and(|held| from.iter().any(|state| state == held)))
+                    || before
+                        .is_some_and(|held| from.iter().any(|state| form(state) == form(held))))
         })
     };
     (launched + 1..trail.len()).any(counts)
@@ -277,6 +294,14 @@ impl Block {
         let field = (string("subject")?.to_owned(), string("field")?.to_owned());
         let op = string("op")?;
         let value = table.get("value").cloned().unwrap_or_default();
+        // a fixed-value field takes any spelling where a whole value is compared; a pattern reads text as written
+        let whole = |test: fn(Value) -> Test, value: Value| {
+            if fixed(&field) {
+                Test::Spelled(Box::new(test(formed(&value))), value)
+            } else {
+                test(value)
+            }
+        };
         let pattern = |source: &Value| {
             let written = source
                 .as_str()
@@ -285,10 +310,10 @@ impl Block {
                 .map_err(|error| format!("{op} takes a regular expression: {error}"))
         };
         let test = match op {
-            "is" => Test::Is(value),
-            "is_not" => Test::IsNot(value),
-            "in" => Test::In(value),
-            "has" => Test::Has(value),
+            "is" => whole(Test::Is, value),
+            "is_not" => whole(Test::IsNot, value),
+            "in" => whole(Test::In, value),
+            "has" => whole(Test::Has, value),
             "all_match" => {
                 let written = value
                     .as_str()
@@ -311,7 +336,7 @@ impl Block {
                     .ok_or("at_least takes a whole number, or `count` with `matches`")?;
                 Test::AtLeast(count, matches.map(pattern).transpose()?)
             }
-            "unchanged" => Test::Unchanged,
+            "unchanged" => whole(|_| Test::Unchanged, value),
             "no_more" => Test::NoMore((!value.is_null()).then(|| pattern(&value)).transpose()?),
             "retained" => Test::Retained,
             "last_after" => Self::ordered(&value)?,

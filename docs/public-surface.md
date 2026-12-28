@@ -18,8 +18,9 @@ what this page lists, and imports none of them.
   deprecated; before 1.0.0 a minor release may remove one. A write or list filter of `/api/v1` takes a value of a fixed
   set, and a lane, state, task type or task kind of the board, in any spelling: case is ignored and each character that
   is not a letter or digit reads as `_`, so `sign-off` and `SIGN_OFF` are one value. An answer holds the declared
-  spelling; the lanes, types, kinds and compared values a policy or machine document names are read as written. A type
-  or kind list naming two keys that share one spelling is refused.
+  spelling. A [condition](#board-guards) compares a fixed-value field in any spelling too; every other lane, type or
+  kind a policy or machine document names is read as written. A type or kind list naming two keys that share one
+  spelling is refused.
 - **Agent tools.** The MCP tools StarPulse serves to the sessions that work a board, their arguments and their answers
   ([Serving a lane's tools](cli.md#serving-a-lanes-tools-to-the-session-that-holds-it)).
 - **Events.** The events StarPulse publishes and the ones it takes in, with the JSON Schema file of each record
@@ -190,6 +191,12 @@ as one whose fields are empty. A rule with an unknown subject, operator or key, 
 | `last_after` | in a machine's trail, the last of the events `last` (each with an optional `from` list of states) comes after the last `after` event, or `after` never happened |
 
 `unchanged`, `no_more` and `retained` compare a field of `task`.
+
+`is`, `is_not`, `in`, `has`, `unchanged` and the `from` states of `last_after` read a fixed-value field in any spelling:
+a task's `status`, `type`, `kind`, `model`, `effort`, `profile_model`, `tier`, `priority`, `impact`, `urgency`,
+`risk_state`, `stuck_lifts` and `requests`; a pull request's `state`, `checksVerdict` and `conflictVerdict`; a
+session's `state`; a criterion's `kind` and `proof`; and the `kind` of a dependency or a workspace. Every other field,
+and every pattern, compares the text exactly.
 
 | `subject` | Records |
 |---|---|

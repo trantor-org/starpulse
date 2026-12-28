@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
 use crate::condition::{Block, Field, Test};
+use crate::spelling::spellings;
 
 /// The most alternatives compared before the pair is left undecided: a save must answer at once.
 const MOST: usize = 1024;
@@ -139,7 +140,7 @@ fn one_value(tests: &[(&Test, bool)]) -> Overlap {
     });
     let named = tests.iter().any(|(test, failing)| {
         matches!(
-            (test, failing),
+            (test.comparison(), failing),
             (Test::Is(_) | Test::In(_), false) | (Test::IsNot(_), true)
         )
     });
@@ -171,17 +172,36 @@ fn candidates(tests: &[(&Test, bool)]) -> Vec<Value> {
         Value::Array(Vec::new()),
         Value::Object(Map::new()),
     ];
-    let mut held = Vec::new();
+    // what a list field holds, one list for each spelling
+    let mut lists: [Vec<Value>; 3] = Default::default();
     for (test, failing) in tests {
-        match test {
-            Test::Is(value) | Test::IsNot(value) => found.push(value.clone()),
-            Test::In(values) => found.extend(values.as_array().into_iter().flatten().cloned()),
-            Test::Has(value) if !failing => held.push(value.clone()),
-            _ => {}
+        let comparison = test.comparison();
+        let (Test::Is(value) | Test::IsNot(value) | Test::In(value) | Test::Has(value)) =
+            comparison
+        else {
+            continue;
+        };
+        let values = match test {
+            Test::Spelled(_, written) => spellings(written),
+            _ => [value.clone(), value.clone(), value.clone()],
+        };
+        match comparison {
+            Test::In(_) => {
+                let listed = values.iter().filter_map(Value::as_array).flatten();
+                found.extend(listed.cloned());
+            }
+            Test::Has(_) if *failing => {}
+            Test::Has(_) => {
+                let each = lists.iter_mut().zip(values);
+                each.for_each(|(held, value)| held.push(value));
+            }
+            _ => found.extend(values),
         }
     }
-    found.push(Value::Array(held.clone()));
-    held.push(other);
-    found.push(Value::Array(held));
+    for mut held in lists {
+        found.push(Value::Array(held.clone()));
+        held.push(other.clone());
+        found.push(Value::Array(held));
+    }
     found
 }
