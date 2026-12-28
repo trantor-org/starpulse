@@ -306,10 +306,18 @@ class DeriveMixin:
             return _Choice.HELD
         if self._bars(name, agent["state"], target, event):
             return None
+        # A session taking its Needs attention task back to work is a resume, not a lane chosen by hand: its facts move
+        # it on. Read before the move, which settles the request.
+        placing = reads_field(fact, "requests:move") and not self._holder_resumes(agent, target)
         choice = self._move(agent, _Row(fact, event, target, *held, ask_fields, False), observed, digest)
-        if reads_field(fact, "requests:move") and choice is _Choice.MOVED:
+        if placing and choice is _Choice.MOVED:
             self._memory.keep(name, placed=[target])  # its facts are read at the first pass that finds it there
         return choice
+
+    def _holder_resumes(self: TaskActor, agent: dict[str, Any], target: str) -> bool:
+        roles, request = self._feed.roles, self._request(agent)
+        resumed = (agent["state"], target) == (roles.attention, roles.working)
+        return resumed and request is not None and request.by != OPERATOR
 
     def _placing(self: TaskActor, agent: dict[str, Any]) -> list[Any]:
         """The lane, a digest of the facts the lane order reads and the newest event's dispatch time: what `kept`

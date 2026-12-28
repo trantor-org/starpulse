@@ -93,11 +93,11 @@ class ClaudeCodeSessions:
 
     def _reporting(self, source: str, handed: list[str] | None, server: str) -> list[str]:
         """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
-        `source` runs `session-hook` with `handed`, when given. That start, each prompt and each turn end post the
-        session's inbox."""
+        `source` runs `starpulse.cli.report.launch_line` with `handed`, when given. That start, each prompt and each turn end
+        post the session's inbox."""
         hooks = []
         if handed is not None:
-            say = shlex.join([sys.executable, "-I", "-m", "starpulse", "session-hook", *handed])
+            say = shlex.join([sys.executable, "-I", "-m", "starpulse.cli.report.launch_line", *handed])
             hooks.append({"type": "command", "command": say, "timeout": 45})
         inbox = hook_rules.claude_code_inbox_hook(server)
         start = {"SessionStart": [{"matcher": source, "hooks": [*hooks, inbox]}]}

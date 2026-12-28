@@ -125,15 +125,18 @@ class AccountRoutes:
     def held(
         self, engine: Engine, task: str, accounts: Sequence[Account], harnesses: Mapping[str, SessionHarness]
     ) -> list[HeldSession]:
-        """`task`'s sessions as its workspace reaches them, oldest first: those opened through an adapter, else all of
-        them, on this machine. A harness's remove runs with its session's account variables."""
+        """`task`'s sessions as its workspace reaches them, oldest first: each opened through an adapter there, every
+        other on this machine. Once one was opened through an adapter, a session opened through none whose account
+        names an adapter is left out. A harness's remove runs with its session's account variables."""
         rows = session_tasks.listed(engine, task)
-        opened = [row for row in rows if row.terminal and (row.harness, row.account) in self.adapters]
         of = {(account.harness, account.name): account for account in accounts}
+        through = [self.adapters.get((row.harness, row.account)) if row.terminal else None for row in rows]
         held = []
-        for row in opened or rows:
-            route = self.adapters[row.harness, row.account] if opened else None
-            harness, account = harnesses.get(row.harness), of.get((row.harness, row.account))
+        for row, route in zip(rows, through, strict=True):
+            key = (row.harness, row.account)
+            if any(through) and not route and key in self.adapters:
+                continue
+            harness, account = harnesses.get(row.harness), of.get(key)
             remove = harness.worktree_remove(row.runs) if harness else []
             if remove and (env := self.env(account)):
                 remove = ["env", *(f"{name}={value}" for name, value in env.items()), *remove]

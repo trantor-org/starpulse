@@ -1065,10 +1065,10 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/sessions:hook",
             ("POST",),
-            returned("v1_session_hook", sessions.hook, keyed=False),
+            returned("v1_harness_hook", sessions.hook, keyed=False),
             op=Op(
                 "Hook session",
-                BODIES["v1_session_hook"],
+                BODIES["v1_harness_hook"],
                 "application/json",
                 query=("harness",),
                 required=("harness",),

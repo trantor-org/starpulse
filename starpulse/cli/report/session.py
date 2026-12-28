@@ -1,51 +1,22 @@
 """`starpulse session report|collect|take`: what a session says of itself, the messages waiting for it and the task it
-asks to hold, and `starpulse session-hook`, the hook StarPulse ships for Claude Code and Cursor.
+asks to hold.
 
     starpulse session report settled --session <id>
     starpulse session collect --session <id>
     starpulse session take <task>
 
 `take` names the session by `--session`, else `$STARPULSE_SESSION`, else the variable the harness gives its own shell.
-
-`session-hook` reads the hook's input on stdin. At a `Stop` it runs `session report`, `active` while a job the session
-started still runs, else `settled`. Before a `board_take` tool call it writes the call's input back with the calling
-`session` and `harness` in it, which a tool server is told by no harness. It leaves a session the board launched as it
-is. Register both in Claude Code's settings:
-
-    {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}],
-               "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
-                               "hooks": [{"type": "command", "command": "starpulse session-hook"}]}]}}
-
-and in Cursor's `hooks.json`:
-
-    {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "starpulse session-hook"}]}}
-
-The built-in starter puts `session-hook "<line>"` on a launch's own `SessionStart` hook: it posts the line to the
-session's inbox and reports `opened`.
-
-It always exits 0, as a hook that fails would hold the session's turn open, and names what it could not do on stderr.
 """
 
 import argparse
-import json
-import os
-import sys
-import time
-from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
 from functools import partial
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from starpulse.agent_tools.client import api_client
-from starpulse.sessions import hook_rules
 lazy from starpulse.agent_tools.board.task_writes import record_call
-lazy from starpulse.bridge.following import inbox
-lazy from starpulse.cli.ops import verbs
 
-#: A full StarPulse restart takes 16 to 20 s. With the last attempt's wait this stays inside the hook's 45 s.
-_RESEND_FOR_S = 30.0
 #: A starting or busy StarPulse queues the report and answers seconds later.
 _ANSWER_WAIT_S = 8.0
 #: A take is answered once the task actor has it, within its own 10 s.
@@ -102,51 +73,3 @@ def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:
     if status != 200:
         record_call(base, path, status, reply, ok=())
     return reply
-
-
-def hook(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
-    """Name the calling session on a take about to run. Else report what the hook's input names, again until StarPulse
-    answers or `_RESEND_FOR_S` passed: a turn's end, unless `STARPULSE_LAUNCH` names a launched session, or, for a
-    session the built-in starter launched with its line as `argv`, that it opened, once handed that line."""
-    try:
-        payload = json.loads(sys.stdin.read() or "{}")
-    except ValueError:
-        return 0
-    if not isinstance(payload, dict):
-        return 0
-    if payload.get("hook_event_name") in hook_rules.BEFORE_TOOL:
-        # the board's launch names its sessions to the tools itself, by the id it issued
-        if not environ.get("STARPULSE_LAUNCH") and (written := hook_rules.take_answer(payload)):
-            print(json.dumps(written))
-        return 0
-    if not payload.get("session_id"):
-        return 0
-    session = str(payload["session_id"])
-    match payload.get("hook_event_name"):
-        case "Stop" if not environ.get("STARPULSE_LAUNCH"):  # a launch's own HTTP hook posts its turn ends
-            event = hook_rules.turn_end(payload)
-        case "SessionStart" if argv and payload.get("source") == ("resume" if argv[0] == "--resumed" else "startup"):
-            event = "opened"
-            kept = Path(argv[1]) if argv[0] == "--resumed" else None
-            line = kept.read_text() if kept else argv[0]
-            if not inbox.post_own(environ, line):
-                print(f"session {session} was not handed its line: {line}", file=sys.stderr)
-                return 0
-            if kept:
-                kept.unlink(missing_ok=True)
-        case _:
-            return 0
-    at = datetime.now(UTC)
-    say = ["session", "report", event, "--session", session, "--at", at.isoformat()]
-    if payload.get("stop_hook_active") is True:
-        say.append("--blocked")
-    give_up = time.monotonic() + _RESEND_FOR_S
-    while (answer := verbs.execute(say, environ))[0]:
-        status, document = answer
-        if status != 3 or time.monotonic() >= give_up:  # only an unavailable server may take it later
-            lost = "open" if event == "opened" else "settle"
-            print(f"session {session} at {at.timestamp()} {lost} lost: {document['error']}", file=sys.stderr)
-            break
-        # adr-exempt: retry
-        time.sleep(1)
-    return 0

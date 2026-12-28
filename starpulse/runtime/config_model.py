@@ -521,8 +521,9 @@ class WorkspaceFile(_Table):
             "The folder a task's sessions work in, made and removed by a policy's `make_workspace` and "
             "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine "
             "of the session's account through its adapter, or on StarPulse's own for an account that names none; a "
-            "session on a machine that lacks the recorded folder runs `make` there and the record names the new one, "
-            "so a folder made on another machine stays when the task ends. `harness`: a session starts with its "
+            "session on a machine that lacks the recorded folder runs `make` there and the record names the new one. "
+            "`remove` then runs for each folder made for the task, on each machine its sessions ran on that holds it, "
+            "and any failure keeps the record. `harness`: a session starts with its "
             "harness's own worktree option and `remove_workspace` asks the "
             "harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a "
             "background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; "
@@ -543,8 +544,8 @@ class WorkspaceFile(_Table):
     remove: list[str] = Field(
         default_factory=list,
         description=(
-            "`commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and "
-            "`{folder}` the folder `make` printed."
+            "`commands` only, required: the argv that removes a folder of an ended task; `{id}` is its key and "
+            "`{folder}` a folder `make` printed."
         ),
     )
 

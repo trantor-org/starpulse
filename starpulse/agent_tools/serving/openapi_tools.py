@@ -78,8 +78,9 @@ _SLOW_S = {_START: 80.0, _TAKE: 15.0}
 #: header names it.
 _NAMED_FOR_YOU = "Leave it out: StarPulse names the calling session itself. Never type one."
 _UNNAMED = (
-    "StarPulse cannot tell which session this is, so do not type an id. Its owner registers `starpulse session-hook` "
-    "to run before this tool; or run `starpulse session take {task}` in this session's own shell."
+    "StarPulse cannot tell which session this is, so do not type an id. Its owner adds an HTTP hook before this tool "
+    "that posts to StarPulse's `/api/v1/sessions:hook`, as `starpulse init` sets it up; or run "
+    "`starpulse session take {task}` in this session's own shell."
 )
 
 

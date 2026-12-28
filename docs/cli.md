@@ -2,7 +2,7 @@
 
 The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`, `reload`, `doctor`, `config check`,
 `import-history`, `machines`, `migrate`, `backup`, `prune`, `openapi`, `tables`, `restart-needed`, `wait-ready`, `help`
-and `skills`. `session` and `session-hook` are a session's own calls. It has no verb that reads or writes the board.
+and `skills`. `session` holds a session's own calls. It has no verb that reads or writes the board.
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest).
 
@@ -29,13 +29,10 @@ A session with no hook, inbox or telemetry takes part through these two alone. `
 `--blocked` says a hook kept the turn that just ended going; a report without it is not blocked. The task actor parks an
 In Progress task in Needs attention after more than five blocked settles in a row.
 
-`starpulse session-hook` is the hook StarPulse ships for Claude Code and Cursor. It reads the hook's input on stdin.
-At a `Stop` it reports `active` while a background task still runs, else `settled`, with `--blocked` when the input's
-`stop_hook_active` is true, again for 30 seconds while the server does not answer. It exits 0 whatever happens and names a report it could not make on stderr as
-`session <id> at <epoch> settle lost: <error>`. With `STARPULSE_LAUNCH` set it reports no `Stop`, since the
-built-in starter's Claude Code launch posts its own turn ends over HTTP. The `contexts` child logs each report it applies as
-`session report: session=<id> at=<epoch> event=<event>`, so a lost line with a receipt of the same session and time was
-taken after the hook gave up.
+A harness's hooks report the same without this command: they post their input as it is to
+[`POST /api/v1/sessions:hook`](endpoints/board.md), so nothing of StarPulse is installed where the session runs. The
+post is sent once, so a turn end posted while the server is down is not reported. The `contexts` child logs each report
+it applies as `session report: session=<id> at=<epoch> event=<event>`.
 
 ## Taking a task
 
@@ -47,28 +44,27 @@ starpulse session take <task>                    # in the session's own shell
 
 `--session` defaults to `$STARPULSE_SESSION`, else the id the harness gives its shell (`CLAUDE_CODE_SESSION_ID`,
 `CURSOR_CONVERSATION_ID`). The `board_take` tool is the other way. No harness tells a tool server which session calls
-it, so `session-hook` writes the calling session into the tool's input before it runs; an agent is never asked for its
-id. A session the board launched holds its task already and needs neither. Register both hooks in Claude Code's
-settings:
+it, so a hook before the call posts it to `POST /api/v1/sessions:hook`, whose answer writes the calling session into
+the tool's input; an agent is never asked for its id. A session the board launched holds its task already and needs
+neither. The line `starpulse init` prints registers these hooks for Claude Code, and its Cursor files for Cursor. By
+hand, in Claude Code's settings, with StarPulse's address:
 
 ```json
-{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "starpulse session-hook", "timeout": 45}]}],
+{"hooks": {"Stop": [{"hooks": [{"type": "http", "timeout": 45,
+                                "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}],
            "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
-                           "hooks": [{"type": "command", "command": "starpulse session-hook"}]}]}}
+                           "hooks": [{"type": "http",
+                                      "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
 ```
 
-In Cursor's `hooks.json`:
+Cursor runs a hook only as a command, so in its `hooks.json` it is one `curl` line:
 
 ```json
-{"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "starpulse session-hook"}]}}
+{"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "curl -sSf -m 45 -H \"Content-Type: application/json\" --data-binary @- \"http://127.0.0.1:8766/api/v1/sessions:hook?harness=cursor\""}]}}
 ```
 
-The built-in starter puts `session-hook "Start <task>"` on a launch's own `SessionStart` hook, which needs no
-registration: at `startup` it posts the line to the session's inbox, naming on stderr one it could not post, and reports
-`opened`. A `curl` line beside it [registers the inbox](serving.md) with StarPulse.
-
-A harness whose hooks are of an HTTP kind posts the same input to
-[`POST /api/v1/sessions:hook`](endpoints/board.md) instead, which needs no command where the session runs.
+The built-in starter registers its own on each launch, and hands the session its `Start <task>` line. A `curl` line
+beside it [registers the inbox](serving.md) with StarPulse.
 
 ## Running one worker
 

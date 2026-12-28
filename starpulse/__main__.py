@@ -1,10 +1,10 @@
 """`starpulse serve|<verb> ...` (or `python -m starpulse`): the package's command line.
 
 `serve` runs the view (`starpulse.runtime.server`), `api` serves the API alone (`starpulse.runtime.worker`),
-`init` scaffolds a first install (`starpulse.cli.setup.init`), `event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.report.event`), `session-hook` reports the turn
-end a Claude Code `Stop` hook hears (`starpulse.cli.report.session`), `prune` runs one pass of the retention prune
-(`starpulse.runtime.prune`), `migrate` brings the store to its
-schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release ships as JSON
+`init` scaffolds a first install (`starpulse.cli.setup.init`), `event emit` publishes one CloudEvent to the JetStream
+ingest (`starpulse.cli.report.event`), `prune` runs one pass of the retention prune (`starpulse.runtime.prune`), `migrate`
+brings the store to its schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release
+ships as JSON
 (`starpulse.runtime.store_revisions`), `import-history` adds a
 board's earlier lane changes to the store (`starpulse.runtime.history_import`), `openapi` prints the API description
 (`starpulse.views.adapters.inbound.fastapi_document`), `tables` prints the table description
@@ -37,7 +37,6 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "serve": _lazy("starpulse.runtime.server"),
     "init": _lazy("starpulse.runtime.account_route", "init"),
     "event": _lazy("starpulse.cli.report.event"),
-    "session-hook": _lazy("starpulse.cli.report.session", "hook"),
     "api": _lazy("starpulse.runtime.worker", "api"),
     "worker": _lazy("starpulse.runtime.worker"),
     "migrate": _lazy("starpulse.runtime.store_migrate"),
