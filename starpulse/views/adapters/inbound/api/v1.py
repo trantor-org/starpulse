@@ -6,6 +6,7 @@
 - `GET /api/v1/tasks`: a page of the tasks (`view`, `pageSize`, `pageToken`, `filter`); with `Accept: text/event-stream`
   and `from`, each change past that position to a task the filter keeps.
 - `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
+- `GET /api/v1/taskRelations` (`pageSize`, `pageToken`, `filter`): how tasks wait on and follow each other.
 - `GET /api/v1/tasks/{id}/rows` (`pageSize`, `pageToken`, `filter`), `/moves` and `/spend`: its machine rows with their
   trails a page at a time, the verdict on each move and its spend by phase.
 - `GET /api/v1/tasks/{id}/comments` (`pageSize`, `pageToken`, `filter`): a page of its comments, oldest first.
@@ -102,6 +103,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskListRequestV1,
     TaskPatchRequestV1,
     TaskReadRequestV1,
+    TaskRelationListRequestV1,
     TaskSpendListRequestV1,
     TaskSpendListV1,
     TaskSpendV1,
@@ -179,6 +181,7 @@ from starpulse.views.application.queries.page_tokens import NAMED, page_place, p
 from starpulse.views.application.queries.record_reads_v1 import list_comments
 from starpulse.views.application.queries.task_filter import operators
 from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
+from starpulse.views.application.queries.task_relations import task_relations
 from starpulse.views.application.queries.task_spend_list import task_spend_rows
 from starpulse.views.model.encoding import encode
 from starpulse.views.model.machine_shape import BOARD
@@ -235,6 +238,14 @@ def task_page(request: Request) -> Encoded:
     )
     # gzipped here at the fast level, not by the middleware at 6: a 250-Task page took 18 ms of CPU at 6 and 7 ms at 1,
     # for a body a fifth larger
+    return Encoded.if_accepted(page, request.headers.get("accept-encoding"))
+
+
+@answers("v1_task_relations")
+def task_relations_read(request: Request) -> Encoded:
+    api = seams(request)
+    asked = checked_query(TaskRelationListRequestV1, query(request))
+    page = task_relations(asked, api.feed, partial(stream_position, api))
     return Encoded.if_accepted(page, request.headers.get("accept-encoding"))
 
 
@@ -775,6 +786,17 @@ def routes(api: Api) -> list[ApiRoute]:
                     ),
                 ),
                 description=f"A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes {operators()}",
+            ),
+        ),
+        ReadRoute(
+            "/v1/taskRelations",
+            task_relations_read,
+            frozenset(TaskRelationListRequestV1.model_fields),
+            op=Op(
+                "List task relations",
+                BODIES["v1_task_relations"],
+                description="A page of how tasks wait on and follow each other, one row for each pair and type. `filter` "
+                "takes taskId, relatedTaskId and done with =; left out, every relation is answered",
             ),
         ),
         ReadRoute(

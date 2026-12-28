@@ -19,8 +19,9 @@ TAKES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
     "jobs": {},
     "rows": {"taskId": ("=",), "machine": ("=",), "open": _EQUALS},
     "comments": {"actor": _EQUALS},
+    "taskRelations": {"taskId": ("=",), "relatedTaskId": ("=",), "done": ("=",)},
 }
-_FLAGS = ("archived", "closed", "on", "open")
+_FLAGS = ("archived", "closed", "done", "on", "open")
 
 
 def list_filter(resource: str, text: str) -> list[list[Term]]:

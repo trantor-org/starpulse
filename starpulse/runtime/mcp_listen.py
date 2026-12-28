@@ -1,8 +1,8 @@
 """The `mcp-listen` child of `serve`: it holds the agent sessions' `subscriptions/listen` streams and tells each when the
 served MCP tools change.
 
-A Claude Code session reopens no listen stream it lost, so its stream must not end with the API a deploy
-replaces. The proxy in front of StarPulse sends `subscriptions/listen` to this child and every other request to `serve`,
+A session's stream is held here so it does not end with the API a deploy replaces, and the bridge's restart check
+asks only here. The proxy in front of StarPulse sends `subscriptions/listen` to this child and every other request to `serve`,
 and a reload keeps the running child while `runs_on` is unchanged. A new API posts the fingerprint of the tools it
 serves (`POST /tools`), and the bridge asks `GET /listening/{session}` before it restarts a session for stale tools.
 

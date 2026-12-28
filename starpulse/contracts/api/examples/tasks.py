@@ -154,6 +154,23 @@ BODIES: dict[str, Any] = {
     "CommentsV1": {"comments": [_COMMENT], "nextPageToken": "", "totalSize": 1},
     "TaskMoves": {"items": [_MOVE]},
     "MachineTaskPageV1": {"position": s.POSITION, "rows": [_ROW], "nextPageToken": "", "totalSize": 1},
+    "TaskRelationsV1": {
+        "taskRelations": [
+            {
+                "type": "WAITS_ON",
+                "taskId": "01a00000-0000-7000-8000-000000000002",
+                "taskKey": "PROJ-45",
+                "relatedTaskId": "01a00000-0000-7000-8000-000000000001",
+                "relatedTaskKey": "PROJ-44",
+                "criterion": None,
+                "source": None,
+                "done": False,
+            }
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+        "position": s.POSITION,
+    },
     "WorkspaceV1": {
         "kind": "worktree",
         "folder": "/srv/app/worktrees/proj-45",

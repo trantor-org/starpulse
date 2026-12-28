@@ -46,6 +46,18 @@ GET /api/v1/tasks/{id}
                    `restart`, `usage_limit` or `policy`; null for a session the board drove no start of), and `model` and
                    `effort` the pair that did most of its main-thread work. It carries no comments (`/comments`), moves,
                    spend or machine rows (their own routes); 404 for a task the board does not hold
+GET /api/v1/taskRelations
+                   {taskRelations, nextPageToken, totalSize, position}: how tasks wait on and follow each other, one row
+                   for each pair and type, in the order of the two keys: `{type, taskId, taskKey, relatedTaskId,
+                   relatedTaskKey, criterion, source, done}`. The first task `WAITS_ON` or `FOLLOWS` the related one;
+                   "blocks" and "followed by" are the same rows read from the other end. `criterion` is the one a wait
+                   names, `source` the incident that parked it, and `done` whether the wait no longer holds the task back,
+                   null for `FOLLOWS`. A row names its tasks and copies nothing of them, so read titles and lanes from
+                   `GET /api/v1/tasks` by `id`; it has no `id` and no read of its own. `filter` compares `taskId` and
+                   `relatedTaskId` (UUID or key) and `done` (`true` or `false`) with `=`; left out, every relation is
+                   answered, those of archived tasks too. `taskId = "K" OR relatedTaskId = "K"` answers a task's from
+                   both ends. The query is `filter`, `pageSize` (default 50; at most 1000) and `pageToken` (of the same
+                   `filter`). `position` is the stream position the page was read at
 POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
                    Create and edit a Task, answered with its `BASIC` view: 201 for a create and 200 for an edit, or 202
                    while the task actor still has to act, with the record not yet moved. An edit of a field sends the `etag`
