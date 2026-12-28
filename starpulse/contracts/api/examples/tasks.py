@@ -171,12 +171,23 @@ _SPEND_PHASE = {
     "noNormReason": None,
     "phaseAboveNorm": False,
 }
+
+VIEWS: dict[str, dict[str, Any]] = {
+    "TaskDetailV1": {"BASIC": _SUMMARY, "FULL": _DETAIL},
+    "TasksV1": {
+        view: {"tasks": [task], "nextPageToken": "", "totalSize": 1, "position": s.POSITION}
+        for view, task in (("BASIC", _LISTED), ("FULL", _DETAIL | {"comments": [_COMMENT]}))
+    },
+    "TaskSpendRecordListV1": {
+        view: {"spend": [record], "nextPageToken": "", "totalSize": 1}
+        for view, record in (("BASIC", _SPEND_RECORD), ("FULL", _SPEND_RECORD | {"phases": [_SPEND_PHASE]}))
+    },
+}
+
 BODIES: dict[str, Any] = {
-    "TaskDetailV1": _DETAIL,
     "TaskSummaryV1": _SUMMARY,
     "TaskWrittenV1": _WRITTEN,
     "TasksWrittenV1": {"tasks": [_WRITTEN]},
-    "TasksV1": {"tasks": [_LISTED], "nextPageToken": "", "totalSize": 1, "position": s.POSITION},
     "CreateRequestV1": _CREATE,
     "BatchCreateRequestV1": {"requests": [_CREATE]},
     "BatchUpdateRequestV1": {"requests": [_PATCH | {"task": s.TASK}]},
@@ -270,7 +281,6 @@ BODIES: dict[str, Any] = {
             }
         ],
     },
-    "TaskSpendRecordListV1": {"spend": [_SPEND_RECORD], "nextPageToken": "", "totalSize": 1},
     "SpendListV1": {
         "spend": [
             {

@@ -109,6 +109,23 @@ _ROLES = {
 
 _ACCOUNT_PICK = {"rule": AccountRule.HIGH_WATER, "highWaterPercent": 90}
 
+_JOB_ITEM = {name: value for name, value in _JOB.items() if name not in ("runs", "p95Seconds")}
+_JOBS = {
+    "nextPageToken": "",
+    "totalSize": 1,
+    "position": s.POSITION,
+    "workflows": [s.JOB],
+    "tied": [],
+    "error": None,
+    "domains": [{"name": "Operations", "dags": [{"name": s.JOB}]}],
+    "cues": [],
+    "pools": [{"name": "default", "cap": 4, "running": 1, "queued": 0}],
+}
+VIEWS: dict[str, dict[str, Any]] = {
+    "JobBodyV1": {"BASIC": _JOB_ITEM, "FULL": _JOB},
+    "JobsV1": {"BASIC": {"jobs": [_JOB_ITEM], **_JOBS}, "FULL": {"jobs": [_JOB], **_JOBS}},
+}
+
 BODIES: dict[str, Any] = {
     "AdminV1": _ADMIN | {"etag": s.ETAG},
     "Admin": {"sessionCap": 4, "cpuLimit": 80},
@@ -234,19 +251,6 @@ BODIES: dict[str, Any] = {
     },
     "ContractReport": {"ok": True, "checks": [{"check": "database", "status": CheckStatus.PASS, "reason": ""}]},
     "ReadyReport": {"ready": True, "components": {"database": {"ready": True, "detail": "reachable"}}},
-    "JobBodyV1": _JOB,
-    "JobsV1": {
-        "jobs": [_JOB],
-        "nextPageToken": "",
-        "totalSize": 1,
-        "position": s.POSITION,
-        "workflows": [s.JOB],
-        "tied": [],
-        "error": None,
-        "domains": [{"name": "Operations", "dags": [{"name": s.JOB}]}],
-        "cues": [],
-        "pools": [{"name": "default", "cap": 4, "running": 1, "queued": 0}],
-    },
     "GitHubDelivery": {
         "action": "closed",
         "repository": {"full_name": "example/app"},
