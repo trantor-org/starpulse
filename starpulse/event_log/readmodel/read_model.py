@@ -643,7 +643,7 @@ class ReadModel:
         open_outside: str | None = None,
     ) -> dict[str, tuple[str, int]]:
         """`machine_lanes` as the JSON a list of `shape` sends, of one `task` alone when it names one: every machine's rows
-        joined by commas, and their count. SQLite writes them: fetching each row alone outlasts a read's 50 ms budget.
+        joined by commas, and their count. SQLite writes them: fetching each row alone waits for the GIL once a row.
         `open_outside` names the done lane and keeps the rows of open Tasks alone (`queries.open_task`), with no window."""
         with self._reading() as db:
             if task is not None and (machine, since, open_outside) == (None, None, None):

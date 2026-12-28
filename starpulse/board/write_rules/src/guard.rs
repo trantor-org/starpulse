@@ -34,7 +34,7 @@ pub struct Config {
     pub render_approval: String,
     warn_actors: Vec<String>,
     /// Judge the task actor by the rules too: a verdict to be read, never landed.
-    audit: bool,
+    pub(crate) audit: bool,
     /// Skip the rules of a task staying in its lane: the write takes it out of the lane.
     leaving: bool,
 }

@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import lane_writes
 from starpulse.board.model.acceptance import evidence_of, proof_of
 from starpulse.board.model.cells import keyed
-from starpulse.board.model.judge import park_plan
+from starpulse.board.model.judge import move_plan, park_plan
 from starpulse.board.model.task_fields import RECORD_FIELDS as _OWN
 from starpulse.board.model.writes import (
     OPERATOR,
@@ -132,7 +132,7 @@ def _column(record: Record, key: str) -> Any:
         return dict(value) if value else None
     if key in ("type", "priority"):
         return settled(key, value)  # a blank type and an unknown priority are written as what they read as
-    return value if key in SHAPE else value or ""
+    return value if key in SHAPE or key == "risks" else value or ""  # no risks list is not an empty one
 
 
 def _request_events() -> list[Event]:
@@ -430,6 +430,8 @@ class TaskHistory:
         # the request the write is made for is its task's, and a task leaving the board takes none
         made_for = _write.get()
         own = made_for is not None and task.casefold() == made_for.casefold() and not edit.get("archived")
+        request = None if (asked := checked_request()) is None else dict(asked)
+        moving = None if request is None else request.pop("moving", None)
         return EditTask(
             board={**board(), **judged_as},
             task=task,
@@ -440,7 +442,8 @@ class TaskHistory:
             event=moving_event(),
             phase=moved is not None and self._writer.restates(row, moved),
             waits=dict(awaited()),
-            request=None if (asked := checked_request()) is None else dict(asked),
+            request=request,
+            moving=moving,
             park=None if (park := park_request()) is None else dict(park),
             **edit,
         )
@@ -468,6 +471,30 @@ class TaskHistory:
             "withdraw_ask": planned["withdraw_ask"],
         }
         return write.model_copy(update=added), planned["before"]
+
+    def moved(
+        self, write: EditTask, record: Mapping[str, Any], held: Mapping[str, Any]
+    ) -> tuple[EditTask, Mapping[str, Any]]:
+        """`write` as its move leaves it, planned here over the `record` and `held` state read for a process no writer
+        serves, and the plan."""
+        planned = move_plan(write.model_dump_json(), record, held)
+        if "refused" in planned:
+            raise wait_refusal(planned)
+        requested = planned["requested"]
+        if requested:
+            hand(LaneRequest(**requested))
+        request = write.request
+        if planned["closing"] and request is not None:
+            request = {**request, "session": ""}
+        left = {
+            "moving": None,
+            "ruleless": write.ruleless or not planned["changes"],
+            "changes": planned["changes"],
+            "comments": planned["comments"],
+            "events": [*write.events, *([("LaneRequested", requested)] if requested else [])],
+            "request": request,
+        }
+        return write.model_copy(update=left), planned
 
     def edit_by_writer(self, write: EditTask) -> Written | None:
         """Have the store's writer build and judge `write`: its verdict, or None when no writer holds the store. A task

@@ -32,6 +32,7 @@ from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.pulls.pull_urls import pull_url
+from starpulse.contracts.tasks.risk import risk_state
 from starpulse.event_log.log import changes, events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
@@ -492,7 +493,7 @@ class PolicyActions:
             lane = (
                 {"status": self._feed.roles.keyed(record["status"])} if "status" in record else {}
             )  # a policy names a state by key
-            facts["task"] = [{**record, **lane}]
+            facts["task"] = [{**record, **lane, "risk_state": risk_state(task.get("risks"))}]
         if "session" in subjects:
             held = self._read_model.machine_task("harness", task["uuid"])
             facts["session"] = [] if held is None else [held]

@@ -137,6 +137,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_admin"],
                 Admin,
                 query=("requestId",),
+                description="Change any of Admin's settings, naming only those; it answers them all",
             ),
         ),
         WriteRoute(

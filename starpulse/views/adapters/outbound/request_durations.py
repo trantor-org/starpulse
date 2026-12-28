@@ -1,4 +1,4 @@
-"""Read-request durations as a Prometheus histogram, so the 50 ms p95 budget is observable from Prometheus.
+"""Read-request durations as a Prometheus histogram, so the 200 ms p95 budget is observable from Prometheus.
 
 `starpulse_request_duration_seconds{route,params,shape,caller}` holds the seconds each `/api` read took from arrival to
 the last byte sent. `route` is the OpenAPI operation (`GET /api/v1/docs/{id}`; a route the document leaves out keeps the
@@ -14,9 +14,9 @@ from prometheus_client import CollectorRegistry, Histogram, generate_latest
 
 __all__ = ["CALLERS"]
 
-#: Dense around the 50 ms budget, so a p95 over it shows as a bucket and not a guess between two far edges, and long
+#: Dense up to the 200 ms budget, so a p95 over it shows as a bucket and not a guess between two far edges, and long
 #: enough that a stalled read shows as its own tail and not as the top edge.
-BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120)
+BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120)
 
 _registry = CollectorRegistry()
 _durations = Histogram(

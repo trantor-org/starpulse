@@ -126,6 +126,7 @@ _OWNED = frozenset(
         "modified_files",
         "seed",
         "caused_by",
+        "risks",
         "adr_needed",
         "duplicate_search",
         "duplicate_resolution",
@@ -154,7 +155,8 @@ _MILESTONE_OF = (
 _VIEWED = (
     "'description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
     " 'impact', impact, 'urgency', urgency, 'kind', kind, 'causedBy', caused_by, 'planRevisions', plan_revisions,"
-    " 'stateTimes', json(state_times), 'references', json(\"references\"), 'documentation', json(documentation),"
+    " 'risks', json(risks), 'stateTimes', json(state_times), 'references', json(\"references\"),"
+    " 'documentation', json(documentation),"
     f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )

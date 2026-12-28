@@ -8,6 +8,7 @@ from pydantic import AfterValidator, ConfigDict, JsonValue, StrictBool, StringCo
 
 from starpulse.contracts.tasks.classification import Effort, Model, Size
 from starpulse.contracts.tasks.operator_ask import AnswerChoice, OperatorAsk, StuckMark
+from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.values.store_values import CriterionKind, Proof
 
@@ -193,6 +194,7 @@ class TaskFields(TypedDict, total=False):
     follows: str | None
     created_by: str | None
     caused_by: str | None
+    risks: list[Risk] | None
     frozen: FrozenEdit | None
     adr_needed: str
     duplicate_search: str

@@ -6,26 +6,22 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import start_criteria
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.writes import AGENT, OPERATOR, Written
+from starpulse.board.model.writes import AGENT, Written
 from starpulse.contracts.api.dto.errors import (
     AlreadyHeld,
-    CloseNotAllowed,
     DispatchNotAppended,
     HarnessCannotStart,
     NoDispatchEvents,
     NoHarness,
     NoSessionStart,
-    NoSuchMove,
     NotDispatchable,
     NotLive,
     NotStartable,
     Refusal,
     RemoteControlClaim,
     SessionHolds,
-    SkillConflict,
     StartAwaitsEvent,
     StartBlocked,
-    StartedNotReady,
     StartHeld,
     TaskFrozen,
     UnknownHarness,
@@ -35,13 +31,10 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
-from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.harness.model.harnesses import Harnesses
-from starpulse.machine_engine.model.runner import bars
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
-    Who,
     held_task,
     not_held,
     taken,
@@ -55,73 +48,6 @@ lazy from starpulse.sessions.identity import conversation, holds
 
 #: Modes a start accepts; `interactive` is the Start-session default.
 _START_MODES = frozenset({"interactive", "headless"})
-
-
-def started_refusal(feed: BoardFeed, task: str, column: str, started: Callable[[str], bool]) -> Refusal | None:
-    """The 409 for a move into Ready, which holds only new work, of a task a session was dispatched to, else None."""
-    if column == feed.roles.meant(READY) and started(task):
-        return StartedNotReady(task=task).refused()
-    return None
-
-
-def move_refusal(task_row: dict, task: str, column: str, who: Who) -> Refusal | None:
-    """The 409 for a move to `column` that the machine does not offer `who` from the task's state, else None."""
-    moves = task_row.get("moves", {})
-    if column not in moves:
-        return NoSuchMove(task=task, state=task_row["state"], column=column, moves=sorted(moves)).refused()
-    if not (move := Move.read(task_row["moves"][column])).permits(who.actor):
-        return SkillConflict(error=move.for_actor(who.actor).reason, skill=move.skill).refused()
-    return None
-
-
-def asked_refusal(feed: BoardFeed, task_row: dict, task: str, column: str, who: Who) -> Refusal | None:
-    """The 409 for a move out of the attention lane that every edge `who` writes to `column` refuses with its
-    `ask_unanswered` guard, while the parked question's `operator_answer` criterion is unmet, else None."""
-    if task_row["state"] != feed.roles.meant(ATTENTION) or not start_criteria.unanswered(
-        task_row.get("start_criteria") or []
-    ):
-        return None
-    machine = feed.machines["board"]
-    facts = {"ask_unanswered": True}
-    edges = [
-        move
-        for move in machine["transitions"]
-        if (move["source"], move["target"]) == (task_row["state"], column)
-        and (not (writers := machine["writers"].get(move["event"])) or any(w["actor"] == who.actor for w in writers))
-    ]
-    # only this fact's `unless` clause is judged here: an `if` on another fact is the board rules' own
-    if not edges or not all(bars((move.get("guard") or {}).get("unless"), facts) for move in edges):
-        return None
-    return SkillConflict(
-        error=f"{task} is parked on a question the operator has not answered: it stays in Needs attention until they do",
-        skill="",
-    ).refused()
-
-
-def close_refusal(feed: BoardFeed, task_row: dict, task: str, who: Who) -> Refusal | None:
-    """The refusal of a close of `task` to Done with a reason, which skips the machine's writers, else None.
-
-    The board's machine `policy.close_with_reason` names the roles that close so (`operator`, `actor`, `holder`,
-    `non_holder`, `anyone`); a machine that names none lets no one.
-    """
-    if feed.roles.resting_end not in task_row.get("moves", {}):
-        return move_refusal(task_row, task, feed.roles.resting_end, who)
-    allowed = set(feed.roles.policy.get("close_with_reason", ()))
-    role = _closing_role(task_row, who)
-    if "anyone" in allowed or role in allowed:
-        return None
-    return CloseNotAllowed(task=task, allowed=sorted(allowed), role=role).refused()
-
-
-def _closing_role(task_row: dict, who: Who) -> str:
-    if who.actor == OPERATOR:
-        return "operator"
-    if "/" in who.actor:
-        return "actor"
-    if who.actor != AGENT or not who.session:
-        return ""
-    holder = task_row.get("assignee") or ""
-    return "holder" if holder == who.session else "non_holder"
 
 
 def done_hint(refused: Refusal, task: str) -> Refusal:

@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
 from starpulse.contracts.tasks.operator_ask import OperatorAsk, StuckMark
+from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.task_events import FrozenEdit, StartCriteria
 from starpulse.contracts.tasks.tiers import Override
@@ -67,6 +68,8 @@ class Task(BaseModel):
     follows: str | None
     created_by: str | None
     caused_by: str | None
+    #: None while never written, which `risk_state` tells apart from a list of none.
+    risks: list[Risk] | None
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
@@ -163,6 +166,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "slot_wanted",
             "waiting_for_room",
             "reply_owed",
+            "riskState",
         }
     ),
     "column": frozenset(

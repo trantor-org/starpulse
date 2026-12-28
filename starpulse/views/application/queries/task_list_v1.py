@@ -27,7 +27,7 @@ from starpulse.views.application.queries.page_tokens import page_place, page_tok
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields
 from starpulse.views.application.queries.task_filter import filtered, keeps
 
-#: The most Tasks each view answers at once, held low enough to stay inside the 50 ms budget, and how many when
+#: The most Tasks each view answers at once, held low enough to stay inside the 200 ms budget, and how many when
 #: `pageSize` names none.
 MAX_TASKS = {"BASIC": 250, "FULL": 5}
 _PAGE = 50

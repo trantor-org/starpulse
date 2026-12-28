@@ -443,6 +443,7 @@ _EDITABLE = [
     "source",
     "follows",
     "caused_by",
+    "risks",
     "adr_needed",
     "duplicate_search",
     "duplicate_resolution",

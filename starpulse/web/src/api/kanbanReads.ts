@@ -31,6 +31,7 @@ import {
   type Ask,
   type CardTask,
   type RowV1,
+  UNFINISHED,
 } from "./v1";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
@@ -336,7 +337,7 @@ export function kanbanReads(ask: Ask) {
       const since = dayBefore(now());
       const path = view?.list.path ?? KANBAN_READS.tasks;
       const [open, finished] = await Promise.all(
-        [undefined, `completedOn >= "${held ? keptFrom(since, held) : since}"`].map((filter) =>
+        [UNFINISHED, `completedOn >= "${held ? keptFrom(since, held) : since}"`].map((filter) =>
           listed<TaskListedV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks"),
         ),
       );

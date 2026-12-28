@@ -52,6 +52,7 @@ class ReadMethods:
     _machine_index: MachineIndex
     _default_profiles: Mapping[str, Any]
     _roles: Any  # the board's `StateRoles`, set by the feed
+    _lane_moves: Mapping[str, Mapping[str, dict]]  # each lane's declared moves, set by the feed
     zone: ZoneInfo
     _publish: Callable[[str, dict], None]
     changes: Changes  # the forge's URL translation, set by the feed
@@ -304,6 +305,10 @@ class ReadMethods:
         key, row = self._found(task_id, self._lean)
         lacked = row is None or row["archived"]
         return key, None if lacked else row
+
+    def lane_moves(self) -> Mapping[str, Mapping[str, dict]]:
+        """The moves the Board machine declares out of each lane, judged for no task."""
+        return self._lane_moves
 
     def moves_of(self, task_id: str) -> dict[str, dict]:
         """The moves `held`'s answer carries, judged without building the rest of the card."""

@@ -24,6 +24,7 @@ RECORD_FIELDS: dict[str, str] = {
     "startCriteria": "start_criteria",
     "ask": "ask",
     "stuck": "stuck",
+    "risks": "risks",
     **{field: field for field in SHAPE},
     **IDENTITY_KEYS,
 }

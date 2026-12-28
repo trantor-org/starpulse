@@ -626,10 +626,12 @@ describe("openStream", () => {
       skies: Snapshot[] = [];
     const stream = openStream(
       { snapshot: (sky) => void skies.push(sky), live: () => {} },
-      (url, init) =>
-        url.includes("completedOn")
-          ? (asked.push(url), Promise.resolve(Response.json(v1Tasks(7, [summary(older)]))))
-          : s.post(url, init),
+      (url, init) => {
+        if (url.startsWith("/api/v1/tasks?")) asked.push(decodeURIComponent(url));
+        return url.includes("completedOn")
+          ? Promise.resolve(Response.json(v1Tasks(7, [summary(older)])))
+          : s.post(url, init);
+      },
       undefined,
       "kanban",
     );
@@ -637,8 +639,9 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    const [from] = asked.map((url) => /completedOn >= "([^"]+)"$/.exec(decodeURIComponent(url))?.[1]);
-    expect([asked.length, Date.parse(from!) < Date.now() - 2 * 86_400_000]).toEqual([1, true]);
+    const [open, finished] = asked.map((url) => url.split("&filter=")[1]);
+    const from = /^completedOn >= "([^"]+)"$/.exec(finished ?? "")?.[1];
+    expect([asked.length, open, Date.parse(from!) < Date.now() - 2 * 86_400_000]).toEqual([2, "ended=false", true]);
     expect([lanes(skies[0]), lanes(skies.at(-1)!)]).toEqual([["TASK-1:ready"], ["TASK-1:ready", "TASK-9:done"]]);
     stream.close();
     keepBootRead(Promise.resolve(undefined));
