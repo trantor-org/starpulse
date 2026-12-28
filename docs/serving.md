@@ -1742,7 +1742,10 @@ goes to Needs attention with the failure as its reason. The actor files no task 
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile. Neither does one refused because an earlier start is under way: its terminal's name is live, or the systemd
 unit that makes its workspace still runs. A resume of a task whose bound session runs opens no second one: the built-in
-starter sends that session the resume's lines.
+starter sends that session the resume's lines, or the default line `Resume <task>` when there are none and its turn has
+ended. A quiet resume sends no default line. The starter refuses the resume while a different running session holds the
+task. A bound session stopped on its account's usage limit is replaced: once
+another account has room, its terminal is closed and the new session opens under the task's name.
 
 A write the board refuses is logged and counted, and is not retried until the task's facts change or a policy is
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends

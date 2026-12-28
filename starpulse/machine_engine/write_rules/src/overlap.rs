@@ -131,7 +131,8 @@ fn any_records(tests: &[Literal<'_>]) -> Overlap {
 }
 
 /// Whether some value of one field passes every test, tried over the values the tests name and ones they do not. A test
-/// that names the value it takes leaves no other to try, so only without one is a regular expression undecided.
+/// that names the value it takes leaves no other to try, unless it is text in any
+/// spelling, so only without one is a regular expression undecided.
 fn one_value(tests: &[(&Test, bool)]) -> Overlap {
     let found = candidates(tests).iter().any(|value| {
         tests
@@ -139,10 +140,13 @@ fn one_value(tests: &[(&Test, bool)]) -> Overlap {
             .all(|(test, failing)| test.passes(value).is_ok_and(|held| held != *failing))
     });
     let named = tests.iter().any(|(test, failing)| {
-        matches!(
-            (test.comparison(), failing),
-            (Test::Is(_) | Test::In(_), false) | (Test::IsNot(_), true)
-        )
+        // a fixed value holds in more spellings than the ones tried
+        let spelled = matches!(test, Test::Spelled(_, written) if holds_text(written));
+        !spelled
+            && matches!(
+                (test.comparison(), failing),
+                (Test::Is(_) | Test::In(_), false) | (Test::IsNot(_), true)
+            )
     });
     let pattern = tests.iter().any(|(test, _)| {
         test.compares()
@@ -159,6 +163,14 @@ fn one_value(tests: &[(&Test, bool)]) -> Overlap {
         (true, _) => Overlap::Surely,
         (false, true) => Overlap::Possibly,
         (false, false) => Overlap::Never,
+    }
+}
+
+fn holds_text(written: &Value) -> bool {
+    match written {
+        Value::String(_) => true,
+        Value::Array(items) => items.iter().any(holds_text),
+        _ => false,
     }
 }
 

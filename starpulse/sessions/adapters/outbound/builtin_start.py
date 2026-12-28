@@ -229,6 +229,8 @@ def builtin_starter(
     `StartFailedError` naming `session_start_url`, the seam that dispatches one.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
+    `closing` closes the stopped session this one replaces, whose terminal holds the task's name: it is called once an
+    account has room, just before the terminal opens.
     The workspace the owner's command made for the task is marked trusted for the account before a session opens in it
     on this machine; one that cannot be raises `StartFailedError` and opens none.
     `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
@@ -271,6 +273,7 @@ def builtin_starter(
         quiet: str | None = None,
         leaving: str | None = None,
         to: str | None = None,
+        closing: Callable[[], None] | None = None,
     ) -> str:
         _ = mode
         if quiet:  # every launch here is a new session on a prompt
@@ -296,7 +299,9 @@ def builtin_starter(
             partial(_next_account, adapter, pool, held, allow_full, routes, down, usage, choice, took, any_other),
             counted,
         )
-        opened = partial(open_session, task, verb, text or "", known, model, effort, account, leaving is not None)
+        opened = partial(
+            open_session, task, verb, text or "", known, model, effort, account, leaving is not None, closing
+        )
         try:
             if (route := routes.of(account)) is None:
                 _check_terminal()
@@ -314,6 +319,7 @@ def builtin_starter(
         effort: str | None,
         account: Account | None,
         switching: bool,
+        closing: Callable[[], None] | None,
     ) -> str:
         env = account.env if account else {}
         opens_in, worktree, own = folder(task)
@@ -333,6 +339,8 @@ def builtin_starter(
                 else None
             )
             launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
+            if closing:
+                closing()
             if route:
                 try:
                     route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))

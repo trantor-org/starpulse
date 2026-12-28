@@ -4,6 +4,7 @@ import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from enum import Enum
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.actor.adapters.inbound.task_actor_shared import (
@@ -291,6 +292,7 @@ class DeriveMixin:
         name = agent["id"]
         target = self._moves.get((agent["state"], event))
         try:
+            fact = move_rules.met(self._port, agent, fact)
             held, ask_fields = self._held(fact, agent)
         except Exception as error:
             self._fault(agent, f"fact {fact}", error)
@@ -363,16 +365,18 @@ class DeriveMixin:
             self._memory.keep(name, placed=None)
         unmet: list[Written] = []
         reading = [""]
+        met = cache(partial(move_rules.met, self._port, agent))
 
         def holds(fact: str) -> tuple[tuple[Any, str], Mapping[str, Any]] | None:
             reading[0] = fact
-            held, ask_fields = self._held(fact, agent)
+            held, ask_fields = self._held(met(fact), agent)
             return None if held is None else (held, ask_fields)
 
-        def barred(fact: str, target: str) -> bool:
+        def barred(watched: str, target: str) -> bool:
+            fact = met(watched)
             # a board rule may hold a finished task on its open pull request: it keeps its lane, with no fault
             closing = target == roles.done and reads_field(fact, "finished_unmerged", "finished_merge")
-            if closing and derivation.open_pull(self._port, agent) and not self._passes(agent, target, holds(fact)):
+            if closing and derivation.open_pull(self._port, agent) and not self._passes(agent, target, holds(watched)):
                 return True
             if self._lifts_ask(agent, fact):
                 return False
@@ -380,7 +384,7 @@ class DeriveMixin:
             outranked = reads_field(fact, "open_dependencies") and roles.outranks(agent["state"], target)
             if outranked and derivation.unanswered(agent):
                 return True
-            return self._bars(name, agent["state"], target, waits[fact])
+            return self._bars(name, agent["state"], target, waits[watched])
 
         try:
             pick = pick_lane(
@@ -389,15 +393,15 @@ class DeriveMixin:
                 roles,
                 turn_open=self._memory.has(name, "turn_open") and not self._memory.has(name, "stuck"),
                 holds=holds,
-                target_of=lambda fact: self._target(agent, fact, waits[fact]),
+                target_of=lambda fact: self._target(agent, met(fact), waits[fact]),
                 barred=barred,
-                review_passes=lambda fact, held: self._review_passes(agent, fact, held[0][1], unmet),
+                review_passes=lambda fact, held: self._review_passes(agent, met(fact), held[0][1], unmet),
             )
         except Exception as error:
             self._fault(agent, f"fact {reading[0]}", error)
             return _Choice.HELD
         if pick is not None:
-            return self._take(agent, pick, waits[pick.fact], observed, digest)
+            return self._take(agent, pick._replace(fact=met(pick.fact)), waits[pick.fact], observed, digest)
         if unmet and agent["state"] in (roles.working, roles.ready):  # a merged Ready task has no other way to close
             return self._report_unmet(agent, unmet[0])
         return None
@@ -613,6 +617,7 @@ class DeriveMixin:
         """Carry out each of the session rows `facts` that holds, in order, stopping at one that fails."""
         for fact in facts:
             try:
+                fact = move_rules.met(self._port, agent, fact)
                 held = move_rules.holds(self._port, agent, fact)
             except Exception as error:
                 self._fault(agent, f"fact {fact}", error)

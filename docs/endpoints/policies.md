@@ -33,7 +33,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    has ended and no session of it is working. An action's `condition` is built from the blocks
                    below, and an owner adds none. A group is one key over a list of blocks: `all` (each holds; an
                    empty list holds), `any` (one or more holds) or `none` (no one holds), `any` and `none` taking at
-                   least one. The top block is a group. A `condition` hook with no `fact` is a rule the task actor judges: its
+                   least one. The top block is a group. When an `any` holds, its move is carried out using only the
+                   blocks that hold: a block that does not hold gives the move no data. A `condition` hook with no `fact` is a rule the task actor judges: its
                    `condition` tests the task's stored fields, those StarPulse works out about dependencies, requests,
                    answers, deadlines and criteria among them ([Task actor](../serving.md#task-actor)). A clause, `{subject, field, op, value?}`, tests one stored
                    field with one of these ops:

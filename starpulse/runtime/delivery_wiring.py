@@ -2,6 +2,7 @@
 
 import logging
 import os
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -420,23 +421,53 @@ def _resumer(
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
             raise StartFailedError(f"{task} is running at {session} but was not pinned: the log did not answer")
 
-    def reused(routes: AccountRoutes, task: str, text: str | None) -> bool:
-        """Whether a session bound to `task` runs, and so took `text` in its inbox and the pin the board may lack. One
-        stopped on its account's usage limit is none: its resume moves the task to another account."""
+    def bound_to(task: str) -> session_tasks.Listed | None:
+        """The session last bound to `task` whose row is still open."""
         open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != SessionState.ENDED]
-        if not open_rows:
+        return open_rows[-1] if open_rows else None
+
+    def capped(task: str, bound: session_tasks.Listed) -> bool:
+        """Whether `bound` stopped on its account's usage limit: its resume moves the task to another account."""
+        stop = usage_limits.stopped(buckets.state(config)).get(task) or {}
+        return stop.get("session") in (bound.session, bound.runs)
+
+    def close(routes: AccountRoutes, task: str, bound: session_tasks.Listed) -> None:
+        """Close the terminal of `bound`, which can take no turn, for the session that replaces it to take its name."""
+        if not bound.terminal:
+            try:
+                TERMINALS[config.terminal]().close(f"starpulse-{task}")
+            except (OSError, subprocess.SubprocessError) as error:
+                raise StartFailedError(
+                    f"cannot close {task}'s stopped session: {error}. Close terminal starpulse-{task}, then resume the task"
+                ) from error
+        elif adapter := routes.adapters.get((bound.harness, bound.account or "")):
+            adapter.close(bound.terminal.partition(":")[2])
+
+    def holds_already(task: str, holder: str, session: str) -> bool:
+        """Whether `holder`'s conversation runs and is `session`'s. Another that runs keeps the task, so it raises."""
+        continuation = feed.continuation(task) if holder else ""
+        ids = identity.conversation(holder, continuation)
+        if left(holder) or not any(identity.current().live(each) for each in ids):
             return False
-        bound = open_rows[-1]
-        ids = (bound.session, bound.runs)
-        if (usage_limits.stopped(buckets.state(config)).get(task) or {}).get("session") in ids:
-            return False
+        if identity.holds(holder, harness.local_id(session), continuation):
+            return True
+        raise StartFailedError(
+            f"{task} is held by running session {holder}, so the session {session} is unpinned. To move the task, stop"
+            f" {holder}, then resume it"
+        )
+
+    def reused(routes: AccountRoutes, task: str, bound: session_tasks.Listed, text: str | None, quiet: bool) -> bool:
+        """Whether `bound` runs, and so took `text` in its inbox and the pin the board may lack. With no `text`, one whose
+        turn has ended is told to resume, unless `quiet`."""
         runs = routes.running(log.engine, bound.session)
         if not (identity.current().live(bound.runs) if runs is None else runs):
             return False
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
-        if holder not in ids:
+        if holder not in (bound.session, bound.runs) and not holds_already(task, holder, bound.session):
             pin(task, bound.session, holder, agent.get("state"), bound.harness)
+        if not text and not quiet and bound.state != SessionState.WORKING:
+            text = f"Resume {task}"
         if text and not session_lines.publish(log, bound.session, text):
             raise StartFailedError(f"the log did not answer, so {bound.session} was not sent {task}'s lines")
         return True
@@ -444,24 +475,24 @@ def _resumer(
     def resume(task: str, text: str | None = None, *, typed: bool = False, **asked: str) -> None:
         # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
         # its user's own prompt, which no inbox line is
-        if routes is not None and "answer" not in asked and reused(routes, task, text):
-            return
+        replaced: session_tasks.Listed | None = None
+        closing: dict[str, Any] = {}
+        if routes is not None and "answer" not in asked and (bound := bound_to(task)):
+            if capped(task, bound):
+                replaced, closing = bound, {"closing": partial(close, routes, task, bound)}
+            elif reused(routes, task, bound, text, bool(asked.get("quiet"))):
+                return
         query = {"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})}
-        session = start(task, **query)
+        session = start(task, **query, **closing)
         if typed and isinstance(session, DeferredSession):  # a resume that must reach the pane left it its own turn
             raise StartFailedError(f"{task}'s resume was deferred: its session is still starting")
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
         if holder == session:
             return  # the start reused the holder's session
-        continuation = feed.continuation(task) if holder else ""
-        ids = identity.conversation(holder, continuation)
-        if not left(holder) and any(identity.current().live(each) for each in ids):
-            if identity.holds(holder, harness.local_id(session), continuation):
-                return  # reused too, under its harness id
-            raise StartFailedError(
-                f"{task} is held by running session {holder}, so the session {session} started for it is unpinned"
-            )
+        closed = replaced is not None and holder in (replaced.session, replaced.runs)
+        if not closed and holds_already(task, holder, session):
+            return  # reused too, under its harness id
         pin(task, session, holder, agent.get("state"), query["harness"])
 
     return resume

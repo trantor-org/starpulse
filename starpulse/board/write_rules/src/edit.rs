@@ -25,7 +25,7 @@ use crate::moving::{self, Moved, Moving};
 use crate::park::{Halt, Park};
 use crate::refusal::{Invalid, truthy};
 use crate::reopening::{self, Reopening};
-use crate::request::{self, Allowed, Request, Standing, omitted_waits, struck};
+use crate::request::{self, Allowed, Request, Standing, counts_merge, omitted_waits, struck};
 use crate::rules::strip;
 use crate::save::{entering, judged, milestone_id, spelling_of, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
@@ -495,7 +495,9 @@ impl EditTask {
             return Err(Halt::Refused(refusal));
         }
         let pulls = match held {
-            Some((uuid, _)) => reopening::pull_states(db, uuid)?,
+            Some((uuid, held)) => {
+                reopening::pull_states(db, uuid, held.criteria.iter().any(counts_merge))?
+            }
             None => Vec::new(),
         };
         let standing = held.map(|(_, held)| reopening::Standing {

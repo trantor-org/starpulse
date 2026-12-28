@@ -53,7 +53,7 @@ impl Reopening {
     }
 
     /// The lane the reopen of `held` lands in, `done` the board's done lane and `pulls` the state of each pull request
-    /// the task links: Ready while one is open, else the working lane.
+    /// that is the task's work: Ready while one is open, else the working lane.
     ///
     /// # Errors
     ///
@@ -84,10 +84,18 @@ impl Reopening {
     }
 }
 
-/// The state of each pull request the task `uuid` links that the store holds.
-pub(crate) fn pull_states(db: &dyn Store, uuid: &str) -> rusqlite::Result<Vec<String>> {
+/// The state of each pull request that is the work of the task `uuid`, as `Reads::work_pulls` counts them, and that the
+/// store holds: each it delivers, else, where `merges` says a merge criterion stands, each it cites as its own.
+pub(crate) fn pull_states(
+    db: &dyn Store,
+    uuid: &str,
+    merges: bool,
+) -> rusqlite::Result<Vec<String>> {
+    let mut linked = board::linked(db, uuid)?;
+    let delivers = linked.iter().any(|(role, _, _)| role == "delivers");
+    linked.retain(|(role, _, _)| role == "delivers" || (merges && !delivers && role == "cites"));
     let mut states = Vec::new();
-    for (_, repo, number) in board::linked(db, uuid)? {
+    for (_, repo, number) in linked {
         let query = "SELECT state FROM pull_requests WHERE repo = ?1 AND number = ?2";
         states.extend(db.query_map(query, bound![repo, number], |row| row.get::<String>(0))?);
     }

@@ -2,7 +2,7 @@
 //! rules the governing policies bind. It is judged on a connection that writes nothing, and keeps the row version it was
 //! judged over.
 
-use crate::request::struck;
+use crate::request::{counts_merge, struck};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -322,7 +322,7 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
             .collect::<Vec<_>>(),
         "merge_criteria": criteria
             .iter()
-            .filter(|item| item["machine"] == "pull-request" && item["event"] == "PR_MERGED" && !struck(item))
+            .filter(|item| counts_merge(item))
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>(),
         "comments": items(record, "comments"),
