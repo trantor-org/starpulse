@@ -1,24 +1,146 @@
-"""The closed sets of values a store column holds, apart from `store_rows` and `task_rows` so loading a table loads no pydantic."""
+"""The closed sets of values a store column or a reply holds, apart from `store_rows` and `task_rows` so loading a table loads no pydantic."""
 
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from starpulse.contracts.values.task_values import CriteriaKind, EffortLevel, ProofKind
 
 __all__ = [
+    "Ability",
+    "AccountState",
     "ActionOutcome",
+    "Activity",
+    "BlockName",
+    "CheckStatus",
     "ENTRY_WAITS",
     "CriterionKind",
     "Deed",
+    "Density",
+    "Dimension",
     "Proof",
     "Effort",
     "Harness",
+    "KeepMode",
+    "LimitSource",
     "LinkRole",
     "PolicyEnd",
     "PullState",
     "RunStatus",
     "START_MODES",
+    "SessionReport",
+    "SessionState",
+    "Verdict",
 ]
+
+
+class _FieldSet(StrEnum):
+    """A named set a model field is typed with: a JSON schema lists its values in place, under no name of its own."""
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> Any:
+        from pydantic_core import core_schema  # noqa: PLC0415 - only pydantic calls this, so a table loads none
+
+        return core_schema.literal_schema([member.value for member in cls])
+
+
+class SessionState(_FieldSet):
+    """How a session's link to a task stands."""
+
+    WORKING = "working"
+    SETTLED = "settled"
+    STOPPED = "stopped"
+    ENDED = "ended"
+
+
+class Activity(_FieldSet):
+    """What the session holding a task is doing."""
+
+    WORKING = "working"
+    IDLE = "idle"
+    UNKNOWN = "unknown"
+
+
+class SessionReport(_FieldSet):
+    """What a session says of itself."""
+
+    OPENED = "opened"
+    SETTLED = "settled"
+    ENDED = "ended"
+    ACTIVE = "active"
+
+
+class AccountState(_FieldSet):
+    """Whether an account's machine answers."""
+
+    UP = "up"
+    DOWN = "down"
+
+
+class Ability(_FieldSet):
+    """What a harness may be able to do with a session."""
+
+    LAUNCH = "launch"
+    STOP = "stop"
+    FREEZE = "freeze"
+    WATCH = "watch"
+    PUSH = "push"
+
+
+class Dimension(_FieldSet):
+    """A capacity the scheduler admits against."""
+
+    CPU = "cpu"
+    MEMORY = "memory"
+    SESSIONS = "sessions"
+    REVIEW = "review"
+
+
+class BlockName(_FieldSet):
+    """A gate holding admission back: a `Dimension`, or the session-start service's limit."""
+
+    CPU = Dimension.CPU
+    MEMORY = Dimension.MEMORY
+    SESSIONS = Dimension.SESSIONS
+    REVIEW = Dimension.REVIEW
+    START_LIMIT = "start-limit"
+
+
+class Verdict(_FieldSet):
+    """What the scheduler says of its next task."""
+
+    STARTING = "starting"
+    WAITS = "waits"
+
+
+class LimitSource(_FieldSet):
+    """Where a limit in force comes from."""
+
+    ADMIN = "admin"
+    CONFIG = "starpulse.toml"
+
+
+class Density(_FieldSet):
+    """How close the page packs its rows."""
+
+    COMFORTABLE = "comfortable"
+    COMPACT = "compact"
+
+
+class KeepMode(_FieldSet):
+    """How long a Done card stays."""
+
+    MIDNIGHT = "midnight"
+    HOURS = "hours"
+    OFF = "off"
+
+
+class CheckStatus(_FieldSet):
+    """How one contract check came out."""
+
+    PASS = "pass"
+    WARN = "warn"
+    FAIL = "fail"
+
 
 #: How a run of a policy action stands.
 ActionOutcome = Literal["waiting", "done", "failed"]

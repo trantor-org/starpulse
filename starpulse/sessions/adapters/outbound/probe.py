@@ -10,6 +10,8 @@ from collections.abc import Callable
 
 import psutil
 
+from starpulse.contracts.values.store_values import Dimension
+
 WINDOW = 60.0  # seconds of host ticks one CPU reading averages, so a momentary spike does not read as a saturated host
 SAMPLE = 1.0  # seconds a fresh reading takes when none was taken for a whole window
 
@@ -59,4 +61,4 @@ class LocalProbe:
             self._cpu = min(
                 100.0, max(0.0, 100.0 * (busy - base_busy) / (total - base_total))
             )  # a tick counter can step back
-        return {"cpu": self._cpu, "memory": psutil.virtual_memory().percent}
+        return {Dimension.CPU: self._cpu, Dimension.MEMORY: psutil.virtual_memory().percent}

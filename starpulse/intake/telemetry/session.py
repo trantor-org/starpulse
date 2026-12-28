@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import Engine, Table
 
 from starpulse.bridge.following.intake import Intake, subject
+from starpulse.contracts.values.store_values import SessionReport
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.harness.model.harness import HARNESS, ended_id
@@ -37,10 +38,10 @@ RETRY = RetryPolicy(attempts=120, delay_s=30.0)
 #: The harness event each report is, and what it says beside its session. An active session's turn may be over while a job
 #: it started runs on, which the machine says as a settle that waits on that job.
 _EVENTS: Mapping[str, tuple[str, Mapping[str, Any]]] = {
-    "opened": ("SESSION_STARTED", {}),
-    "active": ("SESSION_SETTLED", {"background_tasks": [{"status": "running"}]}),
-    "settled": ("SESSION_SETTLED", {"background_tasks": []}),
-    "ended": ("SESSION_ENDED", {}),
+    SessionReport.OPENED: ("SESSION_STARTED", {}),
+    SessionReport.ACTIVE: ("SESSION_SETTLED", {"background_tasks": [{"status": "running"}]}),
+    SessionReport.SETTLED: ("SESSION_SETTLED", {"background_tasks": []}),
+    SessionReport.ENDED: ("SESSION_ENDED", {}),
 }
 
 

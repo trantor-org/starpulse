@@ -34,6 +34,7 @@ from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.contracts.tasks.risk import risk_state
 from starpulse.contracts.values.state_values import LaunchState
+from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.log import changes, events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
@@ -333,7 +334,7 @@ class PolicyActions:
 
     def _working(self, uuid: str) -> bool:
         """Whether a session of the task `uuid` has not settled."""
-        return any(each.state == "working" for each in session_tasks.listed(self._log.engine, uuid))
+        return any(each.state == SessionState.WORKING for each in session_tasks.listed(self._log.engine, uuid))
 
     def _policies_on(self) -> Running:
         """The governing policies that are on, read from the store again only after a policy write: each moment of every
@@ -673,7 +674,7 @@ class PolicyActions:
                     if not (uuid := task.get("uuid")):
                         return "the moment has no task"
                     for each in session_tasks.listed(self._log.engine, uuid):
-                        if each.state != "ended":
+                        if each.state != SessionState.ENDED:
                             host.stop(each.runs)
                 case _:
                     verb = action.get("prompt") or "Start"

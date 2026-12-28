@@ -23,6 +23,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.state.settings import PreferencesRefused, UiPreferences
 from starpulse.event_log.writer.client import WriteInvalid
 from starpulse.harness.adapters.outbound.harness_settings import CannotStart, HarnessSettings
@@ -36,7 +37,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 logger = logging.getLogger(__name__)
 
 
-_LIMIT_FIELDS = {"cpuLimit": "cpu", "memoryLimit": "memory"}
+_LIMIT_FIELDS: dict[str, str] = {"cpuLimit": Dimension.CPU, "memoryLimit": Dimension.MEMORY}
 #: The fields a write may name but never null: each holds a value, and none clears it.
 _VALUED = ("autopilot", "harness", "fullAccounts", "theme", "prefs", "board")
 #: The fields a read answers and no write may name.

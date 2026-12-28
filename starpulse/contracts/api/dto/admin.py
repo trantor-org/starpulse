@@ -37,7 +37,7 @@ class Prefs(_Request):
         default=True, description="Off stills CSS animation and transitions and slows the Star Map's frame loop."
     )
     opensOn: OpensOn = Field(default="star-map", description="The view an address with no `view` parameter opens.")
-    density: Density = "comfortable"
+    density: Density = Density.COMFORTABLE
     clock: Clock = "24"
 
 
@@ -55,7 +55,7 @@ class Theme(_Request):
 class DoneKeep(_Request):
     """How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays."""
 
-    keep: KeepMode = "hours"
+    keep: KeepMode = KeepMode.HOURS
     hours: KeepHours = 24
 
 

@@ -6,6 +6,8 @@ import shlex
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from starpulse.contracts.values.store_values import SessionReport
+
 #: The header naming the id a launch gave its session; empty in a session a person opened.
 SESSION_HEADER = "X-Starpulse-Session"
 #: The headers a hook posting a session's inbox carries: its socket, and the token the socket takes.
@@ -109,4 +111,5 @@ def take_answer(payload: Mapping[str, Any]) -> dict[str, Any] | None:
 def turn_end(payload: Mapping[str, Any]) -> str:
     """What a `Stop` reports: `active` while a job the session started still runs, else `settled`."""
     jobs = payload.get("background_tasks") or ()
-    return "active" if any(isinstance(job, dict) and job.get("status") == "running" for job in jobs) else "settled"
+    running = any(isinstance(job, dict) and job.get("status") == "running" for job in jobs)
+    return SessionReport.ACTIVE if running else SessionReport.SETTLED

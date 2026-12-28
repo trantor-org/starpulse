@@ -1,11 +1,12 @@
 """What a session sends to report in, and the messages it collects."""
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, Field, RootModel
 
 from starpulse.contracts.api._base import RequestId, _Request
 from starpulse.contracts.requests.refusals import Sent as _Api
+from starpulse.contracts.values.store_values import SessionReport
 
 
 class UsageWindow(BaseModel):
@@ -26,10 +27,6 @@ class ReportedUsage(BaseModel):
     """What is read of a status line's input; one without `rate_limits` says nothing of the usage."""
 
     rate_limits: RateLimits | None = None
-
-
-#: What a session may say of itself.
-SessionReport = Literal["opened", "settled", "ended", "active"]
 
 
 class SessionReportV1(_Request):

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from starpulse.agent_tools.client import api_client
+from starpulse.contracts.values.store_values import Ability, CheckStatus
 from starpulse.runs.model.config import RunsInstance
 from starpulse.runtime.config import Config, runs_adapter
 from starpulse.sessions.ports.harness import ACTION_ABILITIES
@@ -44,11 +45,11 @@ LIVE = Probes(
 
 
 def _result(check: str, ok: bool, reason: str) -> dict[str, str]:
-    return {"check": check, "status": "pass" if ok else "fail", "reason": reason}
+    return {"check": check, "status": CheckStatus.PASS if ok else CheckStatus.FAIL, "reason": reason}
 
 
 def _warn(check: str, reason: str) -> dict[str, str]:
-    return {"check": check, "status": "warn", "reason": reason}
+    return {"check": check, "status": CheckStatus.WARN, "reason": reason}
 
 
 def _command(probes: Probes, *argv: str) -> tuple[int, str]:
@@ -156,12 +157,12 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
     # a freeze halts on the session's own machine: an account's adapter reaches it, whatever this host can freeze
     if config.accounts:
         nobody = "no account's adapter declares"
-        abilities.discard("freeze")
+        abilities.discard(Ability.FREEZE)
         for account in config.accounts:
             own = harnesses[account.harness]
             # the class's list is not cut to what this host can do
             declarer: Any = type(own) if account.adapter else own
-            abilities |= {"freeze"} & set(declarer.abilities)
+            abilities |= {Ability.FREEZE} & set(declarer.abilities)
     # a session-start service opens sessions itself, so `terminal` is unused beside it
     # an account's adapter opens sessions too, whatever the terminal is
     adapted = any(account.adapter for account in config.accounts)
@@ -179,7 +180,7 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
 
 
 def _report(checks: list[dict[str, str]]) -> dict[str, Any]:
-    return {"ok": all(c["status"] != "fail" for c in checks), "checks": checks}
+    return {"ok": all(c["status"] != CheckStatus.FAIL for c in checks), "checks": checks}
 
 
 def contract(snapshot: dict[str, Any], config: Config, probes: Probes) -> dict[str, Any]:

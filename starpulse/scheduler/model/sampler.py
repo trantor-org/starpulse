@@ -10,9 +10,10 @@ import threading
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
+from typing import Any
 
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.scheduler.model.config import DIMENSIONS
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +51,8 @@ class Sampler:
 
     def __init__(
         self,
-        limits: Callable[[], Mapping[str, float]],
-        probe: Callable[[], Mapping[str, float]],
+        limits: Callable[[], Mapping[Any, float]],
+        probe: Callable[[], Mapping[Any, float]],
         sessions: Callable[[], float],
         review: Callable[[], float],
         on_crossing: Callable[[Crossing], object],
@@ -61,7 +62,7 @@ class Sampler:
     ) -> None:
         self._limits = limits
         self._probe = probe
-        self._uses = {"sessions": sessions, "review": review}
+        self._uses = {Dimension.SESSIONS: sessions, Dimension.REVIEW: review}
         self._on_crossing = on_crossing
         self._clock = clock
         self._remember = remember
@@ -73,7 +74,7 @@ class Sampler:
         self._latest = (readings, at)
 
     def readings(self) -> tuple[list[Reading], float | None]:
-        """The latest pass in `DIMENSIONS` order, each judged against its limit as it is now, and when it was taken;
+        """The latest pass in `Dimension` order, each judged against its limit as it is now, and when it was taken;
         nothing, and no time, before the first sample."""
         readings, at = self._latest
         limits = self._limits()
@@ -85,9 +86,9 @@ class Sampler:
             host = self._probe()
             with self._hold():  # the sessions and review reads share one build of the board's open tasks
                 reads = {name: read() for name, read in self._uses.items()}
-            use = {"cpu": host["cpu"], "memory": host["memory"]} | reads
+            use = {Dimension.CPU: host[Dimension.CPU], Dimension.MEMORY: host[Dimension.MEMORY]} | reads
             limits = self._limits()
-            now = [Reading(name, use[name], limits[name]) for name in DIMENSIONS]
+            now = [Reading(name, use[name], limits[name]) for name in Dimension]
         except Exception:  # a probe is third-party code; the next period goes again
             logger.exception("StarPulse: the scheduler cannot sample capacity")
             return

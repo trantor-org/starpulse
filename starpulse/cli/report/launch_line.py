@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+from starpulse.contracts.values.store_values import SessionReport
 lazy from starpulse.bridge.following import inbox
 lazy from starpulse.cli.ops import verbs
 
@@ -44,7 +45,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     if kept:
         kept.unlink(missing_ok=True)
     at = datetime.now(UTC)
-    say = ["session", "report", "opened", "--session", session, "--at", at.isoformat()]
+    say = ["session", "report", str(SessionReport.OPENED), "--session", session, "--at", at.isoformat()]
     give_up = time.monotonic() + _RESEND_FOR_S
     while (answer := verbs.execute(say, environ))[0]:
         status, document = answer

@@ -19,6 +19,7 @@ from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.store_values import Ability, Activity, SessionState
 from starpulse.event_log.asks import link_events, session_end_requests, start_intents, usage_limits
 from starpulse.event_log.asks.incident_requests import follow_requested
 from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
@@ -168,7 +169,7 @@ def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool
 
     def ended(name: str) -> bool:
         session = _holder_session_id(harness, feed, name)
-        return bool(session) and harness.activity(session, time.time())["state"] == "idle"
+        return bool(session) and harness.activity(session, time.time())["state"] == Activity.IDLE
 
     return ended
 
@@ -422,7 +423,7 @@ def _resumer(
     def reused(routes: AccountRoutes, task: str, text: str | None) -> bool:
         """Whether a session bound to `task` runs, and so took `text` in its inbox and the pin the board may lack. One
         stopped on its account's usage limit is none: its resume moves the task to another account."""
-        open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != "ended"]
+        open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != SessionState.ENDED]
         if not open_rows:
             return False
         bound = open_rows[-1]
@@ -479,7 +480,7 @@ def _watchable(config: Config, harness: SessionHarness, held: Callable[[str], st
 
     def watchable(session: str) -> bool:
         unrecorded = Harness.CLAUDE_CODE if session.startswith("https://claude.ai/") else harness.name
-        return "watch" in adapters.get(held(session) or unrecorded, harness).abilities
+        return Ability.WATCH in adapters.get(held(session) or unrecorded, harness).abilities
 
     return watchable
 

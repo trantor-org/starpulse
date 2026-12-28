@@ -6,6 +6,7 @@ process serves them (`event_log.metrics.series`). A task id is never a label.
 
 from prometheus_client import Counter, Histogram
 
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.metrics import series
 
 __all__ = ["RunMetrics"]
@@ -34,7 +35,7 @@ class RunMetrics:
                 registry=registry,
                 buckets=_PERCENT,
             )
-            for name in ("cpu", "memory")
+            for name in (Dimension.CPU, Dimension.MEMORY)
         }
 
     def observe(self, tier: str, points: int, outcome: str, seconds: float, peak: dict[str, float]) -> None:

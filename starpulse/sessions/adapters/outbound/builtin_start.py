@@ -21,6 +21,7 @@ from sqlalchemy import select
 
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule
+from starpulse.contracts.values.store_values import Ability
 from starpulse.event_log.log import events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
@@ -278,7 +279,7 @@ def builtin_starter(
             raise StartFailedError(
                 f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"
             )
-        if "launch" not in adapter.abilities:
+        if Ability.LAUNCH not in adapter.abilities:
             raise StartFailedError(f"{adapter.name} cannot start a session: it has no launch ability")
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
         pool = accounts

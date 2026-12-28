@@ -8,11 +8,12 @@ from collections.abc import Mapping
 
 import _starpulse_scheduler
 
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 
-NAMES = ("cpu", "memory")
+NAMES = (Dimension.CPU, Dimension.MEMORY)
 
 
 class CapacityLimitSetting:

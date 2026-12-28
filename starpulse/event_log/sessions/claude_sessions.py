@@ -24,6 +24,8 @@ from typing import Any
 import _starpulse_sessions
 lazy import psutil
 
+from starpulse.contracts.values.store_values import Activity
+
 __all__ = [
     "DEFAULT_SESSIONS",
     "DEFAULT_TRANSCRIPTS",
@@ -291,7 +293,7 @@ def _read_activity(
     if entry is None:
         return None
     said = last_report(root, session, size=tail) if report else {}
-    state = "idle" if _ended(entry) else "working"
+    state = Activity.IDLE if _ended(entry) else Activity.WORKING
     return {"state": state, "last_turn_at": entry["timestamp"], **said}
 
 
@@ -317,7 +319,7 @@ def session_activity(
     found = _activity_at(root, session, _versions([path])[0] if path else None, tail, True)
     if found is None:
         return None
-    idle = {"idle_s": int(now - _seconds(found["last_turn_at"]))} if found["state"] == "idle" else {}
+    idle = {"idle_s": int(now - _seconds(found["last_turn_at"]))} if found["state"] == Activity.IDLE else {}
     return {**found, **idle}
 
 
@@ -620,4 +622,4 @@ def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: fl
 
 def session_activity_of(transcripts: Path, sessions: Path, assignee: str, *, now: float) -> dict[str, Any]:
     """`holder_activity`, or `{"state": "unknown"}` when the holder is no running session with a transcript."""
-    return holder_activity(transcripts, sessions, assignee, now=now) or {"state": "unknown"}
+    return holder_activity(transcripts, sessions, assignee, now=now) or {"state": Activity.UNKNOWN}

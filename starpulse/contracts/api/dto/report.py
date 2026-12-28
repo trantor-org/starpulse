@@ -1,17 +1,16 @@
 """`/api/v1/doctor`: the contract report; `/api/v1/health`: the readiness report."""
 
-from typing import Literal
-
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
+from starpulse.contracts.values.store_values import CheckStatus
 
 
 class ContractCheck(_Api):
     """One check of the contract between the config and the machines' DAG cues."""
 
     check: str = Field(description="`cue:<dag>` or `repo:<name>`.")
-    status: Literal["pass", "warn", "fail"]
+    status: CheckStatus
     reason: str
 
 

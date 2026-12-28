@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from starpulse.agent_tools.client import api_client
+from starpulse.contracts.values.store_values import SessionReport
 
 if TYPE_CHECKING:
     from starpulse.runtime.config import Config
@@ -294,7 +295,7 @@ def _parser() -> argparse.ArgumentParser:
         ("reported",),
         (0, 1, 2, 3),
     )
-    report.add_argument("event", choices=("opened", "settled", "ended", "active"), help="what the session says")
+    report.add_argument("event", choices=tuple(map(str, SessionReport)), help="what the session says")
     report.add_argument("--at", help="when it happened, as an ISO 8601 time with its zone; default now")
     report.add_argument("--blocked", action="store_true", help="a hook kept the turn that just ended going")
     collect = leaf(

@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import Engine
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
+from starpulse.contracts.values.store_values import AccountState, SessionState
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -250,7 +251,7 @@ class AccountRoutes:
 
     def _close(self, engine: Engine, task: str, idle_only: bool) -> bool:
         rows = [row for row in session_tasks.listed(engine, task) if row.terminal]
-        if idle_only and any(row.state in ("working", "stopped") for row in rows):
+        if idle_only and any(row.state in (SessionState.WORKING, SessionState.STOPPED) for row in rows):
             return True
         closed = True
         for harness, account, terminal in {(row.harness, row.account, row.terminal) for row in rows if row.terminal}:
@@ -468,7 +469,7 @@ class Accounts:
             "name": account.name,
             "harness": account.harness,
             "liveSessions": live.count(account.name),
-            "state": "down" if mark else "up",
+            "state": AccountState.DOWN if mark else AccountState.UP,
         }
         optional = {
             "adapter": account.adapter,

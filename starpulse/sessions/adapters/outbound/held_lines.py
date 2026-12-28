@@ -13,6 +13,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
+from starpulse.contracts.values.store_values import SessionReport
 from starpulse.sessions.adapters.outbound.claude_code_notify import attested, post_inbox_through
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
@@ -76,6 +77,6 @@ def registration(
     def register(session: str, socket: str, token: str, cwd: str, turn_ended: bool) -> None:
         record(session, socket, token, cwd, turn_ended)
         if hand_line(session, socket, token):
-            report(session, "opened", datetime.now(UTC), False)
+            report(session, SessionReport.OPENED, datetime.now(UTC), False)
 
     return register

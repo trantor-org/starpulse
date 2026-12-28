@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
@@ -29,6 +30,6 @@ def admin_settings(
         "fullAccounts": full_accounts.get(),
         "quietHours": quiet_hours.state(),
         "sessionCap": session_caps.get(selected),
-        "cpuLimit": capacity_limits.get("cpu"),
-        "memoryLimit": capacity_limits.get("memory"),
+        "cpuLimit": capacity_limits.get(Dimension.CPU),
+        "memoryLimit": capacity_limits.get(Dimension.MEMORY),
     }

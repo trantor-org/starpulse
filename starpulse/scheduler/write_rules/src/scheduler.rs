@@ -8,6 +8,7 @@ use rusqlite::types::Value as Cell;
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Map, Value};
 use starpulse_engine::refusal::{Invalid, quoted, repr};
+use starpulse_engine::values::dimension::{CPU, MEMORY};
 use starpulse_engine::{Stop, cell, upsert};
 use starpulse_harness::harness::HARNESSES;
 
@@ -167,7 +168,7 @@ pub fn limits(limits: &Map<String, Value>) -> Result<Map<String, Value>, Invalid
     limits
         .iter()
         .map(|(name, value)| {
-            if !matches!(name.as_str(), "cpu" | "memory") {
+            if !matches!(name.as_str(), CPU | MEMORY) {
                 return Err(Invalid::setting(format!(
                     "{name} has no limit to set; only cpu and memory do"
                 )));

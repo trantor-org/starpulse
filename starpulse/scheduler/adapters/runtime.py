@@ -14,6 +14,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.harness.model.harness import HARNESS
@@ -125,7 +126,7 @@ class Runtime:
         dimensions = []
         for reading in readings:
             judged = gate.get(reading.name, reading)
-            limit = self.policy.session_limit(selected) if reading.name == "sessions" else reading.limit
+            limit = self.policy.session_limit(selected) if reading.name == Dimension.SESSIONS else reading.limit
             dimensions.append({"name": reading.name, "use": judged.use, "limit": limit})
         body: dict[str, Any] = {
             "enabled": self.toggle.get(),
@@ -199,7 +200,7 @@ def build(
     log: EventLog,
     state: Bucket,
     feed: BoardFeed,
-    probe: Callable[[], Mapping[str, float]] | None = None,
+    probe: Callable[[], Mapping[Any, float]] | None = None,
     on_crossing: Callable[[Crossing], object] = log_crossing,
     clock: Callable[[], float] = time.time,
     *,
@@ -219,7 +220,7 @@ def build(
     loop: Loop | None = None
 
     def crossed(crossing: Crossing) -> None:
-        if loop is not None and crossing.dimension == "sessions":
+        if loop is not None and crossing.dimension == Dimension.SESSIONS:
             selected = loop.selected_harness()  # the count admission and the card use, not the all-harness total
             row = loop.sessions_by_harness().get(selected, {"use": 0.0, "limit": policy.session_limit(selected)})
             crossing = replace(crossing, use=row["use"], limit=row["limit"], full=row["use"] >= row["limit"])
