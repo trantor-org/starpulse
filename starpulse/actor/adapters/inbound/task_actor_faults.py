@@ -25,8 +25,8 @@ class FaultsMixin:
 
     def _fault(self: TaskActor, agent: dict[str, Any], step: str, error: object) -> None:
         """Keep the failed `step` and `error` of the task as a failed run of kind `actor_fault`; a rule moves it. A fault
-        is kept once: not again on another trigger. A bus gone under a stopping actor is the stop's, not the task's: the
-        next start derives it."""
+        is kept once: not again on another trigger, unless the store refused its run. A bus gone under a stopping actor
+        is the stop's, not the task's: the next start derives it."""
         name, lane = agent["id"], agent["state"]
         if (this := PASS.get()) is not None:
             this.held = True  # the pass is cut short: a hold it did not reach still stands
@@ -36,10 +36,10 @@ class FaultsMixin:
         fault = f"{step}: {error}"
         if self._memory.of(name).get("fault") == [lane, fault]:
             return
-        self._memory.keep(name, fault=[lane, fault])
         self._unreserve(name)
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
-        self._keep_failure(name, ACTOR_FAULT, fault)
+        if self._keep_failure(name, ACTOR_FAULT, fault):
+            self._memory.keep(name, fault=[lane, fault])
 
     def _fault_event(self: TaskActor, lane: str) -> str | None:
         """The event that moves a task of `lane` to Needs attention for a fault: `ACTOR_FAULT` when the machine names it
@@ -60,12 +60,14 @@ class FaultsMixin:
             None,
         )
 
-    def _keep_failure(self: TaskActor, name: str, kind: str, reason: str) -> None:
-        """Keep a failure of `name` that no policy's action made as a failed run of `kind`. A run the store refuses is
-        logged only, as the failure already is."""
+    def _keep_failure(self: TaskActor, name: str, kind: str, reason: str) -> bool:
+        """Keep a failure of `name` that no policy's action made as a failed run of `kind`. False when the store refused
+        the run, so the caller leaves the failure to be kept again."""
         if self._log is None:
-            return
+            return True
         try:
             ActionRuns(self._log.engine).fail(name, kind, reason)
         except Exception:
             logger.warning("task actor: the failure of %s was not kept", name, exc_info=True)
+            return False
+        return True

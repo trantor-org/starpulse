@@ -872,7 +872,8 @@ class ConfigFile(_Table):
         description=(
             "The deploy component whose `applied` event releases a task whose session start failed on a board fault "
             "(the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in "
-            "Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention."
+            "Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it keeps the failure as a failed run, which "
+            "a policy's rule reacts to."
         ),
     )
     session: SessionFile = Field(

@@ -16,6 +16,7 @@ A whole suite is for a person or the nightly job to run, never an agent: an agen
 `uv sync --python 3.15t` is the free-threaded build, which the nightly runs the whole suite on (`python-ft`, never a pull request or a required check).
 It keeps Python's own `sqlite3`, not `pysqlite3`, whose load turns the GIL back on. PyPI has no free-threaded
 `pysqlite3` wheel, so a sync builds it and needs the SQLite headers; `--no-install-package pysqlite3` skips it.
+A plain `uv run` syncs it back, so after skipping it run `uv run --no-sync pytest`.
 `uv run pytest -n 4 --dist worksteal` spreads it over four pytest-xdist workers; `worksteal`
 lets an idle worker take tests queued behind a busy one, so one slow file spreads across workers. Tests are safe to run
 on any worker: tests that stub the checkout's `static` directory share it through
