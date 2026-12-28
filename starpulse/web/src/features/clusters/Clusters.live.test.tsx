@@ -5,7 +5,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
-import { boardTasks, listed, tasksPage, waitsOn } from "./fixtures";
+import { boardTasks, listed, relationsPage, tasksPage, waitsOn } from "./fixtures";
 import { sseBody } from "../../tests/sseBody";
 import { v1Change, v1Milestones } from "../../tests/v1Answers";
 import type { ClusterTask } from "./foldClusters";
@@ -14,6 +14,7 @@ import { lower } from "../../shared/upper";
 
 const LIST = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 const STREAM = (from: number) => `/api/v1/tasks?from=${from}&filter=ended%3Dfalse`;
+const RELATIONS = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
 const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
 const BY_NAME = "/api/v1/milestones?pageSize=250&filter=id";
 const roles = (s: string) =>
@@ -39,7 +40,15 @@ const change = (position: number, id: string, over: Card, event: object | null =
 function server(pages: Record<string, object> = {}) {
   const calls: string[] = [];
   let send: ((change: unknown) => void) | undefined, close: (() => void) | undefined;
-  const state = { page: tasksPage(), gone: false, fail: false, unlisted: false, named: null as string[] | null };
+  const state = {
+    page: tasksPage(),
+    relations: relationsPage(),
+    refused: false,
+    gone: false,
+    fail: false,
+    unlisted: false,
+    named: null as string[] | null,
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -52,6 +61,8 @@ function server(pages: Record<string, object> = {}) {
         return state.named ? Response.json(spelled(v1Milestones(state.named))) : new Response("{}", { status: 503 });
       }
       calls.push(url);
+      if (url === RELATIONS)
+        return state.refused ? new Response("{}", { status: 503 }) : Response.json(state.relations);
       if (url.startsWith(LIST))
         return state.fail ? new Response("{}", { status: 503 }) : Response.json(spelled(pages[url] ?? state.page));
       if (state.gone) {
@@ -129,7 +140,40 @@ describe("the Clusters view reads the task list", () => {
     expect(qa("#cl .groups .sector")).toHaveLength(2);
     expect(qa("#cl .sec-l").map((t) => t.textContent)).toEqual(["m-500 · 4"]);
     expect(star("TASK-21")!.getAttribute("style")).toContain("--hue: var(--fail)");
-    expect(api.calls).toEqual([LIST, STREAM(1)]);
+    expect(api.calls).toEqual([RELATIONS, LIST, STREAM(1)]);
+  });
+
+  it.each([
+    ["the relations'", 9, 4],
+    ["the list's", 4, 9],
+  ])(
+    "follows the stream from %s position when it is the earlier, so no change between the two is missed",
+    async (_, list, relations) => {
+      api = server();
+      frame = clock();
+      api.state.page = tasksPage(undefined, list);
+      api.state.relations = relationsPage(undefined, relations);
+      await mount();
+
+      expect(api.streams()).toEqual([STREAM(4)]);
+    },
+  );
+
+  it("is not drawn when the relations are refused", async () => {
+    api = server();
+    frame = clock();
+    api.state.refused = true;
+    await mount();
+
+    await vi.waitFor(() => expect(q(".cl-note")!.textContent).toContain("could not be read"));
+  });
+
+  it("drops a link a stream card no longer holds", async () => {
+    await start();
+
+    await api.push(change(2, "TASK-13", { milestone: "m-500", dependencies: [] }));
+
+    await drawn("9 open · 5 linked");
   });
 
   const pagesOf = () => [
@@ -142,7 +186,7 @@ describe("the Clusters view reads the task list", () => {
     await start({ [LIST]: first!, [`${LIST}&pageToken=TASK-12`]: second! });
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([LIST, `${LIST}&pageToken=TASK-12`, STREAM(7)]);
+    expect(api.calls).toEqual([RELATIONS, LIST, `${LIST}&pageToken=TASK-12`, STREAM(1)]);
   });
 
   it("takes the pages index.html's head asked for, and asks for none itself", async () => {
@@ -150,11 +194,12 @@ describe("the Clusters view reads the task list", () => {
     vi.stubGlobal("__earlyList", {
       [LIST]: Promise.resolve(Response.json(spelled(first))),
       [`${LIST}&pageToken=TASK-12`]: Promise.resolve(Response.json(spelled(second))),
+      [RELATIONS]: Promise.resolve(Response.json(relationsPage())),
     });
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([STREAM(7)]);
+    expect(api.calls).toEqual([STREAM(1)]);
   });
 
   it("asks for the page itself when the head's read failed", async () => {
@@ -164,7 +209,7 @@ describe("the Clusters view reads the task list", () => {
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual([LIST, STREAM(1)]);
+    expect(api.calls).toEqual([RELATIONS, LIST, STREAM(1)]);
   });
 
   it("draws tasks that name no milestone though the milestone list is refused", async () => {

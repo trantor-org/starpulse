@@ -298,6 +298,7 @@ export function App() {
             moves={moves}
             starts={starts}
             compact={upper(prefs.density) === "COMPACT"}
+            clock={prefs.clock}
             searchSlot={searchSlot}
             outlineSlot={outlineSlot}
             starMap={flyToLane}

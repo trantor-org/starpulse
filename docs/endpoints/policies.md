@@ -25,7 +25,7 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    trigger that needs two takes two bindings, each its own run. `sleep` stops each of the task's
                    sessions once none is working, keeping the workspace; `wake` reuses or resumes the kept session of a task
                    in the working or review lane, after that stop. Each run waits until it has acted, a restart
-                   included, and while a running policy binds either, the actor makes no release wake of its own. The
+                   included, and with no running policy that binds `wake`, a released task wakes and starts no session. The
                    `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state. `make_workspace` makes the workspace `[workspace]` describes, once until
                    it is removed, and does nothing for kind `none`; `remove_workspace` removes it, and fails on a task
                    that has not ended or has a session working. `stop` ends the process of each of the task's sessions

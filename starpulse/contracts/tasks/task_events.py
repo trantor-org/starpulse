@@ -12,6 +12,7 @@ from starpulse.contracts.tasks.operator_ask import AnswerChoice, OperatorAsk, St
 from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.values.store_values import CriterionKind, Proof
+from starpulse.contracts.values.task_values import CriteriaKind, Gate
 
 __all__ = [
     "PAYLOADS",
@@ -88,8 +89,16 @@ class StartCriterion(TypedDict):
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    kind: Literal["event", "operator_answer", "past_answer", "check", "pushback", "milestone", "rejected_finding"]
-    gate: NotRequired[Literal["start", "stop"]]
+    kind: Literal[
+        CriteriaKind.EVENT,
+        CriteriaKind.OPERATOR_ANSWER,
+        CriteriaKind.PAST_ANSWER,
+        CriteriaKind.CHECK,
+        CriteriaKind.PUSHBACK,
+        CriteriaKind.MILESTONE,
+        CriteriaKind.REJECTED_FINDING,
+    ]
+    gate: NotRequired[Literal[Gate.START, Gate.STOP]]
     subject: str
     met: NotRequired[StrictBool]
     evidence: NotRequired[str]
@@ -118,11 +127,13 @@ def _consistent(entries: list[StartCriterion]) -> list[StartCriterion]:
     ids = [each["id"] for each in entries]
     if len(set(ids)) != len(ids):
         raise ValueError(f"start_criteria ids repeat: {', '.join(sorted({i for i in ids if ids.count(i) > 1}))}")
-    answers = ("operator_answer", "past_answer")
+    answers = (CriteriaKind.OPERATOR_ANSWER, CriteriaKind.PAST_ANSWER)
     if asked := [each["id"] for each in entries if "ask" in each and each["kind"] not in answers]:
         raise ValueError(f"start_criteria: only an answer criterion asks, not {', '.join(asked)}")
     if partial := [
-        e["id"] for e in entries if e["kind"] == "pushback" and not ("needsCommit" in e and e["subject"].strip())
+        e["id"]
+        for e in entries
+        if e["kind"] == CriteriaKind.PUSHBACK and not ("needsCommit" in e and e["subject"].strip())
     ]:
         raise ValueError(f"start_criteria: a pushback names its resolution and needsCommit, not {', '.join(partial)}")
     return entries

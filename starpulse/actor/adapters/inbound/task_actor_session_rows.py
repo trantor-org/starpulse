@@ -11,6 +11,7 @@ from starpulse.actor.model.move_rules import session_field
 from starpulse.actor.model.session_memory import BLOCKED_STOPS, ROW_EVENTS, STARTED
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model import start_criteria
+from starpulse.contracts.values.task_values import AskCase, LiftName
 from starpulse.event_log.asks import usage_limits
 from starpulse.history.adapters.outbound import sieve
 lazy from starpulse.sessions.identity import conversation, holds
@@ -79,7 +80,12 @@ class SessionRowsMixin:
             return
         agent = self._feed.task(name, lean=True)
         attention, working = self._feed.roles.attention, self._feed.roles.working
-        if agent is None or working is None or agent["state"] != attention or "work" not in derivation.lifted_by(agent):
+        if (
+            agent is None
+            or working is None
+            or agent["state"] != attention
+            or LiftName.WORK not in derivation.lifted_by(agent)
+        ):
             return
         if not (event := self._event_into(attention, working, "RESUME")) or not self._write(
             name,
@@ -113,7 +119,7 @@ class SessionRowsMixin:
                 name,
                 f"its Stop hook blocked the turn more than {BLOCKED_STOPS} times in a row",
                 "is stuck on a blocking Stop hook",
-                case="hook_blocked",
+                case=AskCase.HOOK_BLOCKED,
             )
 
     def gone_holder(self: TaskActor, name: str) -> str:
@@ -190,10 +196,7 @@ class SessionRowsMixin:
                 ended = event == derivation.SESSION_ENDED
                 slept = ended and self._slept(name, session)  # heard after the wake, the task no longer waits
                 asleep = slept or bool(
-                    ended
-                    and self._wakes_by_rule()
-                    and (agent := self._feed.task(name, lean=True))
-                    and agent["state"] == self._feed.roles.waiting
+                    ended and (agent := self._feed.task(name, lean=True)) and agent["state"] == self._feed.roles.waiting
                 )
                 changes = session_memory.recorded(
                     self._memory.of(name),

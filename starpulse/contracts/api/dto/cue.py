@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
+from starpulse.contracts.values.task_values import Resolution
 
 
 class Cue(_Api):
@@ -14,7 +15,7 @@ class Cue(_Api):
     event: str
     state: str
     on: str
-    resolves: Literal["forced", "next"] | None = Field(
+    resolves: Literal[Resolution.FORCED, Resolution.NEXT] | None = Field(
         default=None,
         description="How a failed run of the DAG clears: `forced` only on a green forced rerun, `next` on the DAG's "
         "next green run.",

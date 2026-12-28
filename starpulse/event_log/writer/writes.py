@@ -747,6 +747,7 @@ class KeepWorkspace(Write):
     kind: str
     folder: str
     replaces: str | None = None
+    made_by: tuple[str, str] | None = None
 
     def apply(self, db: Connection) -> None:
         _starpulse_board.keep_workspace(db, self.model_dump_json())

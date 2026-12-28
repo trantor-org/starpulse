@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
+use starpulse_contracts::task_values::criteria_kind;
 use starpulse_machine::{Subjects, rules, same, text, texts};
 
 pub(crate) use starpulse_machine::strip;
@@ -41,7 +42,7 @@ pub trait Board {
     fn listed(&self, field: &str) -> Vec<String>;
 }
 
-const WAITS: [&str; 2] = ["event", "milestone"];
+const WAITS: [&str; 2] = [criteria_kind::EVENT, criteria_kind::MILESTONE];
 /// The roles a linked pull request is read under: `reference` is a `cites` link to one another open task delivers.
 const ROLES: &[&str] = &["delivers", "cites", "reference"];
 

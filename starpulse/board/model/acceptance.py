@@ -5,6 +5,8 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from starpulse.contracts.values.task_values import ProofKind
+
 __all__ = [
     "ADD_CRITERION",
     "appended",
@@ -24,7 +26,7 @@ __all__ = [
 ADD_CRITERION = "addCriterion"
 
 _STRIKE = "~~"
-_WORD, _EVENT, _SIGN_OFF = "word", "event", "sign-off"
+_WORD, _EVENT, _SIGN_OFF = ProofKind.WORD, ProofKind.EVENT, ProofKind.SIGN_OFF
 #: The fields of a criterion that say what proves it; a word criterion, the default, holds none.
 _PROOF_KEYS = ("proof", "machine", "event")
 

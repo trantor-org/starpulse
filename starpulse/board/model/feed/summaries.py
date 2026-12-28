@@ -173,7 +173,7 @@ class SummaryMethods(ViewMethods):
         return self._read_model.count(self._roles.resting_end or "", selection)
 
     def relations(
-        self, groups: Sequence[Sequence[Term]], after: tuple[str, str, str] | None, limit: int
+        self, groups: Sequence[Sequence[Term]], after: tuple[str, int, str, str] | None, limit: int
     ) -> list[dict[str, Any]]:
         """At most `limit` Task relations `groups` keep that follow the place `after`, each under the response's field
         names, with `done` as stored."""

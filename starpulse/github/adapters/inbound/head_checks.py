@@ -149,7 +149,7 @@ class HeadChecks:
             self._limited_until = exc.until
             raise
 
-    def _forget(self, event: str, body: bytes) -> None:
+    def forget(self, event: str, body: bytes) -> None:
         """Drop what is kept of the head a `pull_request` delivery is about: it may be closed, drafted or readied."""
         if event != "pull_request":
             return
@@ -227,10 +227,10 @@ class HeadChecks:
             heads, fresh = [head], True
             _put(self._pushed, (repository, head.number), sha)
         else:
-            self._forget(event, body)
+            self.forget(event, body)
             return Plan([], lambda: None)
         if report is None:
-            self._forget(event, body)
+            self.forget(event, body)
         rerun = (
             report is not None
             and report.state == "pending"
@@ -300,7 +300,10 @@ class HeadChecks:
             verdict = (sha, state, settled, head.draft)
             if verdict != self._told.get((repository, head.number)):
                 told[repository, head.number] = verdict
-                events.append(self._verdict(task, repository, head.number, verdict, key, answer or named_before))
+                failed = sorted(name for name in required if results.get(name) == "failing")
+                events.append(
+                    self._verdict(task, repository, head.number, verdict, key, answer or named_before, failed)
+                )
             if head.draft or last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark
@@ -343,16 +346,24 @@ class HeadChecks:
 
     @staticmethod
     def _verdict(
-        task: str, repository: str, number: int, verdict: tuple[str, str, bool, bool], key: str, failure: str
+        task: str,
+        repository: str,
+        number: int,
+        verdict: tuple[str, str, bool, bool],
+        key: str,
+        failure: str,
+        failed: list[str],
     ) -> dict[str, Any]:
-        """The head's checks verdict as a `pull-request` event; only a failure carries `settled`, and the `check` and
-        `at` of its `failure` (`_failure`), without which the wake line of a rerun that fails again reads like the first
-        one's. A failed verdict's id names that failure, so one sent again after a reload is dropped by the event log;
-        any other names the delivery's check, so a head that passes again after a rerun is another event."""
+        """The head's checks verdict as a `pull-request` event; only a failure carries `settled`, the required checks
+        `failed` so far, and the `check` and `at` of its `failure` (`_failure`), without which the wake line of a
+        rerun that fails again reads like the first one's. A failed verdict's id names that failure, so one sent again
+        after a reload is dropped by the event log; any other names the delivery's check, so a head that passes again
+        after a rerun is another event."""
         sha, state, settled, draft = verdict
-        data = {"repository": repository, "pull_request": number, "key": sha} | ({"draft": True} if draft else {})
+        data: dict[str, Any] = {"repository": repository, "pull_request": number, "key": sha}
+        data |= {"draft": True} if draft else {}
         if state == "failing":
-            data["settled"] = settled
+            data |= {"settled": settled, "failed": failed}
             check, named, at = failure.rpartition("@")
             if named:
                 data |= {"check": check, "at": at}

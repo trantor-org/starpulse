@@ -13,6 +13,9 @@ policy's `post_event` with `wake_holder` false), is acked with no line too, and 
 nothing; `self` names the receiving session, matched through the same running-session records as a holder URL. None of
 these rules drops a move the session holds only through `board_subscribe`: it asked for each one.
 
+A failing checks verdict whose every failed check `[bridge] quiet_checks` names is acked with no line, unless asked
+for through `board_subscribe`: a policy's command answers it and a policy tells the session.
+
 An event the session already received is acked with no line: the server redelivers one whose ack was lost, and a
 resume wake heard again would start a turn with nothing to do. What each session heard is kept in the `state` bucket, so a
 restarted process holds it too: a resumed session's new consumer replays the last event of each subject. For a session
@@ -202,6 +205,18 @@ def _quieted(
         return True
     session = str(fields.get("session") or "")
     return SELF in writers and bool(own) and harness.local_id(session) == own
+
+
+def _scripted(event: Event, quiet_checks: Collection[str]) -> bool:
+    """Whether `event` is a failing checks verdict whose every failed check is in `quiet_checks`."""
+    if _subscribed(event):
+        return False
+    try:
+        fields = json.loads(event.body)["fields"]
+        failed = fields["data"]["failed"] if fields["event"] == "CHECKS_FAILED" else []
+    except ValueError, KeyError, TypeError:
+        return False
+    return bool(failed) and set(failed) <= set(quiet_checks)
 
 
 def _passed(event: Event, head: Callable[[str, int], str | None] | None) -> bool:
@@ -460,6 +475,7 @@ def route(
     hand_over: HandOver | None = None,
     continuation: Callable[[str], str] | None = None,
     routes: SessionReach = THIS_MACHINE,
+    quiet_checks: Collection[str] = (),
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -549,6 +565,7 @@ def route(
                 and not _idle_conflict(event, lane_of, stated.working)
                 and not _unblocking(event, lane_of, stated.working, open_pull)
                 and not _quieted(event, quiet or {}, own, harness, stated)
+                and not _scripted(event, quiet_checks)
             ]
             if waiting and any(event.subject.startswith(INCIDENT) for event in sent) and waiting(session):
                 sent = [event for event in sent if not event.subject.startswith(INCIDENT)]

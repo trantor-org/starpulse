@@ -12,13 +12,14 @@ from typing import Literal, get_args
 from starpulse.contracts.tasks.routing import LEVELS
 from starpulse.contracts.tasks.tiers import OVERRIDE
 from starpulse.contracts.values.state_values import MachineState
+from starpulse.contracts.values.task_values import EffortLevel, ModelClass, PriorityName
 
-Priority = Literal["urgent", "high", "medium", "low"]
+Priority = Literal[PriorityName.URGENT, PriorityName.HIGH, PriorityName.MEDIUM, PriorityName.LOW]
 Size = Literal[1, 2, 3, 5, 8]
 #: The phases a task's In Progress time is timed in.
 TIMED_PHASES = ("implement", MachineState.QA, MachineState.DELIVER, MachineState.REVIEW_FIX)
-Model = Literal["standard", "deep"]
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
+Model = Literal[ModelClass.STANDARD, ModelClass.DEEP]
+Effort = Literal[EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH, EffortLevel.MAX]
 
 #: The fields a label named by its prefix before they were fields; `model` and `effort` never were labels.
 LABELLED = ("kind", "size")
@@ -92,4 +93,4 @@ def split_profile(profile: str | None) -> tuple[str | None, str | None]:
     named = _PROFILE.fullmatch(profile or "")
     if not named:
         return None, None
-    return ("standard" if named["model"] == "fast" else named["model"]), named["effort"]
+    return (ModelClass.STANDARD if named["model"] == "fast" else named["model"]), named["effort"]

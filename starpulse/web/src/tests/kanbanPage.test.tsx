@@ -235,14 +235,15 @@ function server(reads: Record<string, unknown>) {
     one = events(),
     asked: string[] = [];
   const tasks = { send: (task: object) => one.send({ task: v1Change(task) }) },
-    sessions = { send: (session: object) => one.send({ session: v1Session(session) }) };
+    sessions = { send: (session: object) => one.send({ session: v1Session(session) }) },
+    accounts = { send: (account: object) => one.send({ account }) };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       asked.push(url);
       const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => spelled(body) });
       if (url === "/api/v1/health") return health.response;
-      if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
+      if (url === "/api/v1/stream?from=7&sessions=true&accounts=true") return one.response;
       const v1 = v1Read(url, reads);
       if (v1) return answer(v1);
       // every definition `reads` holds, as the one list answers them
@@ -272,7 +273,7 @@ function server(reads: Record<string, unknown>) {
       return url in reads ? answer(reads[url]) : { ok: false, status: 404, json: async () => spelled({}) };
     }),
   );
-  return { tasks, health, sessions, asked };
+  return { tasks, health, sessions, accounts, asked };
 }
 /** The path of the fetch list a request is one of. */
 const listed = (url: string) =>
@@ -386,6 +387,50 @@ describe("the Kanban page", () => {
     expect(card("in_progress")).toBeNull();
 
     expect(asked.filter((url) => !listed(url))).toEqual([]);
+  });
+
+  it("greys a down account's held tasks and shows its strip as account events arrive, with no further read", async () => {
+    const reads = {
+      ...served([
+        { ...summary("in_progress", "pending", 300), assignee: "s-1" },
+        { ...summary("review", "pass", 200, "PROJ-2"), assignee: "s-2" },
+        { ...summary("in_progress", "pending", 100, "PROJ-3"), assignee: "s-3" },
+      ]),
+      "/api/v1/sessions": {
+        position: 7,
+        items: [
+          { ...session("settled", AT), account: "second" },
+          { ...session("settled", AT), session: "s-2", task: { key: "PROJ-2" }, account: "second" },
+          { ...session("settled", AT), session: "s-3", task: { key: "PROJ-3" }, account: "main" },
+        ],
+      },
+    };
+    const { health, accounts, asked } = server(reads);
+    const second = { name: "second", harness: "claude-code", liveSessions: 2, state: "up" };
+    const strips = () => [...host.querySelectorAll(".strip")].map((strip) => strip.textContent);
+    const greyed = () => [...host.querySelectorAll("#cols .card.adown")].map((c) => c.getAttribute("data-id"));
+    start();
+    health.send(HEALTH);
+    await until(() => expect(card("review", "PROJ-2")).toBeTruthy());
+    accounts.send(second);
+    accounts.send({ ...second, name: "main" });
+    await until(() => expect(card("in_progress", "PROJ-1")).toBeTruthy());
+    expect(strips()).toEqual([]);
+    const before = asked.length;
+
+    const since = "2026-01-02T14:31:00Z"; // 07:31 in Arizona
+    accounts.send({ ...second, state: "down", downReason: "SSH connection refused", downSince: since });
+
+    await until(() => expect(greyed()).toEqual(["PROJ-1", "PROJ-2"]));
+    expect(strips()).toEqual([
+      "Account second is down · SSH connection refused · since 07:31 · 2 TasksSwitch to another accountTry to reconnect",
+    ]);
+
+    accounts.send(second);
+
+    await until(() => expect(greyed()).toEqual([]));
+    expect(strips()).toEqual([]);
+    expect(asked.slice(before)).toEqual([]);
   });
 
   it("counts a Done task older than a day while the Done cards are kept longer", async () => {

@@ -348,6 +348,10 @@ holder or hand it back, such as an operator's close or a red PR's return to the 
 A `pr.<n>.conflicted` event reaches a task's holder only while the task is in the working lane: otherwise it is acked
 with no line, unless the session subscribed to it with `board_subscribe`.
 
+A failing checks verdict (`pr.<n>.checks.failing`) whose every failed required check `[bridge] quiet_checks` names is
+acked with no line too, unless the session subscribed to it: a deployment names there a check that a policy's command
+answers, and has a policy tell the holder.
+
 A dependency edit that parks held work reaches its holder another way. When `PATCH /api/v1/tasks/{id}` makes a working-lane
 task wait on an unfinished task, and the writer is not the session holding it, the Page API publishes `FEEDBACK` on the
 task, telling a running holder to stop work and end its turn. The holder's own park or edit publishes nothing.
@@ -932,6 +936,7 @@ load, naming the key. Delete the line and have the harness's status line post us
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
 - `topics` (table of `IncidentTopicFile` table): The topics `board_incident` posts an incident to, `incident.<topic>.<key>`, each naming a shared thing tasks use, `[bridge.topics.<topic>]`: an open of an undeclared topic is refused. The board parks only the finder's task on the owner; a subscribed session judges its own hold. `global` (the board itself) is the one whose finder publishes straight to NATS and the one that pauses admission.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move for a recorded answer is written under the answering session, so a holder's own answer matches it. An answered move whose holder is told by the answer's own `holder_resume` line is marked quiet by the task actor, whatever this table says. A lane with no entry notifies every move, and the published subjects are unchanged.
+- `quiet_checks` (list of text): The required checks a policy's command answers: a failing checks verdict whose every failed check is named here is acked without notifying the session, which the policy tells instead.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory. `{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`. Empty reopens a Claude Code session's conversation in the `terminal`, in its directory and on its account, and hands it the events through its inbox; with a `plain` terminal or `start_sessions` off it resumes and restarts none.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.
 - `end_lanes` (list of text): The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.
@@ -989,7 +994,7 @@ load, naming the key. Delete the line and have the harness's status line post us
 
 #### [workspace]
 
-- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one. `remove` then runs for each folder made for the task, on each machine its sessions ran on that holds it, and any failure keeps the record. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. What it started may run on, and on an account's machine so may the command.
+- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one. `remove` then runs for each folder made for the task, on each machine its sessions or `make` ran on that holds it; any failure, or an account `make` ran on that no adapter reaches now, keeps the record. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. What it started may run on, and on an account's machine so may the command.
 - `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path. It can run again where the folder already exists, and then prints that folder.
 - `remove` (list of text): `commands` only, required: the argv that removes a folder of an ended task; `{id}` is its key and `{folder}` a folder `make` printed.
 
@@ -1376,11 +1381,17 @@ Code's through its inbox, posted by the `SessionStart` hook in `--settings`
 (`python -m starpulse.cli.report.launch_line "Start <task>"`), which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
 
 A Claude Code launch also carries, on its command, HTTP hooks that post each prompt, turn end and `board_take` call to
-`POST /api/v1/sessions:hook`, and the `starpulse` tool server; it writes no settings file of the harness. Both name
+`POST /api/v1/sessions:hook`, and the `starpulse` tool server; it writes neither to a settings file of the harness. Both name
 StarPulse's address as the session's machine reaches it: the account's `starpulse_url`, else `STARPULSE_URL`, else
 `http://127.0.0.1:<port>` from the `port` key, which a `--port` flag does not change. On an SSH account with no
 `starpulse_url`, the last two are replaced by the address of the way back on that machine. The hooks send
 `X-Starpulse-Session`, filled from `STARPULSE_LAUNCH`, so a `board_take` call keeps its input.
+
+Claude Code asks whether to trust a folder its account has not opened before, and a session waiting there takes no turn.
+So before a launch on StarPulse's own machine, the starter marks the folder that `[workspace]`'s `make` command made for
+the task as trusted in the account's `.claude.json` (under `CLAUDE_CONFIG_DIR`, else the home directory). It marks no
+other folder, so trust the project folder yourself where sessions open in it. A folder that cannot be marked fails the
+start, naming the file and the cause. An account with no `.claude.json` yet is left as it is.
 
 At that start, each prompt and each turn end a Claude Code session's hooks also run one `curl` line, which posts the
 hook's input with the session's inbox socket and token to
@@ -1681,14 +1692,14 @@ the board's guards, so the comment lands) and the actor retries when the lint re
 
 A policy's `sleep` and `wake` actions put a waiting task's session to sleep and wake it: `sleep` stops each of the task's
 sessions once none is working and keeps the workspace, and `wake` reuses or resumes the kept session of a task in Review or
-the working lane, after a pending stop. A move into or out of the waiting lane is the `task_change` of `waiting`. While a
-running policy binds either action, the actor makes no release wake of its own, and the end of a session heard while its
-task waits is no lost session. Nor is the end of the session a `sleep` stopped, however late it is heard, unless that
-session started or took a prompt since. While a running policy binds `wake`, a task moved out of the waiting lane is no
-`idle_settle` holder to nudge for that move: the wake alone tells or starts its session.
+the working lane, after a pending stop. A move into or out of the waiting lane is the `task_change` of `waiting`. The
+actor makes no release wake of its own: with no running policy that binds `wake`, a released task wakes and starts no
+session, and its release waits for no session room. A task moved out of the waiting lane is no `idle_settle` holder to
+nudge for that move. The end of a session heard while its task waits is no lost session. Nor is the end of the session a
+`sleep` stopped, however late it is heard, unless that session started or took a prompt since.
 
-A move from Waiting to Ready, Review or the working lane otherwise makes the task actor wake the task itself: a Review or working-lane task gets
-its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session
+A `wake` gives a Review or working-lane task its session from the session-start service, which reuses the live one or
+starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when `[session] attach_s` (300 s, the start bound) passes with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
 not answer, timed out, is still starting or did not record the claim is answered the same way; any other failure is a failed start, below). A session ending its turn asks `POST /v1/hooks/turn-end`: when its task In Progress has no park, operator ask, delivery or
 background work of that session, the stop is refused once at the task's progress (a phase or submachine event, a new pull request head, or a criterion resolved), and a second such stop moves the task to Needs attention with its session kept. A stop whose settle will close the task (every criterion checked, a final summary, no delivery ever started, no operator ask) is not refused. The actor sends no reminder at a turn's end; its silence check still nudges a holder it has not heard from for `[session] silence_s` (600 seconds), for a turn that died without stopping. A wait on a pull request's checks holds off that nudge, and counts as something awaited at a turn's end, only for the hour its result events have to arrive, counted from when the server first saw the pending head. A session that sends nothing for 20 minutes (or `silence_s`, when longer) after its nudge, or after the wake that carries the operator's answer, with no wait holding, has its task moved to Needs attention with its session kept (a session stopped on a usage limit waits in place); the reason says how long it has been idle and what it was last waiting on. The phase limit (`phase_s`) is the last resort for what neither rule catches.

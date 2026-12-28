@@ -28,6 +28,7 @@ from starpulse.contracts.tasks.task_events import FrozenRequest, StartCriteria
 from starpulse.contracts.tasks.task_keys import native_keys
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.store_values import Proof
+from starpulse.contracts.values.task_values import ProofKind
 
 #: One `documentation` entry: a doc id (doc-N) or a file path, never a command's JSON reply.
 DocLink = Annotated[
@@ -66,7 +67,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 
 def check_proof(item: Mapping[str, Any]) -> None:
     """Refuse a criterion whose `machine` and `event` do not fit its `proof`."""
-    if item.get("proof") == "event":
+    if item.get("proof") == ProofKind.EVENT:
         if not (item.get("machine") and item.get("event")):
             raise ValueError("an `event` proof names a `machine` and one of its `event`s")
     elif item.get("machine") or item.get("event"):

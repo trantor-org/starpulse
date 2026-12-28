@@ -1,5 +1,5 @@
 """The SQL of the relations between Tasks: each wait of `task_waits` on a Task, and each Task another follows, one row for
-each pair and type, ordered by the two Tasks' keys and the type."""
+each pair and type, ordered by the Task's key, then its followed Task and its waits in the order they were added."""
 
 from collections.abc import Sequence
 from typing import Any
@@ -18,12 +18,12 @@ _CRITERION = (
 #: The columns carry the response's field names.
 _WAITS = (
     f"""SELECT 'WAITS_ON' AS type, t."{_UUID}" AS taskId, t."{_KEY}" AS taskKey, r."{_UUID}" AS relatedTaskId, """
-    f'r."{_KEY}" AS relatedTaskKey, {_CRITERION} AS criterion, d."source" AS source, d."met" AS done '
+    f'r."{_KEY}" AS relatedTaskKey, {_CRITERION} AS criterion, d."source" AS source, d."met" AS done, d."n" AS n '
     f'FROM "{task_waits.name}" AS d JOIN {_TASKS} AS t ON t."{_UUID}" = d."task_id" '
     f'JOIN {_TASKS} AS r ON r."{_UUID}" = d."depends_on_task_id"'
 )
 _FOLLOWED = (
-    f"""SELECT 'FOLLOWS', t."{_UUID}", t."{_KEY}", r."{_UUID}", r."{_KEY}", NULL, NULL, NULL """
+    f"""SELECT 'FOLLOWS', t."{_UUID}", t."{_KEY}", r."{_UUID}", r."{_KEY}", NULL, NULL, NULL, -1 """
     f'FROM {_TASKS} AS t JOIN {_TASKS} AS r ON r."{_KEY}" = t."{_FOLLOWS}"'
 )
 
@@ -61,16 +61,16 @@ def _union(groups: Sequence[Sequence[Term]]) -> tuple[str, dict[str, Any]]:
 
 
 def page(
-    groups: Sequence[Sequence[Term]], after: tuple[str, str, str] | None, limit: int
+    groups: Sequence[Sequence[Term]], after: tuple[str, int, str, str] | None, limit: int
 ) -> tuple[str, dict[str, Any]]:
-    """At most `limit` relations `groups` keep that follow the place `after`, a task key, related key and type: the SQL and
-    its parameters."""
+    """At most `limit` relations `groups` keep that follow the place `after`, a task key, wait number, related key and
+    type: the SQL and its parameters. Each row's `n` is that number, below every wait's for a `FOLLOWS`."""
     union, params = _union(groups)
     past = ""
     if after is not None:
-        params |= dict(zip(("after_task", "after_related", "after_type"), after, strict=True))
-        past = " WHERE (taskKey, relatedTaskKey, type) > (:after_task, :after_related, :after_type)"
-    sql = f"SELECT * FROM {union}{past} ORDER BY taskKey, relatedTaskKey, type LIMIT :limit"
+        params |= dict(zip(("after_task", "after_n", "after_related", "after_type"), after, strict=True))
+        past = " WHERE (taskKey, n, relatedTaskKey, type) > (:after_task, :after_n, :after_related, :after_type)"
+    sql = f"SELECT * FROM {union}{past} ORDER BY taskKey, n, relatedTaskKey, type LIMIT :limit"
     return sql, params | {"limit": limit}
 
 

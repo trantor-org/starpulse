@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { archiveDialogKey, archiveKey, archiveWarnings, postArchive, withoutArchived } from "./archive";
+import { archiveDialogKey, archiveWarnings, postArchive, withoutArchived } from "./archive";
+import { boxKey } from "../../shared/boxKeys";
 import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { layout } from "../../host/derive";
 import { NO_PREFS, type KanbanTask } from "./kanbanModel";
@@ -146,10 +147,10 @@ describe("the archive confirm's warnings", () => {
 
 describe("the archive confirm's keys", () => {
   it("cancels on Escape and confirms on Ctrl or Cmd+Enter", () => {
-    expect(archiveKey("Escape", false, false)).toBe("cancel");
-    expect(archiveKey("Enter", true, false)).toBe("confirm");
-    expect(archiveKey("Enter", false, true)).toBe("confirm");
-    expect(archiveKey("Enter", false, false)).toBeNull();
+    expect(boxKey("Escape", false, false)).toBe("cancel");
+    expect(boxKey("Enter", true, false)).toBe("confirm");
+    expect(boxKey("Enter", false, true)).toBe("confirm");
+    expect(boxKey("Enter", false, false)).toBeNull();
   });
 });
 

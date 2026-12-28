@@ -7,6 +7,7 @@ import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
 import { taskIdPattern } from "../api/taskPrefix";
 import type {
+  AccountV1,
   BoardLevel,
   Cue,
   Dag,
@@ -53,6 +54,8 @@ export interface Sky {
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions, as the Kanban reads them; unset while the page reads the Star Map's view. */
   sessions?: SessionV1[] | null;
+  /** Each account as the Kanban's stream last sent it. */
+  accounts?: AccountV1[];
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
@@ -304,6 +307,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     suns: snap.suns,
     milestones: snap.milestones,
     sessions: snap.sessions,
+    accounts: snap.accounts,
     tree: t,
     subs: t.subs,
     latest,

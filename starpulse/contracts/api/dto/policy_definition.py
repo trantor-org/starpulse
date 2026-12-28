@@ -11,6 +11,7 @@ from starpulse.contracts.api.dto.requests import NewCriterion
 from starpulse.contracts.policies.guards import ADAPTER_MODELS
 from starpulse.contracts.tasks.classification import Size
 from starpulse.contracts.tasks.task_events import StartCriteria
+from starpulse.contracts.values.task_values import AskCase
 
 Text = Annotated[str, Field(min_length=1)]
 
@@ -210,9 +211,9 @@ class ActionAsk(_Request):
     blocker: Text
     options: Annotated[list[Text], Field(min_length=2, max_length=5)]
     question: Text
-    cases: dict[Literal["replaced", "partly_replaced", "open_criteria", "hook_blocked"], ActionAskCase] = Field(
-        default_factory=dict
-    )
+    cases: dict[
+        Literal[AskCase.REPLACED, AskCase.PARTLY_REPLACED, AskCase.OPEN_CRITERIA, AskCase.HOOK_BLOCKED], ActionAskCase
+    ] = Field(default_factory=dict)
     """A watch's words for a case of its fact, over those above."""
 
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hold } from "./pageStream";
 import { foldTaskChange } from "./taskChange";
 import { cardOfV1 } from "./v1";
+import { streamedLinks } from "./streamedLinks";
 import { v1Card } from "../tests/v1Answers";
 
 const roles = {
@@ -79,5 +80,24 @@ describe("a change carrying the card a list read held", () => {
     );
 
     expect(foldTaskChange(held, { id: "PROJ-1", event: null, card: card({ updatedAt: 400 }) })).toBe(false);
+  });
+});
+
+describe("a change's card", () => {
+  const board = () => ({
+    tasks: { position: 1, items: [card()], settled: [], milestoneDone: [], archivedToday: 0 },
+    board: { taskPrefix: "PROJ", roles, machines: [], layout: [] },
+  });
+
+  it("keeps the links it carried until the page reads its cards again", () => {
+    const held = hold(board() as never, null);
+    const wait = { kind: "INCIDENT", source: "i", task: { key: "PROJ-2" }, criterion: null, done: false };
+
+    foldTaskChange(held, { id: "PROJ-1", event: null, card: card({ dependencies: [wait] }) });
+    const carried = streamedLinks.of("PROJ-1");
+    hold(board() as never, null);
+
+    expect(carried).toEqual({ dependencies: ["PROJ-2"], parks: [{ id: "PROJ-2", source: "i" }] });
+    expect(streamedLinks.of("PROJ-1")).toBeUndefined();
   });
 });

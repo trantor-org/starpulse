@@ -6,12 +6,13 @@ from uuid import uuid7
 
 from sqlalchemy import Connection
 
+from starpulse.contracts.values.task_values import ProofKind
 from starpulse.event_log.readmodel.tables import criteria
 from starpulse.event_log.readmodel.upsert import upsert_changed
 
 _FIELDS = ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event")
 #: What a row holds that its item leaves out: an item of a list no write gave a proof is a word one.
-_DEFAULTS = {"proof": "word", "machine": "", "event": ""}
+_DEFAULTS = {"proof": ProofKind.WORD, "machine": "", "event": ""}
 #: An insert that, on a row holding its number, updates only what differs.
 _SAVE = upsert_changed(criteria, ("task_id", "kind", "n"), _FIELDS[2:])
 _HELD = "SELECT task_id, id, kind, n FROM task_criteria WHERE task_id IN (SELECT value FROM json_each(:tasks))"

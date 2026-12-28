@@ -342,7 +342,7 @@ class ReadModel:
             return from_json(db.exec_driver_sql(sql, {**bound, **hot_sql.done_params(done)}).scalar_one())
 
     def relations(
-        self, groups: Sequence[Sequence[Term]], after: tuple[str, str, str] | None, limit: int
+        self, groups: Sequence[Sequence[Term]], after: tuple[str, int, str, str] | None, limit: int
     ) -> list[dict[str, Any]]:
         """A page of the relations `groups` keep, as `relations.page` answers them."""
         sql, bound = relations.page(groups, after, limit)

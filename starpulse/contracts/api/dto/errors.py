@@ -13,6 +13,7 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.requests.refusals import ApiError, InvalidBody, Refusal, Unprocessable
 from starpulse.contracts.requests.refusals import FieldFault as FieldFault
 from starpulse.contracts.values.store_values import Deed
+from starpulse.contracts.values.task_values import ProofKind
 
 _ADMIN_USAGE = (
     'admin takes any of {"autopilot": true|false, "harness": "<name>", "fullAccounts": true|false, '
@@ -890,7 +891,7 @@ class ProofRefused(Unprocessable):
             return f"{criterion} is struck with no reason: say why after the closing ~~"
         if self.deed == "approval":
             return f"{criterion} takes no approval from this writer: a session records the operator's words as their answer"
-        if self.proof == "sign-off":
+        if self.proof == ProofKind.SIGN_OFF:
             met = "only the operator approves, strikes or removes it"
         else:
             met = "only that event meets it: with nothing to deliver, strike it with a reason"

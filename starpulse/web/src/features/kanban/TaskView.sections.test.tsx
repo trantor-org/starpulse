@@ -199,7 +199,7 @@ describe("the task dialog's off-board dependencies", () => {
 
     const lists = read.mock.calls
       .map((call) => String((call as unknown[])[0]))
-      .filter((u) => !u.includes("/comments?"));
+      .filter((u) => !u.includes("/comments?") && !u.startsWith("/api/v1/taskRelations?"));
     expect(lists).toHaveLength(1);
     const url = new URL(lists[0]!, "http://board");
     expect(url.pathname).toBe("/api/v1/tasks");

@@ -64,6 +64,9 @@ class CursorAgentSessions:
         self._created[chat] = time.time()
         return chat
 
+    def trust(self, env: Mapping[str, str], folder: Path) -> None:
+        pass  # its launch passes `--force`
+
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         command = ["sh", "-c", _STATUS]
         done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)

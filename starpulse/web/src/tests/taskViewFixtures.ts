@@ -140,13 +140,18 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
   ...over,
 });
 
+/** A page of `GET /api/v1/taskRelations` that names none. */
+export const noRelations = () => ({ position: 1, taskRelations: [], nextPageToken: "" });
+
 /** Install `writer` as fetch, except that the dialog's board spend and kind list reads and a read of the task itself are answered "not found", its comments with none, and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
 export const stubWrites = (writer: typeof fetch) =>
   vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) =>
-    !init?.method && String(url).includes("/comments?")
-      ? Promise.resolve(Response.json(spelled({ comments: [], nextPageToken: "" })))
-      : /^\/api\/(analytics\/spend|v1\/taskKinds)$/.test(String(url)) ||
-          (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
-        ? Promise.resolve(new Response("{}", { status: 404 }))
-        : writer(url, init),
+    !init?.method && String(url).startsWith("/api/v1/taskRelations?")
+      ? Promise.resolve(Response.json(noRelations()))
+      : !init?.method && String(url).includes("/comments?")
+        ? Promise.resolve(Response.json(spelled({ comments: [], nextPageToken: "" })))
+        : /^\/api\/(analytics\/spend|v1\/taskKinds)$/.test(String(url)) ||
+            (!init?.method && /^\/api\/v1\/tasks\/[^/]+$/.test(String(url)))
+          ? Promise.resolve(new Response("{}", { status: 404 }))
+          : writer(url, init),
   );

@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use starpulse_contracts::task_values::{effort_level, model_class};
 
 use crate::refusal::truthy;
 use crate::rules::strip;
@@ -52,8 +53,8 @@ pub fn default_cell(task: &Map<String, Value>, matrix: &Value, phrase: &str) -> 
         return Value::Null;
     };
     let cell = &matrix[kind][size];
-    if cell["model"] == "standard" && approves_render(task, phrase) {
-        return serde_json::json!({ "model": "deep", "effort": "high" });
+    if cell["model"] == model_class::STANDARD && approves_render(task, phrase) {
+        return serde_json::json!({ "model": model_class::DEEP, "effort": effort_level::HIGH });
     }
     cell.clone()
 }

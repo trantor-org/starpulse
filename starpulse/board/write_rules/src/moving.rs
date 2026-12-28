@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_contracts::task_values::criteria_kind;
 
 use crate::edit::OPERATOR;
 use crate::guard::TASK_ACTOR;
@@ -282,7 +283,8 @@ impl Moving {
     fn unanswered(&self, held: &Moved, lane: &str) -> Result<(), Value> {
         let entries = held.record.get("startCriteria").and_then(Value::as_array);
         let open = entries.into_iter().flatten().any(|entry| {
-            entry["kind"] == "operator_answer" && !crate::refusal::truthy(&entry["met"])
+            entry["kind"] == criteria_kind::OPERATOR_ANSWER
+                && !crate::refusal::truthy(&entry["met"])
         });
         if open
             && self.lanes.attention.as_deref() == Some(held.state)

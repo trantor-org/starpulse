@@ -24,6 +24,7 @@ from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.bindings import SESSION_FIELDS, tokens
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
+from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests
 
 if TYPE_CHECKING:  # annotation only
@@ -438,13 +439,15 @@ class DeriveMixin:
     def _take(
         self: TaskActor, agent: dict[str, Any], pick: Pick, event: str, observed: float, digest: str
     ) -> _Choice | None:
-        """Write the move the order picked, holding a release out of Waiting until there is room for its session."""
+        """Write the move the order picked, holding a release out of Waiting that a rule wakes until there is room for its
+        session."""
         name, roles, fact, target = agent["id"], self._feed.roles, pick.fact, pick.target
         if target is None or self._is_closed(target):
             self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
             return _Choice.HELD
         (evidence, comment), ask_fields = pick.held
-        released = target == roles.working and agent["state"] == roles.waiting
+        # with no rule to wake it no session starts, so the release needs no slot
+        released = target == roles.working and agent["state"] == roles.waiting and self._port.has_wake_rule()
         reserved = released and not reads_field(
             fact, *_OWN_ENTRIES
         )  # only this pass's own reservation is its to give back
@@ -478,12 +481,14 @@ class DeriveMixin:
         if reads_field(fact, *_ASKS):
             if derivation.answer_to(agent, held[1]) is not None:
                 return None, {}
-            lifts = ["pull_request"] if reads_field(fact, "failing_pulls") else []
+            lifts = [LiftName.PULL_REQUEST] if reads_field(fact, "failing_pulls") else []
             return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": lifts}}
         if reads_field(
             fact, "unmet_sign_off"
         ):  # asked anew each time: the work an answer sent back is put to the operator again
-            return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": ["sign_off"]}}
+            return (held[0], operator_ask.render(held[1])), {
+                "stuck": {"ask": held[1], "lifted_by": [LiftName.SIGN_OFF]}
+            }
         if reads_field(fact, *_FAILURE_ASKS):
             return (held[0], operator_ask.render(held[1]["ask"])), {"stuck": held[1]}
         if reads_field(fact, "requests:ask"):
@@ -581,7 +586,7 @@ class DeriveMixin:
             # its own ask owes no answer: left unmet, the criterion bars the next park
             changes = {"ask": None} | ({start_criteria.WITHDRAW_ASK: True} if row.idle else {})
         if reads_field(fact, "board_start_failure"):
-            event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
+            event = {"id": self._deployed, "kind": start_criteria.EVENT, "subject": self._deployed}
             spent = start_criteria.spent(agent["start_criteria"])  # its start met these, or each blocks it again
             changes = {"startCriteria": [event, *spent]}
         if reads_field(fact, "dispatch_in"):

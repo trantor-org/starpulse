@@ -6,7 +6,7 @@ import type {
   StateTime,
   Step,
 } from "./types.gen";
-import type { IncidentV1, JobBodyV1, SessionV1, SpendPhaseV1, TiedJobV1 as TiedJob } from "./types.gen";
+import type { AccountV1, IncidentV1, JobBodyV1, SessionV1, SpendPhaseV1, TiedJobV1 as TiedJob } from "./types.gen";
 import type { BoardLevel, ProgressModel, ReviewLevel, JobsModel, KanbanModel, OutlineRow, Suns } from "./pageModels";
 
 export * from "./types.gen";
@@ -81,6 +81,8 @@ export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags",
   steps?: string[];
   milestones?: OutlineRow[] | null;
   sessions?: SessionV1[] | null;
+  /** Each account as the Kanban's stream last sent it. */
+  accounts?: AccountV1[];
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;
   tied?: TiedJob[];
   /** Each machine's runs of no Task, counted by the server; absent until a search asks. */

@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
-import { listed, tasksPage } from "./fixtures";
+import { listed, relationsPage, tasksPage } from "./fixtures";
 import pkg from "../../../package.json?raw";
 import { spelled } from "../../tests/spelled";
 
@@ -22,7 +22,9 @@ const answering =
   async (url: string) =>
     url.startsWith("/api/v1/milestones")
       ? Response.json(spelled({ milestones: [], nextPageToken: "" }))
-      : Response.json(spelled(tasksPage(ids.map((id) => listed(id)))));
+      : Response.json(
+          url.startsWith("/api/v1/taskRelations") ? relationsPage([]) : tasksPage(ids.map((id) => listed(id))),
+        );
 const sources = import.meta.glob<string>("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
 
 let host: HTMLElement, slot: HTMLElement;
@@ -79,8 +81,9 @@ describe("the Clusters view at rest", () => {
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => url);
     expect(urls.filter((u) => u === LIST)).toHaveLength(1); // the list once
     // then the Tasks stream from its position; a slow run may see its retry after
-    expect(urls.slice(0, 3)).toEqual([
+    expect(urls.slice(0, 4)).toEqual([
       "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
+      "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse",
       LIST,
       "/api/v1/tasks?from=1&filter=ended%3Dfalse",
     ]);

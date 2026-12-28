@@ -4,6 +4,8 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.values.task_values import EffortLevel, ModelClass
+
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
@@ -48,8 +50,8 @@ reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
         "description": description,
         "kind": "execute",
         "size": 2,
-        "model": "standard",
-        "effort": "high",
+        "model": ModelClass.STANDARD,
+        "effort": EffortLevel.HIGH,
         "labels": ["incident"],
         "type": "bug",
         "source": source,

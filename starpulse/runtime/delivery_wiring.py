@@ -568,6 +568,7 @@ def policy_actions(
         # a session-start service makes its own workspace and launches: the rules decide only the built-in starts
         decides_starts=config.start_sessions and not config.session_start_url,
         held=lambda task: routes.held(log.engine, task, config.accounts, harnesses),
+        adapters=routes.adapters,
     )
 
 

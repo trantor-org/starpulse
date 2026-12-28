@@ -203,5 +203,27 @@ export const boardTasks = (): ClusterTask[] => [
   listed("TASK-40", { state: "done" }),
 ];
 
-/** `tasks` as one page of `GET /api/v1/tasks` answers them. */
-export const tasksPage = (tasks = boardTasks(), position = 1) => spelled(v1Tasks(position, tasks));
+/** `tasks` as one page of `GET /api/v1/tasks` answers them, with none of their links. */
+export const tasksPage = (tasks = boardTasks(), position = 1) =>
+  spelled(
+    v1Tasks(
+      position,
+      tasks.map((t) => ({ ...t, dependencies: [] })),
+    ),
+  );
+
+/** The unmet waits of `tasks` as one page of `GET /api/v1/taskRelations` answers them. */
+export const relationsPage = (tasks = boardTasks(), position = 1) => ({
+  position,
+  nextPageToken: "",
+  taskRelations: tasks.flatMap((t) =>
+    t.dependencies.map((d) => ({
+      type: "WAITS_ON",
+      taskKey: t.id,
+      relatedTaskKey: d.task!.id,
+      criterion: null,
+      source: d.kind === "INCIDENT" ? "incident.x" : null,
+      done: false,
+    })),
+  ),
+});

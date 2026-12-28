@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
+from starpulse.contracts.values.task_values import ModelClass
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, dependency_closure, holds
 from starpulse.scheduler.model.config import DIMENSIONS, Scheduler
 from starpulse.scheduler.model.inputs import points
@@ -29,7 +30,7 @@ from starpulse.scheduler.model.sampler import Reading
 PERCENT_PER_UNIT = 1.0
 
 #: What a point costs on each agent tier.
-TIER_WEIGHTS = {"standard": 2, "deep": 4}
+TIER_WEIGHTS = {ModelClass.STANDARD: 2, ModelClass.DEEP: 4}
 #: Why a task whose `model` the policy does not weigh is refused: a session needs a model to run on.
 NO_PROFILE = "no agent profile"
 #: The refusal of a frozen task: no session starts for it until it is unfrozen, whatever room is left.

@@ -43,6 +43,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.holder_idle import waiting
 from starpulse.contracts.tasks.classification import TIMED_PHASES, Size
+from starpulse.contracts.values.task_values import EffortLevel
 from starpulse.event_log.log import events, lane_events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
@@ -101,7 +102,7 @@ _PHASE_LABELS = ("size", "effort", "model")
 #: A model's phase series are made at 0 while a session it ran was bound this many seconds ago or less.
 _SEEDED_S = 30 * 24 * 3600
 #: The efforts of those series: `xhigh` and `max` are too rare to be worth their samples.
-_SEEDED_EFFORTS = ("low", "medium", "high")
+_SEEDED_EFFORTS = (EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH)
 BUDGET_METRIC = "starpulse_task_budget_total"
 BUDGET_HELP = (
     "Tasks first leaving the working lane for review or done, by kind, size and budget: within or over the cell's time "

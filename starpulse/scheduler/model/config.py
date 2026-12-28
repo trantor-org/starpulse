@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, fields
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.values.task_values import Rating
+
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -19,7 +21,7 @@ __all__ = ["DIMENSIONS", "LEVELS", "Scheduler", "SchedulerError", "parse_schedul
 DIMENSIONS = ("cpu", "memory", "sessions", "review")
 
 #: A Task's Impact and Urgency levels, lowest first.
-LEVELS = ("low", "medium", "high")
+LEVELS = (Rating.LOW, Rating.MEDIUM, Rating.HIGH)
 
 #: The Priority matrix: the weight of each `<impact>/<urgency>` cell (the product of the two levels' places, 1 to 3),
 #: and `default`, the weight of a Task that carries neither, which is the middle cell's.

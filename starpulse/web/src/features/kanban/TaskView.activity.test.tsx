@@ -2,14 +2,15 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
-import { props, record, task } from "../../tests/taskViewFixtures";
+import { props, record, task, noRelations } from "../../tests/taskViewFixtures";
 import { mount } from "../../tests/mount";
 import { spelled } from "../../tests/spelled";
 
 describe("the task view's Activity and Comments sections", () => {
   const taskView = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => mount(<TaskView {...props(over)} />).host;
   const answering = (comments: { created: string; author: string; text: string }[]) =>
-    vi.fn<typeof fetch>(async () => {
+    vi.fn<typeof fetch>(async (url) => {
+      if (String(url).startsWith("/api/v1/taskRelations?")) return Response.json(noRelations());
       const rows = comments.map((c, i) => ({
         n: i + 1,
         at: new Date(c.created).toISOString(),

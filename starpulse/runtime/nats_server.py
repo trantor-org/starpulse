@@ -93,6 +93,8 @@ class Bridge:
     (`requires`); an open of a topic not here is refused."""
     quiet_moves: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The writers whose moves into each lane are acked without notifying the session: `[bridge] quiet_moves`."""
+    quiet_checks: tuple[str, ...] = ()
+    """The required checks whose lone failure is acked without notifying the session: `[bridge] quiet_checks`."""
     end: tuple[str, ...] = ()
     """The command run with a task's id when it moves to a lane that ends its session; empty runs none."""
     end_lanes: frozenset[str] = frozenset()

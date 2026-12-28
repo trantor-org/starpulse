@@ -17,7 +17,12 @@ from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log.sessions import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions import hook_rules
-from starpulse.sessions.adapters.outbound import cgroup_freeze, claude_code_notify, claude_code_usage
+from starpulse.sessions.adapters.outbound import (
+    cgroup_freeze,
+    claude_code_notify,
+    claude_code_trust,
+    claude_code_usage,
+)
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
@@ -64,6 +69,9 @@ class ClaudeCodeSessions:
 
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
+
+    def trust(self, env: Mapping[str, str], folder: Path) -> None:
+        claude_code_trust.trust(env, folder)
 
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         command = ["claude", "auth", "status", "--json"]

@@ -48,6 +48,7 @@ describe("index.html's first paint", () => {
 
 /** The list of the tasks that have not ended. */
 const OPEN = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
+const RELATIONS = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
 const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
 /** The one read the Kanban's first cards wait on. */
 const CARDS = ["/api/v1/kanban"];
@@ -192,8 +193,8 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe("kanban");
-    expect(asked.map((a) => a.url)).toEqual([OPEN, MILESTONES, ...CARDS]);
-    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, MILESTONES]);
+    expect(asked.map((a) => a.url)).toEqual([OPEN, MILESTONES, RELATIONS, ...CARDS]);
+    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, MILESTONES, RELATIONS]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
@@ -235,6 +236,7 @@ describe("index.html's early reads", () => {
     expect(Object.keys(win.__earlyList!)).toEqual([
       first,
       "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
+      RELATIONS,
       second,
     ]);
     expect(asked.filter((url) => url === second)).toEqual([second]);

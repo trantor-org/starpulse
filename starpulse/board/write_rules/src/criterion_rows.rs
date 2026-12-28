@@ -2,6 +2,7 @@
 //! takes. The Python row writer (`readmodel/criterion_rows.py`) runs the same statements.
 
 use serde_json::Value;
+use starpulse_contracts::task_values::proof_kind;
 use uuid::Uuid;
 
 use crate::board;
@@ -104,7 +105,7 @@ pub(crate) fn save_criteria(
                 truthy(&item["checked"]),
                 item["evidence"].as_str().unwrap_or_default(),
                 Uuid::now_v7().to_string(),
-                item["proof"].as_str().unwrap_or("word"),
+                item["proof"].as_str().unwrap_or(proof_kind::WORD),
                 item["machine"].as_str().unwrap_or_default(),
                 item["event"].as_str().unwrap_or_default(),
             ],

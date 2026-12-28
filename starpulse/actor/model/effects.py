@@ -9,19 +9,19 @@ from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = [
-    "CLOSE_MILESTONE", "COMMENT", "DROP_DEPENDENCIES", "KNOWN", "PIN_ASSIGNEE", "RELEASE_HOLDER", "REQUEST_START",
+    "CLOSE_MILESTONE", "COMMENT", "DROP_DEPENDENCIES", "KNOWN", "PIN_ASSIGNEE", "RECORD_RELEASE", "REQUEST_START",
     "TELL_HOLDER", "effects_of", "refusal_is_told",
 ]  # fmt: skip
 
 COMMENT = "comment"
 DROP_DEPENDENCIES = "drop_dependencies"
-RELEASE_HOLDER = "release_holder"
+RECORD_RELEASE = "record_release"
 REQUEST_START = "request_start"
 TELL_HOLDER = "tell_holder"
 CLOSE_MILESTONE = "close_milestone"
 PIN_ASSIGNEE = "pin_assignee"
 #: The names an effect may take, in the order a move lists them.
-KNOWN = (COMMENT, DROP_DEPENDENCIES, RELEASE_HOLDER, REQUEST_START, TELL_HOLDER, CLOSE_MILESTONE, PIN_ASSIGNEE)
+KNOWN = (COMMENT, DROP_DEPENDENCIES, RECORD_RELEASE, REQUEST_START, TELL_HOLDER, CLOSE_MILESTONE, PIN_ASSIGNEE)
 #: The stored fields whose move is told to the holder whatever lane it enters.
 _TELLS = frozenset(("unused_answer", "owed_criteria"))
 _RELEASED_INTO = (Role.READY, Role.REVIEW, Role.WORKING)
@@ -40,7 +40,7 @@ def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[
     if "unblocked" in reads:
         effects.add(DROP_DEPENDENCIES)
     if parked and any(roles.has(role, target) for role in _RELEASED_INTO):
-        effects.add(RELEASE_HOLDER)
+        effects.add(RECORD_RELEASE)
     if "requests:move" in reads and working and not parked:
         effects.add(REQUEST_START)
     if reads & _TELLS or (working and not parked):

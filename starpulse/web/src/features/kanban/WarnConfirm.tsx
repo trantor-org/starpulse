@@ -1,7 +1,7 @@
 // The warn-and-confirm box: an operator move that breaks lane rules lists each one, and writes only on Confirm.
 import { useEffect, useRef, useState } from "react";
 import { codeParts } from "./move";
-import { useBoxKeys } from "./ReasonConfirm";
+import { useBoxKeys } from "../../shared/boxKeys";
 import type { RuleBreak } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
 
