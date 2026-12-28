@@ -296,8 +296,15 @@ class PolicyActions:
         if due_sleeps := runs.get("sleep"):
             if self._working(uuid):
                 return
-            sleeps(task["id"], str(task.get("assignee") or ""))  # before the stop, whose end may be heard any time
-            self._end(due_sleeps, self._session({"kind": "stop"}, task, starts))
+            holder = str(task.get("assignee") or "")
+            sleeps(task["id"], holder)  # before the stop, whose end may be heard any time
+            failed: str | None = "the stop raised"
+            try:
+                failed = self._session({"kind": "stop"}, task, starts)
+            finally:  # a holder that runs on was not put to sleep, so its end is a loss
+                if failed and self._sessions is not None and self._sessions.running(holder):
+                    sleeps(task["id"], "")
+            self._end(due_sleeps, failed)
         if due := [run for run in runs.get("wake", []) if run not in self._waking]:
             wakes(task["id"], lambda: self._end(due, None))
             self._waking.update(due)

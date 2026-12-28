@@ -3,8 +3,9 @@
 StarPulse may not reach the machine of one, so its process can run on. It is given no turn and delivers nothing, and it
 is closed once its account's route answers. The mark stays after that: a person can reopen the conversation.
 
-A mark is `replaced` once another session has started for its task, and `adopted` once the task is no longer its
-session's to keep, which is when that session is closed.
+A mark is `replaced` once another session has started for its task, or may have: a restart counts a switch it
+interrupted as made. It is `adopted` once the task is no longer its session's to keep, which is when that session is
+closed.
 """
 
 from collections.abc import Callable, Mapping
@@ -41,7 +42,7 @@ def unclosed(state: Bucket) -> dict[str, dict[str, Any]]:
 
 
 def replaced(state: Bucket, session: str) -> None:
-    """Note that another session started for the task of `session`."""
+    """Note that another session started, or may have, for the task of `session`."""
     _note(state, session, "replaced")
 
 
@@ -51,18 +52,22 @@ def adopted(state: Bucket, session: str) -> None:
 
 
 def gone(state: Bucket, local: Callable[[str], bool]) -> Callable[[str], bool]:
-    """Whether a session is gone to the task actor: another one started for its task, whatever its machine can say,
-    else what `local` answers."""
+    """Whether a session is gone to the task actor: its mark is `replaced`, whatever its machine can say, else what
+    `local` answers."""
     return lambda session: bool((mark := of(state, session)) and mark["replaced"]) or local(session)
 
 
+def left(state: Bucket, session: str) -> bool:
+    """Whether the task of `session` is no longer its own to keep, so its process running on holds nothing."""
+    return bool((mark := of(state, session)) and mark["adopted"])
+
+
 def recover(state: Bucket) -> None:
-    """Settle the marks a stopped actor left, as no switch is asked again: a session nothing was started to replace
-    gets its task back, and one that was replaced may be closed."""
+    """Count each switch a stopped actor left unfinished as made: a session may have been started for it, so two would
+    work the task if the old one had it back. The task goes to the new session, or is resumed as one that lost its own."""
     for session, row in kept.load_map(state, _SWITCHED).items():
-        if not row["replaced"]:
-            unmark(state, session)
-        elif not row["adopted"]:
+        if not row["adopted"]:
+            replaced(state, session)
             adopted(state, session)
 
 

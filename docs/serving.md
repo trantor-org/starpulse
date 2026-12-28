@@ -363,6 +363,8 @@ A resumed process has a new socket and token: it registers again by running `boa
 `POST /api/v1/tasks/{id}:switchAccount` starts a new session on another account for a Task, from the board and the
 pushed branch: no transcript is copied, and work the old session did not push stays on its machine. Switching a whole
 account is that request made once per Task. A refused switch leaves the Task with its old session.
+A switch StarPulse stops in the middle of counts as made: the new session takes the Task if it had started, else
+recovery of a lost session starts one, which may be on the old account.
 
 StarPulse closes the old session once its account's route answers, at the switch or when the account comes back. From
 the switch it refuses the old session's `deliver`, `command_run` and `command_show` calls, drops its subscriptions and,

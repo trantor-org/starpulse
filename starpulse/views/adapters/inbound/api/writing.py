@@ -28,6 +28,7 @@ from starpulse.contracts.api.dto.errors import (
     Refusal,
     SkillRefusal,
     StoreMigrating,
+    SwitchUnconfirmed,
     Unprocessable,
     WriteOutcomeUnknown,
     relayed,
@@ -309,14 +310,14 @@ async def write_guard(request: Request) -> None:
 
 async def refuse(request: Request, refusal: Refusal) -> Response:
     """The one handler of every refusal a write raises: its status, its model's body, and when the board cannot take
-    the write now, the `Retry-After` that asks the client to send it again. Its code goes on the request's span, and a
-    refused board write is logged."""
+    the write now, the `Retry-After` that asks the client to send it again: never for a switch that may have been made,
+    which the client reads before asking again. Its code goes on the request's span, and a refused board write is
+    logged."""
     trace.get_current_span().set_attribute("starpulse.refusal", refusal.model.code)
     _count_refused(request, refusal.model)
     body = refusal_body(refusal.status, refusal.model)
-    response = answer(
-        request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close
-    )
+    resend = refusal.status == 503 and not isinstance(refusal.model, SwitchUnconfirmed)
+    response = answer(request, body, refusal.status, retry_after=RETRY_AFTER_S if resend else None, close=refusal.close)
     response.headers.update(refusal.headers)
     return response
 

@@ -124,8 +124,7 @@ POST /api/v1/tasks/{id}:switchAccount
                    no other account has room, `account` is the one it runs on, the Task is frozen or in a lane that
                    takes no dispatch, no account's adapter opened its session, `session_start_url` starts sessions, or
                    the dispatch of the new session does not hold, which closes it; 503 (`SWITCH_UNCONFIRMED`) when the actor does not answer in 60
-                   seconds, so read the Task's sessions before asking again. See [Switching
-                   accounts](../serving.md#switching-a-task-to-another-account)
+                   seconds, so read the Task's sessions before asking again.
 GET /api/v1/tasks/{id}/rows
                    `{position, rows, nextPageToken, totalSize}`: the Task's row on the Board (machine `board`, a step per
                    lane change, the first `by` the Task's creator) and on each machine, the board's first and then by
@@ -160,6 +159,8 @@ GET /api/v1/spend  What completed tasks spent: `{spend, nextPageToken, totalSize
 GET /api/v1/alertOwnerTasks
                    The open tasks that answer an alert, a row per alert and task
 ```
+
+See [Switching accounts](../serving.md#switching-a-task-to-another-account).
 
 # Docs and milestones endpoints
 
