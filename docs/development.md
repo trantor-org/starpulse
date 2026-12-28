@@ -88,10 +88,12 @@ behind each such failure.
 `ci/run.sh image TAG` makes the image: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`) and runs
 `Dockerfile` over that wheel and `uv.lock`. The image holds the server with its page, `nats-server`, an SSH client and
 herdr's `hc` at a pinned version, so a start downloads nothing, and its command serves on every interface of the
-container.
+container. A command in it stops, naming the folder, when its user cannot write the mounted folder.
+[`compose.yaml`](../compose.yaml) is the documented way to run it.
 `ci/run.sh build` proves a clean install of it: on a Docker network with no way out, in an empty folder holding only
 harness settings, it runs `init`, `serve`, a task create and a dispatch through a published port, until the dispatched
-session is linked to the task. It needs `git`, `pnpm`, `uv`, a Rust toolchain, a Docker daemon and the network (the
+session is linked to the task. It also runs `compose.yaml` on a folder by the test's own user, which must not be root,
+and so needs Docker Compose. It needs `git`, `pnpm`, `uv`, a Rust toolchain, a Docker daemon and the network (the
 build downloads the image's parts). Each run tags its image for itself and removes it. A pull request's `build` check needs no Docker: it builds the page and the package
 (`ci/run.sh wheel DIR`). `ci/run.sh build` runs after a merge that changes what the image takes, and in the nightly full
 run.

@@ -55,6 +55,7 @@ from starpulse.event_log.log.events import STREAM
 from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.declaration import Kept, project
 from starpulse.intake.declaration.stored import FIELDS, SHARED
+from starpulse.machine_engine.model.runner import fields_read
 from starpulse.runs.adapters.inbound.ingest import run_event, run_facts, token_owner, workflow_facts
 from starpulse.runs.adapters.outbound import run_history
 from starpulse.runs.model import run_events
@@ -269,7 +270,7 @@ class CloudEventsIngest:
     def _guarded(self, machine: str) -> set[str]:
         """The `data` fields `machine`'s guards read, which its file so declares."""
         guards = (t.get("guard", {}) for t in self._machines[machine]["transitions"])
-        return {field for guard in guards for fields in guard.values() if fields for field in fields}
+        return {field for guard in guards for block in guard.values() if block for field in fields_read(block)}
 
     def _declared(self, producer: Producer, machine: str, name: str, actor: str) -> None:
         """Refuse an event the machine does not declare and an actor outside its writers; none declared allows any."""

@@ -6,6 +6,13 @@ unless it is a JSON request with no `Origin` or this server's own (`403`, `415`)
 unless it comes from a network the `writers` setting names (`403`). `PATCH /api/v1/tasks/{id}` is unauthenticated on the LAN: machine `writers` stop an
 agent's accident, not an adversary.
 
+In the [image](development.md), `serve` and the intake receiver listen on every interface of the container, and
+[`compose.yaml`](../compose.yaml) publishes each port on the host's `127.0.0.1` only: keep it so, since none of them
+asks for a sign-in. Behind a published port the write guard sees Docker's address, not the caller's, so `writers` cannot
+tell one caller on the host from another. A container that shares a Docker network with StarPulse reaches it too. The
+image sets `STARPULSE_INTAKE_HOST`, the receiver's address where an adapter's `host` names none. `compose.yaml` mounts
+the host's `/etc/passwd` read-only, because `ssh` refuses a user it cannot look up.
+
 A session on another machine reaches StarPulse through its account's [SSH connection](adapters.md), with no port
 published to that machine and no token. The connection opens the API and the telemetry intake on that machine's
 loopback only, so every user and process of that machine reaches them as a local caller, writes included. A server

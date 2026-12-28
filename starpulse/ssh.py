@@ -15,6 +15,10 @@ from pathlib import Path
 
 #: Written to standard error once a script ends; without it, standard error says why none did.
 _ENDED = "starpulse-ended"
+#: Seconds a machine gets to answer a new connection, and between the checks that an open one still answers: a command
+#: with no time limit of its own fails once these pass rather than wait for ever.
+_CONNECT_S = 20
+_ALIVE_S = 15
 
 
 class SshError(OSError):
@@ -56,6 +60,9 @@ class SshConnection:
             "BatchMode": "yes",  # a refused key fails at once: nothing waits for a password
             "IdentitiesOnly": "yes",
             "LogLevel": "ERROR",
+            "ConnectTimeout": str(_CONNECT_S),
+            "ServerAliveInterval": str(_ALIVE_S),
+            "ServerAliveCountMax": "4",
             "ControlMaster": "auto",
             "ControlPersist": "yes",
             "ControlPath": f"{folder}/%C",

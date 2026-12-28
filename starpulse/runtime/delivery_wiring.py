@@ -181,16 +181,17 @@ def _holder_running(
     continuation: Callable[[str], str],
     opened: Callable[[str], bool | None] = lambda session: None,
 ) -> Callable[[str], bool]:
-    """Whether the session holding a task still runs: as `opened` says for one opened through an account's adapter, else
-    whether it has a running process, under the stored holder's id or its `continuation`, read by the harness the task's
+    """Whether the session holding a task still runs: `opened` says so for one opened through an account's adapter, or it
+    has a running process here, under the stored holder's id or its `continuation`, read by the harness the task's
     session runs on, and no command."""
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
         if not holder:
             return False
-        if (up := opened(holder)) is not None:
-            return up
+        if opened(holder):
+            return True
+        # an adapter's stopped is not the last word: a conversation resumed by hand runs outside it
         return identity.running_id(harness, holder, continuation(task)) is not None
 
     return running
