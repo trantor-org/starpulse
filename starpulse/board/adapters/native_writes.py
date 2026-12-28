@@ -210,19 +210,37 @@ def _made(
         write, parked = history.parked(write, _held_record(shelf, row), _held_state(row))
         edit = {**edit, "ruleless": False}
 
-    def draw() -> dict[str, Any]:
+    def state() -> dict[str, Any]:
         held = _held_state(row)
         if write.request is not None and write.request.get("etag") is not None:
             held["etag"] = history.etag(task)
-        drawn = made_edit(write.model_dump_json(), _held_record(shelf, row), held)
+        return held
+
+    trials: list[dict[str, Any]] = []
+    if write.moving is not None:  # no writer took it: `_editor` sends a routed move there first
+        write, planned = history.moved(write, _held_record(shelf, row), state())
+        trials = planned["trials"]
+        edit = {**edit, "ruleless": write.ruleless}
+
+    def draw(write: EditTask = write) -> dict[str, Any]:
+        drawn = made_edit(write.model_dump_json(), _held_record(shelf, row), state())
         if "refused" in drawn:
             raise wait_refusal(drawn)
         return drawn
 
+    warned: tuple[str, ...] = ()
+    for each in trials:
+        comments = write.comments if each["comments"] is None else each["comments"]
+        tried = {"actor": each["actor"], "changes": each["changes"], "comments": comments, "ruleless": False}
+        judged = _ruled(guard, draw(write.model_copy(update=tried)), {"actor": each["actor"]}, audit=True)
+        if each["warns"]:  # the operator hears the rules their move breaks, and asks it all the same
+            warned = () if judged is None else judged.warnings
+        elif judged is not None and not judged.ok:
+            return judged
     made = _checked(write, draw)
     if not audit and (written := history.edit_by_writer(write)) is not None:
         write_steps.step("land")
-        return written
+        return written._replace(warnings=(*warned, *written.warnings))
     made = made or draw()
     archived = edit.get("archived")
     warnings: tuple[str, ...] = ()
@@ -243,6 +261,7 @@ def _made(
             lane=(shelf.final or "") if archived and enters else "",
         )
         write_steps.step("land")
+    warnings = (*warned, *warnings)
     return Written(True, f"Updated task {task}", warnings=warnings, changed=tuple(made["changed"]), parked=parked)
 
 
@@ -385,20 +404,27 @@ def _editor(
         try:
             edit_of = drawer(task, changes, comment, actor)
             # the writer reads the task itself, so a `checking` edit of a lane the task keeps, or a park, reads none here
-            judged_there = checked_request() is not None or park_request() is not None
-            if judged_there and not audit and not changes.get("status") and history.routed():
+            asked = checked_request()
+            moving = asked is not None and "moving" in asked
+            judged_there = asked is not None or park_request() is not None
+            if judged_there and not audit and (moving or not changes.get("status")) and history.routed():
                 write = history.edit_write(task, None, edit_of({}))
                 if (written := history.edit_by_writer(write)) is not None:
                     write_steps.step("land")
                     shelf.view.release()
-                    return written
+                    return _lane(written, changes) if "status" in written.changed else written
             written = _edited(shelf, history, task, edit_of, guard, audit=audit, over=over)
         except ValueError as refusal:  # raised before anything is written
             return Written(False, f"{task}: {refusal}")
         if audit:
             return written
-        status = str(changes.get("status") or "")
-        return _moved(written, spelled.get(spelled.key_of(status) or "", status)) if status else written
+        # a move only asked of the task actor writes no status
+        moved = changes.get("status") and (not moving or "status" in written.changed)
+        return _lane(written, changes) if moved else written
+
+    def _lane(written: Written, changes: Mapping[str, Any]) -> Written:
+        status = str(changes["status"])
+        return _moved(written, spelled.get(spelled.key_of(status) or "", status))
 
     return edit
 

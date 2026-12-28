@@ -26,6 +26,7 @@ from starpulse.contracts.api.dto.task_detail import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.sessions.harness import Harness, HolderId, SessionId
+from starpulse.contracts.tasks.risk import Risk, RiskState
 
 View = Literal["BASIC", "FULL"]
 #: The mark of a field the server sets: no write takes it.
@@ -223,6 +224,10 @@ class TaskOwnedV1(_Api):
     urgency: str
     kind: str | None
     causedBy: str = Field(..., description="The task or pull request that caused it; empty when none is named.")
+    risks: list[Risk] | None = Field(..., description="The named risks; null while the list was never written.")
+    riskState: RiskState = Field(
+        ..., description="One value of `risks` for a policy condition on `risk_state`.", json_schema_extra=_SET
+    )
     description: str
     notes: str
     plan: str

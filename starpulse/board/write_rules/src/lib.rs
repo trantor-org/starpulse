@@ -19,6 +19,7 @@ pub mod guard;
 pub mod links;
 pub mod loaded;
 pub mod milestones;
+pub mod moving;
 pub mod notes;
 pub mod overlaps;
 pub mod park;

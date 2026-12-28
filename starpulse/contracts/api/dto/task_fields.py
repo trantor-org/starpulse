@@ -20,6 +20,7 @@ from starpulse.contracts.documents.doc_links import PATTERN, doc_link
 from starpulse.contracts.requests.tool_arguments import Checkpoint
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
 from starpulse.contracts.tasks.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
+from starpulse.contracts.tasks.risk import Risks
 from starpulse.contracts.tasks.routing import Level, cause
 from starpulse.contracts.tasks.task_events import FrozenRequest, StartCriteria
 from starpulse.contracts.tasks.task_keys import native_keys
@@ -124,6 +125,7 @@ class _Fields(TypedDict, total=False):
     dependencyNeeds: list[str]
     references: list[str]
     modifiedFiles: list[str]
+    risks: Risks
     acceptanceCriteria: list[Annotated[ChecklistItem, AfterValidator(_proven_item)]]
     definitionOfDone: list[ChecklistItem]
     actorMemory: dict[str, JsonValue]

@@ -35,8 +35,8 @@ from starpulse.views.application.queries.page_tokens import NAMED, following_of,
 from starpulse.views.application.queries.record_reads_v1 import size_of
 from starpulse.views.model.job_rows import job_body, job_item
 
-#: The most jobs a page holds in each view, the largest inside the 50 ms budget, and the most rows, which a page of open
-#: Tasks' rows is inside it at.
+#: The most jobs a page holds in each view, held inside the 200 ms endpoint budget, and the most rows, which a page of
+#: open Tasks' rows is inside it at.
 MAX_JOBS = {"BASIC": 250, "FULL": 25}
 MAX_ROWS = 500
 _ROW_PLACE = TypeAdapter(tuple[str, str, str])

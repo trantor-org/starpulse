@@ -278,6 +278,14 @@ fn park_plan(
     spelled(&planned.map_err(stopped)?)
 }
 
+/// The move of the writer's `edit_task` record `write`, planned over the task's `record` and `held` state, as JSON.
+#[pyfunction]
+fn move_plan(write: &str, record: &str, held: &str) -> PyResult<String> {
+    let write: EditTask = parsed(write)?;
+    let planned = write.plan_move(&parsed(record)?, parsed(held)?);
+    spelled(&planned.map_err(PyValueError::new_err)?)
+}
+
 /// The writer's `create_tasks` record `write` filed on the caller's `connection`, inside its transaction, under its
 /// board's `rules`: the answer of each task, as JSON.
 #[pyfunction]
@@ -539,6 +547,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(text_searches, module)?,
         wrap_pyfunction!(made_edit, module)?,
         wrap_pyfunction!(park_plan, module)?,
+        wrap_pyfunction!(move_plan, module)?,
         wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,

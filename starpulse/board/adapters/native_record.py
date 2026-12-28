@@ -541,6 +541,8 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
         elif field == "status":
             _set_front(front, field, value, spelled)
             values[field] = front[field]
+        elif field == "risks":
+            values[field] = _checked_risks(value)
         elif field in ("actorMemory", "dependencyKinds"):
             _set_front(front, field, value, spelled)
             values[field] = front.get(_MARKS[field], {})
@@ -561,6 +563,13 @@ def _checked_stuck(value: Any) -> Any:
     from starpulse.contracts.tasks.operator_ask import STUCK_MARK  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return STUCK_MARK.validate_python(value) if value else value
+
+
+def _checked_risks(value: Any) -> Any:
+    """`value` as a list of `Risk`, each holding every item, as `_checked_ask` reads an ask."""
+    from starpulse.contracts.tasks.risk import RISKS, UNSAID  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return [UNSAID | risk for risk in RISKS.validate_python(value)]
 
 
 def _pending(row: Mapping[str, Any]) -> Any:
@@ -642,6 +651,7 @@ def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
         "impact": row["impact"] or "",
         "urgency": row["urgency"] or "",
         "causedBy": row["caused_by"] or "",
+        "risks": row.get("risks"),
         "adrNeeded": row["adr_needed"],
         "duplicateSearch": row["duplicate_search"],
         "duplicateResolution": row["duplicate_resolution"],

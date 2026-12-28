@@ -171,7 +171,7 @@ fn changed(
                 record.insert("comments".to_owned(), Value::from(held));
             }
             "size" | "acceptanceCriteria" | "actorMemory" | "ask" | "stuck" | "frozen"
-            | "startCriteria" => {
+            | "startCriteria" | "risks" => {
                 record.insert(field.clone(), value.clone());
                 // a task holds a stuck mark or an ask, never both
                 match name {

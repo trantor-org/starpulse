@@ -180,7 +180,7 @@ const RECORD_TEXTS: [(&str, &str); 24] = [
 ];
 
 /// The JSON fields of a drawn record, each with the column that holds it.
-const RECORD_DOCUMENTS: [(&str, &str); 12] = [
+const RECORD_DOCUMENTS: [(&str, &str); 13] = [
     ("labels", "t.labels"),
     ("references", "t.\"references\""),
     ("documentation", "t.documentation"),
@@ -192,6 +192,7 @@ const RECORD_DOCUMENTS: [(&str, &str); 12] = [
     ("startCriteria", START_CRITERIA),
     ("ask", "t.ask"),
     ("stuck", "t.stuck"),
+    ("risks", "t.risks"),
     ("frozen", "t.frozen"),
 ];
 

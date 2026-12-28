@@ -1,0 +1,34 @@
+# StarPulse on one folder of this machine, run as the user who owns it, with every port on loopback.
+#
+# Before the first start, in this file's folder:
+#
+#   mkdir data
+#   printf 'STARPULSE_USER=%s:%s\nSTARPULSE_TOKEN=%s\n' "$(id -u)" "$(id -g)" "$(openssl rand -hex 32)" >.env
+#   docker compose run --rm starpulse starpulse init --harness claude-code --account main --adapter claude_code
+#   docker compose run --rm starpulse starpulse migrate
+#   docker compose run --rm starpulse starpulse machines import
+#   docker compose up --detach
+#
+# The board is then at http://127.0.0.1:8766. The page has no sign-in: keep every port on loopback (docs/security.md).
+services:
+  starpulse:
+    image: ${STARPULSE_IMAGE:-ghcr.io/trantor-org/starpulse:latest}
+    user: ${STARPULSE_USER:?set it in .env to the user and group that own the folder, as 1000:1000}
+    ports:
+      - "127.0.0.1:8766:8766" # the board and its API
+      - "127.0.0.1:4318:4318" # the telemetry intake, and the event intake with no GitHub adapter
+      - "127.0.0.1:8767:8767" # the event intake with the GitHub adapter
+    volumes:
+      # The settings, the store and the NATS data.
+      - type: bind
+        source: ${STARPULSE_FOLDER:-./data}
+        target: /data
+        bind:
+          create_host_path: false # a missing folder stops here, rather than Docker making it as root
+      # `ssh` refuses a user it cannot look up.
+      - /etc/passwd:/etc/passwd:ro
+    environment:
+      - HOME=/data
+      - STARPULSE_FOLDER=${STARPULSE_FOLDER:-./data}
+      - STARPULSE_TOKEN
+      - GITHUB_WEBHOOK_SECRET

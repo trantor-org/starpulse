@@ -40,7 +40,7 @@ from starpulse.views.application.commands.tasks import (
     comparing,
     create_all,
     create_one,
-    keeps_lane,
+    judged_by_writer,
     writer_refusal,
 )
 
@@ -129,8 +129,8 @@ def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool,
     # only a change to a wait parks, so no other edit reads the task ahead of its write
     before = held_state(onto.feed, task) if request.changes.keys() & WAITS.keys() else None
     # held to the write: two edits over one etag land once
-    # the writer compares the etag of an edit that keeps its lane; this process compares any other's ahead of it
-    kept = bool(request.changes) and keeps_lane(request, task)
+    # the writer compares the etag of an edit it checks alone; this process compares any other's ahead of it
+    kept = bool(request.changes) and judged_by_writer(request, task, onto.feed)
     with handing() as asked, nullcontext() if request.etag is None else onto.feed.recording_of(task), comparing():
         if not kept:
             _unstale(request, task, onto)

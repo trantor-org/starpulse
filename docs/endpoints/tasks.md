@@ -26,7 +26,13 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
 GET /api/v1/tasks/{id}
                    One Task by key, alias or UUID, an archived one too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is
                    the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions, incident and
-                   `causedBy` (the task or pull request that caused it, empty when none is named).
+                   `causedBy` (the task or pull request that caused it, empty when none is named). `FULL` also adds `risks`,
+                   the task's named risks in the order written, each `{name, state, proof, summary, task, words,
+                   citation}`: `state` is `OPEN` or `CLEARED`, `task` the one filed for work left undone, `words` what the
+                   operator said and `citation` where. A `PATCH` of `changes.risks` replaces the list; an entry names its
+                   `name` and `state`, and an item it leaves out is empty; a list naming one risk twice is refused with 422. `riskState` is `UNRECORDED` while the list was
+                   never written, `NONE` for an empty one, `OPEN` while any entry is, else `CLEARED`; a policy condition
+                   tests it as the task field `risk_state`.
                    A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a
                    dependency's `taskId`, an incident's `parkedIds`), a link to another task also carries its key
                    (`followsKey`, `taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in
