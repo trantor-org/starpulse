@@ -1471,7 +1471,7 @@ re-derived each poll, so a restart onto the new build settles the dependents its
 With a `[board.actor]` table, `serve` runs the task actor: an in-process worker that moves a task out of a lane when a
 fact that lane's machine state waits on (`waits`, [Public surface](public-surface.md)) holds, through the board's task
 editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source` and `merge_label`; the deprecated `gitmodules` and `branches` are ignored with a warning. `repo` (`owner/name`) names the board's own repository: its pull
-requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `owner_stale` fact (below) reads that repository's `main`.
+requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `stale_owner` field (below) reads that repository's `main`.
 
 `merge_label` names the pull request label that gives merge intent. With the `github` adapter enabled, adding it to a
 pull request adds a label of the same name to each task linking that pull request, and removing it removes the task's,
@@ -1481,10 +1481,11 @@ a redelivered addition after a removal does, changes nothing. Unset, no label is
 with `[board] render_approval` when a person made it, or a bot on a task carrying `merge_label`; any other bot merge,
 and one whose merger no delivery named, leaves it open.
 
-A session step happens only where a rule binds its fact: a condition hook on a lane, with a `post_event` action on
-`harness`. `settled_idle` (`NUDGE`, which also has the end of a turn refused), `session_silent` (`NUDGE`, a session
-silent past the silence setting) and `session_lost` (`SESSION_RESUMED`) are the three; with no such rule the actor
-takes none of them, and no park for no progress follows one never taken. Each step taken is an action run naming its
+A session step happens only where a rule tests its field: a condition hook on a lane, with a `post_event` action on
+`harness`. A new install's rules test `idle_settle` (`NUDGE`, which also has the end of a turn refused),
+`silent_session` (`NUDGE`, a session silent past the silence setting) and `lost_session` (`SESSION_RESUMED`); with no
+such rule the actor takes none of them, and no park for no progress follows one never taken. `ended_session`,
+`dispatch_held` and `open_session` are the other session fields a rule may test. Each step taken is an action run naming its
 rule. Neither a lost session nor a policy's `launch` replaces a holder whose harness has no `watch` ability.
 
 The actor picks a task's lane by one fixed order, the same in every lane: the first line that holds wins, and it moves
@@ -1504,35 +1505,38 @@ A task's own pull requests, which its lane follows, are those it `delivers`. A t
 merge criterion (`pull-request` `PR_MERGED`) and has every word criterion met or struck owns each it `cites` that no
 other open task delivers, whoever opened it. Any other linked pull request is only a reference.
 
-The order is code, so a policy write does not change it. A move is made for a fact, a name StarPulse answers, or for a
-rule: a condition on the task's stored fields. A policy binds either on a `condition` hook of a lane: a fact by the
-hook's `fact`, a rule by leaving `fact` out and writing the binding's `condition`. `pr_failing`, `pr_draft` and
-`pr_conflicting` move a task only where declared.
+The order is code, so a policy write does not change it. A move is made for a rule: a condition on the task's stored
+fields. A policy binds one on a `condition` hook of a lane by leaving the hook's `fact` out and writing the binding's
+`condition`. `failing_pulls`, `draft_pulls` and `conflicting_pulls` move a task only where declared.
 
-The other facts, and the rules of `starpulse/actor/model/builtin_moves.json`, move a task from a lane, named here by its
-role, with no declaration when the machine draws this event from it. A policy's own rule for a lane and event replaces
-every built-in rule for that lane and event. In this order:
+The rules of `starpulse/actor/model/builtin_moves.json` move a task from a lane, named here by its role, with no
+declaration when the machine draws this event from it. A policy's own rule for a lane and event replaces every built-in
+rule for that lane and event, apart from the rules on the pull request, session, start, finish and stale-owner fields:
+`finished_merge`, `finished_unmerged`, `closed_pulls`, `stale_owner`, `board_start_failure`, `ready_pulls`,
+`resumed_phase`, `dispatch_in`, `failed_start` and `lost_again`. The built-in rule on one of these is replaced only by a
+policy rule testing that field, and a policy rule testing one, or `failing_pulls`, `draft_pulls`, `conflicting_pulls` or
+a session field, replaces no other built-in rule. In this order:
 
-| Fact, or the fields a rule tests | Event and lane |
+| The fields a rule tests | Event and lane |
 | --- | --- |
-| `merged_finished` | `MERGED` from ready, working, attention, review, waiting |
-| `finished` | `FINISHED` from ready, working, attention, review, waiting |
-| `pr_closed_unmerged` | `PR_CLOSED_UNMERGED` from ready, working, review, waiting |
+| `finished_merge` | `MERGED` from ready, working, attention, review, waiting |
+| `finished_unmerged` | `FINISHED` from ready, working, attention, review, waiting |
+| `closed_pulls` | `PR_CLOSED_UNMERGED` from ready, working, review, waiting |
 | `requests` has `ask` | `DEFER` from working |
 | `unblocked`, `question` | `REASK` from waiting |
 | `open_dependencies` | `WAIT_ON_DEPS` from ready; `PARK_ON_TASK` from working; `WAIT_ON_DEPS_LATE` from attention, review |
 | `requests` has `wait` | `PARK_ON_CRITERIA` from working, attention, review |
-| `owner_stale` | `CLOSE` from ready |
-| `start_failed_board` | `WAIT_ON_DEPS` from ready; `PARK_ON_CRITERIA` from working, review |
-| `pr_ready` | `REVIEW` from working, attention |
+| `stale_owner` | `CLOSE` from ready |
+| `board_start_failure` | `WAIT_ON_DEPS` from ready; `PARK_ON_CRITERIA` from working, review |
+| `ready_pulls` | `REVIEW` from working, attention |
 | `reviewable`, `unblocked` | `DEPS_DONE_REVIEW` from waiting |
 | `owed_criteria` | `SEND_BACK` from review |
-| `phase_resumed` | `SEND_BACK` from review |
+| `resumed_phase` | `SEND_BACK` from review |
 | `unmet_sign_off` | `DEFER` from working; `REASK` from waiting; `DEMOTE` from review |
 | `unproven` | `PARK_ON_CRITERIA` from working, attention, review |
-| `session_dispatched` | `CLAIM` from ready; `RESUME` from attention |
-| `start_failed` | `START_FAILED` from ready, working, review |
-| `session_lost_spent` | `NO_PROGRESS` from working |
+| `dispatch_in` | `CLAIM` from ready; `RESUME` from attention |
+| `failed_start` | `START_FAILED` from ready, working, review |
+| `lost_again` | `NO_PROGRESS` from working |
 | `moot_question` | `RESUME` from attention |
 | no `question`, `dependency_finished`, `unblocked` | `RESUME` from attention |
 | `unused_answer` | `RESUME` from attention |
@@ -1545,15 +1549,15 @@ A rule takes the place of the line naming the most fields it tests; one no line 
 StarPulse works out a field of the table as it judges a rule and stores it on the task's `actorMemory.fields`; any other
 field is the task's own, under the name a writer writes it by. A rule tests no subject but the task.
 
-The facts:
+The fields:
 
-- `finished`: the task is finished and no pull request that proves its work merged. A task is finished when every
+- `finished_unmerged`: the task is finished and no pull request that proves its work merged. A task is finished when every
   acceptance criterion is met or struck, whatever it delivers; a task with no criteria, when its final summary is
   recorded. A task no criterion proves (none, or all struck) needs a summary newer than the one it closed on before a
   reopen. It does not hold while the holder is mid-turn, has background work running or is delivering, and holds again
   when that ends; in Needs attention it does not hold while the task's ask waits for its live holder. A board rule that
   refuses Done over an open pull request leaves the task in its lane with no fault.
-- `merged_finished`: the task is finished and a pull request that proves its work merged (with a merge time: a record
+- `finished_merge`: the task is finished and a pull request that proves its work merged (with a merge time: a record
   that says merged on an event's word settles at the next read of GitHub). The edit's comment names the merge commit.
   It moves the task to Review, and from Review to Done.
 - `unmet_sign_off`: every word criterion is met or struck, a sign-off is open, no own pull request is open and none of
@@ -1563,13 +1567,13 @@ The facts:
 - A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,
   what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a finished task, `sign_off` the sign-off given, `work` the holder at
   work). Reads show the mark's ask as `ask`, so the card is the same; an agent's `ask` in the same words stays a question.
-- `pr_closed_unmerged`: every pull request that proves the task's work is closed and none merged, and the task is not
+- `closed_pulls`: every pull request that proves the task's work is closed and none merged, and the task is not
   finished. It moves the task to Needs attention, asking whether to redeliver or archive it.
-  A task whose operator has recorded a typed answer to an ask is not parked on that ask again (`past_deadline`, `pr_failing`,
-  `pr_closed_unmerged`); a different question parks it.
+  A task whose operator has recorded a typed answer to an ask is not parked on that ask again (`past_deadline`, `failing_pulls`,
+  `closed_pulls`); a different question parks it.
   Outside Review it does not hold when each of the task's own closed pull requests was superseded: a dependency, or a
   task citing that pull request, delivered a later one in the same repository that is on `main`.
-- `pr_ready`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
+- `ready_pulls`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
   After a `pushback` Start Criterion with `needsCommit`, an open one counts only with a head pushed since.
   A delivery run not yet finished (`DELIVER_STARTED` with no `DELIVER_FINISHED`, for at most four hours) holds the
   fact, and so does a `COMMITTED` with no later `PUSHED` or green run: green checks can be an older head's.
@@ -1582,15 +1586,15 @@ The facts:
   A task moved from `review` to its working lane holds, for each pull request it cites, the head it was moved on: an open
   pull request still on that head is the reviewed work, so the fact does not hold for it until a push changes the head
   or the lane changes (the actor remembers it in memory only, so a restart clears it).
-- `pr_failing`: any pull request the task cites as its own delivery is open and its checks verdict is `failed`. The comment names the pull requests, then `Blocker:`, `Options:` and a question, and is also the
-  task's `## Needs attention` reason. A state may declare `waits: {pr_failing: DEMOTE}`.
-- `pr_draft`: any pull request the task cites as its own delivery is open and a draft. A state may declare
-  `waits: {pr_draft: SEND_BACK}` to return its tasks to the working lane, which wakes the holder with its next step.
-- `pr_conflicting`: any pull request the task cites as its own delivery is open and conflicts with its base. The same
+- `failing_pulls`: any pull request the task cites as its own delivery is open and its checks verdict is `failed`. The comment names the pull requests, then `Blocker:`, `Options:` and a question, and is also the
+  task's `## Needs attention` reason. A state may declare `waits: {failing_pulls: DEMOTE}`.
+- `draft_pulls`: any pull request the task cites as its own delivery is open and a draft. A state may declare
+  `waits: {draft_pulls: SEND_BACK}` to return its tasks to the working lane, which wakes the holder with its next step.
+- `conflicting_pulls`: any pull request the task cites as its own delivery is open and conflicts with its base. The same
   `SEND_BACK` move serves it.
 - `unblocked`: every dependency of the task is Done or Archived (or owns a check failure, by `[board.actor] owner_source`, while `repo`'s `main` passes every required check, in any lane), its description declares no Start Criteria, and, under
   `[release] settle = "pin-bump"`, every dependency's pin bump has merged (the rule in Release).
-- `reviewable`: `pr_ready` holds (the task cites a ready or merged pull request) and the task was not parked out of Review or Needs attention. With `unblocked` it returns a Waiting task that
+- `reviewable`: `ready_pulls` holds (the task cites a ready or merged pull request) and the task was not parked out of Review or Needs attention. With `unblocked` it returns a Waiting task that
   has a delivery to Review.
 - `moot_question`: the task's unanswered ask names `fixes` and every one of those tasks has ended, or names an `alert` and
   that rule's `resolved` event arrived since the task entered Needs attention. It drops the ask with no answer and
@@ -1603,7 +1607,7 @@ The facts:
   comments read. A `wait` answer never holds it. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
   covers the task. A Claude Code holder whose user's last action was to stop it takes no message from a program, so with a `session_start_url` the actor instead ends its process if one runs (a busy one is tried again) and asks that service to resume it with the answer as the user's own prompt, as `answer` and `reopen` on the start. An answer still owed when the harness reports that the session started or took a prompt is tried again after the start bound: one its user wrote to takes it in the inbox, and one still stopped, reopened with nothing typed included, is resumed with it. An open `global` incident covering the task holds an answer not yet submitted for the task's next session start. The answered move of an open one is marked quiet too, since that prompt carries the answer. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody while that session's turn is open. When the session settles with the move unheard, the settle resumes it as any idle holder.
-- `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. It closes a Ready task, and the closing note names the green commit.
+- `stale_owner`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. It closes a Ready task, and the closing note names the green commit.
 - `heard_waits`: an event the task is parked on arrived (below) and no dependency is open. The move marks every `event` Start Criteria met, the unheard ones too, so no later answered `wait` parks on them.
 - `past_deadline`: a Waiting task is past its service level expectation, which the lane's state declares as
   `sle: {grace_days}` (default 2): `grace_days` past the latest `expect_by` its Start Criteria declare (an ISO date or
@@ -1678,7 +1682,7 @@ the working lane, after a pending stop. A move into or out of the waiting lane i
 running policy binds either action, the actor makes no release wake of its own, and the end of a session heard while its
 task waits is no lost session. Nor is the end of the session a `sleep` stopped, however late it is heard, unless that
 session started or took a prompt since. While a running policy binds `wake`, a task moved out of the waiting lane is no
-`settled_idle` holder to nudge for that move: the wake alone tells or starts its session.
+`idle_settle` holder to nudge for that move: the wake alone tells or starts its session.
 
 A move from Waiting to Ready, Review or the working lane otherwise makes the task actor wake the task itself: a Review or working-lane task gets
 its session from the session-start service, which reuses the live one or starts one on the task's profile. For the working lane, a start's return does not prove a session

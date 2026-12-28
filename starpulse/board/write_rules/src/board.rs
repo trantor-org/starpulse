@@ -301,6 +301,26 @@ impl Stored<'_> {
     }
 }
 
+/// The pull request links of the task `uuid`, as `(role, repository, number)`.
+pub(crate) fn linked(db: &dyn Store, uuid: &str) -> rusqlite::Result<Vec<(String, String, i64)>> {
+    let links = texts(
+        db,
+        "SELECT role, ref FROM task_links WHERE task_id = ?1 AND role IN ('delivers', 'cites') ORDER BY at",
+        bound![uuid],
+    )?;
+    Ok(links
+        .into_iter()
+        .filter_map(|(role, named)| {
+            if CHANGE.found(&named).ok()?.is_empty() {
+                return None;
+            }
+            let mut parts = named.splitn(3, ':').nth(2)?.rsplitn(2, ':');
+            let number = parts.next()?.parse().ok()?;
+            Some((role, parts.next()?.to_owned(), number))
+        })
+        .collect())
+}
+
 /// The two text columns of each row of `query`.
 fn texts(db: &dyn Store, query: &str, values: &[Sql]) -> rusqlite::Result<Vec<(String, String)>> {
     db.query_map(query, values, |row| {
@@ -409,24 +429,7 @@ impl Board for Stored<'_> {
     }
 
     fn linked(&self, uuid: &str) -> Vec<(String, String, i64)> {
-        let links = self.read(|db| {
-            texts(
-                db,
-                "SELECT role, ref FROM task_links WHERE task_id = ?1 AND role IN ('delivers', 'cites') ORDER BY at",
-                bound![uuid],
-            )
-        });
-        links
-            .into_iter()
-            .filter_map(|(role, named)| {
-                if CHANGE.found(&named).ok()?.is_empty() {
-                    return None;
-                }
-                let mut parts = named.splitn(3, ':').nth(2)?.rsplitn(2, ':');
-                let number = parts.next()?.parse().ok()?;
-                Some((role, parts.next()?.to_owned(), number))
-            })
-            .collect()
+        self.read(|db| linked(db, uuid))
     }
 
     fn pull_of(&self, repo: &str, number: i64) -> Option<Value> {

@@ -1,6 +1,7 @@
 """The task records: read, edit, archive, restore and create them."""
 
 import logging
+import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -78,6 +79,7 @@ from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.contracts.tasks.operator_ask import unasked
 from starpulse.contracts.tasks.task_events import FrozenRequest
+from starpulse.event_log.writer import client as writer_client
 from starpulse.machine_engine.model.runner import bars
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, WAITING, WORKING, StateRoles
 from starpulse.views.application.commands.create_filing import NEW_TASK, Filed, file_on_board
@@ -320,7 +322,11 @@ def comparing() -> Generator[None]:
 
 def judged_by_writer(request: TaskPatchRequest, task: str, feed: BoardFeed) -> bool:
     """Whether the writer can check and make `request` with nothing of `task` read ahead of it."""
-    if request.changes.keys() & {"archived", "frozen"} or _reopens(request, feed):
+    if "frozen" in request.changes or request.changes.get("archived") is True:
+        return False
+    if _reopens(request, feed):
+        return True
+    if "archived" in request.changes:
         return False
     if "status" in request.changes or request.move_to is not None or request.reason is not None:
         return True
@@ -465,6 +471,19 @@ def writer_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusa
             return not_held(feed, task)
         case "stale_ask":
             return StaleEdit(answered=task, stale=["ask"], current={"ask": answer["ask"]}).refused()
+        case "reopen_asked":
+            unarchive = "unarchive it with `changes: {archived: false}`, then " if answer["unarchive"] else ""
+            return _not_an_edit(task, unarchive + answer["request"])
+        case "reopen_with_others":
+            return ReopenWithOthers().refused()
+        case "work_shipped":
+            return WorkShipped(task=task).refused()
+        case "reopen_unwritable":
+            why = "is archived; restore it first" if answer["archived"] else "is not on the board"
+            return SkillConflict(error=f"{task} {why}", skill="").refused()
+        case "reopen_not_done":
+            error = f"{task} is {answer['status'] or 'without a status'}, not Done"
+            return SkillConflict(error=error, skill="").refused()
         case "stale_approval":
             held = {"acceptanceCriteria": answer["acceptanceCriteria"]}
             return StaleEdit(opened=task, stale=["acceptanceCriteria"], current=held).refused()
@@ -699,19 +718,32 @@ def _restored(task: str, who: Who, feed: BoardFeed, restore: Callable[..., Writt
 
 
 def _reopened(
-    task: str,
-    reason: str,
-    who: Who,
-    feed: BoardFeed,
-    reopen: Callable[..., Written],
-    landed: Callable[[str], bool],
-    opened: Callable[[str], bool],
+    request: TaskPatchRequest, task: str, who: Who, feed: BoardFeed, reopen: Callable[..., Written]
 ) -> Reopened:
-    if landed(task):
-        raise WorkShipped(task=task).refused()
+    """The reopen `request` asks, which the writer refuses or writes: it is told what only the request and the board say."""
+    changes = request.changes
+    lane = str(feed.roles.key_of(changes["status"]))
+    asked = {
+        "etag": request.etag if _COMPARING.get() else None,
+        "asks": who.actor in _SESSIONS,
+        "request": _request_for(feed.roles, str(feed.roles.resting_end), lane),
+        "unarchive": "archived" in changes,
+        "others": bool(request.comment or changes.keys() - {"status", "archived"}),
+    }
     who = who._replace(actor=TASK_ACTOR) if who.actor == AGENT else who
-    taken(record_written(feed, task, who, lambda: reopen(task, reason, actor=who.actor, ready=opened(task))))
+    reason = str(request.reason)
+    with awaiting({}, partial(writer_refusal, feed, task)):
+        written = record_written(feed, task, who, lambda: reopen(task, reason, actor=who.actor, asked=asked))
+    taken(written)
+    if not written.lane:  # a batch's write has not landed, so the lane it lands in is read once it has
+        writer_client.once_sent(partial(_record_landing, task, who, feed))
     return Reopened(task=task)
+
+
+def _record_landing(task: str, who: Who, feed: BoardFeed) -> None:
+    held = held_fields(feed, task)
+    assert held is not None  # the write that just landed holds it
+    feed.record_written(task, str(held["state"]), time.time(), (who.actor, who.session, who.harness))
 
 
 def _stops(description: str) -> list[dict[str, Any]]:
@@ -920,9 +952,7 @@ class Onto(NamedTuple):
 
     feed: BoardFeed
     board: NativeBoard
-    landed: Callable[[str], bool]
     started: Callable[[str], bool]
-    opened: Callable[[str], bool]
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
@@ -985,13 +1015,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         with _read_once(task, feed, board):
             return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who)
     if _reopens(request, feed):
-        lane = str(feed.roles.key_of(changes["status"]))
-        if who.actor in _SESSIONS and (ask := _request_for(feed.roles, str(feed.roles.resting_end), lane)):
-            unarchive = "unarchive it with `changes: {archived: false}`, then " if "archived" in changes else ""
-            raise _not_an_edit(task, unarchive + ask)
-        if comment or changes.keys() - {"status", "archived"}:
-            raise ReopenWithOthers().refused()
-        return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
+        return _reopened(request, task, who, feed, board.reopen)
     if "archived" in changes:
         if "status" in changes:
             raise OnlyDoneReopens(

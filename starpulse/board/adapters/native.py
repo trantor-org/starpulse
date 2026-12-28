@@ -14,6 +14,7 @@ from contextlib import AbstractContextManager
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
 import yaml
@@ -652,10 +653,13 @@ class NativeBoard:
         """ "", as no rule form judges how a description reads."""
         return ""
 
-    def reopen(self, task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
-        """Return a Done task, archived or not, to the working State with `reason` as its comment, as `actor`. A task that
-        is not Done is refused."""
-        return self._reopen(task, reason, actor=actor, ready=ready)
+    def reopen(
+        self, task: str, reason: str, /, actor: str = TASK_ACTOR, asked: Mapping[str, Any] = MappingProxyType({})
+    ) -> Written:
+        """Return a Done task, archived or not, to the working State, or to Ready while a pull request it links is open,
+        with `reason` as its comment, as `actor`. A task that is not Done, or whose work shipped, is refused; `asked` is
+        what the request says of itself, refused by too."""
+        return self._reopen(task, reason, actor=actor, asked=asked)
 
     def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR) -> Written:
         """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled

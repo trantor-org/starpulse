@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import lane_writes
 from starpulse.board.model.acceptance import evidence_of, proof_of
 from starpulse.board.model.cells import keyed
-from starpulse.board.model.judge import move_plan, park_plan
+from starpulse.board.model.judge import move_plan, park_plan, reopen_plan
 from starpulse.board.model.task_fields import RECORD_FIELDS as _OWN
 from starpulse.board.model.writes import (
     OPERATOR,
@@ -495,6 +495,19 @@ class TaskHistory:
             "request": request,
         }
         return write.model_copy(update=left), planned
+
+    def reopened(self, write: EditTask, held: Mapping[str, Any]) -> tuple[EditTask, str]:
+        """`write` as its reopen leaves it, planned here over the `held` state read for a process no writer serves, and
+        the status it lands in."""
+        engine = self._engine
+        assert engine is not None
+        with engine.connect() as db:
+            planned = reopen_plan(db, write.model_dump_json(), held)
+        if "refused" in planned:
+            raise wait_refusal(planned)
+        left = {"reopening": None, "phase": planned["working"]}
+        left["changes"] = {**write.changes, "status": planned["status"]}
+        return write.model_copy(update=left), planned["status"]
 
     def edit_by_writer(self, write: EditTask) -> Written | None:
         """Have the store's writer build and judge `write`: its verdict, or None when no writer holds the store. A task

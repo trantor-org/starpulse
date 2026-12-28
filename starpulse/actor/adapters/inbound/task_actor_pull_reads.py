@@ -158,7 +158,7 @@ class PullReadsMixin:
         return not (
             derivation.closes(self._port, agent)
             or derivation.delivery_ready(self._port, agent)
-            or derivation.pr_closed_unmerged(self._port, agent)
+            or derivation.closed_pulls(self._port, agent)
         )
 
     def _pull_state(self: TaskActor, url: str) -> tuple[Any, ...]:

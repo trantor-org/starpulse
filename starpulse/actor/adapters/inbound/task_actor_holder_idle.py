@@ -17,6 +17,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import START_FAULT, StartFailure
+from starpulse.actor.model.move_rules import watches_field
 from starpulse.board.adapters.holder_idle import HolderUnreachable, waiting
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
@@ -340,7 +341,7 @@ class HolderIdleMixin:
             self._memory.keep(name, awaited=None, resume_held=None, unreachable=None)
             if idle.wait_ended:
                 self._memory.keep(name, resumes=None)
-        self._send_nudge(name, "settled_idle", lambda: self._count_nudge(name, idle.key))
+        self._send_nudge(name, "idle_settle", lambda: self._count_nudge(name, idle.key))
         return True
 
     def _hear_silence(self: TaskActor, name: str) -> None:
@@ -354,7 +355,7 @@ class HolderIdleMixin:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working or self._state is None or self._idle is None:
                 return
-            if not self._ruled(agent["state"], "session_silent"):
+            if not self._ruled(agent["state"], "silent_session"):
                 return
             heard = session_activity.entry(self._state, name)
             nudged = self._memory.of(name).get("nudged") or 0.0
@@ -386,7 +387,7 @@ class HolderIdleMixin:
         if spent:
             self._park_silent(name, key, (heard["at"], nudged), _last_wait(late, call, background, self._feed.zone))
         else:
-            self._send_nudge(name, "session_silent", lambda: self._count_nudge(name, key))
+            self._send_nudge(name, "silent_session", lambda: self._count_nudge(name, key))
 
     def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], seen: tuple[float, float], waited: str) -> None:
         """Park the task whose holder stayed silent after its one nudge at progress `key`, last waiting on `waited`; `seen`
@@ -419,7 +420,7 @@ class HolderIdleMixin:
     def turn_end(self: TaskActor, stop: Mapping[str, Any]) -> dict[str, Any]:
         """The answer to a session ending its turn, from its `Stop` hook input: `declared`, else what is `missing` of the
         working tasks it holds. A task is refused once at its progress: the next such stop parks it in Needs attention
-        and reads declared. With no rule on `settled_idle` none is refused."""
+        and reads declared. With no rule on `idle_settle` none is refused."""
         session = str(stop.get("session_id") or "")
         background = waiting(dict(stop))
         with self._lock:
@@ -427,7 +428,7 @@ class HolderIdleMixin:
                 card["id"]
                 for card in held_tasks(self._feed, session)
                 if card["state"] == self._feed.roles.working
-                and self._ruled(card["state"], "settled_idle")
+                and self._ruled(card["state"], "idle_settle")
                 and self._refuse_stop(card["id"], session, background)
             ]
         if not missing:
@@ -458,7 +459,7 @@ class HolderIdleMixin:
 
     def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a nudge is counted at: the task's progress and which criteria are resolved. A settle at another key follows
-        progress, so it is nudged anew. The key names the nudge, so the nudge and the resume (its `session_lost` row)
+        progress, so it is nudged anew. The key names the nudge, so the nudge and the resume (its `lost_session` row)
         each keep their own one try."""
         items = agent.get("criteria", ())
         return ("nudge", tuple(resolved(item) for item in items), self._progress(agent))
@@ -596,7 +597,7 @@ class HolderIdleMixin:
         number and text."""
         if refusal := refusal_of(self._memory.of(name)):
             step = _refusal_step(refusal)
-        elif conflicting := derivation.pr_conflicting(self._port, agent):
+        elif conflicting := derivation.conflicting_pulls(self._port, agent):
             step = f"{conflicting[1]} Rebase it on {derivation.rebase_target(self._port, agent)} and push (review-fix)"
         elif dead := self._dead_wait(agent):
             step = f"{dead}; {self._phase_step(name)}"
@@ -631,16 +632,16 @@ class HolderIdleMixin:
             session_tasks.nudged(self._feed.engine, name, self._wall())
         self._ran_watch(name, self._feed.roles.working, fact)
 
-    def _ruled(self: TaskActor, lane: str, fact: str) -> bool:
-        """Whether a rule binds `fact` in `lane`: no rule, no session step."""
-        return fact in self._waits.get(lane, {})
+    def _ruled(self: TaskActor, lane: str, field: str) -> bool:
+        """Whether a rule binds `field` in `lane`: no rule, no session step."""
+        return watches_field(self._waits.get(lane, {}), field)
 
-    def _ran_watch(self: TaskActor, name: str, lane: str | None, fact: str) -> None:
+    def _ran_watch(self: TaskActor, name: str, lane: str | None, field: str) -> None:
         if self._policy is not None and lane is not None:
-            self._policy.ran(name, lane, fact, self._wall())
+            self._policy.ran(name, lane, field, self._wall())
 
     def _nudge_failed(self: TaskActor, name: str, error: Exception) -> None:
-        """A holder no session can reach is resumed once, as the `session_lost` row resumes one, which parks the task only when no
+        """A holder no session can reach is resumed once, as the `lost_session` row resumes one, which parks the task only when no
         session can start; any other failure parks it with the reason; a task no longer In Progress needs neither, and
         one whose own park or close is in flight (`_asking`) is left for its answer."""
         if self._asking(name):
@@ -666,7 +667,7 @@ class HolderIdleMixin:
         criteria: str = "",
     ) -> None:
         """Record the start `name` needed and could not have. With `fault` it is kept as a failed run of that kind, which
-        a rule moves; else the task is touched and the `start_failed` row of its lane parks it."""
+        a rule moves; else the task is touched and the `failed_start` row of its lane parks it."""
         agent = self._feed.task(name, lean=True)
         visit = None if agent is None else (agent["state"], derivation.entered(agent))
         if lifted_by is None:  # a question of the park's own, else the plain one

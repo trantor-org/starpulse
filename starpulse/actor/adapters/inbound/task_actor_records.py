@@ -19,7 +19,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model import met as criteria
 from starpulse.actor.model.lane_order import watched
-from starpulse.actor.model.move_rules import reads_field
+from starpulse.actor.model.move_rules import reads_field, watches_field
 from starpulse.board.model import start_criteria
 from starpulse.board.model.bindings import Watches
 from starpulse.history.adapters.outbound import sieve
@@ -186,7 +186,9 @@ class RecordsMixin:
                     if before and now[0] == roles.waiting and before[0] in (self._review, roles.attention)
                     else None
                 )  # a park out of Review or Needs attention: its release resumes the work, not the pull request
-                kept["reviewed"] = self._heads(agent) if "phase_resumed" in self._waits.get(now[0], {}) else None
+                kept["reviewed"] = (
+                    self._heads(agent) if watches_field(self._waits.get(now[0], {}), "resumed_phase") else None
+                )
                 self._memory.keep(name, **kept)
             if before is None or (before[0], before[3]) != (now[0], now[3]):
                 events += self._dependency_touched(self._dependents(name), name)
@@ -272,14 +274,15 @@ class RecordsMixin:
                 self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, fact)])
 
     def _raised_fact(self: TaskActor, state: str, machine: str | None) -> str | None:
-        """The fact of `state` a move of `machine` can raise: a delivery run's push or end releases a held `pr_ready`, and
-        its end a held `merged_finished` or `finished`."""
+        """The field of `state`'s rules a move of `machine` can raise: a delivery run's push or end releases a held
+        `ready_pulls`, and its end a held `finished_merge` or `finished_unmerged`."""
         waits = self._waits.get(state, {})
-        if "phase_resumed" in waits:
-            return "phase_resumed"
+        if watches_field(waits, "resumed_phase"):
+            return "resumed_phase"
         if machine != self._feed.delivery_phase:
             return None
-        return next((fact for fact in ("pr_ready", "merged_finished", "finished") if fact in waits), None)
+        fields = ("ready_pulls", "finished_merge", "finished_unmerged")
+        return next((field for field in fields if watches_field(waits, field)), None)
 
     def _listens(self: TaskActor, name: str, machine: str | None) -> bool:
         """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the

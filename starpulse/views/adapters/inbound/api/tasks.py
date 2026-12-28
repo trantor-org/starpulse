@@ -1,5 +1,5 @@
-"""What the task routes of `/api/v1` and the page's stream read a task with: its record as the board stores it, what a
-task's open draws beside it, and the seams its writes are made on."""
+"""What the task routes of `/api/v1` and the page's stream read a task with: what a task's open draws beside its record,
+and the seams its writes are made on."""
 
 import re
 from collections.abc import Callable, Collection, Mapping
@@ -12,7 +12,6 @@ from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.dto.errors import (
     ChangesUnavailable,
     NotHere,
-    Refusal,
     Unimplemented,
     relayed,
 )
@@ -23,9 +22,9 @@ from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.policies import accepted_machines
-from starpulse.views.application.commands.tasks import Onto, task_record
+from starpulse.views.application.commands.tasks import Onto
 from starpulse.views.application.queries.machine_rows import trail_rows
-from starpulse.views.application.queries.responses import cited_pulls, task_spend_body
+from starpulse.views.application.queries.responses import task_spend_body
 from starpulse.views.application.queries.task_detail import move_rows
 from starpulse.views.model.machine_shape import Documents
 
@@ -37,26 +36,6 @@ if TYPE_CHECKING:  # annotation only
 
 #: The page's rule for the doc an entry names, so every Docs row it can draw is one the record lists.
 _PAGE_DOC_ID = re.compile(r"doc-\d+\b")
-
-
-def board_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """The task `name` as the board stores it, as a status and body."""
-    with api.feed.pinned_rows():
-        try:
-            answer = 200, task_record(api.feed, api.board.read, name, api.board.read_archived)
-        except Refusal as refused:  # a read answers a refusal as its status and body
-            answer = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
-    return answer
-
-
-def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """`board_record` with the pull requests the task's links name attached."""
-    with api.feed.pinned_rows():
-        answer = board_record(api, name)
-        links = api.feed.cited(name) if answer[0] == 200 else []
-    if pulls := cited_pulls(api.feed.changes, api.services.pulls, links):
-        answer[1]["record"]["pulls"] = pulls
-    return answer
 
 
 def stream_position(api: Api) -> int:
@@ -143,24 +122,13 @@ def onto_of(api: Api) -> Onto:
     """What the task writes of `api` are made on and judged against."""
     services = api.services
 
-    def cited(task: str) -> list[dict[str, Any]]:
-        return stored_record(api, task)[1].get("record", {}).get("pulls", [])
-
-    def landed(task: str) -> bool:
-        return any(pull.get("merged") or pull.get("state") == "MERGED" for pull in cited(task))
-
-    def opened(task: str) -> bool:
-        return any(pull.get("state") == "OPEN" for pull in cited(task))
-
     def started(task: str) -> bool:
         return started_by(api.history.engine, task)
 
     return Onto(
         api.feed,
         api.board,
-        landed,
         started,
-        opened,
         services.dispatch,
         services.entrypoint,
         services.live,

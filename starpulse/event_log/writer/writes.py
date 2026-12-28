@@ -359,6 +359,9 @@ class EditTask(Write):
     #: A lane move, or one asked of the task actor, the writer judges and plans over the task, answering the request it
     #: records in `parked`, its refusals `{refused, ...}`. Sent only when set.
     moving: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    #: A reopen the writer judges and plans over the task, answering the status it lands in in `parked`, its refusals
+    #: `{refused, ...}`. Sent only when set.
+    reopening: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class WriteTogether(Write):

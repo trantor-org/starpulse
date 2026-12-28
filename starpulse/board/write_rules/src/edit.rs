@@ -22,6 +22,7 @@ use crate::loaded::Cache;
 use crate::moving::{self, Moved, Moving};
 use crate::park::{Halt, Park};
 use crate::refusal::{Invalid, truthy};
+use crate::reopening::{self, Reopening};
 use crate::request::{self, Allowed, Request, Standing, omitted_waits, struck};
 use crate::rules::strip;
 use crate::save::{entering, judged, milestone_id, stale, update_row};
@@ -162,6 +163,9 @@ pub struct EditTask {
     /// A lane move, or one asked of the task actor, the write judges and plans over the task as it stands.
     #[serde(default)]
     moving: Option<Moving>,
+    /// A reopen the write judges and plans over the task as it stands.
+    #[serde(default)]
+    reopening: Option<Reopening>,
 }
 
 /// What the store holds of the task beyond the record the rules read.
@@ -353,6 +357,9 @@ impl EditTask {
         if self.park.is_some() {
             return self.parked(db, log, cache);
         }
+        if let Some(reopening) = &self.reopening {
+            return self.reopen(reopening, db, log, cache);
+        }
         let version = board::version(db, &self.task)?;
         if let Some(request) = &self.request
             && request.etag.is_some()
@@ -464,6 +471,85 @@ impl EditTask {
         edit.ruleless = false;
         let mut answer = edit.apply(db, log, cache)?;
         answer["parked"] = planned.before;
+        Ok(answer)
+    }
+
+    /// The reopen of the task in the `held` state, its etag now `etag`, over the store `db`, as the edit it adds up
+    /// to with the status it lands in, or `{refused, ...}`: the request's own refusals before any about the task.
+    fn reopen_planned(
+        &self,
+        reopening: &Reopening,
+        db: &dyn Store,
+        etag: Option<&str>,
+        held: Option<(&str, &Held)>,
+    ) -> Result<(Self, String), Halt> {
+        if let Some(refusal) = reopening.refused(etag) {
+            return Err(Halt::Refused(refusal));
+        }
+        let pulls = match held {
+            Some((uuid, _)) => reopening::pull_states(db, uuid)?,
+            None => Vec::new(),
+        };
+        let standing = held.map(|(_, held)| reopening::Standing {
+            state: &held.state,
+            label: self.board.statuses.get(&held.state).unwrap_or(&held.label),
+            archived: held.archived,
+        });
+        let landing = reopening
+            .planned(standing.as_ref(), self.board.done.as_deref(), &pulls)
+            .map_err(Halt::Refused)?;
+        let status = self.board.statuses.get(landing.lane);
+        let status = status.cloned().unwrap_or_default();
+        let mut edit = self.clone();
+        edit.reopening = None;
+        edit.changes.insert("status".to_owned(), json!(status));
+        edit.phase = landing.working;
+        Ok((edit, status))
+    }
+
+    /// The status the reopen of the edit lands in, planned for a process no writer serves over the `held` state it read
+    /// and the store `db`, as `{status, working}`, or `{refused, ...}`.
+    ///
+    /// # Errors
+    ///
+    /// The store failed, or the edit names no reopen.
+    pub fn plan_reopen(&self, db: &dyn Store, held: Value) -> Result<Value, Stop> {
+        let held: Held =
+            serde_json::from_value(held).map_err(|error| Stop::Malformed(error.to_string()))?;
+        let Some(reopening) = &self.reopening else {
+            return Err(Stop::Malformed("the edit names no reopen".to_owned()));
+        };
+        let uuid = board::found(db, &self.task)?.unwrap_or_default();
+        let etag = held.etag.as_deref();
+        match self.reopen_planned(reopening, db, etag, Some((&uuid, &held))) {
+            Ok((edit, status)) => Ok(json!({ "status": status, "working": edit.phase })),
+            Err(Halt::Refused(refusal)) => Ok(refusal),
+            Err(Halt::Failed(stop)) => Err(stop),
+        }
+    }
+
+    /// Judge and plan the reopen over the task as it stands and make the edit it adds up to, answering as `apply` does
+    /// with `parked`, the status it landed in; or `{refused, ...}`.
+    fn reopen(
+        &self,
+        reopening: &Reopening,
+        db: &Transaction,
+        log: &mut dyn EventLog,
+        cache: &mut Cache,
+    ) -> Result<Value, Stop> {
+        let etag = request::etag(db, &self.task)?;
+        let held = match board::found(db, &self.task)? {
+            Some(uuid) => Some((uuid.clone(), held(db, uuid)?)),
+            None => None,
+        };
+        let held = held.as_ref().map(|(uuid, held)| (uuid.as_str(), held));
+        let (edit, status) = match self.reopen_planned(reopening, db, etag.as_deref(), held) {
+            Ok(planned) => planned,
+            Err(Halt::Refused(refusal)) => return Ok(refusal),
+            Err(Halt::Failed(stop)) => return Err(stop),
+        };
+        let mut answer = edit.apply(db, log, cache)?;
+        answer["parked"] = json!({ "status": status });
         Ok(answer)
     }
 

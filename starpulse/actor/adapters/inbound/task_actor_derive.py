@@ -18,10 +18,10 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation, move_rules
 from starpulse.actor.model.effects import REQUEST_START, effects_of
 from starpulse.actor.model.lane_order import Pick, kept, pick_lane
-from starpulse.actor.model.move_rules import reads_field
+from starpulse.actor.model.move_rules import reads_field, session_field
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
-from starpulse.board.model.bindings import SESSION_FACTS, tokens
+from starpulse.board.model.bindings import SESSION_FIELDS, tokens
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
 from starpulse.event_log.asks import start_requests
@@ -37,7 +37,7 @@ _TOUCH_SOURCES = frozenset(
         "record",
         "holds read",
         "deadline",
-        "phase_resumed",
+        "resumed_phase",
         "pull requests projected",
         "pull request store saved",
         "merge webhook",
@@ -45,16 +45,14 @@ _TOUCH_SOURCES = frozenset(
         "session settled",
     }
 )
-#: The facts whose write moves a task because its pull requests ended; the merge-to-move histogram observes them.
-_MERGE_FACTS = frozenset({"merged_finished"})
-#: The facts whose event parks a task in Needs attention on an ask of their own, which their fact holds typed.
+#: The fields whose event parks a task in Needs attention on an ask of their own, which the field holds typed.
 _ASKS = (
     "past_deadline",
-    "pr_failing",
-    "pr_closed_unmerged",
+    "failing_pulls",
+    "closed_pulls",
 )
-#: The facts that park a task whose holder or start failed, on a stuck mark that an earlier answer never settles.
-_FAILURE_ASKS = ("start_failed", "session_lost_spent")
+#: The fields that park a task whose holder or start failed, on a stuck mark that an earlier answer never settles.
+_FAILURE_ASKS = ("failed_start", "lost_again")
 #: The only requests a frozen task takes: to freeze it again or to lift the freeze.
 _FREEZES = ("requests:freeze", "requests:unfreeze")
 #: The rows that carry out a pending archive, close, freeze or hand move, in the order they are read, all before any
@@ -64,11 +62,11 @@ _REQUEST_ROWS = ("requests:archive", "requests:close", *_FREEZES, "requests:move
 #: A rule testing only these releases a wait: its one event leads to In Progress for a task a session was dispatched to,
 #: else to Ready.
 _RESUMES = frozenset(("unblocked", "heard_waits"))
-#: The facts that park a task whose start failed.
-_START_FACTS = frozenset({"start_failed", "start_failed_board"})
+#: The fields that park a task whose start failed.
+_START_FIELDS = ("failed_start", "board_start_failure")
 #: The facts whose move into In Progress releases nothing: the operator's own word, the task's session resuming a phase,
 #: or a not-green pull request.
-_OWN_ENTRIES = ("owed_criteria", "phase_resumed")
+_OWN_ENTRIES = ("owed_criteria", "resumed_phase")
 
 
 class _Choice(Enum):
@@ -250,7 +248,7 @@ class DeriveMixin:
             self._note_hold(agent, reasons, FLAGGED)
         waits = self._waits.get(agent["state"], {})
         # an ended session's lease is recorded first: the lane it ended in decides whether the task keeps its holder
-        self._care_for_session(agent, [fact for fact in waits if fact == "session_ended"])
+        self._care_for_session(agent, [fact for fact in waits if session_field(fact) == "ended_session"])
         carried = _FREEZES if frozen else _REQUEST_ROWS  # a frozen task keeps its lane
         requests = [fact for request in carried for fact in waits if reads_field(fact, request)]
         choice = self._carry_requests(agent, requests, waits, observed, digest)
@@ -258,10 +256,10 @@ class DeriveMixin:
             choice = self._choose_lane(agent, waits, observed, digest)
         if any(reads_field(fact, "unused_answer") for fact in waits) and choice is not _Choice.MOVED and not frozen:
             self._tell_held_answer(agent)
-        # `session_open` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
+        # `open_session` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
         # for room is waiting on
-        done = {"session_ended"} | ({"session_open"} if choice in (_Choice.MOVED, _Choice.ROOM) else set())
-        self._care_for_session(agent, [fact for fact in waits if fact in SESSION_FACTS - done])
+        done = {"ended_session"} | ({"open_session"} if choice in (_Choice.MOVED, _Choice.ROOM) else set())
+        self._care_for_session(agent, [fact for fact in waits if session_field(fact) in SESSION_FIELDS - done])
         if choice is None and agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
         return choice is _Choice.MOVED
@@ -372,7 +370,7 @@ class DeriveMixin:
 
         def barred(fact: str, target: str) -> bool:
             # a board rule may hold a finished task on its open pull request: it keeps its lane, with no fault
-            closing = target == roles.done and fact in ("finished", "merged_finished")
+            closing = target == roles.done and reads_field(fact, "finished_unmerged", "finished_merge")
             if closing and derivation.open_pull(self._port, agent) and not self._passes(agent, target, holds(fact)):
                 return True
             if self._lifts_ask(agent, fact):
@@ -433,7 +431,7 @@ class DeriveMixin:
         """Whether the move of `fact` lifts an ask of the actor's own, or one its subject made moot."""
         if reads_field(fact, "moot_question"):
             return True
-        if reads_field(fact, "merged_finished", "finished", "unproven"):
+        if reads_field(fact, "finished_merge", "finished_unmerged", "unproven"):
             return derivation.lifts_ask(self._port, agent)
         return reads_field(fact, "open_dependencies") and derivation.no_progress_ask(agent)
 
@@ -480,13 +478,13 @@ class DeriveMixin:
         if reads_field(fact, *_ASKS):
             if derivation.answer_to(agent, held[1]) is not None:
                 return None, {}
-            lifts = ["pull_request"] if fact == "pr_failing" else []
+            lifts = ["pull_request"] if reads_field(fact, "failing_pulls") else []
             return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": lifts}}
         if reads_field(
             fact, "unmet_sign_off"
         ):  # asked anew each time: the work an answer sent back is put to the operator again
             return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": ["sign_off"]}}
-        if fact in _FAILURE_ASKS:
+        if reads_field(fact, *_FAILURE_ASKS):
             return (held[0], operator_ask.render(held[1]["ask"])), {"stuck": held[1]}
         if reads_field(fact, "requests:ask"):
             self._feed.repin()  # the request is read past the pass's rows: reread the ask its park stored with it
@@ -530,10 +528,10 @@ class DeriveMixin:
     def _write_row(self: TaskActor, agent: dict[str, Any], row: _Row, observed: float, digest: str) -> bool:
         name, fact, target, evidence = agent["id"], row.fact, row.target, row.evidence
         changes = self._row_changes(agent, row)
-        dispatch = evidence if fact == "session_dispatched" else None  # (session, answered, at)
+        dispatch = evidence if reads_field(fact, "dispatch_in") else None  # (session, answered, at)
         if dispatch:
             self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
-        merge = derivation.latest_merge(self._port, agent) if fact in _MERGE_FACTS else None
+        merge = derivation.latest_merge(self._port, agent) if reads_field(fact, "finished_merge") else None
         merged, record = merge or (None, None)
         effects = effects_of(self._feed.roles, agent["state"], fact, target)
         answered = reads_field(fact, "unused_answer")
@@ -558,9 +556,9 @@ class DeriveMixin:
             dispatch=dispatch,
             parked=(
                 f"{name} {self._start_failures[name].what}: {evidence}"
-                if fact in _START_FACTS
+                if reads_field(fact, *_START_FIELDS)
                 else f"{name} lost its session with no progress"
-                if fact == "session_lost_spent"
+                if reads_field(fact, "lost_again")
                 else ""
             ),
             ask_fields=row.ask_fields if target == self._feed.roles.attention else {},
@@ -582,22 +580,24 @@ class DeriveMixin:
         ):  # an answered question, or the actor's own that a wait, finish or cleared merge replaces
             # its own ask owes no answer: left unmet, the criterion bars the next park
             changes = {"ask": None} | ({start_criteria.WITHDRAW_ASK: True} if row.idle else {})
-        if fact == "start_failed_board":
+        if reads_field(fact, "board_start_failure"):
             event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
             spent = start_criteria.spent(agent["start_criteria"])  # its start met these, or each blocks it again
             changes = {"startCriteria": [event, *spent]}
-        if fact == "session_dispatched":
+        if reads_field(fact, "dispatch_in"):
             changes = {"assignee": row.evidence[0]}
         return changes
 
     def _after_move(self: TaskActor, name: str, row: _Row) -> None:
         """What a written move answers: a spent loss, a failed start or the operator's feedback."""
         fact = row.fact
-        if fact == "session_lost_spent":
+        if reads_field(fact, "lost_again"):
             self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None)
             if heard := self._session_of(name):
                 self._memory.keep(name, lost_answered=heard.seq)
-        if fact in _START_FACTS:  # the start's failure is answered: the scheduler's record of it is taken back
+        if reads_field(
+            fact, *_START_FIELDS
+        ):  # the start's failure is answered: the scheduler's record of it is taken back
             self._start_failures.pop(name, None)
             if self._state is not None:
                 start_requests.forgive(self._state, name)

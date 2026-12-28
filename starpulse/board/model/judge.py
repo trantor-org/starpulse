@@ -41,6 +41,12 @@ def move_plan(write: str, record: Mapping[str, Any], held: Mapping[str, Any]) ->
     return json.loads(_starpulse_board.move_plan(write, _sent(dict(record)), _sent(dict(held))))
 
 
+def reopen_plan(db: object, write: str, held: Mapping[str, Any]) -> dict[str, Any]:
+    """The reopen of the edit `write` (the writer's `edit_task` record), planned over a task's `held` state and the store
+    `db` reads the rest of: the `status` it lands in and whether that is `working`, or `{refused, ...}`."""
+    return json.loads(_starpulse_board.reopen_plan(db, write, _sent(dict(held))))
+
+
 def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:
     """The crate's rules for `guards` tables (`{on, condition, reason, skill, unless_actor}`), a ValueError for one it
     cannot read."""

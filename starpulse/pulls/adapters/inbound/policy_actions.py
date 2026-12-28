@@ -25,7 +25,7 @@ from sqlalchemy import select
 from starpulse.board.adapters.milestone_machine import TASKLESS
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.acceptance import ADD_CRITERION
-from starpulse.board.model.bindings import policy_of
+from starpulse.board.model.bindings import policy_of, tokens
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, attention_ask
 from starpulse.board.model.task_fields import FIELD_NAMES
@@ -438,14 +438,13 @@ class PolicyActions:
             if failed is not None or not (handed or action["kind"] in SETTLE_KINDS):
                 self._end([run], failed)
 
-    def ran(self, name: str, lane: str, fact: str, at: float) -> None:
-        """Record a run of each rule that watches `fact` in `lane`, whose session step the task actor took on `name`."""
-        hook = {"point": "condition", "lane": lane, "fact": fact}
+    def ran(self, name: str, lane: str, field: str, at: float) -> None:
+        """Record a run of each rule that reads `field` in `lane`, whose session step the task actor took on `name`."""
         bound = [
             (policy, binding)
             for policy in self._policies_on().policies
             for binding in policy.document["bindings"]
-            if binding["hook"] == hook and policy_of([binding]).watches
+            if any(w.lane == lane and field in tokens(w.fact) for w in policy_of([binding]).watches)
         ]
         if not bound:
             return

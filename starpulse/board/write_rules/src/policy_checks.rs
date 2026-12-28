@@ -32,14 +32,13 @@ impl<T: Into<Stop>> From<T> for Halt {
 pub struct Declared {
     machines: Map<String, Value>,
     adapters: BTreeSet<String>,
-    facts: BTreeSet<String>,
     fields: BTreeSet<String>,
     taskless: BTreeSet<String>,
     one_record: BTreeSet<String>,
     /// The kinds of request a task may have pending, which a move rule tests or names as `<kind>_requested`.
     requests: BTreeSet<String>,
-    /// The events the task actor's lane order fires by itself, by the fact that fires each.
-    lane_events: Map<String, Value>,
+    /// The `(condition, event)` of each move the task actor's lane order makes by itself.
+    own_moves: Vec<(Value, String)>,
     /// The caller holds no machine store: no role is checked, and its machines are the ones it declares alone.
     storeless: bool,
 }
@@ -266,10 +265,7 @@ fn recorded(bindings: &[Value], declared: &Declared) -> Result<(), Halt> {
         let (fact, field) = (text(&hook["fact"]), text(&hook["field"]));
         if hook["point"] == "condition" {
             let requested = fact.strip_suffix("_requested");
-            if !fact.is_empty()
-                && !declared.facts.contains(fact)
-                && !requested.is_some_and(|kind| declared.requests.contains(kind))
-            {
+            if !fact.is_empty() && !requested.is_some_and(|kind| declared.requests.contains(kind)) {
                 return Err(Halt::Refused(json!({
                     "code": "binding_unknown_fact", "binding": binding["name"], "fact": fact,
                 })));
@@ -460,7 +456,7 @@ pub(crate) fn checked(
         &policies,
         known.get(BOARD),
         &declared.one_record,
-        &declared.lane_events,
+        &declared.own_moves,
         Some(name),
     )
     .iter()

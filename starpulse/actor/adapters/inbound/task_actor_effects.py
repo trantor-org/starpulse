@@ -40,7 +40,7 @@ class EffectsMixin:
         if (
             PIN_ASSIGNEE in effects and dispatch is not None
         ):  # a session was dispatched to the task: it holds it, and its answer wakes it
-            self._sent_row(name, "session_pinned", (dispatch[0], "hold", dispatch[2]))
+            self._sent_row(name, "dispatch_held", (dispatch[0], "hold", dispatch[2]))
             self._take_row(name, dispatch[0])
             if dispatch[1]:
                 self._wake_answered(name)
@@ -143,7 +143,7 @@ class EffectsMixin:
     def _release(self: TaskActor, name: str) -> None:
         # The hook's return does not prove a session started (it may stop waiting on a start that later fails), and a
         # hook killed at its timeout does not prove none did (its start goes on without it), so the release stays owed
-        # until one is heard, and the `session_lost` row resumes it once the start bound has passed. Parking on a timeout
+        # until one is heard, and the `lost_session` row resumes it once the start bound has passed. Parking on a timeout
         # would leave that session running on a Waiting task.
         try:
             live = self._session_live(name)
@@ -163,7 +163,7 @@ class EffectsMixin:
             if self._wakes_by_rule():  # the slept session's end was answered, so the loss is kept as its own mark
                 with self._lock:
                     self._memory.keep(name, lost=True)
-            return  # the `session_lost` row starts it, as the release is still owed
+            return  # the `lost_session` row starts it, as the release is still owed
         try:
             self._released(name, self._feed.roles.working)
         except Exception as error:

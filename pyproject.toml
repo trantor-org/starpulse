@@ -509,7 +509,6 @@ ignored_imports = [
     "starpulse.views.application.commands.tasks_v1 -> starpulse.board.adapters.native_together",
     "starpulse.views.application.queries.jobs_read -> starpulse.runs.adapters.outbound.run_history",
     "starpulse.views.application.queries.record_reads_v1 -> starpulse.board.adapters.native",
-    "starpulse.views.application.queries.responses -> starpulse.pulls.adapters.outbound.pulls",
     "starpulse.views.application.queries.runtime_reads_v1 -> starpulse.runs.adapters.outbound.run_history",
     "starpulse.views.bin.api_server -> starpulse.board.adapters.display_settings",
     "starpulse.views.bin.api_server -> starpulse.board.adapters.holder_idle",

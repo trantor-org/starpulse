@@ -23,7 +23,7 @@ _ENDED = "task-actor.ended"
 class EndingsMixin:
     def lane_entered(self: TaskActor, name: str, lane: str) -> None:
         """A task entered `lane`: its holder's session ends when the lane is one of `end_lanes`, which the reaper does once
-        the session is idle; a session busy now is ended by its `settled_idle` row when it settles."""
+        the session is idle; a session busy now is ended by its `idle_settle` row when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
             unheld = lane == self._feed.roles.attention and self._unheld(name)

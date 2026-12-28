@@ -36,9 +36,9 @@
       "name": "nudge-a-settled-session",
       "hook": {
         "point": "condition",
-        "lane": "in_progress",
-        "fact": "settled_idle"
+        "lane": "in_progress"
       },
+      "condition": { "all": [{ "subject": "task", "field": "idle_settle", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "harness",
@@ -49,9 +49,9 @@
       "name": "nudge-a-silent-session",
       "hook": {
         "point": "condition",
-        "lane": "in_progress",
-        "fact": "session_silent"
+        "lane": "in_progress"
       },
+      "condition": { "all": [{ "subject": "task", "field": "silent_session", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "harness",
@@ -62,9 +62,9 @@
       "name": "resume-a-lost-session",
       "hook": {
         "point": "condition",
-        "lane": "in_progress",
-        "fact": "session_lost"
+        "lane": "in_progress"
       },
+      "condition": { "all": [{ "subject": "task", "field": "lost_session", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "harness",
@@ -75,9 +75,9 @@
       "name": "resume-a-lost-review-session",
       "hook": {
         "point": "condition",
-        "lane": "review",
-        "fact": "session_lost"
+        "lane": "review"
       },
+      "condition": { "all": [{ "subject": "task", "field": "lost_session", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "harness",
@@ -233,12 +233,12 @@
       }
     },
     {
-      "name": "backlog-start_failed",
+      "name": "backlog-failed_start",
       "hook": {
         "point": "condition",
-        "lane": "backlog",
-        "fact": "start_failed"
+        "lane": "backlog"
       },
+      "condition": { "all": [{ "subject": "task", "field": "failed_start", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -263,12 +263,12 @@
       }
     },
     {
-      "name": "in_progress-start_failed",
+      "name": "in_progress-failed_start",
       "hook": {
         "point": "condition",
-        "lane": "in_progress",
-        "fact": "start_failed"
+        "lane": "in_progress"
       },
+      "condition": { "all": [{ "subject": "task", "field": "failed_start", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -293,12 +293,12 @@
       }
     },
     {
-      "name": "review-start_failed",
+      "name": "review-failed_start",
       "hook": {
         "point": "condition",
-        "lane": "review",
-        "fact": "start_failed"
+        "lane": "review"
       },
+      "condition": { "all": [{ "subject": "task", "field": "failed_start", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "board",
