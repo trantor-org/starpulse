@@ -5,6 +5,8 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, with_config
 from pydantic_core import PydanticCustomError
 
+from starpulse.contracts.values.task_values import Choice, LiftName
+
 __all__ = [
     "ANSWER",
     "AnswerChoice",
@@ -76,7 +78,7 @@ def _typed(words: str) -> str:
 
 
 #: What an answer chooses: the first word of the words names an action, else `other`.
-AnswerChoice = Literal["archive", "redeliver", "wait", "other"]
+AnswerChoice = Literal[Choice.ARCHIVE, Choice.REDELIVER, Choice.WAIT, Choice.OTHER]
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -104,7 +106,7 @@ class OperatorAnswer(TypedDict):
 
 #: What lifts a stuck mark with no operator answer: a ready pull request, a wait or a finish that replaces it, or the
 #: holder at work.
-Lift = Literal["pull_request", "wait", "work", "sign_off"]
+Lift = Literal[LiftName.PULL_REQUEST, LiftName.WAIT, LiftName.WORK, LiftName.SIGN_OFF]
 
 
 @with_config(ConfigDict(extra="forbid"))

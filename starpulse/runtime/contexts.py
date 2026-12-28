@@ -396,6 +396,7 @@ def default_starters(
                 state=state,
                 waking=partial(session_tasks.waking_session, log.engine, state, harness.name),
                 waiting=only_waiting(lambda: built[1] if (built := shared.peek()) else None),
+                quiet_checks=config.bridge.quiet_checks,
                 # with no task actor to start it, a task session is resumed here like any other
                 hand_over=handing(state, lambda: built[1] if (built := shared.peek()) else None, wakes)
                 if config.task_actor and config.start_sessions

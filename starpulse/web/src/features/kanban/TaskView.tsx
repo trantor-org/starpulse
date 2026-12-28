@@ -10,6 +10,7 @@ import {
   type ButtonHTMLAttributes,
   type MouseEvent,
   type ReactNode,
+  useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
 import { ago, fmtAt } from "../../shared/clock";
@@ -26,7 +27,8 @@ import { asOperator, warnsOf } from "./move";
 import { SpendRail, plural } from "./spend";
 import { useKinds } from "./kinds";
 import type { Incident, Pull, Roles, SpendPhase } from "../../api";
-import { waitedKey } from "../../api/pageStream";
+import { linksOf, waitedKey } from "../../api/pageStream";
+import { streamedLinks } from "../../api/streamedLinks";
 import {
   FIELD_VALUES,
   LABEL_RULE,
@@ -41,6 +43,7 @@ import {
   depRow,
   detailFields,
   editKey,
+  fetchHolders,
   fetchOffBoard,
   type OffBoard,
   fetchRecord,
@@ -948,6 +951,32 @@ export function UnreadNote({
   );
 }
 
+/** What holds task `id`, read as the dialog opens on it and again each time the page reads its cards again. */
+function useHolders(id: string, ready: boolean) {
+  const reads = useSyncExternalStore(streamedLinks.subscribe, streamedLinks.reads, streamedLinks.reads);
+  const [held, setHeld] = useState<{ task: string; keys?: Set<string>; failed: boolean } | null>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    // asked after the task's own read, which the dialog waits on: sent together, the two slow each other on the server
+    if (!ready) return;
+    let current = true;
+    void fetchHolders(id).then((keys) => {
+      // a failed read keeps what an earlier one drew
+      if (current)
+        setHeld((had) => ({
+          task: id,
+          keys: keys ?? (had?.task === id ? had.keys : undefined),
+          failed: !keys,
+        }));
+    });
+    return () => {
+      current = false;
+    };
+  }, [id, ready, reads, asked]);
+  const own = held?.task === id ? held : null;
+  return { keys: own?.keys, failed: !!own?.failed, retry: () => setAsked((n) => n + 1) };
+}
+
 export function TaskView(p: TaskViewProps) {
   const phone = usePhone();
   const stacked = useMedia(STACKED);
@@ -1169,7 +1198,14 @@ export function TaskView(p: TaskViewProps) {
     </div>
   );
   const waited = { dependencies: p.detail?.dependencies ?? [], pending: !p.detail && !!p.reading };
-  const deps = dependencyRows(p.tasks, p.task, p.record?.follows ?? "", waited);
+  const holders = useHolders(p.task.id, !p.reading);
+  // a change the stream carried is newer than the task's own read, which the card's links stand in for until it lands
+  useSyncExternalStore(streamedLinks.subscribe, streamedLinks.version, streamedLinks.version);
+  const links = streamedLinks.of(p.task.id) ?? (p.detail ? linksOf(p.detail.dependencies) : p.task);
+  const linked = { ...p.task, dependencies: links.dependencies, parks: links.parks };
+  const deps = dependencyRows(p.tasks, linked, p.record?.follows ?? "", waited, holders.keys);
+  // a refused Holds read is worth a note only where the cards' own links draw no row either
+  const holdsUnread = holders.failed && !deps.holds.length;
   const listed = deps.parkedBy.length + deps.dependsOn.length + deps.holds.length + deps.follows.length;
   const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])]
     .filter((c) => c in p.task.moves)
@@ -1759,8 +1795,18 @@ export function TaskView(p: TaskViewProps) {
             </div>
             {phone && action && <div className="mainrow">{action}</div>}
           </div>
-          {(p.readNote || held?.failed) && (
-            <div className="tvnote">{p.readNote || <UnreadNote retry={() => void readComments(p.task.id)} />}</div>
+          {(p.readNote || held?.failed || holdsUnread) && (
+            <div className="tvnote">
+              {p.readNote || (
+                <UnreadNote
+                  what={held?.failed ? undefined : "What this task holds could not be read."}
+                  retry={() => {
+                    if (held?.failed) void readComments(p.task.id);
+                    if (holders.failed) holders.retry();
+                  }}
+                />
+              )}
+            </div>
           )}
           <div className="tvbody">
             {stacked && rail}

@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use starpulse_contracts::task_values::criteria_kind;
 use uuid::Uuid;
 
 use crate::board::{self, Stored};
@@ -1047,7 +1048,10 @@ pub(crate) fn restate_met(db: &dyn Store, uuid: Option<&str>) -> rusqlite::Resul
 
 /// Whether the Start Criteria entry is a wait: a `task_waits` row holds it, and `tasks.start_criteria` does not.
 fn is_wait(entry: &Value) -> bool {
-    matches!(entry["kind"].as_str(), Some("event" | "milestone"))
+    matches!(
+        entry["kind"].as_str(),
+        Some(criteria_kind::EVENT | criteria_kind::MILESTONE)
+    )
 }
 
 /// The Start Criteria `held` as `tasks.start_criteria` stores them, without the waits.

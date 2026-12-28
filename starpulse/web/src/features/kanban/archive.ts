@@ -10,7 +10,6 @@ export interface ArchiveWarnings {
   session: KanbanTask["live"];
 }
 export type ArchiveResult = { ok: true } | { ok: false; reason: string; skill: string };
-export type ArchiveAction = "cancel" | "confirm";
 
 export const archiveWarnings = (task: KanbanTask, roles: Roles): ArchiveWarnings => ({
   pull: task.prs.find((pr) => pr.delivered && !pr.merged && !pr.closed) ?? null,
@@ -37,13 +36,6 @@ export async function postArchive(
     reason: message ?? `The task writer answered ${response.status}; the task was not archived.`,
     skill,
   };
-}
-
-/** The confirm's document-level keys. */
-export function archiveKey(key: string, ctrl: boolean, meta: boolean): ArchiveAction | null {
-  if (key === "Escape") return "cancel";
-  if (key === "Enter" && (ctrl || meta)) return "confirm";
-  return null;
 }
 
 /** The cards without the tasks archived here, so the card and its column's count drop before the next snapshot says so. */

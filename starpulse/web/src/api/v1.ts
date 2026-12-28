@@ -1,5 +1,5 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, KanbanTaskV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRowV1 } from ".";
+import type { DependencyV1, KanbanTaskV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRelationV1, TaskRowV1 } from ".";
 import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
@@ -33,6 +33,13 @@ export async function listed<T>(ask: Ask, url: string, field: string) {
   }
   return { position: first.position, items };
 }
+
+export const RELATIONS_PATH = "/api/v1/taskRelations";
+
+/** Every relation between tasks `filter` keeps, over all its pages, and the stream position of the first. `index.html` spells
+ * the Clusters view's filter encoded. */
+export const listedRelations = (ask: Ask, filter: string) =>
+  listed<TaskRelationV1>(ask, `${RELATIONS_PATH}?pageSize=1000&filter=${encodeURIComponent(filter)}`, "taskRelations");
 
 /** The most rows a page of the v1 rows read holds. */
 const ROWS_PAGE = 500;
@@ -151,7 +158,7 @@ export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, ta
 
 /** A task as a card draws one: the fields the Kanban's first read answers, and the rest of a listed one's where known. */
 export type CardTask = Omit<KanbanTaskV1, "dependencies"> &
-  Partial<Omit<TaskListedV1, keyof KanbanTaskV1>> & { dependencies: Waited[] };
+  Partial<Omit<TaskListedV1, keyof KanbanTaskV1>> & { dependencies?: Waited[] };
 
 /** A listed task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
 export function cardOfV1(task: CardTask): GqlTask {
@@ -169,7 +176,7 @@ export function cardOfV1(task: CardTask): GqlTask {
     archiveTime: archivedOn,
     worked: drawn.stateTime,
     milestone: milestone ? { key: milestone } : null,
-    dependencies: dependencies.map(dependencyOfV1),
+    dependencies: (dependencies ?? []).map(dependencyOfV1),
     prs: rel.pullRequests,
   } as unknown as GqlTask;
 }

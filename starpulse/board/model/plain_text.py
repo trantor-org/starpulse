@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from starpulse.contracts.values.task_values import TierName
+
 __all__ = ["render"]
 
 _STAMP = "%Y-%m-%d %H:%M"
@@ -35,7 +37,7 @@ def render(record: Mapping[str, Any], *, done: bool) -> str:
         f"Status: {'✔' if done else '○'} {record['status']}",
     ]
     for label, value in (
-        ("Tier", record.get("tier") or "standard"),
+        ("Tier", record.get("tier") or TierName.STANDARD),
         ("Type", record.get("type")),
         ("Model", record.get("model")),
         ("Effort", record.get("effort")),

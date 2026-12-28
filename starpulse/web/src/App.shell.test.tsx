@@ -9,7 +9,7 @@ import type { HudStore } from "./render/hud";
 import type { DagData } from "./features/dags/dagsModel";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 import { card } from "./tests/cards";
-import { tasksPage } from "./features/clusters/fixtures";
+import { relationsPage, tasksPage } from "./features/clusters/fixtures";
 import { spelled } from "./tests/spelled";
 
 // the canvas renderer needs a browser's 2D context; this one only hands the test the store the page reads
@@ -188,7 +188,11 @@ describe("a view switch", () => {
       },
     );
     vi.mocked(fetch).mockImplementation(async (url) =>
-      String(url).startsWith("/api/v1/tasks?") ? Response.json(spelled(tasksPage([]))) : new Response("{}"),
+      String(url).startsWith("/api/v1/tasks?")
+        ? Response.json(spelled(tasksPage([])))
+        : String(url).startsWith("/api/v1/taskRelations?")
+          ? Response.json(relationsPage([]))
+          : new Response("{}"),
     );
     const sent: string[] = [];
     sendThrough((name) => sent.push(name));

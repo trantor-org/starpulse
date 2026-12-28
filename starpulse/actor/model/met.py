@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from starpulse.board.model.acceptance import resolved, worded
+from starpulse.contracts.values.task_values import ProofKind
 
 __all__ = ["PULLS", "awaits", "met", "opened"]
 
@@ -22,7 +23,7 @@ def _met_by(item: Mapping[str, Any], approval: str) -> tuple[str, str] | None:
     """The machine and event that meet `item` while it is open, None for one they never meet."""
     if resolved(item):
         return None
-    if item.get("proof") == "event":
+    if item.get("proof") == ProofKind.EVENT:
         return item["machine"], item["event"]
     # merging approves the render; matched by the criterion's opening, as the board's Review guard does
     if approval and worded(item) and item["text"].lstrip().lower().startswith(approval.lower()):
@@ -133,7 +134,7 @@ def met(
     records = _without_duplicates(records, landed)
     for item in agent.get("criteria", ()):
         if not (by := _met_by(item, approval)) or (
-            item.get("proof") != "event" and not _approved(records, merge_label in agent.get("labels", ()))
+            item.get("proof") != ProofKind.EVENT and not _approved(records, merge_label in agent.get("labels", ()))
         ):
             continue
         machine, event = by

@@ -1,7 +1,8 @@
 // One change of the Tasks stream applied to what a page holds.
 
 import type { TaskEventV1 } from ".";
-import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
+import { linksOf, recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
+import { streamedLinks } from "./streamedLinks";
 import { taskWrites } from "./taskWrites";
 
 /** The newest steps a row's trail keeps. */
@@ -74,6 +75,7 @@ export function foldTaskChange(held: Held, { id, event, card }: PageChange): boo
   if (event) return moveRow(held, id, event);
   if (!card) return leave(held, id);
   taskWrites.mark(card.id, card.updated);
+  streamedLinks.mark(card.id, linksOf(card.dependencies));
   const reopened = held.settled[id];
   if (reopened) {
     held.done = recount(held.done, held.roles.final, reopened, undefined);

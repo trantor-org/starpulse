@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use starpulse_contracts::task_values::{criteria_kind, proof_kind};
 
 use crate::edit::{OPERATOR, asks};
 use crate::guard::TASK_ACTOR;
@@ -102,7 +103,7 @@ impl Request {
             && held.actor != OPERATOR
         {
             return Err(
-                json!({ "refused": "proof", "task": held.task, "deed": "approval", "number": read["n"], "proof": "sign-off" }),
+                json!({ "refused": "proof", "task": held.task, "deed": "approval", "number": read["n"], "proof": proof_kind::SIGN_OFF }),
             );
         }
         if answered && !self.ask.is_null() {
@@ -141,7 +142,7 @@ impl Request {
     ) -> Result<(), Value> {
         for item in sent {
             let proof = proof_of(item);
-            if proof.0 != "event"
+            if proof.0 != proof_kind::EVENT
                 || old.iter().any(|was| proof_of(was) == proof)
                 || !self
                     .unaccepted
@@ -234,7 +235,9 @@ impl Request {
             return Ok(());
         };
         let found = old.iter().find(|item| {
-            item["n"] == read["n"] && item["text"] == read["text"] && proof_of(item).0 == "sign-off"
+            item["n"] == read["n"]
+                && item["text"] == read["text"]
+                && proof_of(item).0 == proof_kind::SIGN_OFF
         });
         let Some(item) = found else {
             return Err(json!({
@@ -257,7 +260,11 @@ impl Request {
 /// so it removes nothing.
 pub(crate) fn omitted_waits(record: &Map<String, Value>, sent: &Value) -> Vec<String> {
     let sent = sent.as_array().map_or(&[][..], Vec::as_slice);
-    if !sent.is_empty() && sent.iter().all(|each| each["kind"] == "pushback") {
+    if !sent.is_empty()
+        && sent
+            .iter()
+            .all(|each| each["kind"] == criteria_kind::PUSHBACK)
+    {
         return Vec::new();
     }
     let held = record.get("startCriteria").and_then(Value::as_array);
@@ -266,7 +273,8 @@ pub(crate) fn omitted_waits(record: &Map<String, Value>, sent: &Value) -> Vec<St
         .flatten()
         .filter_map(|each| each["kind"].as_str())
         .filter(|kind| {
-            ["event", "milestone"].contains(kind) && !sent.iter().any(|each| each["kind"] == *kind)
+            [criteria_kind::EVENT, criteria_kind::MILESTONE].contains(kind)
+                && !sent.iter().any(|each| each["kind"] == *kind)
         })
         .map(str::to_owned)
         .collect();
@@ -287,8 +295,8 @@ fn stored_asks(record: &Map<String, Value>) -> Vec<&Value> {
 fn proof_of(item: &Value) -> (&str, &str, &str) {
     let text = |key: &str| item[key].as_str().unwrap_or_default();
     match text("proof") {
-        "" | "word" => ("", "", ""),
-        "event" => ("event", text("machine"), text("event")),
+        "" | proof_kind::WORD => ("", "", ""),
+        proof_kind::EVENT => (proof_kind::EVENT, text("machine"), text("event")),
         proof => (proof, "", ""),
     }
 }
@@ -346,8 +354,11 @@ pub(crate) fn unchanged(old: &[Value], new: &[Value]) -> bool {
 /// with no reason.
 fn unmet_by(old: &[Value], new: &[Value], operator: bool) -> Option<(&'static str, Value, String)> {
     if !operator {
-        for was in old.iter().filter(|was| proof_of(was).0 == "sign-off") {
-            let removed = ("removal", was["n"].clone(), "sign-off".to_owned());
+        for was in old
+            .iter()
+            .filter(|was| proof_of(was).0 == proof_kind::SIGN_OFF)
+        {
+            let removed = ("removal", was["n"].clone(), proof_kind::SIGN_OFF.to_owned());
             let Some(now) = new.iter().find(|now| now["n"] == was["n"]) else {
                 return Some(removed);
             };
@@ -355,7 +366,7 @@ fn unmet_by(old: &[Value], new: &[Value], operator: bool) -> Option<(&'static st
                 return Some(removed);
             }
             if struck(now) && !struck(was) {
-                return Some(("strike", was["n"].clone(), "sign-off".to_owned()));
+                return Some(("strike", was["n"].clone(), proof_kind::SIGN_OFF.to_owned()));
             }
         }
     }
@@ -365,17 +376,17 @@ fn unmet_by(old: &[Value], new: &[Value], operator: bool) -> Option<(&'static st
         let proof = [
             was.map_or("", |was| proof_of(was).0),
             proof_of(item).0,
-            "word",
+            proof_kind::WORD,
         ]
         .into_iter()
         .find(|proof| !proof.is_empty())
-        .unwrap_or("word");
+        .unwrap_or(proof_kind::WORD);
         let kept = was.is_some_and(|was| {
             let same =
                 proof_of(was) == proof_of(item) && (was["text"] == item["text"] || struck(item));
             was["checked"] == true && (proof_of(item).0.is_empty() || same)
         });
-        if !operator && proof != "word" && item["checked"] == true && !kept {
+        if !operator && proof != proof_kind::WORD && item["checked"] == true && !kept {
             return Some(("check", item["n"].clone(), proof.to_owned()));
         }
         if strike_note(item) == Some("") && was.is_none_or(|was| was["text"] != item["text"]) {

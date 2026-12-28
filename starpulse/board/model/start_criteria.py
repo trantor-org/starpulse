@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import _starpulse_board
 
 from starpulse.contracts.values.store_values import ENTRY_WAITS
+from starpulse.contracts.values.task_values import CriteriaKind, Gate
 
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
     from starpulse.contracts.tasks.operator_ask import OperatorAnswer, OperatorAsk
@@ -40,15 +41,15 @@ __all__ = [
     "written",
 ]
 
-EVENT = "event"
-MILESTONE = "milestone"
+EVENT = CriteriaKind.EVENT
+MILESTONE = CriteriaKind.MILESTONE
 #: The kinds whose entries gate a Waiting task.
 WAITS = ENTRY_WAITS
 _MILESTONE_WAIT = "milestone:"
-PUSHBACK = "pushback"
+PUSHBACK = CriteriaKind.PUSHBACK
 #: The kinds that record history and are no criterion.
-_RECORDS = ("past_answer", "rejected_finding")
-OPERATOR_ANSWER = "operator_answer"
+_RECORDS = (CriteriaKind.PAST_ANSWER, CriteriaKind.REJECTED_FINDING)
+OPERATOR_ANSWER = CriteriaKind.OPERATOR_ANSWER
 #: The edit change, no record field, that drops the unmet `operator_answer` criterion of an ask its holder withdrew.
 WITHDRAW_ASK = "withdrawAsk"
 #: The edit change, no record field, that drops the `check` stop criteria of a description naming no stop condition.
@@ -71,7 +72,7 @@ def authored(entries: _Entries) -> list[dict[str, Any]]:
         {"id": each["id"], "kind": each["kind"], "expr": each["subject"]}
         | ({"status": "met" if each["met"] else "unmet"} if "met" in each else {})
         for each in entries
-        if each.get("gate", "start") == "start" and each["kind"] not in _RECORDS
+        if each.get("gate", Gate.START) == Gate.START and each["kind"] not in _RECORDS
     ]
 
 

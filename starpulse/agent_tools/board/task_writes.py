@@ -7,6 +7,7 @@ from typing import Any
 
 from starpulse.agent_tools.client import api_client
 from starpulse.board.model.view import AGENT
+from starpulse.contracts.values.task_values import CriteriaKind
 
 
 def writer(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, str]:
@@ -41,10 +42,11 @@ def _criteria(item: str) -> list[dict[str, Any]]:
     if not (
         found
         and all(
-            isinstance(each, dict) and isinstance(each.get("id"), str) and each.get("kind") == "event" for each in found
+            isinstance(each, dict) and isinstance(each.get("id"), str) and each.get("kind") == CriteriaKind.EVENT
+            for each in found
         )
     ):
-        return [{"id": item, "kind": "event", "subject": item}]
+        return [{"id": item, "kind": CriteriaKind.EVENT, "subject": item}]
     return [
         {
             _CRITERION_KEYS.get(key, key): str(value) if key in ("commit", "expect_by", "expectBy") else value

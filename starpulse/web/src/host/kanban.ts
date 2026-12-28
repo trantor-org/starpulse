@@ -88,8 +88,9 @@ export {
   type TaskWhole,
 } from "../features/kanban/taskViewModel";
 export { WarnConfirm } from "../features/kanban/WarnConfirm";
+export { AccountButtons, downAccounts, downWords, taskCount, useAccountOffers } from "../shared/accountSwitch";
 export { ChoiceMenu } from "../shared/ChoiceMenu";
-export { ago } from "../shared/clock";
+export { ago, type ClockMode } from "../shared/clock";
 export { frozenNote } from "../shared/frozen";
 export { useViewActive } from "../shared/Kept";
 export { useMarkDrawn } from "../shared/boardDrawn";

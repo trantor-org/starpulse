@@ -5,6 +5,7 @@ from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
 from starpulse.contracts.values.state_values import Lane, Role
+from starpulse.contracts.values.task_values import EffortLevel, ModelClass
 
 _ADMIN: dict[str, Any] = {
     "autopilot": True,
@@ -33,13 +34,13 @@ _ACCOUNT = {
     "state": "up",
     "abilities": ["launch", "watch", "stop"],
 }
-_TIER = {"model": "claude-sonnet-5-6", "efforts": ["medium", "high"]}
+_TIER = {"model": "claude-sonnet-5-6", "efforts": [EffortLevel.MEDIUM, EffortLevel.HIGH]}
 _HARNESS = {
     "name": "claude-code",
     "label": "Claude Code",
     "sessions": True,
     "reason": None,
-    "tiers": {"standard": _TIER},
+    "tiers": {ModelClass.STANDARD: _TIER},
 }
 _SCHEDULER = {
     "enabled": True,
@@ -117,8 +118,8 @@ BODIES: dict[str, Any] = {
     "SessionHookAnswerV1": {},
     "AccountV1": _ACCOUNT,
     "AccountsV1": {"items": [_ACCOUNT]},
-    "HarnessesV1": {"tiers": ["standard", "deep"], "harnesses": [_HARNESS], "etag": s.ETAG},
-    "HarnessesRequestV1": {"tiers": ["standard", "deep"], "selected": "claude-code"},
+    "HarnessesV1": {"tiers": [ModelClass.STANDARD, ModelClass.DEEP], "harnesses": [_HARNESS], "etag": s.ETAG},
+    "HarnessesRequestV1": {"tiers": [ModelClass.STANDARD, ModelClass.DEEP], "selected": "claude-code"},
     "SchedulerReadV1": {"position": s.POSITION, "status": _SCHEDULER},
     "BoardReadV1": {
         "taskPrefix": s.PREFIX,
@@ -137,7 +138,7 @@ BODIES: dict[str, Any] = {
             {
                 "key": s.TASK,
                 "state": s.WORKING,
-                "model": "standard",
+                "model": ModelClass.STANDARD,
                 "createdOn": s.CREATED,
                 "enteredOn": s.ENTERED,
                 "frozen": None,
@@ -147,7 +148,7 @@ BODIES: dict[str, Any] = {
             {
                 "key": s.EARLIER_TASK,
                 "state": Lane.DONE,
-                "model": "standard",
+                "model": ModelClass.STANDARD,
                 "createdOn": s.CREATED,
                 "completedOn": s.ENTERED,
                 "archivedOn": s.UPDATED,
@@ -193,8 +194,8 @@ BODIES: dict[str, Any] = {
                 "milestoneId": s.MILESTONE_ID,
                 "kind": "execute",
                 "timeBudget": 1800,
-                "model": "standard",
-                "effort": "high",
+                "model": ModelClass.STANDARD,
+                "effort": EffortLevel.HIGH,
                 "labels": ["api"],
                 "dependencies": [],
                 "createdOn": s.CREATED,

@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use starpulse_contracts::task_values::{criteria_kind, proof_kind, tier_name};
 
 use crate::board::deduplicated;
 use crate::board::{self, Stored};
@@ -224,7 +225,7 @@ pub(crate) fn front_of(record: &Map<String, Value>) -> Map<String, Value> {
             continue;
         };
         // any tier but the override is derived, not stored
-        if !text.is_empty() && (field != "tier" || text == "regression") {
+        if !text.is_empty() && (field != "tier" || text == tier_name::REGRESSION) {
             front.insert(key.to_owned(), json!(text));
         }
     }
@@ -285,12 +286,12 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
     let ask = asked_by(record).unwrap_or(&Value::Null);
     let answer = items(record, "startCriteria")
         .iter()
-        .find(|each| each["kind"] == "operator_answer" && truthy(&each["met"]))
+        .find(|each| each["kind"] == criteria_kind::OPERATOR_ANSWER && truthy(&each["met"]))
         .and_then(|each| each["evidence"].as_str())
         .unwrap_or_default();
     let owed = items(record, "startCriteria")
         .iter()
-        .any(|each| each["kind"] == "operator_answer" && !truthy(&each["met"]));
+        .any(|each| each["kind"] == criteria_kind::OPERATOR_ANSWER && !truthy(&each["met"]));
     let lifts = record
         .get("stuck")
         .and_then(|stuck| stuck.get("lifted_by"))
@@ -304,18 +305,18 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         "ask_options": ask["options"],
         "stuck_lifts": lifts,
         "operator_answer": answer,
-        "owed_answer": if owed { "operator_answer" } else { "" },
+        "owed_answer": if owed { criteria_kind::OPERATOR_ANSWER } else { "" },
         "acceptance_criteria": of(None),
         "checked_criteria": of(Some(true)),
         "unchecked_criteria": of(Some(false)),
         "unchecked_word_criteria": criteria
             .iter()
-            .filter(|item| !truthy(&item["checked"]) && item["proof"].as_str().is_none_or(|proof| proof == "word"))
+            .filter(|item| !truthy(&item["checked"]) && item["proof"].as_str().is_none_or(|proof| proof == proof_kind::WORD))
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>(),
         "sign_off_criteria": criteria
             .iter()
-            .filter(|item| item["proof"] == "sign-off")
+            .filter(|item| item["proof"] == proof_kind::SIGN_OFF)
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>(),
         "merge_criteria": criteria

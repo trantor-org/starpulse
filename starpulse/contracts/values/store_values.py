@@ -3,6 +3,8 @@
 from enum import StrEnum
 from typing import Literal
 
+from starpulse.contracts.values.task_values import CriteriaKind, EffortLevel, ProofKind
+
 __all__ = [
     "ActionOutcome",
     "ENTRY_WAITS",
@@ -26,18 +28,18 @@ PolicyEnd = Literal["from", "to"]
 LinkRole = Literal["delivers", "cites"]
 CriterionKind = Literal["ac", "dod"]
 #: What proves an Acceptance Criterion: the agent's word, an event a machine posts or the operator's sign-off.
-Proof = Literal["word", "event", "sign-off"]
+Proof = Literal[ProofKind.WORD, ProofKind.EVENT, ProofKind.SIGN_OFF]
 #: What a write does to an Acceptance Criterion that its writer may not do.
 Deed = Literal["check", "strike", "removal", "no_reason", "approval"]
 #: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.
-ENTRY_WAITS = ("event", "milestone")
+ENTRY_WAITS = (CriteriaKind.EVENT, CriteriaKind.MILESTONE)
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
 #: The modes a session start takes; `interactive` is the default.
 START_MODES = ("interactive", "headless")
 #: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
 RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]
 #: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.
-Effort = Literal["", "low", "medium", "high", "xhigh", "max"]
+Effort = Literal["", EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH, EffortLevel.MAX]
 
 
 class Harness(StrEnum):

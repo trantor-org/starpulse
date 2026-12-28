@@ -5,17 +5,17 @@ use serde_json::{Map, Value, json};
 
 use crate::refusal::{quoted, truthy};
 
-const EVENT: &str = "event";
-const PUSHBACK: &str = "pushback";
-const OPERATOR_ANSWER: &str = "operator_answer";
-const PAST_ANSWER: &str = "past_answer";
+use starpulse_contracts::task_values::criteria_kind::{
+    CHECK, EVENT, OPERATOR_ANSWER, PAST_ANSWER, PUSHBACK,
+};
+use starpulse_contracts::task_values::gate;
 
 fn text<'a>(entry: &'a Value, key: &str) -> &'a str {
     entry[key].as_str().unwrap_or_default()
 }
 
 fn scope(entry: &Value) -> (&str, &str) {
-    let gate = entry["gate"].as_str().unwrap_or("start");
+    let gate = entry["gate"].as_str().unwrap_or(gate::START);
     (text(entry, "kind"), gate)
 }
 
@@ -47,7 +47,7 @@ pub fn written(
     now: f64,
 ) -> Result<Vec<Value>, String> {
     let mut replaced: Vec<(&str, &str)> = match entries {
-        Some([]) => vec![(EVENT, "start")],
+        Some([]) => vec![(EVENT, gate::START)],
         Some(entries) => entries.iter().map(scope).collect(),
         None => Vec::new(),
     };
@@ -93,12 +93,12 @@ pub fn written(
         added.push(json!({
             "id": "operator-answer",
             "kind": OPERATOR_ANSWER,
-            "gate": "start",
+            "gate": gate::START,
             "subject": ask["question"],
             "ask": ask,
             "met": false,
         }));
-        replaced.push((OPERATOR_ANSWER, "start"));
+        replaced.push((OPERATOR_ANSWER, gate::START));
     }
     let mut stored: Vec<Value> = held
         .iter()
@@ -120,7 +120,7 @@ fn declared(held: &[Value], entries: &[Value], now: f64) -> Result<Vec<Value>, S
         match was {
             None => {
                 let mut stamped = each.as_object().cloned().unwrap_or_default();
-                stamped.insert("gate".to_owned(), json!("stop"));
+                stamped.insert("gate".to_owned(), json!(gate::STOP));
                 stamped.insert("at".to_owned(), json!(now));
                 new.push(Value::Object(stamped));
             }
@@ -148,7 +148,7 @@ pub fn stop_entries(conditions: &[String]) -> Vec<Value> {
         .enumerate()
         .map(|(at, text)| {
             let id = format!("stop-{}", at + 1);
-            json!({ "id": id, "kind": "check", "gate": "stop", "subject": text, "met": false })
+            json!({ "id": id, "kind": CHECK, "gate": gate::STOP, "subject": text, "met": false })
         })
         .collect()
 }
@@ -158,7 +158,7 @@ pub fn stop_entries(conditions: &[String]) -> Vec<Value> {
 pub fn cleared_stops(entries: &[Value]) -> Vec<Value> {
     entries
         .iter()
-        .filter(|each| scope(each) != ("check", "stop"))
+        .filter(|each| scope(each) != (CHECK, gate::STOP))
         .cloned()
         .collect()
 }

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { runner, taskPanel } from "./panels";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fillWaits, runner, taskPanel } from "./panels";
+import { streamedLinks } from "../api/streamedLinks";
 import { merge } from "./sky";
 import type { RawTask, Snapshot } from "../api";
 
@@ -85,6 +87,94 @@ describe("the task panel", () => {
 
     expect(html).toContain("<td>Depends on</td><td>none</td>");
     expect(html).toContain("<td>Pull request</td><td>none</td>");
+  });
+});
+
+describe("the task panel of a card that carries no link", () => {
+  const relations = (answer: () => Response) => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (calls.push(url), answer())),
+    );
+    return calls;
+  };
+  const waits = () =>
+    Response.json({
+      position: 1,
+      nextPageToken: "",
+      taskRelations: [
+        { type: "WAITS_ON", taskKey: "PROJ-7", relatedTaskKey: "PROJ-1", criterion: 2, source: null, done: true },
+        { type: "FOLLOWS", taskKey: "PROJ-7", relatedTaskKey: "PROJ-3", criterion: null, source: null, done: null },
+        { type: "WAITS_ON", taskKey: "PROJ-7", relatedTaskKey: "PROJ-4", criterion: null, source: "i", done: false },
+      ],
+    });
+  const drawn = (o: RawTask) => {
+    const host = document.createElement("div");
+    host.innerHTML = panel(o);
+    return { host, cell: () => host.querySelector(".waits td:last-child")!.textContent };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    streamedLinks.clear();
+  });
+
+  it("reads the task's relations as it opens and links each task it waits on", async () => {
+    const calls = relations(waits);
+    const o = task({ dependencies: [] });
+    const { host, cell } = drawn(o);
+
+    const filled = fillWaits(host, o);
+    expect(cell()).toBe("reading…");
+    await filled;
+
+    expect(cell()).toBe("PROJ-1#2, PROJ-4");
+    expect(host.querySelector(".waits a")!.getAttribute("href")).toContain("task=PROJ-1");
+    expect(calls).toEqual([`/api/v1/taskRelations?pageSize=1000&filter=${encodeURIComponent('taskId="PROJ-7"')}`]);
+  });
+
+  it("draws the links the change stream's card held, reading nothing", async () => {
+    const calls = relations(waits);
+    streamedLinks.mark("PROJ-7", { dependencies: ["PROJ-9"] });
+    const o = task({ dependencies: [] });
+    const { host, cell } = drawn(o);
+
+    await fillWaits(host, o);
+
+    expect([cell(), calls]).toEqual(["PROJ-9", []]);
+  });
+
+  it("draws the links of its own read already loaded, reading nothing", async () => {
+    const calls = relations(waits);
+    const o = task({ dependencies: [] });
+    const { host, cell } = drawn(o);
+    const dependencies = [{ kind: "TASK", source: null, criterion: null, task: { key: "PROJ-8" } }];
+
+    await fillWaits(host, o, { fresh: () => ({ got: { task: { dependencies } } }) as never });
+
+    expect([cell(), calls]).toEqual(["PROJ-8", []]);
+  });
+
+  it("says none when it waits on nothing, and could not be read when the read is refused", async () => {
+    const o = task({ dependencies: [] });
+    relations(() => Response.json({ position: 1, nextPageToken: "", taskRelations: [] }));
+    const free = drawn(o);
+    await fillWaits(free.host, o);
+    relations(() => new Response("{}", { status: 503 }));
+    const unread = drawn(o);
+    await fillWaits(unread.host, o);
+
+    expect([free.cell(), unread.cell()]).toEqual(["none", "could not be read"]);
+  });
+
+  it("reads nothing for a finished task the board no longer holds, which the map lists no links of", async () => {
+    const calls = relations(waits);
+    const o = task();
+    const { host, cell } = drawn(o);
+
+    await fillWaits(host, o);
+
+    expect([cell(), calls]).toEqual(["none", []]);
   });
 });
 

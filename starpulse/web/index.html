@@ -57,7 +57,8 @@
     var milestones = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
     // the Clusters view lists the tasks that have not ended
     var tasks = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
-    // The Clusters view's pages of tasks and milestones: each next one is asked as the
+    var relations = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
+    // The Clusters view's pages of tasks, milestones and unmet links: each next one is asked as the
     // one before names it, so none waits in the browser's queue behind the Board's later reads. src/api/clusters.ts takes
     // them over (its URLs and time limit).
     if (chosen === "clusters" && !phone) {
@@ -70,6 +71,7 @@
       };
       page(tasks, tasks);
       page(milestones, milestones);
+      page(relations, relations);
     }
     // Each view's first draw: the Kanban's cards in one read, or the Star Map's open tasks (`starRead` in
     // src/api/starReads.ts). Everything else is read once it is drawn.

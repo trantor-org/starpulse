@@ -23,6 +23,7 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
 from starpulse.contracts.tasks.operator_ask import chat_line
+from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.sessions import activity as session_activity
@@ -77,7 +78,7 @@ class HolderIdleMixin:
         log: EventLog | None,
         requests: LaneRequests | None,
     ) -> None:
-        #: Starts, or reuses, the session a task resumes on; the actor's own resume and release wake call it.
+        #: Starts, or reuses, the session a task resumes on; the actor's own resume and a policy's `wake` call it.
         self._resumer = resume
         #: When the background command the session holding a task runs last wrote its output, None when it runs none.
         self._background_at = background_at
@@ -671,7 +672,7 @@ class HolderIdleMixin:
         agent = self._feed.task(name, lean=True)
         visit = None if agent is None else (agent["state"], derivation.entered(agent))
         if lifted_by is None:  # a question of the park's own, else the plain one
-            lifted_by = () if case else ("pull_request",)
+            lifted_by = () if case else (LiftName.PULL_REQUEST,)
         self._start_failures[name] = StartFailure(
             why, what, case, criteria, board_fault=board_fault, visit=visit, fault=fault, lifted_by=lifted_by
         )

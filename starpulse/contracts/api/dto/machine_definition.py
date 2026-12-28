@@ -19,6 +19,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.values.state_values import MachineTypeName, StepKindName
+from starpulse.contracts.values.task_values import Resolution
 
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
 _WORDS = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -135,7 +136,7 @@ class MachineCue(_Request):
     event: EventName
     dag: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+/[A-Za-z0-9_./-]+$")]
     on: Text
-    resolves: Literal["forced", "next"]
+    resolves: Literal[Resolution.FORCED, Resolution.NEXT]
     grace: Annotated[StrictInt, Field(ge=1)] | None = None
 
 

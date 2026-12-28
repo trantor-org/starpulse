@@ -51,8 +51,9 @@ GET /api/v1/tasks/{id}
                    spend or machine rows (their own routes); 404 for a task the board does not hold
 GET /api/v1/taskRelations
                    {taskRelations, nextPageToken, totalSize, position}: how tasks wait on and follow each other, one row
-                   for each pair and type, in the order of the two keys: `{type, taskId, taskKey, relatedTaskId,
-                   relatedTaskKey, criterion, source, done}`. The first task `WAITS_ON` or `FOLLOWS` the related one;
+                   for each pair and type, in the task key's order, its followed task first and then its waits as they were
+                   added: `{type, taskId, taskKey, relatedTaskId, relatedTaskKey, criterion, source, done}`. The first
+                   task `WAITS_ON` or `FOLLOWS` the related one;
                    "blocks" and "followed by" are the same rows read from the other end. `criterion` is the one a wait
                    names, `source` the incident that parked it, and `done` whether the wait no longer holds the task back,
                    null for `FOLLOWS`. A row names its tasks and copies nothing of them, so read titles and lanes from

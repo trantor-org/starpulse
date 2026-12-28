@@ -106,7 +106,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     // the renderer reads the stream itself from here on
     mine.feed?.stop();
     mine.feed = null;
-    const r = (mine.renderer = renderer(canvas, store, { tip, panel }, admin.get, onDrawn, board.keeps));
+    const r = (mine.renderer = renderer(canvas, store, { tip, panel }, admin.get, onDrawn, board.keeps, records));
     r.start();
     return r;
   };

@@ -686,7 +686,9 @@ settled_spend = Table(
 
 #: A task's workspace, one row for the folder its sessions work in: kept when one session replaces another, and stamped
 #: `removed_on` rather than deleted when it is removed, until a new one replaces it. `earlier` lists the folders made
-#: before `folder`, on the machine of another session, which the removal takes too.
+#: before `folder`, on the machine of another session, which the removal takes too. `made_by` lists the account of each
+#: machine a `make` command ran on or a `harness` workspace's session started on, `[harness, name]` or null for
+#: StarPulse's own; a `commands` removal visits those machines too.
 workspaces = Table(
     "workspaces",
     metadata,
@@ -698,6 +700,7 @@ workspaces = Table(
     Column("ready_on", UtcDateTime),
     Column("removed_on", UtcDateTime),
     Column("earlier", JSON),
+    Column("made_by", JSON),
     one_of("workspaces", "kind", ("harness", "commands")),
     UniqueConstraint("task_id"),
 )

@@ -12,7 +12,7 @@ import { TaskView } from "./TaskView";
 import { DETAIL_TIMEOUT_MS, DetailCache, READ_AHEAD_MS, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
 import { sendThrough } from "../../shared/timings";
-import { detailOf as flatDetail, wholeOf } from "../../tests/taskViewFixtures";
+import { detailOf as flatDetail, wholeOf, noRelations } from "../../tests/taskViewFixtures";
 import { spelled } from "../../tests/spelled";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
@@ -82,6 +82,12 @@ const asked = (url: string): string => {
   const [, id, read] = /^\/api\/v1\/tasks\/([^/?]+)\/(record|spend)$/.exec(url) ?? [];
   return id ? `${read} ${id}` : url;
 };
+/** Stubs fetch with `read`, the open task's read of what it holds answered with none, so `read` sees the other requests alone. */
+const stubReads = (read: (url: string) => unknown) =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => (url.startsWith("/api/v1/taskRelations?") ? reply(noRelations()) : read(url))),
+  );
 const spent = (wte: number) => ({
   task: "TASK-3",
   phase: "implement",
@@ -105,13 +111,10 @@ beforeEach(() => {
   localStorage.clear();
   history.replaceState(null, "", "/");
   fetched = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) => {
-      fetched.push(asked(url));
-      return recordReply;
-    }),
-  );
+  stubReads(async (url) => {
+    fetched.push(asked(url));
+    return recordReply;
+  });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
@@ -155,14 +158,11 @@ describe("opening a task's modal", () => {
         lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
       },
     );
-    vi.stubGlobal(
-      "fetch",
-      // the moves name the lanes of the cards above, which the test's page state spells itself
-      vi.fn(async (url: string) =>
-        url.endsWith("/spend")
-          ? reply({ items: [spent(900)] })
-          : { ...reply(held), json: async () => ({ ...spelled(held), moves: [move(true)] }) },
-      ),
+    // the moves name the lanes of the cards above, which the test's page state spells itself
+    stubReads(async (url: string) =>
+      url.endsWith("/spend")
+        ? reply({ items: [spent(900)] })
+        : { ...reply(held), json: async () => ({ ...spelled(held), moves: [move(true)] }) },
     );
     act(() => cardOf("TASK-3").click());
     await settle();
@@ -179,24 +179,21 @@ describe("opening a task's modal", () => {
     const urls: string[] = [];
     let answer!: (spend: ReturnType<typeof reply>) => void;
     const spending = new Promise<ReturnType<typeof reply>>((done) => (answer = done));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        urls.push(url);
-        if (url.endsWith("/spend")) return spending;
-        return reply(
-          wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
-            rows: ROWS,
-            milestone: { title: "The milestone", description: "", specs: ["doc-1 — spec"] },
-            docs: [
-              { key: "doc-1", title: "The spec", type: "specification" },
-              { key: "doc-2", title: "A guide", type: "guide" },
-            ],
-            faults: [{ reason: "the host answered 502", startedOn: "2026-12-26T16:00:00Z" }],
-          }),
-        );
-      }),
-    );
+    stubReads(async (url) => {
+      urls.push(url);
+      if (url.endsWith("/spend")) return spending;
+      return reply(
+        wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
+          rows: ROWS,
+          milestone: { title: "The milestone", description: "", specs: ["doc-1 — spec"] },
+          docs: [
+            { key: "doc-1", title: "The spec", type: "specification" },
+            { key: "doc-2", title: "A guide", type: "guide" },
+          ],
+          faults: [{ reason: "the host answered 502", startedOn: "2026-12-26T16:00:00Z" }],
+        }),
+      );
+    });
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -220,13 +217,10 @@ describe("opening a task's modal", () => {
 
   it("reads no task's record on a page load, a hover, a focus or a press, only once the click opens its modal", async () => {
     const urls: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) => {
-        urls.push(url);
-        return recordReply;
-      }),
-    );
+    stubReads(async (url) => {
+      urls.push(url);
+      return recordReply;
+    });
     const taskReads = () => urls.filter((url) => url.startsWith("/api/v1/tasks/"));
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
     act(() =>
@@ -263,10 +257,7 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
     close();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => new Promise(() => {})),
-    );
+    stubReads(() => new Promise(() => {}));
 
     act(() => cardOf("TASK-3").click());
 
@@ -276,13 +267,10 @@ describe("opening a task's modal", () => {
 
   it("sends the record and spend reads on the click itself, before the modal draws", () => {
     const drawn: boolean[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        drawn.push(dialog() !== null);
-        return new Promise(() => {});
-      }),
-    );
+    stubReads(async () => {
+      drawn.push(dialog() !== null);
+      return new Promise(() => {});
+    });
 
     act(() => cardOf("TASK-3").click());
 
@@ -334,10 +322,7 @@ describe("opening a task's modal", () => {
       read("ci", [["CI_FAILED", 50]]),
       read("drafting", [["DRAFTED", 45]]),
     ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => reply(whole({ rows }))),
-    );
+    stubReads(async () => reply(whole({ rows })));
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -476,13 +461,10 @@ describe("opening a task's modal", () => {
   it("shows the retry when the re-read of a task that changed lane fails, and judges its menu once it reads", async () => {
     let down = false;
     const judged = { to: "review", allowed: true, reason: "", skill: "", writers: [], warnings: [], actors: [] };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        if (down) throw new TypeError("network");
-        return { ...reply({}), json: async () => ({ ...spelled(whole()), moves: [judged] }) };
-      }),
-    );
+    stubReads(async () => {
+      if (down) throw new TypeError("network");
+      return { ...reply({}), json: async () => ({ ...spelled(whole()), moves: [judged] }) };
+    });
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -521,12 +503,9 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new TypeError("network");
-      }),
-    );
+    stubReads(async () => {
+      throw new TypeError("network");
+    });
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     const roles = { ...LIFECYCLE_ROLES, waiting: "another" };
     act(() =>
@@ -648,10 +627,7 @@ describe("opening a task's modal", () => {
     it("drops a wait criterion once the task leaves Waiting", async () => {
       let state = String(LIFECYCLE_ROLES.waiting);
       const startCriteria = [{ id: "rows", kind: "event", subject: "task.done.TASK-2", met: false }];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => reply(whole({}, { state, startCriteria }))),
-      );
+      stubReads(async () => reply(whole({}, { state, startCriteria })));
       rerender(hud.cards.map((t) => (t.id === "TASK-1" ? { ...t, lane: state } : t)));
       act(() => cardOf("TASK-1").click());
       await settle();

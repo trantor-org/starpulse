@@ -7,6 +7,7 @@ import contextlib
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
+from enum import StrEnum
 from functools import cache
 from typing import Any
 
@@ -60,6 +61,14 @@ _NOTES_SECTION = "\n## Implementation Notes\n\n<!-- SECTION:NOTES:BEGIN -->\n{}\
 
 #: The front matter key of each Acceptance Criterion's proof, by its number; a word criterion holds none.
 _PROOFS = "criterion_proofs"
+
+
+class _Dumper(getattr(yaml, "CSafeDumper", yaml.SafeDumper)):
+    """The safe dumper, which writes a field's named value as the plain string it is."""
+
+
+#: The C emitter takes an exact `str` alone.
+_Dumper.add_multi_representer(StrEnum, lambda dumper, value: dumper.represent_str(str(value)))
 
 
 class _Spelled(dict[str, str]):
@@ -416,9 +425,7 @@ def _tier(text: str) -> str:
 
 def _dump(frontmatter: Mapping[str, Any]) -> str:
     """`frontmatter` as the YAML a task file holds, in its keys' order, by libyaml when it is built: a third of the time."""
-    return yaml.dump(
-        frontmatter, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), sort_keys=False, allow_unicode=True
-    )
+    return yaml.dump(frontmatter, Dumper=_Dumper, sort_keys=False, allow_unicode=True)
 
 
 @cache

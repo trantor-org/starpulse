@@ -115,7 +115,7 @@ describe("the Admin page's scheduler and health", () => {
         if (url === "/api/v1/health") return health.response;
         const read = url.replace(/filter=.*/, "filter="); // the day's instant differs by run
         if (read in EMPTY) return Response.json(spelled(EMPTY[read]));
-        if (url === "/api/v1/stream?from=7&sessions=true") return one.response;
+        if (url === "/api/v1/stream?from=7&sessions=true&accounts=true") return one.response;
         if (url === "/api/v1/scheduler?from=1") return scheduler.response;
         if (url === "/api/v1/scheduler") return new Response(JSON.stringify(spelled({ position: 1, status: STATUS })));
         return new Response("{}", { status: 503 });

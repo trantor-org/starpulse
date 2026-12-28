@@ -79,6 +79,7 @@ from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.contracts.tasks.operator_ask import unasked
 from starpulse.contracts.tasks.task_events import FrozenRequest
+from starpulse.contracts.values.task_values import CriteriaKind, Gate, ProofKind
 from starpulse.event_log.writer import client as writer_client
 from starpulse.machine_engine.model.runner import bars
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, WAITING, WORKING, StateRoles
@@ -245,7 +246,7 @@ def _unaccepted(
     already stays: a machine removed since leaves its task waiting."""
     named = [proof_of(dict(item)) for item in written if not isinstance(item, str)]
     kept = [proof_of(item) for item in held]
-    if not (new := [proof for proof in named if proof.get("proof") == "event" and proof not in kept]):
+    if not (new := [proof for proof in named if proof.get("proof") == ProofKind.EVENT and proof not in kept]):
         return None
     known = accepted({proof["machine"] for proof in new})
     for proof in new:
@@ -278,7 +279,9 @@ def changed_fields(
 ) -> dict[str, Any]:
     todo = {field: value for field, value in fields.items() if value != current[field]}
     held = [
-        each for each in current.get("startCriteria") or [] if each.get("gate") == "stop" and each["kind"] != "pushback"
+        each
+        for each in current.get("startCriteria") or []
+        if each.get("gate") == Gate.STOP and each["kind"] != CriteriaKind.PUSHBACK
     ]
     if "description" in todo and (stops := _stops(todo["description"])) != held:
         if stops:
@@ -287,7 +290,7 @@ def changed_fields(
                 *(
                     each
                     for each in fields.get("startCriteria", [])
-                    if each["kind"] == "pushback" or each.get("gate") != "stop"
+                    if each["kind"] == CriteriaKind.PUSHBACK or each.get("gate") != Gate.STOP
                 ),
             ]
         else:  # an empty `startCriteria` replaces the event waits, never the stop criteria
@@ -411,7 +414,7 @@ def _checks(request: TaskPatchRequest, feed: BoardFeed, who: Who, accepted: Call
     answer = changes.get(_ANSWER) or {}
     approve = changes.get(_APPROVE) or answer.get("approves")
     named_events = (proof_of(item) for item in sent or [] if not isinstance(item, str))
-    events = [proof for proof in named_events if proof.get("proof") == "event"]
+    events = [proof for proof in named_events if proof.get("proof") == ProofKind.EVENT]
     # the named machines alone: every tick of a task with an event criterion looks this up
     known = accepted({proof["machine"] for proof in events}) if events else {}
     checks: dict[str, Any] = {

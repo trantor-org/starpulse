@@ -148,6 +148,7 @@ class PolicyActions:
         workspace: WorkspaceSettings = NO_WORKSPACE,
         decides_starts: bool = False,
         held: Callable[[str], Sequence[HeldSession]] = lambda task: (),
+        adapters: Mapping[tuple[str, str], Multiplexer] | None = None,
     ) -> None:
         self._log = log
         self._feed = feed
@@ -165,7 +166,7 @@ class PolicyActions:
         self._policies = PolicyRegistry(log.engine)
         self._runs = ActionRuns(log.engine)
         project = (cwd or Path.cwd()).resolve()
-        self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project)
+        self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project, adapters)
         self._held = held  # each session of a task, by UUID, as its workspace reaches it
         self._revision = kept(log)
         self._on_lock = threading.Lock()
@@ -190,10 +191,16 @@ class PolicyActions:
         self._waking: set[str] = set()  # wake runs being told, so a later moment wakes nobody twice
         self.decides_starts = decides_starts  # whether `launch` makes the board's starts, so each waits for room
 
-    def launch(self, task: str, start: Callable[[], str], route: Multiplexer | None = None) -> str:
+    def launch(
+        self,
+        task: str,
+        start: Callable[[], str],
+        route: Multiplexer | None = None,
+        account: tuple[str, str] | None = None,
+    ) -> str:
         """Start `task`'s session by `start` as the rules say: record the launch's facts in order and run each
         `make_workspace` or `launch` rule bound to one, `WORKSPACE_READY` only once a workspace rule ran.
-        `route` reaches the machine the session starts on, where its workspace is made; None for this one.
+        `route` reaches the machine of `account` the session starts on, where its workspace is made; None for this one.
         `StartFailedError` when a workspace is not made or no rule launches."""
         stream = self._stream(task)
         row = self._row(stream) or {"id": task, "uuid": stream}  # a task asked for before its row is read
@@ -209,7 +216,7 @@ class PolicyActions:
                 run = self._open_start(row, policy, version, binding)
                 try:
                     started = start() if kind == "launch" else ""
-                    failed = None if kind == "launch" else self._workspace(kind, row, route)
+                    failed = None if kind == "launch" else self._workspace(kind, row, route, account)
                 except Exception as error:
                     self._end([run], str(error))
                     raise
@@ -271,12 +278,8 @@ class PolicyActions:
         self._tear_down(task, running, starts, moves)
         self._sleep_and_wake(task, starts, sleeps, wakes)
 
-    def wakes_by_rule(self) -> bool:
-        """Whether a running policy sleeps or wakes a session, so the actor makes no release wake of its own."""
-        return self._policies_on().wakes
-
     def has_wake_rule(self) -> bool:
-        """Whether a running policy wakes a session, so a task's release from waiting is that rule's to answer."""
+        """Whether a running policy wakes a session: with none, a task's release from waiting starts no session."""
         return self._policies_on().has_wake_rule
 
     def _sleep_and_wake(
@@ -551,7 +554,8 @@ class PolicyActions:
             case "make_workspace" | "remove_workspace":
                 # a rule outside a launch has no account picked: the task's latest route is where its sessions run
                 held = self._held(task.get("uuid") or "")
-                return self._workspace(action["kind"], task, held[-1].route if held else None)
+                latest = held[-1] if held else HeldSession(None, ())
+                return self._workspace(action["kind"], task, latest.route, latest.account)
             case "create_task":
                 return self._file(action, task["id"], by)
             case "add_criterion":
@@ -676,11 +680,17 @@ class PolicyActions:
             return str(exc)[:REASON_CAP]
         return None
 
-    def _workspace(self, kind: str, task: Mapping[str, Any], route: Multiplexer | None = None) -> str | None:
+    def _workspace(
+        self,
+        kind: str,
+        task: Mapping[str, Any],
+        route: Multiplexer | None = None,
+        account: tuple[str, str] | None = None,
+    ) -> str | None:
         if not (uuid := task.get("uuid")):
             return "the moment has no task"
         if kind == "make_workspace":
-            return self._workspaces.make(uuid, task["id"], str(task.get("title") or ""), route)
+            return self._workspaces.make(uuid, task["id"], str(task.get("title") or ""), route, account)
         if self._working(uuid):
             return f"a session of {task['id']} is working, so its workspace is kept"
         ended = bool(self._feed.finished([task["id"]]))

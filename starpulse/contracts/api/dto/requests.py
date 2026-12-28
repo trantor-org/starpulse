@@ -34,6 +34,7 @@ from starpulse.contracts.tasks.routing import Level, cause
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.store_values import START_MODES, Proof
+from starpulse.contracts.values.task_values import ProofKind
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
 #: single write: a second write to finish a task is refused as not on the board until the next scan places the card.
@@ -74,7 +75,7 @@ class NewCriterion(_Request):
 
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     proof: Proof = Field(
-        "word", description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
+        ProofKind.WORD, description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
     )
     machine: str | None = Field(None, description="The machine of an `event` proof.")
     event: Annotated[str | None, AfterValidator(_proven)] = Field(

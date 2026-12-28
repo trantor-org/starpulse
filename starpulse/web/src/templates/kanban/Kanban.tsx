@@ -32,6 +32,7 @@ import {
   WarnConfirm,
   actorFault,
   ago,
+  type ClockMode,
   applySuggestion,
   archiveDialogKey,
   browserStorage,
@@ -103,6 +104,7 @@ import {
   lower,
   upper,
 } from "../../host/kanban";
+import { AccountStrips } from "./AccountStrips";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
 const milestoneName = (milestone: string) => milestone || "No milestone";
@@ -287,6 +289,7 @@ export function Card({
     chain && `chain-${chain}`,
     under && "under",
     task.frozen && "frozen",
+    task.downAccount && "adown",
     compact && "compact",
     playing && "startable",
     marks.saving && "saving",
@@ -1267,6 +1270,7 @@ function KanbanView({
   moves,
   starts,
   compact,
+  clock = "24",
   starMap,
   searchSlot,
   outlineSlot,
@@ -1279,6 +1283,8 @@ function KanbanView({
   moves: MoveStore;
   starts: StartStore;
   compact: boolean;
+  /** The clock Admin chose, which the account strips write times in. */
+  clock?: ClockMode;
   starMap: (lane: string) => void;
   searchSlot: HTMLElement | null;
   outlineSlot: HTMLElement | null;
@@ -1883,6 +1889,7 @@ function KanbanView({
               </button>
             ))}
           </div>
+          <AccountStrips tasks={cards} waiting={roles.waiting} clock={clock} />
           <div id="cols" ref={columns} style={{ "--cols": view.columns.length } as CSSProperties}>
             {drawBoard &&
               view.columns.map((col) => {

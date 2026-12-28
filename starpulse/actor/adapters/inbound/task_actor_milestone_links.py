@@ -58,7 +58,10 @@ class MilestoneLinksMixin:
             if not any(each["kind"] == start_criteria.MILESTONE for each in kept):  # no list names the kind to replace
                 changes[start_criteria.DROP_WAITS] = [start_criteria.MILESTONE]
         elif not rules and not following:
-            changes["startCriteria"] = [*criteria, {"id": "milestone", "kind": "milestone", "subject": milestone}]
+            changes["startCriteria"] = [
+                *criteria,
+                {"id": "milestone", "kind": start_criteria.MILESTONE, "subject": milestone},
+            ]
         said = [f"Waits on {', '.join(joined)}, in {milestone}."] if joined else []
         said += [f"No longer waits on {', '.join(sorted(gone))}, which left {milestone}."] if gone else []
         written = self._apply(name, changes, " ".join(said), again=lambda: self.link_milestone(milestone))

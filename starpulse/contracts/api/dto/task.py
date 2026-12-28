@@ -11,6 +11,7 @@ from starpulse.contracts.tasks.classification import Size
 from starpulse.contracts.tasks.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.tasks.task_events import StartCriteria
 from starpulse.contracts.values.store_values import Proof
+from starpulse.contracts.values.task_values import ProofKind
 
 #: One trail step: `[state, event, dt]`, the first two indexes into the flow's `names`, `dt` the milliseconds since the
 #: step before it (the epoch for the first). A third-party machine's step adds its entry's event_id, which names the
@@ -78,7 +79,7 @@ class NumberedCriterion(TaskCriterion):
 
     n: int
     proof: Proof = Field(
-        "word", description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
+        ProofKind.WORD, description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
     )
     machine: str | None = Field(None, description="The machine of an `event` proof.")
     event: str | None = Field(None, description="The event of that machine that meets an `event` proof.")

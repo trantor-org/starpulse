@@ -4,6 +4,7 @@ from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
 from starpulse.contracts.values.state_values import Lane
+from starpulse.contracts.values.task_values import EffortLevel, ModelClass, ProofKind, Rating, TierName
 
 _STATE_TIME = {"seconds": 2520.0, "stays": 1}
 _DEPENDENCY = {
@@ -24,7 +25,7 @@ _PULL = {
     "threads": 0,
     "url": s.PULL,
 }
-_CRITERION = {"text": "The list takes pageSize and pageToken", "checked": True, "n": 1, "proof": "word"}
+_CRITERION = {"text": "The list takes pageSize and pageToken", "checked": True, "n": 1, "proof": ProofKind.WORD}
 
 _LISTED: dict[str, Any] = {
     "id": s.TASK_ID,
@@ -34,7 +35,7 @@ _LISTED: dict[str, Any] = {
     "previousLane": Lane.READY,
     "assignee": s.SESSION,
     "milestoneId": s.MILESTONE_ID,
-    "tier": "standard",
+    "tier": TierName.STANDARD,
     "type": "feature",
     "kind": "execute",
     "size": 3,
@@ -42,8 +43,8 @@ _LISTED: dict[str, Any] = {
     "followsKey": s.EARLIER_TASK,
     "timeBudget": 1800,
     "source": "",
-    "model": "standard",
-    "effort": "high",
+    "model": ModelClass.STANDARD,
+    "effort": EffortLevel.HIGH,
     "labels": ["api"],
     "dependencies": [_DEPENDENCY],
     "createdOn": s.CREATED,
@@ -63,8 +64,8 @@ _LISTED: dict[str, Any] = {
 _SUMMARY = _LISTED | {"etag": s.ETAG}
 _COMMENT = {"n": 1, "at": s.UPDATED, "actor": "operator", "text": "Keep the old sort order.", "parkNote": False}
 _DETAIL = _SUMMARY | {
-    "impact": "medium",
-    "urgency": "low",
+    "impact": Rating.MEDIUM,
+    "urgency": Rating.LOW,
     "causedBy": "",
     "risks": None,
     "riskState": "UNRECORDED",
@@ -87,7 +88,7 @@ _DETAIL = _SUMMARY | {
                 "boundOn": s.ENTERED,
                 "replaces": None,
                 "model": "claude-sonnet-5-6",
-                "effort": "high",
+                "effort": EffortLevel.HIGH,
                 "reason": "claim",
             }
         ],
@@ -142,7 +143,12 @@ BODIES: dict[str, Any] = {
         "changes": {"status": s.WORKING},
     },
     "TaskVerdictV1": {"allowed": True, "reason": "", "rule": "", "skill": "", "warnings": []},
-    "TaskStartRequest": {"model": "standard", "effort": "high", "harness": "claude-code", "actor": "operator"},
+    "TaskStartRequest": {
+        "model": ModelClass.STANDARD,
+        "effort": EffortLevel.HIGH,
+        "harness": "claude-code",
+        "actor": "operator",
+    },
     "TaskRestartRequest": {"requestId": "3b9f6a0e-58c4-4f1b-a2d7-9e1c0b7a6f42"},
     "TaskFinishPhaseRequest": {"phase": "build", "outcome": "passed"},
     "TaskSwitchRequestV1": {"account": "spare"},
@@ -225,8 +231,8 @@ BODIES: dict[str, Any] = {
                 "kind": "execute",
                 "size": 3,
                 "completedOn": s.UPDATED,
-                "model": "standard",
-                "effort": "high",
+                "model": ModelClass.STANDARD,
+                "effort": EffortLevel.HIGH,
                 "steps": 58,
                 "wte": 212000,
                 "firstSpendOn": s.ENTERED,

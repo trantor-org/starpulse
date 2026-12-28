@@ -140,7 +140,9 @@ class AccountRoutes:
             remove = harness.worktree_remove(row.runs) if harness else []
             if remove and (env := self.env(account)):
                 remove = ["env", *(f"{name}={value}" for name, value in env.items()), *remove]
-            held.append(HeldSession(route, tuple(remove)))
+            held.append(
+                HeldSession(route, tuple(remove), (row.harness, row.account) if route and row.account else None)
+            )
         return held
 
     def address_of(self, engine: Engine, session: str, accounts: Sequence[Account]) -> str:

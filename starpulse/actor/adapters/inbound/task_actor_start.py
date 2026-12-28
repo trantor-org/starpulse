@@ -15,6 +15,7 @@ from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import Raced, locked
 from starpulse.contracts.tasks import operator_ask
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log import lane_events
 from starpulse.event_log.outbox.stream import Unavailable
@@ -296,15 +297,15 @@ class StartMixin:
             self._memory.keep(name, slept=holder or None)
 
     def policy_wake(self: TaskActor, name: str, done: Callable[[], None]) -> None:
-        """A policy's `wake` of `name`: in the working or review lane, its kept session is reused or resumed once, as on
-        any release. A task anywhere else has none to wake. `done` ends the wake: in the review lane only after the
-        holder is told, as no restart resends that release; a working one stays owed in the task's memory."""
+        """A policy's `wake` of `name`: in the working or review lane, its kept session is reused or resumed once. A task
+        anywhere else has none to wake. `done` ends the wake: in the review lane only after the holder is told, as no
+        restart resends that release; a working one stays owed in the task's memory."""
         roles = self._feed.roles
         with self._lock:
             agent = self._feed.task(name, lean=True)
             state = None if agent is None else agent["state"]
             if state is not None and state in (roles.working, roles.review):
-                self._release_holder(name, state, None)
+                self._release_holder(name, state)
         if state == roles.review:
             self.queued(name, done)  # behind the notice queued above
         else:
@@ -330,7 +331,7 @@ class StartMixin:
             stuck: dict[str, Any] = {}
             # a start that never came is moot once the holder works; no other failure's mark lifts without an answer
             if comment and target == self._feed.roles.attention:
-                lifted_by = ["work"] if failed in derivation.START_FAULTS else []
+                lifted_by = [LiftName.WORK] if failed in derivation.START_FAULTS else []
                 stuck = {"stuck": {"ask": ask or unasked(comment), "lifted_by": lifted_by}}
             # a failure's park sends nothing back to the holder
             parked = bool(failed) and target == self._feed.roles.attention

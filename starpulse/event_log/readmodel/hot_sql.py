@@ -18,6 +18,7 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.task_values import CriteriaKind, Gate, TierName
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
     CARD,
@@ -522,8 +523,9 @@ _PLAIN: dict[str, str] = {
     "impact": _text("impact"),
     "urgency": _text("urgency"),
     "source": _text("source"),
-    "tier": f"CASE WHEN {_column('tier')} = {_q(OVERRIDE)} THEN {_q(OVERRIDE)} WHEN {_column('type')} = 'bug' THEN 'bug' "
-    f"WHEN {_column('kind')} = 'decide' THEN 'decide' ELSE {_q(DEFAULT_TIER)} END",
+    "tier": f"CASE WHEN {_column('tier')} = {_q(OVERRIDE)} THEN {_q(OVERRIDE)} "
+    f"WHEN {_column('type')} = 'bug' THEN {_q(TierName.BUG)} "
+    f"WHEN {_column('kind')} = 'decide' THEN {_q(TierName.DECIDE)} ELSE {_q(DEFAULT_TIER)} END",
     "assignee": holder_sql(_T),
     "labels": f"json({_column('labels')})",
     "type": _column("type"),
@@ -539,8 +541,8 @@ _PLAIN: dict[str, str] = {
     "substate": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('substate_id'))} END",
     "startCriteria": f"json({start_criteria(_column('uuid'), _column('start_criteria'))})",
     "openWaits": "json((SELECT json_group_array(json(value)) "
-    f"FROM json_each({start_criteria(_column('uuid'), _column('start_criteria'))}) WHERE value ->> 'kind' = 'event' "
-    "AND coalesce(value ->> 'gate', 'start') <> 'stop' AND NOT coalesce(value ->> 'met', 0)))",
+    f"FROM json_each({start_criteria(_column('uuid'), _column('start_criteria'))}) WHERE value ->> 'kind' = {_q(CriteriaKind.EVENT)} "
+    f"AND coalesce(value ->> 'gate', {_q(Gate.START)}) <> {_q(Gate.STOP)} AND NOT coalesce(value ->> 'met', 0)))",
     "followsKey": f"nullif({_column('follows')}, '')",
     "updatedAt": iso_sql(_column("updated_on")),
     "milestone": _milestone_key(),

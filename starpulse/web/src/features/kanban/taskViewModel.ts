@@ -9,6 +9,7 @@ import type {
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/pageStream";
+import { streamedLinks } from "../../api/streamedLinks";
 import type { Incident, Roles, SpendPhase, SpendPhaseV1 } from "../../api";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";
@@ -16,6 +17,7 @@ import {
   PAGE_SIZE,
   dependencyOfV1,
   listed,
+  listedRelations,
   milestoneKey,
   one,
   readMilestoneKeys,
@@ -745,6 +747,21 @@ export async function fetchOffBoard(key: string, fetcher: typeof apiFetch = apiF
   return (await pending.rows).get(key) ?? null;
 }
 
+const relationsAsk =
+  (fetcher: typeof apiFetch): Ask =>
+  async <T>(url: string) =>
+    (await readJson<T>(url, fetcher)) ?? undefined;
+
+/** The keys of the tasks that wait on the whole of task `id`, met waits too, from its relations; null when they could not be read. */
+export async function fetchHolders(id: string, fetcher: typeof apiFetch = apiFetch): Promise<Set<string> | null> {
+  try {
+    const { items } = await listedRelations(relationsAsk(fetcher), `relatedTaskId=${JSON.stringify(id)}`);
+    return new Set(items.filter((r) => r.type === "WAITS_ON" && r.criterion === null).map((r) => r.taskKey));
+  } catch {
+    return null;
+  }
+}
+
 /** The verdict on each column the task may move to, or null as `fetchDetail` is. */
 export const fetchMoves = async (id: string, fetcher: typeof apiFetch = apiFetch) =>
   (await readTask<{ items?: Judged[] }>(KANBAN_READS.taskMoves, id, fetcher))?.items ?? null;
@@ -1160,12 +1177,15 @@ export function depRow(tasks: Map<string, KanbanTask>, waited?: Waited): (id: st
   };
 }
 
-/** What a task depends on, the incidents that parked it, and the tasks that depend on it (the first six, with how many more follow). */
+/** What a task depends on, the incidents that parked it, and the tasks that depend on it (the first six, with how many more follow).
+ * `holders` are those its relations name, the cards' own links standing in until they are read; a card the stream has
+ * carried since says for itself. */
 export function dependencyRows(
   tasks: KanbanTask[],
   task: KanbanTask,
   follows = "",
   waited?: Waited,
+  holders?: ReadonlySet<string>,
 ): {
   parkedBy: (DepRow & { source: string })[];
   dependsOn: DepRow[];
@@ -1174,7 +1194,12 @@ export function dependencyRows(
   more: number;
 } {
   const row = depRow(new Map(tasks.map((t) => [t.id, t])), waited);
-  const held = tasks.filter((t) => t.dependencies.includes(task.id));
+  const held = tasks.filter((t) => {
+    const streamed = streamedLinks.of(t.id);
+    return streamed
+      ? streamed.dependencies.includes(task.id)
+      : (holders?.has(t.id) ?? t.dependencies.includes(task.id));
+  });
   const parks = task.parks ?? [],
     parked = new Set(parks.map((p) => p.id));
   return {

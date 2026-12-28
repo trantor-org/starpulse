@@ -13,14 +13,14 @@ from starpulse.views.application.queries.record_reads_v1 import size_of
 
 #: The most relations one page answers.
 MAX_RELATIONS = 1000
-#: A `pageToken`'s parts: the task key, related key and type the page ended on, and its filter.
-_TOKEN = TypeAdapter(tuple[str, str, str, str])
+#: A `pageToken`'s parts: the task key, wait number, related key and type the page ended on, and its filter.
+_TOKEN = TypeAdapter(tuple[str, int, str, str, str])
 
 
 def task_relations(asked: TaskRelationListRequestV1, feed: BoardFeed, position: Callable[[], int]) -> bytes:
     """The page `asked` for, as its JSON bytes."""
     groups = list_filter("taskRelations", asked.filter)
-    after = page_place(asked.pageToken, asked.filter, _TOKEN)[:3] if asked.pageToken else None
+    after = page_place(asked.pageToken, asked.filter, _TOKEN)[:4] if asked.pageToken else None
     at = position()  # before the rows are read: a change after it is replayed, none is missed
     size = size_of(MAX_RELATIONS, asked.pageSize)
     with feed.pinned_rows():
@@ -29,8 +29,10 @@ def task_relations(asked: TaskRelationListRequestV1, feed: BoardFeed, position: 
         following = ""
         if len(found) > size:
             last = page[-1]
-            following = page_token((last["taskKey"], last["relatedTaskKey"], last["type"]), asked.filter)
+            following = page_token((last["taskKey"], last["n"], last["relatedTaskKey"], last["type"]), asked.filter)
         # a first page with none following holds every match: a count would be one more statement for the same number
         total = len(page) if after is None and not following else feed.relation_count(groups)
-    rows = [row | {"done": None if row["done"] is None else bool(row["done"])} for row in page]
-    return to_json({"taskRelations": rows, "nextPageToken": following, "totalSize": total, "position": at})
+    for row in page:
+        del row["n"]  # its place in the order, which the answer's rows state by their own
+        row["done"] = None if row["done"] is None else bool(row["done"])
+    return to_json({"taskRelations": page, "nextPageToken": following, "totalSize": total, "position": at})

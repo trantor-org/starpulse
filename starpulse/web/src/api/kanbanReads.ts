@@ -32,6 +32,7 @@ import {
   type CardTask,
   type RowV1,
   UNFINISHED,
+  RELATIONS_PATH,
 } from "./v1";
 import { upper } from "../shared/upper";
 
@@ -47,6 +48,7 @@ export const KANBAN_READS = {
   taskRecord: "/api/v1/tasks/{id}/record",
   taskSpend: "/api/v1/tasks/{id}/spend",
   taskComments: "/api/v1/tasks/{id}/comments",
+  relations: RELATIONS_PATH,
   milestones: "/api/v1/milestones",
   machines: "/api/v1/machines",
   machine: "/api/v1/machines/{name}",

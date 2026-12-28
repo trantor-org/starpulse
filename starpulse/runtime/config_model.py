@@ -391,6 +391,14 @@ class BridgeFile(_Table):
         ),
     )
 
+    quiet_checks: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The required checks a policy's command answers: a failing checks verdict whose every failed check is "
+            "named here is acked without notifying the session, which the policy tells instead."
+        ),
+    )
+
     resume: list[str] = Field(
         default_factory=list,
         description=(
@@ -522,8 +530,9 @@ class WorkspaceFile(_Table):
             "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine "
             "of the session's account through its adapter, or on StarPulse's own for an account that names none; a "
             "session on a machine that lacks the recorded folder runs `make` there and the record names the new one. "
-            "`remove` then runs for each folder made for the task, on each machine its sessions ran on that holds it, "
-            "and any failure keeps the record. `harness`: a session starts with its "
+            "`remove` then runs for each folder made for the task, on each machine its sessions or `make` ran on that "
+            "holds it; any failure, or an account `make` ran on that no adapter reaches now, keeps the record. "
+            "`harness`: a session starts with its "
             "harness's own worktree option and `remove_workspace` asks the "
             "harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a "
             "background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; "

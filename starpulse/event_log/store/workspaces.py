@@ -29,20 +29,33 @@ class WorkspaceRecords:
             row = db.execute(select(*_FIELDS).where(workspaces.c.task_id == task_uuid.of(task))).mappings().first()
         return None if row is None else dict(row)
 
-    def folders(self, task_id: str) -> list[str]:
-        """Each folder made for the workspace of the task with UUID `task_id`, oldest first."""
+    def made(self, task_id: str) -> tuple[list[str], list[tuple[str, str] | None]]:
+        """Each folder made for the workspace of the task with UUID `task_id`, oldest first, and the account of each
+        machine one was made on, None for this one."""
+        fields = (workspaces.c.earlier, workspaces.c.folder, workspaces.c.made_by)
         with self._engine.connect() as db:
-            row = db.execute(
-                select(workspaces.c.earlier, workspaces.c.folder).where(workspaces.c.task_id == task_id)
-            ).first()
-        return [] if row is None else list(dict.fromkeys([*(row.earlier or []), row.folder]))
+            row = db.execute(select(*fields).where(workspaces.c.task_id == task_id)).first()
+        if row is None:
+            return [], []
+        accounts = [None if each is None else (each[0], each[1]) for each in row.made_by or []]
+        return list(dict.fromkeys([*(row.earlier or []), row.folder])), list(dict.fromkeys(accounts))
 
-    def keep(self, task_id: str, kind: str, folder: str, *, replaces: str | None = None) -> None:
-        """Record the workspace made for a task; a record not removed is replaced only where its folder is `replaces`."""
+    def keep(
+        self,
+        task_id: str,
+        kind: str,
+        folder: str,
+        *,
+        replaces: str | None = None,
+        made_by: tuple[str, str] | None = None,
+    ) -> None:
+        """Record the workspace made for a task on the machine of the account `made_by`; a record not removed is
+        replaced only where its folder is `replaces`."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
         from starpulse.event_log.writer.writes import KeepWorkspace  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        client.write(self._engine, KeepWorkspace(task_id=task_id, kind=kind, folder=folder, replaces=replaces))
+        write = KeepWorkspace(task_id=task_id, kind=kind, folder=folder, replaces=replaces, made_by=made_by)
+        client.write(self._engine, write)
 
     def end(self, task_id: str) -> None:
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { BOARD_DRAWN } from "./boardDrawn";
-import { listed, tasksPage } from "../features/clusters/fixtures";
+import { listed, relationsPage, tasksPage } from "../features/clusters/fixtures";
 import { v1Change, v1Milestones } from "../tests/v1Answers";
 import { card } from "../tests/cards";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
@@ -57,11 +57,13 @@ beforeEach(() => {
     vi.fn(async (url: string) =>
       url === "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse"
         ? new Response(JSON.stringify(spelled(tasksPage())), { status: 200 })
-        : url.startsWith("/api/v1/milestones")
-          ? Response.json(spelled(v1Milestones(["m-500"])))
-          : url.startsWith("/api/v1/tasks/") && url.endsWith("/record")
-            ? Response.json(spelled(wholeOf(detailOf(record))))
-            : new Response("{}", { status: 200 }),
+        : url.startsWith("/api/v1/taskRelations?")
+          ? Response.json(relationsPage())
+          : url.startsWith("/api/v1/milestones")
+            ? Response.json(spelled(v1Milestones(["m-500"])))
+            : url.startsWith("/api/v1/tasks/") && url.endsWith("/record")
+              ? Response.json(spelled(wholeOf(detailOf(record))))
+              : new Response("{}", { status: 200 }),
     ),
   );
   localStorage.clear();
@@ -142,11 +144,13 @@ describe("the Clusters view's navigator", () => {
       vi.fn(async (url: string) =>
         url === "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse"
           ? Response.json(spelled(tasksPage()))
-          : url.startsWith("/api/v1/milestones")
-            ? Response.json(spelled(v1Milestones(["m-500"])))
-            : url.startsWith("/api/v1/tasks?from=")
-              ? tasks.response
-              : new Response("{}", { status: 200 }),
+          : url.startsWith("/api/v1/taskRelations?")
+            ? Response.json(relationsPage())
+            : url.startsWith("/api/v1/milestones")
+              ? Response.json(spelled(v1Milestones(["m-500"])))
+              : url.startsWith("/api/v1/tasks?from=")
+                ? tasks.response
+                : new Response("{}", { status: 200 }),
       ),
     );
     await start("?view=clusters");

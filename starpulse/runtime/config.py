@@ -720,6 +720,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             file.bridge.sessions_dir,
             {topic: tuple(table.requires) for topic, table in file.bridge.topics.items()},
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
+            tuple(file.bridge.quiet_checks),
             tuple(file.bridge.end),
             frozenset(file.bridge.end_lanes),
             tuple(file.bridge.restart),

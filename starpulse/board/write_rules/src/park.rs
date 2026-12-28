@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_contracts::task_values::{criteria_kind, lift_name, proof_kind};
 use starpulse_engine::{Stop, Store, bound};
 
 use crate::ask_rules;
@@ -135,7 +136,9 @@ fn ask_key(ask: &Value) -> (String, Vec<String>) {
 /// The met `operator_answer` criterion that answered `ask`.
 fn answer_of<'a>(record: &'a Map<String, Value>, ask: &Value) -> Option<&'a Value> {
     items(record, "startCriteria").iter().find(|entry| {
-        entry["kind"] == "operator_answer" && entry["met"] == true && entry["ask"] == *ask
+        entry["kind"] == criteria_kind::OPERATOR_ANSWER
+            && entry["met"] == true
+            && entry["ask"] == *ask
     })
 }
 
@@ -325,8 +328,9 @@ impl Park {
     fn on_events(&self, parking: &Parking, planned: &mut Planned) -> Result<(), Halt> {
         planned.without_reason(parking.record);
         let found = self.value.as_array().filter(|found| !found.is_empty());
-        let readable =
-            |each: &Value| each["kind"] == "event" && waits::readable(text(each, "subject"));
+        let readable = |each: &Value| {
+            each["kind"] == criteria_kind::EVENT && waits::readable(text(each, "subject"))
+        };
         let Some(found) = found.filter(|found| found.iter().all(readable)) else {
             return Err(refused(json!({ "refused": "needs_event_subjects" })));
         };
@@ -388,7 +392,7 @@ impl Park {
         if let Some(sign_off) = ask.get("signOff") {
             let criteria = items(parking.record, "acceptanceCriteria");
             let open = |item: &&Value| {
-                item["proof"] == "sign-off" && item["checked"] != true && !struck(item)
+                item["proof"] == proof_kind::SIGN_OFF && item["checked"] != true && !struck(item)
             };
             if !criteria
                 .iter()
@@ -480,7 +484,7 @@ impl Park {
     fn past_milestone(&self, parking: &Parking, planned: &mut Planned) -> Result<(), Halt> {
         let milestone = items(parking.record, "startCriteria")
             .iter()
-            .find(|entry| entry["kind"] == "milestone")
+            .find(|entry| entry["kind"] == criteria_kind::MILESTONE)
             .map(|entry| text(entry, "subject"));
         if let Some(milestone) = milestone {
             if self.lanes.waiting.as_deref() == Some(parking.state) {
@@ -492,7 +496,7 @@ impl Park {
                 return Ok(());
             }
         }
-        planned.drop_waits.push("milestone".to_owned());
+        planned.drop_waits.push(criteria_kind::MILESTONE.to_owned());
         Ok(())
     }
 
@@ -510,7 +514,10 @@ impl Park {
             return Ok(true);
         };
         let lifted = stuck["lifted_by"].as_array().into_iter().flatten();
-        if lifted.filter_map(Value::as_str).any(|lift| lift == "wait") {
+        if lifted
+            .filter_map(Value::as_str)
+            .any(|lift| lift == lift_name::WAIT)
+        {
             return Ok(true);
         }
         for name in self
@@ -622,8 +629,9 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
     if work.is_empty() && merges_count {
         let elsewhere = format!(
             "SELECT EXISTS (SELECT 1 FROM task_links l JOIN tasks t ON t.id = l.task_id \
-             WHERE l.ref = ?1 AND l.role = 'delivers' AND NOT {})",
-            board::ARCHIVED
+             WHERE l.ref = ?1 AND l.role = 'delivers' AND t.archived_on IS NULL \
+             AND NOT coalesce(t.state_id IN ({}), 0))",
+            board::END_STATE_IDS
         );
         for cited in linked("cites")? {
             let taken: bool = parking

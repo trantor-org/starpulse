@@ -29,6 +29,7 @@ from starpulse.contracts.tasks.operator_ask import (
     render,
     unasked,
 )
+from starpulse.contracts.values.task_values import AskCase, Choice, LiftName, ProofKind
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: The failed run kinds of a start a task needed and could not have. A policy's rule on a kind says what happened and
@@ -68,7 +69,7 @@ SESSION_SETTLED = "SESSION_SETTLED"
 #: The resumes or wakes a task's holder is owed at one progress: a loss after it parks the task.
 ONE_RESUME = 1
 #: What lifts the mark of a holder that made no progress: finished work, or a wait that replaces it.
-_NO_PROGRESS_LIFTS: tuple[Lift, ...] = ("pull_request", "wait")
+_NO_PROGRESS_LIFTS: tuple[Lift, ...] = (LiftName.PULL_REQUEST, LiftName.WAIT)
 
 
 class SessionEvent(NamedTuple):
@@ -99,7 +100,7 @@ class StartFailure(NamedTuple):
     #: The failed run kind of a start that could not be had, which a rule moves; empty when the actor parks the task.
     fault: str = ""
     #: What lifts the park's stuck mark with no operator answer.
-    lifted_by: tuple[Lift, ...] = ("pull_request",)
+    lifted_by: tuple[Lift, ...] = (LiftName.PULL_REQUEST,)
 
 
 class Dispatch(NamedTuple):
@@ -178,7 +179,6 @@ class TaskFacts(Protocol):
     def hold_await(self, name: str, awaited: dict[str, Any]) -> None: ...
     def busy(self, name: str) -> bool: ...
     def left_lane(self, name: str) -> str: ...
-    def has_wake_rule(self) -> bool: ...
     def answer_spent(self, name: str, key: str) -> bool: ...
     def answered_since(self, name: str, at: float) -> bool: ...
     def ended_unproved(self, agent: Agent) -> bool | None: ...
@@ -423,7 +423,7 @@ def _merged(facts: TaskFacts, agent: Agent) -> bool | None:
 def _lifted(agent: Agent) -> bool:
     """Whether the task's finished work settles its ask: the actor's own, on a holder that made no progress or a
     sign-off since given."""
-    return not {"wait", "sign_off"}.isdisjoint(lifted_by(agent))
+    return not {LiftName.WAIT, LiftName.SIGN_OFF}.isdisjoint(lifted_by(agent))
 
 
 def lifts_ask(facts: TaskFacts, agent: Agent) -> bool:
@@ -544,7 +544,7 @@ def _asked(facts: TaskFacts, agent: Agent, fact: str, said: str, case: str = "",
 
 def unmet_sign_off(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, OperatorAsk] | None:
     """The open sign-off criteria and the ask that puts them to the operator, else None."""
-    signs = [each for each in _open_proof(facts, agent, ending) if each["proof"] == "sign-off"]
+    signs = [each for each in _open_proof(facts, agent, ending) if each["proof"] == ProofKind.SIGN_OFF]
     if not signs:
         return None
     listed = "; ".join(f"#{each['n']} {each['text']}" for each in signs)
@@ -554,7 +554,7 @@ def unmet_sign_off(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> t
 def unproven(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
     """The open event criteria a finished task waits on when no sign-off is open, else None."""
     proofs = _open_proof(facts, agent, ending)
-    if not proofs or any(each["proof"] == "sign-off" for each in proofs):
+    if not proofs or any(each["proof"] == ProofKind.SIGN_OFF for each in proofs):
         return None
     listed = "; ".join(f"#{each['n']} {each['text']}" for each in proofs)
     return listed, f"Waiting for {listed}."
@@ -584,7 +584,7 @@ def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] |
         return None
     case, pulls = "", ", ".join(proved)
     if replaced := _successors(facts, agent):
-        case = "replaced" if superseded(facts, agent) else "partly_replaced"
+        case = AskCase.REPLACED if superseded(facts, agent) else AskCase.PARTLY_REPLACED
     return _pull_proof(facts, agent, proved), _asked(
         facts,
         agent,
@@ -667,7 +667,7 @@ def lifted_by(agent: Agent) -> Collection[str]:
 def no_progress_ask(agent: Agent) -> bool:
     """Whether the task is stuck on a holder that made no progress: a wait or a no-PR close replaces its ask with no
     operator answer, as neither replaces an ask a session or the operator raised."""
-    return "wait" in lifted_by(agent)
+    return LiftName.WAIT in lifted_by(agent)
 
 
 def unanswered(agent: Agent) -> OperatorAsk | None:
@@ -688,7 +688,7 @@ def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
     """Whether the task puts the operator an ask that finished work does not settle: its stored ask in Needs attention,
     elsewhere the one it owes at its holder's turn end (`asking`). A stuck mark a ready pull request lifts is none."""
     ask = agent.get("ask") if agent["state"] == facts.roles.attention else asking(facts, agent)
-    return bool(ask) and "pull_request" not in lifted_by(agent)
+    return bool(ask) and LiftName.PULL_REQUEST not in lifted_by(agent)
 
 
 def ready_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -913,7 +913,9 @@ def archive_request(facts: TaskFacts, agent: Agent) -> Held:
     if facts.mid_turn(agent["id"]):
         return None  # the holder's turn may still redeliver: its settle derives the task again
     answer = start_criteria.answer_of(agent["start_criteria"])
-    return (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == "archive" else None
+    return (
+        (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == Choice.ARCHIVE else None
+    )
 
 
 def requested_lane(facts: TaskFacts, agent: Agent) -> str:
@@ -999,7 +1001,7 @@ def unused_answer(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def _chose_wait(agent: Agent) -> bool:
-    return (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == "wait"
+    return (start_criteria.answer_of(agent.get("start_criteria") or []) or {}).get("choice") == Choice.WAIT
 
 
 def moot_question(facts: TaskFacts, agent: Agent) -> Held:
@@ -1104,10 +1106,10 @@ def _answered_waits(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
 def _keeps_open(agent: Agent, ask: OperatorAsk) -> bool:
     """Whether an answer to the closed-unmerged `ask` leaves work to do: not an archive, and not an answer of another kind
     on a task with every criterion checked, which closes it."""
-    if not (answer := answer_to(agent, ask)) or answer["choice"] == "archive":
+    if not (answer := answer_to(agent, ask)) or answer["choice"] == Choice.ARCHIVE:
         return False
     ticks = tuple(resolved(criterion) for criterion in agent.get("criteria", ()))
-    return answer["choice"] != "other" or not ticks or not all(ticks)
+    return answer["choice"] != Choice.OTHER or not ticks or not all(ticks)
 
 
 def stale_owner(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -1201,7 +1203,7 @@ def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> 
     if holder and not facts.holds(name, session):
         return f"{name} is held by {holder}"
     unstarted = facts.memory(name).get("unstarted") == session
-    if state == roles.attention and not rebind and unstarted and "work" in lifted_by(agent):
+    if state == roles.attention and not rebind and unstarted and LiftName.WORK in lifted_by(agent):
         key = answer_key(agent)
         if key is None or session == answer_session(agent):  # the replay, which an answer ends
             return f"{name} is parked for this session's unstarted dispatch until the operator answers, this its replay"
@@ -1361,11 +1363,9 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         return None
     seen = facts.session(name)
     left = facts.left_lane(name)
-    # a task an answer or a move brought back from a parked lane has an idle holder, whatever it last said; a wake
-    # rule answers its own release, and the session it stopped is not there to nudge
-    returned = (left in (roles.attention, roles.done) or (left == roles.waiting and not facts.has_wake_rule())) and (
-        seen is None or seen.at < visit
-    )
+    # a task an answer or a move brought back has an idle holder, whatever it last said; one released from waiting is
+    # a policy's `wake` to answer, and with no such rule nothing tells its session
+    returned = left in (roles.attention, roles.done) and (seen is None or seen.at < visit)
     idle = seen is not None and seen.event == SESSION_SETTLED and not seen.waiting
     if not (idle or returned) or agent["state"] != roles.working or agent.get("frozen") or not facts.idle_hooked():
         return None
@@ -1593,9 +1593,9 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
         return StartFailure(
             stalled(facts, name, "no criterion checked or struck through, phase event or new head followed") + refused,
             "has open criteria",
-            "open_criteria",
+            AskCase.OPEN_CRITERIA,
             listing,
-            lifted_by=("wait",),
+            lifted_by=(LiftName.WAIT,),
         )
     return StartFailure(
         f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}{refused}",

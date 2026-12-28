@@ -124,6 +124,11 @@ class SessionHarness(Protocol):
         """The id of a session to launch in `cwd`; `run` runs the harness's command where the harness mints it."""
         ...
 
+    def trust(self, env: Mapping[str, str], folder: Path) -> None:
+        """Mark `folder` trusted for the account that `env`, a launch's whole environment on this machine, selects, so
+        its session opens on its prompt; `StartFailedError` when it cannot be. Nothing where the harness asks nothing."""
+        ...
+
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         """Which login the harness says it is signed in with, equal only for the same one, "" when it says none and None
         when it says it is signed out; `run` runs the harness's own command, and no credential is read here."""

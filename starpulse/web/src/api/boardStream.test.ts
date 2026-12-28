@@ -404,7 +404,10 @@ function server(read: typeof READ = READ) {
               setInterval(() => control.silent || c.enqueue(PING), PING_MS),
             ];
             // the one stream of a drawn Board carries its health and sessions beside its tasks
-            if (events) [combined, open.health, open.sessions, pings.health, pings.sessions] = [c, c, c, quiet, quiet];
+            if (events) {
+              [combined, open.health, open.sessions, open.account] = [c, c, c, c];
+              [pings.health, pings.sessions] = [quiet, quiet];
+            }
             // as fetch errors an aborted body; one `end` already closed has nothing left to error
             init?.signal?.addEventListener("abort", () => {
               quiet();
@@ -472,7 +475,7 @@ describe("openStream", () => {
   });
 
   it.each([
-    ["kanban", ["/api/v1/stream?from=7&sessions=true"]],
+    ["kanban", ["/api/v1/stream?from=7&sessions=true&accounts=true"]],
     ["star-map", ["/api/v1/stream?from=7", "/api/v1/jobs?from=3"]],
   ] as const)(
     "holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with",
@@ -576,6 +579,9 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
+    const account = { name: "second", harness: "claude-code", liveSessions: 0, state: "down" };
+    s.push("account", account);
+    await vi.advanceTimersByTimeAsync(0);
 
     items.push(task("TASK-2", "ready"));
     s.end("tasks");
@@ -587,6 +593,8 @@ describe("openStream", () => {
       ["/api/v1/kanban", "/api/v1/kanban"],
       ["TASK-1:ready", "TASK-2:ready"],
     ]);
+    // the accounts the page held stay drawn until the new stream sends them
+    expect(skies.at(-1)!.accounts).toEqual([spelled(account)]);
     stream.close();
   });
 

@@ -46,8 +46,9 @@ _PLACING = threading.Lock()  # one start picks its account at a time
 #: Each task whose session a start is opening, to its account: no row names it yet.
 _OPENING: dict[str, str] = {}
 
-#: Opens a session as the policy's launch rules say: the task, what opens it, and the route to the machine it starts on.
-Rules = Callable[[str, Callable[[], str], Multiplexer | None], str]
+#: Opens a session as the policy's launch rules say: the task, what opens it, the route to the machine it starts on and
+#: the `(harness, name)` of the account that route reaches.
+Rules = Callable[[str, Callable[[], str], Multiplexer | None, tuple[str, str] | None], str]
 
 
 def scheduler_starter(
@@ -104,6 +105,7 @@ def _next_account(
     usage: Callable[[], Mapping[str, Windows]],
     choice: Callable[[], AccountChoice],
     took: Callable[[str], None],
+    any_other: bool,
     sessions: Mapping[str, int],
 ) -> Account | None:
     named = [account for account in accounts if account.harness == adapter.name]
@@ -123,6 +125,9 @@ def _next_account(
     account_usage = partial(adapter.account_usage, usage=usage())
     free = pick_account(mine, {*stopped, *capped, *unreached}, account_usage, chosen, allow_full())
     if free is None:
+        # a switch to any other account, with one reached but full, says so in the route's own words
+        if any_other and chosen.rule is not AccountRule.MANUAL_TARGET and {a.name for a in mine} - unreached.keys():
+            raise StartFailedError("no other account has room")
         raise StartFailedError(_refusal(adapter.name, named, mine, capped, unreached, sessions, chosen))
     if chosen.rule is AccountRule.ROUND_ROBIN:
         took(free.name)
@@ -223,22 +228,25 @@ def builtin_starter(
     `StartFailedError` naming `session_start_url`, the seam that dispatches one.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
+    The workspace the owner's command made for the task is marked trusted for the account before a session opens in it
+    on this machine; one that cannot be raises `StartFailedError` and opens none.
     `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
     """
 
-    def folder(task: str) -> tuple[Path, str]:
+    def folder(task: str) -> tuple[Path, str, bool]:
         """The folder `task`'s session opens in, its workspace unless it has none or it was removed, else `cwd`; and the
-        worktree its harness is to make there, "" for none."""
+        worktree its harness is to make there, "" for none; and whether the folder was made for the task."""
         if log is None:
-            return cwd, ""
+            return cwd, "", False
         with log.engine.connect() as db:
             uuid = db.execute(select(task_uuid.of(task))).scalar_one()
         made = WorkspaceRecords(log.engine).read(uuid)
         if not made or made["removedOn"] is not None:
-            return cwd, ""
-        return Path(made["folder"]), task if made["kind"] == "harness" else ""
+            return cwd, "", False
+        own = made["kind"] == "commands"
+        return Path(made["folder"]), task if made["kind"] == "harness" else "", own
 
     def _check_terminal() -> None:
         """Refuse a start this machine's terminal cannot make, before `new_session`, which may create a chat."""
@@ -281,16 +289,18 @@ def builtin_starter(
             if not any(a.harness == adapter.name for a in pool):
                 raise StartFailedError("no other account has room")
         counted = running if any(a.session_limit for a in pool) else dict
+        any_other = leaving is not None and to is None
         account = _claim_account(
             task,
-            partial(_next_account, adapter, pool, held, allow_full, routes, down, usage, choice, took),
+            partial(_next_account, adapter, pool, held, allow_full, routes, down, usage, choice, took, any_other),
             counted,
         )
         opened = partial(open_session, task, verb, text or "", known, model, effort, account, leaving is not None)
         try:
-            if routes.of(account) is None:
+            if (route := routes.of(account)) is None:
                 _check_terminal()
-            return opened() if rules is None else rules(task, opened, routes.of(account))
+            far = (account.harness, account.name) if account and route else None
+            return opened() if rules is None else rules(task, opened, route, far)
         finally:
             _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
@@ -305,10 +315,12 @@ def builtin_starter(
         switching: bool,
     ) -> str:
         env = account.env if account else {}
-        opens_in, worktree = folder(task)
+        opens_in, worktree, own = folder(task)
         route = routes.of(account)
         name = f"starpulse-{task}"
         here = partial(run, env={**os.environ, **env}) if env else run
+        if own and route is None:  # trust is a permission: never given to a folder that was not made for the task
+            adapter.trust({**os.environ, **env}, opens_in)
         try:
             session = adapter.new_session(run_through(route, env) if route else here, opens_in)
             if switching:  # the old session may still hold the task's name on the same machine

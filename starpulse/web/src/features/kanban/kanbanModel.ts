@@ -6,7 +6,18 @@ import { instant } from "../../api/instants";
 import { skillOf } from "../../render/skills";
 import { parksOf, waitedKey } from "../../api/pageStream";
 import type { TaskDetail, TaskRecord } from "./taskViewModel";
-import type { Frozen, SessionV1, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
+import type {
+  AccountV1,
+  Frozen,
+  SessionV1,
+  IncidentPark,
+  MachineState,
+  Move,
+  Pull,
+  RawTask,
+  Roles,
+  TrailStep,
+} from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
 import { lower, upper } from "../../shared/upper";
@@ -70,6 +81,8 @@ export interface KanbanTask {
   timeBudget?: number | null;
   /** What the holder session is doing, from the harness's sessions; absent unless the task is held and working. */
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
+  /** The account the holder session runs on while it is down, which greys the card; absent otherwise and on a finished task. */
+  downAccount?: AccountV1 | null;
   /** The event the task actor awaits for the task, which the card says in place of an idle or unknown session. */
   awaiting?: { event: string; pr?: number | null } | null;
   /** What a Waiting task waits on: its open event start criteria, as `subject` or `subject @ commit`. */
@@ -394,11 +407,18 @@ export function offBoardTask(
   );
 }
 
-/** What a task's holder is doing, from the harness's sessions on it: its assignee's own, or for a bridge URL the newest still running; `unknown` when none runs. */
+/** The session holding a task among the harness's sessions on it: its assignee's own, or for a bridge URL the newest still running. */
+const holderOf = (rows: SessionV1[], assignee: string) =>
+  rows.find((s) => s.session === assignee) ??
+  (assignee.startsWith("http") ? rows.filter((s) => upper(s.state) !== "ENDED").at(-1) : undefined);
+
+/** The account `session` runs on, when it is one of `down`. */
+const downAccountOf = (down: AccountV1[], session: SessionV1 | undefined) =>
+  down.find((a) => a.harness === session?.harness && a.name === session.account) ?? null;
+
+/** What a task's holder is doing, from the harness's sessions on it; `unknown` when none runs. */
 function holderActivity(rows: SessionV1[], assignee: string): KanbanTask["sessionActivity"] {
-  const row =
-    rows.find((s) => s.session === assignee) ??
-    (assignee.startsWith("http") ? rows.filter((s) => upper(s.state) !== "ENDED").at(-1) : undefined);
+  const row = holderOf(rows, assignee);
   if (upper(row?.state) === "WORKING") return { state: "working" };
   // a `settled` session is what the card calls idle, and what a server without stored states answers as `idle`
   const state: string | undefined = row?.state;
@@ -430,6 +450,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
     }
   }
   const harness = new Map<string, SessionV1[]>();
+  const down = (sky.accounts ?? []).filter((a) => upper(a.state) === "DOWN");
   for (const s of sky.sessions ?? []) if (s.taskId) harness.set(s.taskId, [...(harness.get(s.taskId) ?? []), s]);
   const { kanban, timezone } = sky.keeps ?? KEEPS_DEFAULT,
     since = keptSince(kanban, sky.now, timezone);
@@ -470,6 +491,10 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
         sessionActivity:
           sky.sessions && a.assignee && a.state === roles.working
             ? holderActivity(harness.get(a.uuid ?? "") ?? [], a.assignee)
+            : null,
+        downAccount:
+          a.assignee && a.state !== roles.done
+            ? downAccountOf(down, holderOf(harness.get(a.uuid ?? "") ?? [], a.assignee))
             : null,
         awaiting: a.awaiting ?? null,
         waitsOn: waitsOn(a, roles),

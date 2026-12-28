@@ -1,6 +1,7 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
 import type {
+  AccountV1,
   BoardLevel,
   OutlineRow,
   ProgressModel,
@@ -37,11 +38,12 @@ import { deriveTies, stepMachines } from "./ties";
 import { progressRead, runTotals, starRead, wholeRows, type Rounds } from "./starReads";
 import { foldTaskChange } from "./taskChange";
 import { taskWrites } from "./taskWrites";
+import { streamedLinks } from "./streamedLinks";
 import { newestByTask, storedOf } from "../render/sky";
 import { upper } from "../shared/upper";
 
 /** One event of a page stream, which holds one of the three; the Star Map's sends no session. */
-type PageEvent = { health?: Health; task?: TaskChangeV1; session?: SessionV1 };
+type PageEvent = { health?: Health; task?: TaskChangeV1; session?: SessionV1; account?: AccountV1 };
 
 /** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. `outdated` is a page the served release refuses, which hears nothing more. */
 export type Link = "live" | "restarting" | "retrying" | "offline" | "stale" | "outdated";
@@ -190,6 +192,12 @@ export const parksOf = (dependencies: Waited[]) => {
   return parks.length ? parks : undefined;
 };
 
+/** The links a card holds of `dependencies`. */
+export const linksOf = (dependencies: Waited[]) => ({
+  dependencies: dependencies.map(dependencyOf),
+  parks: parksOf(dependencies),
+});
+
 /** A task as the page's card holds it: the view's fields renamed to the card's. */
 const taskOf = ({
   model,
@@ -251,6 +259,8 @@ export interface Held {
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions as last read and streamed; null until a Kanban read holds them. */
   sessions?: SessionV1[] | null;
+  /** Each account as the Kanban's stream last sent it, which holds them all from its connect. */
+  accounts?: AccountV1[];
   cards: Map<string, RawTask>;
   others: Map<string, Map<string, RawTask>>;
   pulls: Record<string, Pull[]>;
@@ -295,6 +305,7 @@ function holdCards(held: Held, tasks: readonly GqlTask[]) {
 
 export const hold = (read: Read, jobs: JobsRead | null): Held => {
   setTaskPrefix(read.board.taskPrefix);
+  streamedLinks.clear();
   const held: Held = {
     cards: new Map(),
     others: new Map(),
@@ -439,14 +450,26 @@ function rephase(held: Held) {
   }
 }
 
+/** `rows` with `row` in the place of the one `same` names, else at the end; null when that changes nothing. */
+function upsert<T>(rows: T[], row: T, same: (held: T) => boolean): T[] | null {
+  const at = rows.findIndex(same);
+  if (at < 0) return [...rows, row];
+  const next = keep(rows[at], row);
+  return next === rows[at] ? null : rows.with(at, next!);
+}
+
 /** `held` with one harness session as the stream sends it; whether it differs. */
 function holdSession(held: Held, row: SessionV1): boolean {
-  const rows = held.sessions ?? [];
-  const at = rows.findIndex((s) => s.harness === row.harness && s.session === row.session);
-  const next = at < 0 ? row : keep(rows[at], row);
-  if (next === rows[at]) return false;
-  held.sessions = at < 0 ? [...rows, row] : rows.with(at, next);
-  return true;
+  const rows = upsert(held.sessions ?? [], row, (s) => s.harness === row.harness && s.session === row.session);
+  if (rows) held.sessions = rows;
+  return !!rows;
+}
+
+/** `held` with one account as the stream sends it; whether it differs. */
+function holdAccount(held: Held, account: AccountV1): boolean {
+  const rows = upsert(held.accounts ?? [], account, (a) => a.harness === account.harness && a.name === account.name);
+  if (rows) held.accounts = rows;
+  return !!rows;
 }
 
 /** `held` with the Jobs model folded in, a row the model leaves as it was keeping its reference; whether anything differs. The Star Map's own parts (the jobs, domains, cues and pools) are read from it. */
@@ -512,6 +535,7 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     now,
     milestones: held.milestones,
     sessions: held.sessions,
+    accounts: held.accounts,
   };
 }
 
@@ -826,8 +850,11 @@ export function openStream(
       }
       if (over) return;
     }
-    // a screen that is open keeps its places until this connection has read them again
-    if (held) next.suns = held.suns;
+    // a screen that is open keeps its places and accounts until this connection has read them again
+    if (held) {
+      next.suns = held.suns;
+      next.accounts = held.accounts;
+    }
     held = next;
     loaded = true;
     mapped ||= !kanban;
@@ -934,7 +961,8 @@ export function openStream(
       waiting = next;
     };
     // From here one stream carries the health, the task changes and, on the Kanban, the sessions: a browser opens six
-    // connections to a cleartext origin, which every tab of it shares. The sessions are sent as they stand, then as they change.
+    // connections to a cleartext origin, which every tab of it shares. The sessions and accounts are sent as they stand,
+    // then as they change.
     health.close();
     const follow = (e: PageEvent) => {
       // only a stream that answers resets the backoff: good reads ahead of a refused one do not
@@ -942,10 +970,11 @@ export function openStream(
       if (e.health) onHealth(e.health);
       else if (e.task) change(e.task);
       else if (e.session) fold(holdSession(held!, e.session));
+      else if (e.account) fold(holdAccount(held!, e.account));
     };
     streams.push(
       followEvents<PageEvent>(
-        `${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : ""}`,
+        `${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true&accounts=true" : ""}`,
         { change: follow, end },
         post,
       ),

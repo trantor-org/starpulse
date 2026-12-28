@@ -5,6 +5,7 @@ from typing import Any
 
 import yaml
 
+from starpulse.contracts.values.task_values import CriteriaKind
 from starpulse.yaml_load import load_yaml
 
 _SECTION = re.compile(r"^## Start Criteria\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
@@ -45,10 +46,10 @@ def block_criteria(description: str) -> tuple[list[dict[str, Any]], list[str]]:
     unconverted: list[str] = []
     for raw in _declared(description):
         subject = raw.get("query") or raw.get("expr")
-        if raw.get("kind") != "event" or not isinstance(subject, str) or not subject:
+        if raw.get("kind") != CriteriaKind.EVENT or not isinstance(subject, str) or not subject:
             unconverted.append(str(raw["id"]))
             continue
-        entry: dict[str, Any] = {"id": str(raw["id"]), "kind": "event", "subject": subject}
+        entry: dict[str, Any] = {"id": str(raw["id"]), "kind": CriteriaKind.EVENT, "subject": subject}
         entry |= {
             key: str(raw[name]) for key, name in (("commit", "commit"), ("expectBy", "expect_by")) if raw.get(name)
         }

@@ -14,6 +14,7 @@ use smallvec as _;
 use uuid as _;
 
 pub mod preferences;
+pub mod task_values;
 
 /// The state roles the write rules compare, as `contracts.values.state_values` declares them. A macro, so SQL text
 /// built by `concat!` holds them too.

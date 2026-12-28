@@ -7,6 +7,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use starpulse_contracts::task_values::{criteria_kind, gate, proof_kind};
 use starpulse_engine::holder::{CLAIMED, HOLDER, hold};
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
@@ -252,8 +253,8 @@ fn same(held: Option<&Value>, value: &Value) -> bool {
 /// The proof fields `item` names, none for a word criterion.
 fn proof_of(item: &Value) -> Map<String, Value> {
     let keys: &[&str] = match item["proof"].as_str().unwrap_or_default() {
-        "" | "word" => &[],
-        "event" => &["proof", "machine", "event"],
+        "" | proof_kind::WORD => &[],
+        proof_kind::EVENT => &["proof", "machine", "event"],
         _ => &["proof"],
     };
     keys.iter()
@@ -1030,7 +1031,9 @@ impl EditTask {
         // a rewritten description restates the stop criteria; the waits and pushbacks the same edit sends stay beside them
         let restated = stops.filter(|stops| !stops.is_empty()).map(|stops| {
             let kept = listed.into_iter().flatten();
-            let kept = kept.filter(|each| each["kind"] == "pushback" || each["gate"] != "stop");
+            let kept = kept.filter(|each| {
+                each["kind"] == criteria_kind::PUSHBACK || each["gate"] != gate::STOP
+            });
             stops.iter().chain(kept).cloned().collect::<Vec<_>>()
         });
         let entries = restated.as_deref().or(listed);
@@ -1103,7 +1106,7 @@ impl EditTask {
         let described = self.changes.get("description")?;
         let held = before
             .iter()
-            .filter(|each| each["gate"] == "stop" && each["kind"] != "pushback");
+            .filter(|each| each["gate"] == gate::STOP && each["kind"] != criteria_kind::PUSHBACK);
         (!same(record.get("description"), described) && !held.eq(stops)).then_some(stops)
     }
 
@@ -1304,7 +1307,7 @@ impl EditTask {
         let pushbacks = |entries: &[Value]| {
             entries
                 .iter()
-                .filter(|each| each["kind"] == "pushback")
+                .filter(|each| each["kind"] == criteria_kind::PUSHBACK)
                 .count()
         };
         let declared = pushbacks(items(after, "startCriteria"));
@@ -1327,7 +1330,7 @@ impl EditTask {
         let sent = items(&self.changes, "startCriteria");
         items(after, "startCriteria")
             .iter()
-            .filter(|each| each["kind"] == "pushback")
+            .filter(|each| each["kind"] == criteria_kind::PUSHBACK)
             .filter(|each| !sent.iter().any(|new| new["id"] == each["id"]))
             .count()
     }
@@ -1633,7 +1636,8 @@ fn text_of<'a>(record: &'a Map<String, Value>, field: &str) -> &'a str {
 /// The entries that gate a Waiting task and are not met.
 fn waits(entries: &[Value]) -> impl Iterator<Item = &Value> {
     entries.iter().filter(|each| {
-        (each["kind"] == "event" || each["kind"] == "milestone") && !truthy(&each["met"])
+        (each["kind"] == criteria_kind::EVENT || each["kind"] == criteria_kind::MILESTONE)
+            && !truthy(&each["met"])
     })
 }
 
@@ -1641,7 +1645,7 @@ fn waits(entries: &[Value]) -> impl Iterator<Item = &Value> {
 pub(crate) fn asks(entries: &[Value]) -> impl Iterator<Item = &Value> {
     entries
         .iter()
-        .filter(|each| each["kind"] == "operator_answer")
+        .filter(|each| each["kind"] == criteria_kind::OPERATOR_ANSWER)
         .map(|each| &each["ask"])
 }
 

@@ -9,8 +9,9 @@ from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
 from starpulse.contracts.tasks.tiers import OVERRIDE
+from starpulse.contracts.values.task_values import Rating
 
-Level = Literal["high", "medium", "low"]
+Level = Literal[Rating.HIGH, Rating.MEDIUM, Rating.LOW]
 LEVELS: tuple[str, ...] = get_args(Level)
 
 #: The record's routing keys that a `FieldsEdited` sets, each with the field it is held as. `frozen` is the eighth routing
