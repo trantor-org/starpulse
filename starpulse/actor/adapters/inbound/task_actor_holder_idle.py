@@ -141,8 +141,8 @@ class HolderIdleMixin:
         self._send_held(name)
 
     def _send_held(self: TaskActor, name: str) -> None:
-        """Send the event lines held while `name` was parked to the session its answer finds alive, which no start
-        carries them to. Queued, so it follows the answer's wake."""
+        """Send the event lines held while `name` was parked to the session its answer or its move out finds alive,
+        which no start carries them to. Queued, so it follows that session's wake."""
         if self._idle is not None:  # with no way to start a session there is none to send them with
             self.queued(name, partial(self._send_handed, name))
 

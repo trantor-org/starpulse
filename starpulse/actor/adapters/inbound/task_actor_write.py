@@ -131,6 +131,8 @@ class WriteMixin:
                 answer=answer,
                 dispatch=dispatch,
             )
+            if source == self._feed.roles.attention and not answer:  # an answer's own path sends them
+                self._send_held(name)
             return True
         logger.warning("task actor: %s was not moved to %s: %s", name, target, written.output)
         if dispatch is not None:

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 __all__ = [
     "import_report",
     "import_state",
+    "job_list",
     "listed_jobs",
     "record",
     "refold",
@@ -49,6 +50,9 @@ _FLOW_KEY = ("instance", "workflow")
 _LEGACY = "runs."
 #: The event ids of an instance's imported report are `import:<instance>:<n>`, the first being `:0`.
 _IMPORT = "import:"
+
+#: A statement answering one JSON text, and the values of its marks.
+type _Ask = tuple[str, tuple[Any, ...]]
 
 
 class _AppendRun(Write):
@@ -196,9 +200,31 @@ def listed_jobs(engine: Engine, now: float, names: Collection[str] | None = None
     """The workflows the jobs list holds at `now`, those with a run in flight or in the last day, or of them those named
     in `names`: each as `stored_jobs` draws it, of its ended runs only the newest and the day's newest failed one, which
     its row's note reads, with the day's `runCount` and `failureShare`."""
-    jobs = job_rows.dags_of(job_rows.recent_of(_drawn(engine, now, names, failed=1, closed=0), now), now)
-    day = _day(engine, now, names)
-    return [{**job, **day.get(job["name"], _NO_RUN)} for job in jobs]
+    if names is not None and not names:
+        return []
+    return _job_list(engine, now, names, ())[0]
+
+
+def job_list(
+    engine: Engine, now: float, tied: Collection[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """`listed_jobs` of every workflow, those named in `tied` that it leaves out as `stored_jobs` draws them, and the name
+    of every workflow (`stored_job_names`), all read in one statement."""
+    return _job_list(engine, now, None, tied)
+
+
+def _job_list(
+    engine: Engine, now: float, names: Collection[str] | None, tied: Collection[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    flows, held, counted = _answers(engine, *_drawing(now, names, failed=1, closed=0), _counting(now, names))
+    rows, day = _rows_of(flows, held), _day_of(counted)
+    recent = job_rows.recent_of(rows, now)
+    quiet = {key: flow for key, flow in rows.workflows.items() if key not in recent.workflows and "/".join(key) in tied}
+    return (
+        [{**job, **day.get(job["name"], _NO_RUN)} for job in job_rows.dags_of(recent, now)],
+        job_rows.dags_of(Rows(rows.runs, quiet), now),
+        ["/".join(key) for key in rows.workflows],
+    )
 
 
 def stored_job(engine: Engine, now: float, name: str) -> list[dict[str, Any]]:
@@ -222,14 +248,27 @@ def stored_bodies(engine: Engine, now: float, names: Collection[str]) -> list[di
     ]
 
 
+def _answers(engine: Engine, *asks: _Ask) -> list[Any]:
+    """What each of `asks` answers, all read as one row of one statement: each statement and each row releases and retakes
+    the GIL, so a read of several convoys and waits for every other request of the worker."""
+    sql = f"SELECT {', '.join(f'({ask})' for ask, _ in asks)}"
+    with engine.connect() as db:
+        row = db.exec_driver_sql(sql, tuple(mark for _, marks in asks for mark in marks)).one()
+    return [from_json(answer) for answer in row]
+
+
 def _drawn(engine: Engine, now: float, names: Collection[str] | None, failed: int, closed: int) -> Rows:
-    """The workflows named in `names` (all when None) and, of each one's runs, its unsettled and newest and the newest
-    `failed` failed and `closed` closed ones of the last day. The page reads this on each request, so each workflow's rows
-    are sought by index (`ix_runs_history`, `ix_runs_unsettled`) and the rest are never read or decoded. SQLite writes
-    the workflows and their runs as one row each: a driver row releases and retakes the GIL, so reads fetched row by row
-    convoy and hold back every request of the worker."""
+    """The rows `_drawing` asks for; none for no name."""
     if names is not None and not names:
         return Rows()
+    return _rows_of(*_answers(engine, *_drawing(now, names, failed, closed)))
+
+
+def _drawing(now: float, names: Collection[str] | None, failed: int, closed: int) -> tuple[_Ask, _Ask]:
+    """The asks for the workflows named in `names` (all when None) and, of each one's runs, its unsettled and newest and
+    the newest `failed` failed and `closed` closed ones of the last day. The page reads this on each request, so each
+    workflow's rows are sought by index (`ix_runs_history`, `ix_runs_unsettled`, `ix_runs_failed`), the rest never
+    decoded."""
     floor = _text_of(now - job_rows.WINDOW_S)
     asked = tuple(names or ())
     only = _named(names)
@@ -241,20 +280,19 @@ def _drawn(engine: Engine, now: float, names: Collection[str] | None, failed: in
         f"SELECT rowid FROM runs INDEXED BY ix_runs_unsettled "
         f"WHERE instance = w.instance AND workflow = w.workflow AND status IN ({_LIVE})",
         f"SELECT * FROM ({seek} {newest} LIMIT 1)",
-        f"SELECT * FROM ({seek} AND status = 'failed' {fresh} {newest} LIMIT {failed})",
+        "SELECT * FROM (SELECT rowid FROM runs INDEXED BY ix_runs_failed "
+        f"WHERE instance = w.instance AND workflow = w.workflow AND status = 'failed' {fresh} {newest} LIMIT {failed})",
         f"SELECT * FROM ({seek} AND status NOT IN ({_LIVE}) {fresh} {newest} LIMIT {closed})",
     ]
     drawn = (
         f"SELECT {_as_array('r', _RUN_COLUMNS, 'r.rowid')} FROM workflows AS w CROSS JOIN runs AS r "
         f"WHERE r.rowid IN ({' UNION '.join(picks)}) {only}"
     )
-    with engine.connect() as db:
-        flows = from_json(
-            db.exec_driver_sql(
-                f"SELECT {_as_array('w', _FLOW_COLUMNS, 'w.rowid')} FROM workflows AS w WHERE 1 {only}", asked
-            ).scalar_one()
-        )
-        held = from_json(db.exec_driver_sql(drawn, (floor, floor, *asked)).scalar_one())
+    flows = f"SELECT {_as_array('w', _FLOW_COLUMNS, 'w.rowid')} FROM workflows AS w WHERE 1 {only}"
+    return (flows, asked), (drawn, (floor, floor, *asked))
+
+
+def _rows_of(flows: list[list[Any]], held: list[list[Any]]) -> Rows:
     return Rows(
         runs={(row[0], row[1], row[2]): _stored(row, _RUN_COLUMNS) for row in held},
         workflows={(row[0], row[1]): _stored(row, _FLOW_COLUMNS) for row in flows},
@@ -263,17 +301,31 @@ def _drawn(engine: Engine, now: float, names: Collection[str] | None, failed: in
 
 def _day(engine: Engine, now: float, names: Collection[str] | None) -> dict[str, dict[str, Any]]:
     """The `runCount` of each workflow with a run that began in the day to `now`, and the `failureShare` of those over,
-    by its name, or only of those named in `names`: counted in SQL, from the history index alone."""
+    by its name, or only of those named in `names`: each count seeks its own index, so no run's status is tested."""
     if names is not None and not names:
         return {}
-    sql = (
-        "SELECT json_group_array(json_array(instance, workflow, began, failed, settled)) FROM ("
-        "SELECT w.instance, w.workflow, count(*) AS began, count(*) FILTER (WHERE r.status = 'failed') AS failed, "
-        f"count(*) FILTER (WHERE r.status NOT IN ({_LIVE})) AS settled {_BEGAN} {_named(names)} "
-        "GROUP BY w.instance, w.workflow)"
+    return _day_of(*_answers(engine, _counting(now, names)))
+
+
+def _counting(now: float, names: Collection[str] | None) -> _Ask:
+    counts = ", ".join(
+        f"(SELECT count(*) FROM runs INDEXED BY {index} WHERE instance = w.instance AND workflow = w.workflow "
+        f"AND started_on >= ?{status}) AS {column}"
+        for column, index, status in (
+            ("began", "ix_runs_history", ""),
+            ("failed", "ix_runs_failed", " AND status = 'failed'"),
+            ("live", "ix_runs_unsettled", f" AND status IN ({_LIVE})"),
+        )
     )
-    with engine.connect() as db:
-        counted = from_json(db.exec_driver_sql(sql, (_text_of(now - job_rows.WINDOW_S), *(names or ()))).scalar_one())
+    sql = (
+        "SELECT json_group_array(json_array(instance, workflow, began, failed, began - live)) FROM ("
+        f"SELECT w.instance, w.workflow, {counts} FROM workflows AS w WHERE 1 {_named(names)}) WHERE began > 0"
+    )
+    floor = _text_of(now - job_rows.WINDOW_S)
+    return sql, (floor, floor, floor, *(names or ()))
+
+
+def _day_of(counted: list[list[Any]]) -> dict[str, dict[str, Any]]:
     return {
         f"{instance}/{workflow}": {"runCount": began, "failureShare": failed / settled if settled else None}
         for instance, workflow, began, failed, settled in counted
@@ -286,12 +338,14 @@ def _named(names: Collection[str] | None) -> str:
 
 
 def stored_job_names(engine: Engine) -> list[str]:
-    """Each workflow's `<instance>/<workflow>` name, in the order `stored_jobs` draws them, reading no run."""
+    """Each workflow's `<instance>/<workflow>` name, in the order `stored_jobs` draws them, reading no run, as one row
+    (`_answers`)."""
     with engine.connect() as db:
-        return [
-            f"{instance}/{workflow}"
-            for instance, workflow in db.exec_driver_sql("SELECT instance, workflow FROM workflows ORDER BY rowid")
-        ]
+        return from_json(
+            db.exec_driver_sql(
+                "SELECT json_group_array(instance || '/' || workflow ORDER BY rowid) FROM workflows"
+            ).scalar_one()
+        )
 
 
 def unsettled(engine: Engine, instance: str) -> dict[tuple[str, str], float | None]:
@@ -336,8 +390,9 @@ _TIMES = frozenset({"started_on", "finished_on"})
 
 
 def _as_array(table: str, columns: Sequence[str], order: str) -> str:
-    """The SQL of one JSON array holding each row of `table` as an array of `columns`, in `order`."""
-    values = ", ".join(f"{table}.{column}" for column in columns)
+    """The SQL of one JSON array holding each row of `table` as an array of `columns`, in `order`, a JSON column
+    as the value it holds, so one decode of the answer reads it."""
+    values = ", ".join(f"json({table}.{column})" if column in _JSON else f"{table}.{column}" for column in columns)
     return f"json_group_array(json_array({values}) ORDER BY {order})"
 
 
@@ -347,7 +402,7 @@ def _text_of(at: float) -> str:
 
 
 def _stored(row: Sequence[Any], columns: Sequence[str]) -> dict[str, Any]:
-    """A row of the driver as the fold holds it: without its key, a time as epoch seconds and JSON decoded."""
+    """A row of `_as_array` as the fold holds it: without its key, a time as epoch seconds."""
     held: dict[str, Any] = {}
     for column, value in zip(columns, row, strict=True):
         if column in ("instance", "workflow", "run_id") or value is None:
@@ -355,7 +410,7 @@ def _stored(row: Sequence[Any], columns: Sequence[str]) -> dict[str, Any]:
         elif column in _TIMES:
             held[column] = datetime.fromisoformat(value).replace(tzinfo=UTC).timestamp()
         else:
-            held[column] = json.loads(value) if column in _JSON else value
+            held[column] = value
     return {column: held[column] for column in columns if column not in ("instance", "workflow", "run_id")}
 
 

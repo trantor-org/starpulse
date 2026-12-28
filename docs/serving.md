@@ -198,7 +198,7 @@ keeps no table of them. Three things add subjects:
   table named for the task's `kind-*` label, with `{task}` the task id, and the `pr_opened` subjects of each pull
   request the task already cites, so a session claiming after its PR opened still hears its conflict. The holder of a task of any
   kind also gets `incident.global.>` and the incident topics its table names. A session that took subjects from the task and
-  no longer holds it, or whose task is done, completed or archived, drops them (a finished task keeps its assignee, so
+  no longer holds it, or whose task is Done or Archived, drops them (a finished task keeps its assignee, so
   the lane decides). The bridge makes the same check for every task of every consumer once at start, so a consumer an
   older release left on a finished task's subjects loses them; a consumer left with none is
   deleted. A session whose process ended keeps its consumer while it holds a task, since the `resume` hook wakes it from it.
@@ -533,8 +533,8 @@ only record. The `EventStore` name stays because the board still speaks in Event
   that cleared it if one did; nothing writes either now, and the task's entry to Done empties it). The task record serves it
   as `seed`.
 - `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
-  when the task leaves the state (`import-history` totals it again from the machine events); `completed_on` is when it reached an end state other than the archive, kept once archived
-  from Done and null again once reopened or archived from anywhere else; a dependency's `task_waits.met` is whether the task waited on is archived or done, restated by a
+  when the task leaves the state (`import-history` totals it again from the machine events); `completed_on` is when it reached an end state other than the archive, null
+  on an archived task and again once reopened; a dependency's `task_waits.met` is whether the task waited on is archived or done, restated by a
   save of either end and by a `board` machine activation.
 - Everything a task waits on is one list, `task_waits`: a row per dependency and per `event` or `milestone` Start
   Criteria entry, each with `met`. `tasks.start_criteria` holds the entries that are no wait, and every read puts the
@@ -1454,7 +1454,7 @@ board's task editor, which records a comment on the task. It checks every 30 sec
 Ready within one poll of its last dependency settling. A board with no dependencies has nothing to release, and a config
 without the table releases nothing.
 
-A dependency settles when its task is Done (in the `done` lane, or completed) or archived. Archiving a task keeps every
+A dependency settles when its task has ended (Done or Archived). Archiving a task keeps every
 dependent's link to it. A Done task is not archived: the write is refused with 409 until the task is reopened, and the task
 actor drops an archive asked of a task that finished first. A task whose description declares Start Criteria that name event subjects is left to those events, whatever its dependencies.
 
@@ -1715,7 +1715,7 @@ never sent), or that leaves a delivery or lens running is a wait, and the next s
 and state, then each open criterion; the time keeps a step that is due again from reading as words the session already received). Only a dispatched session that never
 starts gets one `resume` restart, once Sessions has room for it, before it is a failed start. A wake that finds no live session resumes the holder instead; a resume the
 session-start service refuses is a failed start at once. A Needs attention task with no live session, whether its holder ended, it entered the lane with none or the actor found it so at start, is resumed with `quiet=1`: the
-session-start service reopens its conversation and gives the session nothing to read, and the lane and question stay. The one thing a parked session is then sent is a question the board itself raised: the actor posts it to the running session's inbox once per stay in the lane, for the agent to write in its chat. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
+session-start service reopens its conversation and gives the session nothing to read, and the lane and question stay. The one thing a parked session is then sent is a question the board itself raised: the actor posts it to the running session's inbox once per stay in the lane, for the agent to write in its chat. Events held for it while its task was parked are sent once the task leaves the lane, whether by an answer or by the operator's own move. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
 unless a later harness event for the task shows it started again.
 On a board that declares a `phase_machine`, two parks bound a phase whatever its holder does. A task still In Progress, unfrozen and with no park of its holder's own in flight, whose phase machine
 has had no phase-final event (a move to another state; a wake's self-loop is none) for `[session] phase_s` (6 hours) since that move or the start of its working visit moves to Needs attention naming the phase and
@@ -1853,13 +1853,13 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
   before, the epoch for the first. A `move` delta carries `names` for its own agent's trail, which the page interns into
   the flow's. A step's `data` is not sent (`_interned` in `views/model/encoding.py`);
-- `archived_today` counts the Archived lane's tasks (never a Done one that left the board) archived since the board's midnight (`[board] timezone`) by
+- `archived_today` counts the Archived lane's tasks (never a Done one, which is not archived) archived since the board's midnight (`[board] timezone`) by
   `archived_on`, the time of a task's last `Archived` event
   (one range of `ix_tasks_archived_on`, `archived_since`), never `updated_on`, which any later write
   to an archived task moves; an archived
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
-  counts every settled completed task by milestone;
+  counts every Done task by milestone;
 - the page reads `/api/v1/jobs`, `/api/v1/tasks` and the routes above, the CLI their `/api/v1` forms, and a verb that needs a
   task's description or criteria reads the Detail.
 
