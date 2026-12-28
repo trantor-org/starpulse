@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.database.pinned import connected
+from starpulse.event_log.readmodel.filter_sql import clause
 from starpulse.event_log.schema.tables import (
     from_stored,
     machine_events,
@@ -66,7 +67,7 @@ def completed_spend(
     """The first `limit` rows past `after` of the spend of the tasks whose completion time meets `groups` (every group, by
     any one of its terms), oldest completion first, and how many rows there are in all."""
     params: dict[str, Any] = {"limit": limit}
-    where = _clause(groups, params)
+    where = clause(groups, params, _COLUMNS)
     following = "1"
     if after:
         params |= {"on": stored(after[0]), "task": after[1], "model": after[2], "effort": after[3]}
@@ -92,20 +93,6 @@ def completed_spend(
     return rows, total
 
 
-def _clause(groups: Sequence[Sequence[Term]], params: dict[str, Any]) -> str:
-    """`groups` over `_COLUMNS` as SQL, their values added to `params`."""
-    where = []
-    for group in groups:
-        either = []
-        for term in group:  # `op` is one `parse_filter` reads, and each is SQL's own for a time or a number
-            name = f"at{len(params)}"
-            params[name] = stored(term.value) if term.field == "completedOn" else term.value
-            op = "IS NOT" if term.op == "!=" else term.op  # a task with no ratio is unlike every number
-            either.append(f"{_COLUMNS[term.field]} {op} :{name}")
-        where.append(f"({' OR '.join(either)})")
-    return " AND ".join(where) or "1"
-
-
 def finished_spend(
     engine: Engine, groups: Sequence[Sequence[Term]], after: tuple[datetime, str] | None, limit: int
 ) -> tuple[list[dict[str, Any]], int]:
@@ -113,7 +100,7 @@ def finished_spend(
     meet `groups` over their completion time and ratio, oldest completion first, each with the figures it settled with;
     and how many meet `groups` in all."""
     params: dict[str, Any] = {"limit": limit}
-    where = _clause(groups, params)
+    where = clause(groups, params, _COLUMNS)
     following = "1"
     if after:
         params |= {"on": stored(after[0]), "task": after[1]}

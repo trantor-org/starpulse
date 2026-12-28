@@ -859,3 +859,50 @@ spend_norms = Table(
     Column("median", Float, nullable=False),
     UniqueConstraint("kind", "size", "phase", "profile", name="uq_spend_norms_cell_phase_profile"),
 )
+
+#: What each finished task spent beside its norm, a row a task, which `SpendNorm` keeps: the list of what tasks spent
+#: reads nothing else of it. `kind` and `size` are its cell's ('' and 0 for none), `profile` its main one, `norm` and the
+#: medians of its cell's other tasks as last weighed. A trigger drops the row of a task whose cell or finish an edit moves.
+spend_records = Table(
+    "spend_records",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("finished_on", UtcDateTime, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("size", Integer, nullable=False),
+    Column("profile", String, nullable=False),
+    Column("steps", Integer, nullable=False),
+    Column("wte", Float, nullable=False),
+    Column("norm", Float),
+    Column("steps_median", Float),
+    Column("wte_per_step_median", Float),
+    UniqueConstraint("task_id", name="uq_spend_records_task"),
+    Index("ix_spend_records_finished", "finished_on", "task_id", "kind", "size", "wte", "norm"),
+    Index("ix_spend_records_cell", "kind", "size"),
+)
+
+#: Each recorded task's tokens, models and compactions by phase, as JSON, which the list's `FULL` view reads. A table
+#: of its own, so a norm that moves rewrites no phases.
+spend_record_phases = Table(
+    "spend_record_phases",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("phases", String, nullable=False),
+    UniqueConstraint("task_id", name="uq_spend_record_phases_task"),
+)
+
+#: The median steps and `wte` per step of each cell's tasks, by main profile ('' for every one), which a task with no
+#: record is weighed against.
+spend_step_medians = Table(
+    "spend_step_medians",
+    metadata,
+    uuid_id(),
+    Column("kind", String, nullable=False),
+    Column("size", Integer, nullable=False),
+    Column("profile", String, nullable=False),
+    Column("steps", Float),
+    Column("wte_per_step", Float),
+    UniqueConstraint("kind", "size", "profile", name="uq_spend_step_medians_cell_profile"),
+)

@@ -142,7 +142,11 @@ GET /api/v1/tasks/{id}/moves
                    another task, a link or the model and effort matrix are not checked, so `allowed: true` does not promise
                    the write passes
 GET /api/v1/tasks/{id}/spend
-                   {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
+                   What the Task spent beside its norm, an open Task's too: the record `/tasks/-/spend` lists (`completedOn`
+                   null while open), `phases` (`{phase, steps, input, output, cacheRead, cacheWrite, wte, compactions,
+                   models, backgroundModels, overcounted, phaseNormWte, normProfile, noNormReason, phaseAboveNorm}`) and
+                   `items`, the same phases with the Task's totals repeated on each, which readers not yet on `phases`
+                   take; 501 on a server with no harness telemetry
 GET /api/v1/tasks/{id}/workspace
                    {kind, folder, madeOn, readyOn, removedOn}: the Task's workspace record, a removed one too; 404 for
                    a Task with none, as every Task has under `[workspace]` kind `none`
@@ -152,10 +156,25 @@ GET /api/v1/tasks/{id}/record
                    as `{title, description, specs}` (null for none), `docs` as `{key, title, type}` for each board doc the
                    Task or its milestone's specs name ([] for none) and `faults` as `{reason, startedOn}` for each task
                    actor failure that moved no task, oldest first; 404 for a task the board does not hold
-GET /api/v1/spend  What completed tasks spent: `{spend, nextPageToken, totalSize}`, one row `{taskId, kind, size,
+GET /api/v1/tasks/-/spend
+                   What each finished Task spent beside its norm (`-` stands for every Task): `{spend, nextPageToken,
+                   totalSize}`, oldest finish first, a record per finished Task with stored spend, each `{taskId, key,
+                   title, kind, size, profile, completedOn, sessions, steps, wte, normWte, normRatio, stepsRatio,
+                   wtePerStepRatio}`. The totals cover every phase; `profile` is the model and effort that spent the most.
+                   The norm is the one its kind and size have now: `normWte` and the ratios are null for a Task with no
+                   kind or size, or with no norm to weigh it against. `view` is `BASIC` (default), those fields, or
+                   `FULL`, which adds `phases` as `/tasks/{id}/spend` answers them. It takes `pageSize` (default 50, at most
+                   250, and 50 under `FULL`), `pageToken` (of the same `filter`) and `filter`, which compares `completedOn`
+                   and `normRatio`; 501 on a server with no harness telemetry
+GET /api/v1/spend  Deprecated, for `/tasks/-/spend`. What completed tasks spent: `{spend, nextPageToken, totalSize}`, one row `{taskId, kind, size,
                    completedOn, model, effort, steps, wte, firstSpendOn, sessions}` per task, model and effort, oldest
                    completion first; `sessions` counts those bound to the task by its completion. It takes `pageSize`
                    (default 50, at most 5000), `pageToken` and a `filter` that compares `completedOn`
+GET /api/v1/taskSpend
+                   Deprecated, for `/tasks/-/spend`. The spend against the norm that completed Tasks settled with in the last
+                   30 days: `{items, nextPageToken, totalSize}`, a row per Task with a norm, oldest completion first. It
+                   takes `pageSize` (default 50, at most 250), `pageToken` and a `filter` that compares `completedOn` and
+                   `normRatio`; 501 on a server with no harness telemetry
 GET /api/v1/alertOwnerTasks
                    The open tasks that answer an alert, a row per alert and task
 ```

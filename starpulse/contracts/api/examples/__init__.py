@@ -55,6 +55,10 @@ _FILTERS = {
         ("overNorm", "Tasks that cost over half more than the norm", "normRatio>1.5"),
         ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
     ),
+    "/api/v1/tasks/-/spend": (
+        ("farOverNorm", "Tasks that cost at least three times the norm", "normRatio>=3"),
+        ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
+    ),
     "/api/v1/actionRuns": (
         ("failed", "Runs that failed", "outcome=failed"),
         ("ofPolicy", "Runs of one policy", f"policy={samples.POLICY}"),

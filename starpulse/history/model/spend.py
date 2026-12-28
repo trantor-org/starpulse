@@ -102,6 +102,8 @@ OWN_PHASES = TIMED_PHASES[1:]
 REVIEWED = (MachineState.QA, MachineState.DELIVER)
 #: The norm cells' phase key for a task's whole spend.
 WHOLE = "whole"
+#: The (kind, size) a finished task with no cell is stored under, which no norm is computed for.
+NO_CELL = ("", 0)
 #: A task's first noted record comes within this of its first stay in the working lane. A later one follows records the
 #: activity no longer holds: it drops a task's entry after days with none.
 _DROPPED_S = 3 * 24 * 3600.0
@@ -500,6 +502,35 @@ def why_no_norm(cell: tuple[str, int] | None) -> str:
     return "no kind or size" if cell is None else f"under {MIN_N} peers in kind × size"
 
 
+def phase_norm(held: Norms, phase: str, profile: str) -> tuple[float | None, str | None]:
+    """The median of `phase` among `held`, a cell's, and whose it is: `profile`'s own, else every profile's together."""
+    for key, used in ((profile, profile), (None, "mixed")):
+        if (value := held.get((phase, key))) is not None:
+            return value, used
+    return None, None
+
+
+def _task_norm(held: Norms, main: str, reviewed: bool, phase_norms: list[float | None]) -> float | None:
+    """A task's norm: once `reviewed`, its phases' summed, none unless each has one; before, the whole median of `held`
+    for its `main` profile."""
+    if not reviewed:
+        return phase_norm(held, WHOLE, main)[0]
+    return None if None in phase_norms else sum(n for n in phase_norms if n is not None)
+
+
+def stored_totals(phased: Mapping[str, tuple[str, float, int]], held: Norms) -> tuple[str, int, float, float | None]:
+    """The main profile, steps, `wte` and norm of one task, `phased` its stored phases as (profile, `wte`, steps) and
+    `held` its cell's medians, by the rules of `task_spend`."""
+    ordered = [(phase, *phased[phase]) for phase in PHASES if phase in phased]
+    main = _main_profile((profile, wte) for _, profile, wte, _ in ordered)
+    total = 0.0
+    for _, _, wte, _ in ordered:
+        total += wte
+    values = [phase_norm(held, phase, profile)[0] for phase, profile, _, _ in ordered]
+    norm = _task_norm(held, main, any(phase in REVIEWED for phase in phased), values)
+    return main, sum(steps for *_, steps in ordered), total, norm
+
+
 def task_spend(
     rows: dict[tuple[str, str], dict[str, Any]],
     tasks: Mapping[str, Mapping[str, Any]],
@@ -515,27 +546,15 @@ def task_spend(
     cells = {task: cell_of(tasks, task) for task in total}
     main = {task: _main_profile((profile, wte) for _, profile, wte in phased) for task, phased in spent.items()}
 
-    def in_cell(cell: tuple[str, int] | None, phase: str, profile: str) -> tuple[float | None, str | None]:
-        if cell is None:
-            return None, None
-        held = norms.get(cell, {})
-        for key, used in ((profile, profile), (None, "mixed")):
-            if (value := held.get((phase, key))) is not None:
-                return value, used
-        return None, None
-
-    norm = {(task, phase): in_cell(cells[task], phase, row["profile"]) for (task, phase), row in rows.items()}
+    held = {task: norms.get(cell, {}) if cell else {} for task, cell in cells.items()}
+    norm = {(task, phase): phase_norm(held[task], phase, row["profile"]) for (task, phase), row in rows.items()}
     phase_norms: dict[str, list[float | None]] = defaultdict(list)
     for (task, _), (value, _) in norm.items():
         phase_norms[task].append(value)
     reached = {task for task, phase in rows if phase in REVIEWED}
-
-    def norm_of_task(task: str, norms: list[float | None]) -> float | None:
-        if task not in reached:
-            return in_cell(cells[task], WHOLE, main[task])[0]
-        return None if None in norms else sum(n for n in norms if n is not None)
-
-    task_norm = {task: norm_of_task(task, norms) for task, norms in phase_norms.items()}
+    task_norm = {
+        task: _task_norm(held[task], main[task], task in reached, values) for task, values in phase_norms.items()
+    }
     return [
         {
             "task": task,
@@ -605,6 +624,47 @@ def _main_profile(profiles: Iterable[tuple[str, float]]) -> str:
     return max(spent, key=spent.__getitem__)
 
 
+def peer_totals(peers: Mapping[str, list[tuple[str, int, float]]]) -> dict[str, tuple[str, int, float]]:
+    """Each of `peers`, a task in a cell's norm as the (profile, steps, wte) of each profile, as its main profile, steps and
+    `wte`."""
+    return {
+        task: (
+            _main_profile((profile, wte) for profile, _, wte in held),
+            sum(steps for _, steps, _ in held),
+            sum(wte for _, _, wte in held),
+        )
+        for task, held in peers.items()
+    }
+
+
+def _step_medians(chosen: list[tuple[str, int, float]]) -> tuple[float | None, float | None]:
+    """The median steps and `wte` per step of `chosen` (`peer_totals` values), None for fewer than `MIN_N`."""
+    found = [(steps, wte) for _, steps, wte in chosen if steps > 0] if len(chosen) >= MIN_N else []
+    if not found:
+        return None, None
+    return median(steps for steps, _ in found), median(wte / steps for steps, wte in found)
+
+
+def peer_medians(
+    task: str, profile: str, totals: Mapping[str, tuple[str, int, float]]
+) -> tuple[float | None, float | None]:
+    """The median steps and `wte` per step of the other tasks of `task`'s cell (`peer_totals`) of the main `profile`
+    (`MIN_N` of them, else the cell's), None for a cell too thin."""
+    cell = [held for peer, held in totals.items() if peer != task]
+    same = [held for held in cell if held[0] == profile]
+    return _step_medians(same if len(same) >= MIN_N else cell)
+
+
+def cell_medians(totals: Mapping[str, tuple[str, int, float]]) -> dict[str, tuple[float | None, float | None]]:
+    """`peer_medians` of a task that is not among `totals`, by each main profile with `MIN_N` of them and '' for any
+    other."""
+    held: defaultdict[str, list[tuple[str, int, float]]] = defaultdict(list)
+    for peer in totals.values():
+        held[peer[0]].append(peer)
+    by_profile = {profile: _step_medians(same) for profile, same in held.items() if len(same) >= MIN_N}
+    return {"": _step_medians(list(totals.values()))} | by_profile
+
+
 def weight(
     task: str,
     rows: dict[tuple[str, str], dict[str, Any]],
@@ -613,23 +673,25 @@ def weight(
     peers: Mapping[str, list[tuple[str, int, float]]],
 ) -> Weight | None:
     """The `Weight` of `task` from its phase `rows`, as `task_spend` weighs them against `norms` and the board's labels
-    `tasks`, and the medians of `peers`, each task in its cell's norm as the (profile, steps, wte) of each phase. None
+    `tasks`, and the medians of `peers`, each task in its cell's norm as the (profile, steps, wte) of each profile. None
     for a task with no row."""
     if not rows:
         return None
     first = task_spend(rows, tasks, norms)[0]
-    steps = sum(row["steps"] for row in rows.values())
     mine = _main_profile((row["profile"], row["wte"]) for row in rows.values())
-    cell = [peer for peer in peers if peer != task]
-    same = [peer for peer in cell if _main_profile((profile, wte) for profile, _, wte in peers[peer]) == mine]
-    chosen = same if len(same) >= MIN_N else cell
-    totals = [(sum(held[1] for held in peers[peer]), sum(held[2] for held in peers[peer])) for peer in chosen]
-    found = [total for total in totals if total[0] > 0] if len(chosen) >= MIN_N else []
+    steps_median, wte_per_step_median = peer_medians(task, mine, peer_totals(peers))
     return Weight(
         wte=first["task_wte"],
-        steps=steps,
+        steps=sum(row["steps"] for row in rows.values()),
         norm_wte=first["norm_wte"],
-        steps_median=median(steps for steps, _ in found) if found else None,
-        wte_per_step_median=median(wte / steps for steps, wte in found) if found else None,
+        steps_median=steps_median,
+        wte_per_step_median=wte_per_step_median,
         overcounted=any(row["overcounted"] for row in rows.values()),
     )
+
+
+def record_profile(main: str | None) -> str | None:
+    """The `profile_of` name `main` as a task's record names it: the model without its `claude-` and no effort left off;
+    None for no model."""
+    named = (main or "").removeprefix("claude-").removesuffix("-unknown")
+    return None if named in ("", "unknown") else named
