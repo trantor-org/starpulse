@@ -288,7 +288,7 @@ class Config:
             return self.github.host, self.github.port
         if self.claude_code:
             return self.claude_code.host, OTLP_PORT
-        return ("127.0.0.1", OTLP_PORT) if self.producer_intakes else None
+        return (_intake_host(), OTLP_PORT) if self.producer_intakes else None
 
     @property
     def contexts_metrics_address(self) -> tuple[str, int] | None:
@@ -362,6 +362,16 @@ def _project(raw: object) -> Project:
         return parse_project(raw)
     except ProjectError as exc:
         raise ConfigError(str(exc)) from exc
+
+
+def _intake_host() -> str:
+    """The address the intake receiver binds where no adapter row names one: the image sets every interface."""
+    return os.environ.get("STARPULSE_INTAKE_HOST") or "127.0.0.1"
+
+
+def _hosted(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """A stored intake adapter `row`, its `host` filled where it names none."""
+    return None if row is None else {"host": _intake_host(), **row}
 
 
 def _claude_code(raw: object) -> ClaudeCode | None:
@@ -695,8 +705,8 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         project=project,
         session=SessionLimits(**file.session.model_dump()),
         workspace=WorkspaceSettings(file.workspace.kind, tuple(file.workspace.make), tuple(file.workspace.remove)),
-        claude_code=_claude_code(rows.get("claude_code")),
-        github=_github(rows.get("github")),
+        claude_code=_claude_code(_hosted(rows.get("claude_code"))),
+        github=_github(_hosted(rows.get("github"))),
         producer_intakes=tuple(name for name in ("job", "deploy") if name in rows),
         bridge=Bridge(
             file.bridge.port,

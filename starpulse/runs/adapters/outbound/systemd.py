@@ -373,8 +373,9 @@ def _subscribed(user: bool) -> Generator[None]:
 
 
 @contextmanager
-def _far_subscribed(user: bool, far: SshConnection) -> Generator[None]:
-    """`_subscribed` on the far machine, whose bus is reached through `systemd-stdio-bridge` there."""
+def _far_subscribed(user: bool, far: SshConnection) -> Generator[subprocess.Popen]:
+    """`_subscribed` on the far machine, whose bus is reached through `systemd-stdio-bridge` there. Answers the bridge's
+    process: the subscription ends with it."""
     uid = far.run("id -u", timeout=_ANSWER_S).stdout.strip()
     bridge = f"{_FAR_BUS}\nexec systemd-stdio-bridge{' --user' if user else ''}"
     with subprocess.Popen(far.command(bridge), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as process:
@@ -384,22 +385,27 @@ def _far_subscribed(user: bool, far: SshConnection) -> Generator[None]:
             assert process.stdin and process.stdout  # both are pipes
             _subscribe(io.BufferedReader(process.stdout), process.stdin.write, uid)
             guard.cancel()
-            yield
+            yield process
         finally:
             guard.cancel()
             process.terminate()
 
 
+def _end_with(bridge: subprocess.Popen, watcher: subprocess.Popen) -> None:
+    bridge.wait()
+    watcher.terminate()
+
+
 def monitor(user: bool, far: SshConnection | None = None) -> Iterator[str]:
-    """The lines `gdbus monitor` prints for one manager's bus, here or on the `far` machine, until it exits, with the
-    manager subscribed meanwhile; closing the generator ends the child. `setpriv` sets the parent-death signal and
-    execs, so no Python runs between fork and exec."""
+    """The lines `gdbus monitor` prints for one manager's bus, here or on the `far` machine, until it or the far
+    subscription's bridge exits, with the manager subscribed meanwhile; closing the generator ends the child. `setpriv`
+    sets the parent-death signal and execs, so no Python runs between fork and exec."""
     bus = "--session" if user else "--system"
     command = ["gdbus", "monitor", bus, "--dest", _MONITORED]
     if far:
         command = far.command(f"{_FAR_BUS}\n{_UNTIL_INPUT_ENDS.format(command=shlex.join(command))}")
     with (
-        _far_subscribed(user, far) if far else _subscribed(user),
+        _far_subscribed(user, far) if far else _subscribed(user) as bridge,
         subprocess.Popen(
             ["setpriv", "--pdeathsig", "TERM", *command],
             stdin=subprocess.PIPE,
@@ -408,6 +414,8 @@ def monitor(user: bool, far: SshConnection | None = None) -> Iterator[str]:
             bufsize=1,
         ) as process,
     ):
+        if bridge:
+            threading.Thread(target=_end_with, args=(bridge, process), daemon=True).start()
         try:
             yield from process.stdout
         finally:

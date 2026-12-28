@@ -467,8 +467,8 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
   with no run when it was never read, and the other timers are read as usual.
 - **Events.** The allowlist is read once at start. After that a `gdbus monitor` per manager (system, and user when an
   entry has `user/`) streams the D-Bus `PropertiesChanged` signals of the units, and a change to a timer or its service
-  re-reads only that timer, a third of a second after the signals settle. A monitor that exits is started again and its
-  timers are read again; a resync signal naming the instance reads them all again. Idle, the adapter starts no
+  re-reads only that timer, a third of a second after the signals settle. A monitor that exits, or whose far
+  `systemd-stdio-bridge` exits, is started again and its timers are read again; a resync signal naming the instance reads them all again. Idle, the adapter starts no
   `systemctl`. systemd sends those signals only while a client holds `Manager.Subscribe` and `gdbus monitor` never
   subscribes (the system manager has other subscribers, the user manager none), so each monitor also holds that
   subscription on a socket of its own for as long as it runs. Each `gdbus` child ends with the stream that reads it

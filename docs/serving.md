@@ -799,7 +799,8 @@ no second message once another required check on that commit has failed, so a fa
 is not announced; the check still reads as failing ([GitHub deliveries](sources.md#take-github-webhook-deliveries)).
 
 Both adapters are served by one intake receiver, in the `pulls` child. It listens on the `github` row's `host` and `port`; with
-`claude_code` alone, on its `host` and port 4318. With `claude_code` enabled the receiver also serves Claude Code's
+`claude_code` alone, on its `host` and port 4318. A row that names no `host` takes `STARPULSE_INTAKE_HOST`, else
+`127.0.0.1`; the image sets that variable to every interface. With `claude_code` enabled the receiver also serves Claude Code's
 `POST /v1/logs` and `POST /v1/hooks/*`, which carry no signature, so bind it to a network you trust. Enabling `github` moves
 the receiver to that row's address: point the harness's `OTEL_EXPORTER_OTLP_ENDPOINT` at it. The `claude_code` setting
 `port` is deprecated and ignored; release 0.7.0 removes it.

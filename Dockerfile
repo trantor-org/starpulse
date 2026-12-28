@@ -24,5 +24,19 @@ ENV PATH=/opt/starpulse/bin:$PATH XDG_CACHE_HOME=/var/cache
 RUN python -c "from starpulse.runtime.nats_server import ensure_binary; ensure_binary()"
 WORKDIR /data
 EXPOSE 8766
+# Every command, `init` too, stops here when its user cannot write the mounted folder, before it can half start.
+COPY --chmod=755 <<'EOF' /usr/local/bin/starpulse-entrypoint
+#!/bin/sh
+for folder in "$PWD" "$PWD/.starpulse"; do
+    if [ -e "$folder" ] && ! [ -w "$folder" ]; then
+        echo "starpulse: user $(id -u):$(id -g) cannot write ${STARPULSE_FOLDER:-$PWD} ($folder in the container):" \
+            "give that user the folder, or run the container as its owner" >&2
+        exit 78
+    fi
+done
+exec "$@"
+EOF
+ENTRYPOINT ["starpulse-entrypoint"]
 # Every interface of the container; what the host publishes decides who reaches it.
+ENV STARPULSE_INTAKE_HOST=0.0.0.0
 CMD ["starpulse", "serve", "--host", "0.0.0.0"]

@@ -69,7 +69,9 @@ def own_sshd(settings: Mapping[str, str] | None = None) -> Generator[OwnSshd]:
         route = SshRoute("127.0.0.1", user=user, port=port, key=user_key, known_hosts=known_hosts)
         yield OwnSshd(route, root, home, server)
     finally:
-        subprocess.run(["tmux", "kill-server"], env={**os.environ, "TMUX_TMPDIR": str(root)}, capture_output=True)
+        # an inherited TMUX names the caller's server, which tmux prefers to the folder
+        env = {name: value for name, value in os.environ.items() if name != "TMUX"} | {"TMUX_TMPDIR": str(root)}
+        subprocess.run(["tmux", "kill-server"], env=env, capture_output=True)
         server.terminate()
         server.wait()
         shutil.rmtree(root)

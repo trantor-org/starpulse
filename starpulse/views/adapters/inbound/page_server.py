@@ -39,11 +39,10 @@ INHERITED_BACKLOG = 1024
 #: Seconds a stopping server waits for the requests it took, under the 10 s a supervisor allows before it kills a child.
 DRAIN_S = 8.0
 
-#: Seconds a thread keeps the GIL before another that waits can ask for it (the interpreter's default is 5 ms). With 50
-#: request threads and the loop thread contending, a 0.1 ms read waited 69 ms at the median and 528 ms at p95 for the
-#: GIL at 5 ms, and 13 ms and 52 ms at 0.5 ms: the same interval the contexts worker sets for its SQLite threads (0.1 ms
-#: since the event relay's p95 fell by 40% at it).
-SWITCH_INTERVAL_S = 0.0001
+#: Seconds a thread keeps the GIL before another that waits can ask for it (the interpreter's default is 5 ms). In the
+#: API under load, request p95 was 190 ms at 2 ms and 355 ms at 0.1 ms, with no clear delay to page updates. Waits grow
+#: with the interval when many threads are CPU-bound.
+SWITCH_INTERVAL_S = 0.002
 
 #: Seconds a stopping server keeps a connection it took before the stop that has sent no request yet, under `DRAIN_S`.
 FIRST_REQUEST_S = 1.0
