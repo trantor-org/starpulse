@@ -26,6 +26,7 @@ from starpulse.contracts.api.declared import (
 )
 from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.v1 import ErrorResponse
+from starpulse.contracts.api.examples import add_examples
 from starpulse.intake.receiving import routes as intake_routes
 from starpulse.views.adapters.inbound.api.openapi import SECURITY_SCHEMES, intake_paths
 from starpulse.views.adapters.inbound.api.table import Endpoint
@@ -112,6 +113,7 @@ class DocumentedApp(FastAPI):
         document["components"] = {"schemas": components(declared), "securitySchemes": SECURITY_SCHEMES}
         document["paths"] |= intake_paths()
         document["tags"] = listed_tags(document["paths"])
+        add_examples(document)
         return document
 
 

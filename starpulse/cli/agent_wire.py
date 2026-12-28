@@ -1,9 +1,11 @@
 """How an agent verb reaches a server: its address and token, the JSON reads and writes, and the error a verb raises."""
 
+import contextlib
 import functools
 import json
 import os
 import ssl
+import sys
 import time
 import urllib.parse
 import uuid
@@ -121,7 +123,11 @@ def server_url(flag: str | None, environ: Mapping[str, str]) -> Server:
 
 @functools.cache
 def _checkout_commit() -> str:
-    """The commit of the checkout this client runs from, read from its `.git`, "" outside one."""
+    """The commit this client was released from, as its installed environment or published package records it, else
+    that of the checkout it runs from, read from its `.git`; "" with neither."""
+    for stamp in (Path(sys.prefix, "release-commit"), Path(__file__).parents[1] / "release-commit"):
+        with contextlib.suppress(OSError):
+            return stamp.read_text().strip()
     here = Path(__file__).resolve()
     if (dot := next((d / ".git" for d in here.parents if (d / ".git").exists()), None)) is None:
         return ""

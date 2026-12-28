@@ -115,15 +115,17 @@ def _public_key(key: Path | None) -> str:
 
 
 def _cursor_files(server: str) -> dict[str, dict[str, Any]]:
+    # with no address named, each names the one the session's environment gives it: Cursor fills `url`, a shell the hook
+    tools_address, hook_address = (server, server) if server else ("${env:STARPULSE_URL}", "$STARPULSE_URL")
     headers = {name: f"${{env:{variable}}}" for name, variable in TOOL_HEADERS.items()}
     # Cursor runs a hook only as a command: one `curl` posting its input, printing the answer StarPulse gives
     post = (
         f'curl -sSf -m 45 -H "Content-Type: application/json" -H "{SESSION_HEADER}: ${TOOL_HEADERS[SESSION_HEADER]}" '
-        f'--data-binary @- "{server}/api/v1/sessions:hook?harness=cursor"'
+        f'--data-binary @- "{hook_address}/api/v1/sessions:hook?harness=cursor"'
     )
     return {
         ".cursor/hooks.json": {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": post}]}},
-        ".cursor/mcp.json": {"mcpServers": {"starpulse": {"url": f"{server}/mcp", "headers": headers}}},
+        ".cursor/mcp.json": {"mcpServers": {"starpulse": {"url": f"{tools_address}/mcp", "headers": headers}}},
     }
 
 
@@ -148,7 +150,8 @@ def _far(route: Multiplexer, script: str, name: str, stdin: str | None = None) -
 def write_cursor(route: Multiplexer, server: str) -> tuple[str, list[str]]:
     """Add StarPulse to Cursor's two files in the home folder `route` reaches, and return the diff and each conflict.
 
-    A conflict in either file writes neither. Raises `MultiplexerError` when a file cannot be read or written.
+    They name StarPulse at `server`, or with "" at the `STARPULSE_URL` of the session reading them. A
+    conflict in either file writes neither. Raises `MultiplexerError` when a file cannot be read or written.
     """
     texts, shown, conflicts = {}, [], []
     for name, addition in _cursor_files(server).items():

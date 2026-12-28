@@ -37,10 +37,23 @@ test("a read is sent with no content type", async () => {
   expect(sentType(fetcher)).toBeNull();
 });
 
-test.each([undefined, "GET", "POST"])("a %s request names the page as its client", async (method) => {
+test.each([undefined, "GET", "POST"])(
+  "a %s request names the page and the commit it was built from",
+  async (method) => {
+    const fetcher = stubbedFetch();
+    await apiFetch("/api/v1/harnesses", { method });
+    const sent = new Headers(fetcher.mock.calls[0][1]?.headers);
+    expect(sent.get("X-StarPulse-Client")).toBe("web");
+    expect(sent.get("X-StarPulse-Client-Commit")).toMatch(/^[0-9a-f]{40}$/);
+  },
+);
+
+// A release can serve a page an earlier one built, so the release the server filled in wins over the build's.
+test("a page the server filled names the served release's commit", async () => {
   const fetcher = stubbedFetch();
-  await apiFetch("/api/v1/harnesses", { method });
-  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Client")).toBe("web");
+  vi.stubGlobal("__boot", { commit: "abc1234def" });
+  await apiFetch("/api/v1/harnesses");
+  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Client-Commit")).toBe("abc1234def");
 });
 
 test.each(["POST", "PUT", "PATCH", "DELETE"])("a %s names the operator as its writer", async (method) => {

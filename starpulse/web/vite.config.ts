@@ -52,12 +52,27 @@ const kanbanCode = () => {
   };
 };
 
+// The commit the page is built from, which each request names; "" outside a git checkout, where it names none.
+const builtFrom = (): string => {
+  try {
+    // @ts-expect-error -- `dirname` is Node's
+    const options = { cwd: import.meta.dirname, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
+    return execFileSync("git", ["rev-parse", "HEAD"], options).trim();
+  } catch {
+    return "";
+  }
+};
+
 // Built into ../static, which starpulse.runtime.server serves at the site root. The
 // output is gitignored: the repo keeps source, and `pnpm --filter @starpulse/web
 // build` puts the bundle in place. The views the Board does not draw first are
 // chunks the page loads on demand (src/lazyViews.ts).
 export default defineConfig({
   plugins: [genTypes, react(), kanbanCode(), scalar],
+  define: {
+    __BUILT_FROM__: JSON.stringify(builtFrom()),
+    "import.meta.env.BUILT_FROM": JSON.stringify(builtFrom()), // `%BUILT_FROM%` in index.html
+  },
   build: { outDir: "../static", emptyOutDir: true },
   // `pnpm --filter @starpulse/web dev` reads a running starpulse.runtime.server's snapshot.
   server: { proxy: { "/api": "http://127.0.0.1:8766" } },

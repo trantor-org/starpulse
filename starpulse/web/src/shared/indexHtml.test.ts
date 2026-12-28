@@ -76,7 +76,7 @@ describe("index.html's early reads", () => {
       innerHeight: number;
       matchMedia: (q: string) => { matches: boolean };
       addEventListener: () => void;
-      __boot?: { prefs: { opensOn: string } };
+      __boot?: { prefs: { opensOn: string }; commit: string };
       __earlyRecord?: { id: string; read: unknown };
       __earlyList?: Record<string, Early>;
       __earlyRead?: { name: string; since?: string; map?: string; urls?: Record<string, Early> };
@@ -87,17 +87,19 @@ describe("index.html's early reads", () => {
       matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }),
       addEventListener: () => {},
     };
-    if (filled) win.__boot = { prefs: { opensOn } };
+    if (filled) win.__boot = { prefs: { opensOn }, commit: "abc1234def" };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
     const parsed: string[] = [];
     const signals: Record<string, AbortSignal | null | undefined> = {};
+    const named: RequestInit["headers"][] = [];
     const fetched = (url: string, init: RequestInit) => {
       signals[url] = init.signal;
+      named.push(init.headers);
       asked.push({ url, ...JSON.parse(String(init.body ?? "{}")) });
       return Promise.resolve({ ok: true, json: () => (parsed.push(url), Promise.resolve(`read ${url}`)) });
     };
     new Function("window", "fetch", "document", script)(win, fetched, document);
-    return { win, asked, parsed, signals };
+    return { win, asked, parsed, signals, named };
   };
 
   it.each([
@@ -135,6 +137,14 @@ describe("index.html's early reads", () => {
     expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/v1/kanban"]);
     expect(Object.keys(win.__earlyRead!.urls!)).toEqual(CARDS);
     expect(asked).toEqual(CARDS.map((url) => ({ url })));
+  });
+
+  it("names the page and the served release's commit on each early read, the addressed task's too", () => {
+    const { named } = start("?view=kanban&task=TASK-1");
+
+    expect(named).toHaveLength(CARDS.length + 2);
+    for (const headers of named)
+      expect(headers).toEqual({ "X-StarPulse-Client": "web", "X-StarPulse-Client-Commit": "abc1234def" });
   });
 
   it("parses the read's body as soon as it answers, while the bundle loads, so the stream finds it parsed", async () => {

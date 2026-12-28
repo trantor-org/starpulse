@@ -73,7 +73,7 @@ from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.adapters.outbound.caller_log import CallerLog
-from starpulse.views.application.commands.guard import write_refusal
+from starpulse.views.application.commands.guard import served_commit, write_refusal
 from starpulse.views.application.commands.settings import display_choices
 from starpulse.views.model import forwarded
 from starpulse.views.ports.services import Services
@@ -155,8 +155,11 @@ _BOOT = "<!--starpulse:boot-->"
 
 
 def _filled(index: Path, services: Services) -> str:
-    """The built page carrying `window.__boot`: Admin's display choices, and the Faro collector when one is set."""
+    """The built page carrying `window.__boot`: Admin's display choices, the Faro collector when one is set, and a
+    release's commit, which the page names on its requests: a release may serve a page an earlier one built."""
     boot = display_choices(services.display) | ({"faroUrl": services.faro_url} if services.faro_url else {})
+    if commit := served_commit():
+        boot |= {"commit": commit}
     written = json.dumps(boot).replace("<", "\\u003c")  # no text in it can close the script
     return index.read_text(encoding="utf-8").replace(_BOOT, f"<script>window.__boot={written}</script>", 1)
 

@@ -248,7 +248,8 @@ def _reach_cursor(account: AccountFile, folder: Path, route_to: RouteTo) -> int:
         print(f"{account.name}: it names no multiplexer, so Cursor's files are not written")
         return 0
     try:
-        address = account.starpulse_url or harness_setup.SERVER
+        # an SSH account that names none is reached by its connection's way back, whose address only its sessions have
+        address = account.starpulse_url or ("" if account.adapter == "ssh" else harness_setup.SERVER)
         diff, conflicts = harness_setup.write_cursor(route_to(account, folder), address)
     except MultiplexerError as exc:
         conflicts, diff = [f"{exc}; add what is above, then run `starpulse init` again with the same answers"], ""
