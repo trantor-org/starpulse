@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx2
 
@@ -33,6 +33,9 @@ from starpulse.views.ports.services import Services
 #: How long a settle or a served page waits for the Board writer to fold what was published.
 FOLDED_WITHIN_S = 30.0
 ACCEPTING_WITHIN_S = 30.0  # the hang guard of the wait for the server to accept
+
+if TYPE_CHECKING:
+    from fastmcp.server.http import StarletteWithLifespan
 
 
 def _nothing(*_: Any, **__: Any) -> None:
@@ -100,6 +103,7 @@ def serve(
     port: int = 0,
     tls: tuple[Path, Path] | None = None,
     migrated: bool = False,
+    mcp: StarletteWithLifespan | None = None,
     **services: Any,
 ) -> Iterator[PageServer]:
     """Serve a stub build in `tmp_path` until the `with` block ends. `board` is the Board the routes write through (a
@@ -132,6 +136,7 @@ def serve(
             Services(display=DisplaySettings(log), **services),
             clock,
             stop=stop,
+            mcp=mcp,
         )
         accepting = threading.Event()
         server = PageServer(

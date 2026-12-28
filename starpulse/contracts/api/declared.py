@@ -211,6 +211,7 @@ TAGS = {
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
     "sessions": "Each harness's sessions and their states",
+    "accounts": "The harness accounts and their reconnection",
     "stream": "The health, Task changes and sessions a page follows, on one connection",
     "policies": "Policies, each a named, versioned list of bindings",
     "roles": "The owner's role list, which machine states name",

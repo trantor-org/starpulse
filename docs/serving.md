@@ -1843,7 +1843,9 @@ naming it. To change an account, edit its table. Every run then prints, from wha
 
 For a Cursor account that names a multiplexer, each run adds the `board_take` hook to `~/.cursor/hooks.json` and the
 `starpulse` tool server to `~/.cursor/mcp.json` on the account's machine, and prints the diff. A missing key is added, a
-list gains the entries it lacks, and neither file is written when one holds another value or is not JSON.
+list gains the entries it lacks, and neither file is written when one holds another value or is not JSON. On an SSH
+account with no `starpulse_url`, both files name the `STARPULSE_URL` of the session reading them: a session StarPulse
+starts there is given the address of the way back, and one you open yourself needs the variable set.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
 `POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules make the

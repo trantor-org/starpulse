@@ -4,4 +4,6 @@ graft build_backend
 include Cargo.toml Cargo.lock
 recursive-include starpulse Cargo.toml *.rs
 include starpulse/machine_engine/machine.schema.json
+# The source commit a Release stamps into the package (`sp-publish release`).
+include starpulse/release-commit
 global-exclude __pycache__ *.pyc

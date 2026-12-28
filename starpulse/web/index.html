@@ -29,8 +29,9 @@
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
   // shownView in src/shared/nav.ts). src/api/pageStream.ts's first connection of that view takes the answers over instead of asking again, and reads
   // the change cursor from them. A page no server filled, as the development server's, asks for nothing here.
-  var headers = { "X-StarPulse-Client": "web", "content-type": "application/json" };
   var boot = window.__boot;
+  // Each early read names the page and the commit of its code: the served release's, else the one it was built from.
+  var client = { "X-StarPulse-Client": "web", "X-StarPulse-Client-Commit": (boot && boot.commit) || "%BUILT_FROM%" };
   if (boot) {
     var where = window.location, named = new URLSearchParams(where.search).get("view");
     var retired = (where.pathname !== "/" && !/\.html$/.test(where.pathname)) || where.hash !== "";
@@ -44,7 +45,7 @@
       return { ok: resp.ok, json: function () { return body; } };
     };
     var ask = function (url, signal) {
-      var answer = fetch(url, { headers: { "X-StarPulse-Client": "web" }, signal: signal }).then(parsed);
+      var answer = fetch(url, { headers: client, signal: signal }).then(parsed);
       answer.catch(function () {});
       return answer;
     };
@@ -95,7 +96,7 @@
   var task = new URLSearchParams(window.location.search).get("task");
   if (task) {
     var one = "/api/v1/tasks/" + encodeURIComponent(task);
-    var web = { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(15000) };
+    var web = { headers: client, signal: AbortSignal.timeout(15000) };
     window.__earlyRecord = { id: task, read: fetch(one + "/record", web), comments: fetch(one + "/comments?pageSize=250", web) };
   }
 })();

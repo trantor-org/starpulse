@@ -1,0 +1,270 @@
+"""The examples of the Task reads and writes, by schema name."""
+
+from typing import Any
+
+from starpulse.contracts.api.examples import samples as s
+
+_STATE_TIME = {"seconds": 2520.0, "stays": 1}
+_DEPENDENCY = {
+    "kind": "TASK",
+    "taskKey": s.EARLIER_TASK,
+    "taskTitle": s.EARLIER_TITLE,
+    "taskState": "done",
+    "done": True,
+}
+_PULL = {
+    "repo": "example/app",
+    "number": 12,
+    "state": "OPEN",
+    "isDraft": False,
+    "checksVerdict": "passed",
+    "checksSettled": True,
+    "conflictVerdict": "mergeable",
+    "threads": 0,
+    "url": s.PULL,
+}
+_CRITERION = {"text": "The list takes pageSize and pageToken", "checked": True, "n": 1, "proof": "word"}
+
+_LISTED: dict[str, Any] = {
+    "id": s.TASK_ID,
+    "key": s.TASK,
+    "title": s.TASK_TITLE,
+    "state": s.WORKING,
+    "previousLane": "ready",
+    "assignee": s.SESSION,
+    "milestoneId": s.MILESTONE_ID,
+    "tier": "feature",
+    "type": "feature",
+    "kind": "execute",
+    "size": 3,
+    "followsId": s.EARLIER_TASK_ID,
+    "followsKey": s.EARLIER_TASK,
+    "timeBudget": 1800,
+    "source": "",
+    "model": "standard",
+    "effort": "high",
+    "labels": ["api"],
+    "dependencies": [_DEPENDENCY],
+    "createdOn": s.CREATED,
+    "enteredOn": s.ENTERED,
+    "updatedOn": s.UPDATED,
+    "workable": True,
+    "awaiting": None,
+    "blockedReason": None,
+    "frozen": None,
+    "startCriteria": [],
+    "pauseReason": "",
+    "stateTime": _STATE_TIME,
+    "completedOn": None,
+    "archivedOn": None,
+    "rel": {"pullRequests": [_PULL]},
+}
+_SUMMARY = _LISTED | {"etag": s.ETAG}
+_COMMENT = {"n": 1, "at": s.UPDATED, "actor": "operator", "text": "Keep the old sort order.", "parkNote": False}
+_DETAIL = _SUMMARY | {
+    "impact": "medium",
+    "urgency": "low",
+    "causedBy": "",
+    "description": "## Outcome\n\nThe orders list answers one page at a time.",
+    "notes": "",
+    "plan": "Add the page query, then the token.",
+    "finalSummary": "",
+    "references": ["app/orders/api.py"],
+    "documentation": [s.DOC],
+    "criteria": [_CRITERION],
+    "definitionOfDone": [],
+    "stateTimes": {"ready": {"seconds": 5160.0, "stays": 1}},
+    "planRevisions": 0,
+    "rel": {
+        "sessions": [
+            {
+                "session": s.SESSION,
+                "harness": "claude-code",
+                "boundOn": s.ENTERED,
+                "replaces": None,
+                "model": "claude-sonnet-5-6",
+                "effort": "high",
+                "reason": "claim",
+            }
+        ],
+        "incident": None,
+        "pullRequests": [_PULL],
+    },
+}
+_WRITTEN = _SUMMARY | {"warnings": []}
+
+_ROW = s.ROW | {"trail": [{"state": "open", "event": "PR_OPENED", "occurredOn": s.ENTERED, "by": "github"}]}
+_MOVE = {
+    "to": "review",
+    "allowed": False,
+    "reason": "A required check has not passed.",
+    "skill": "",
+    "writers": ["task-actor"],
+    "actors": [{"actor": "operator", "allowed": True, "reason": "", "skill": "", "warnings": []}],
+    "warnings": [],
+}
+
+_CREATE: dict[str, Any] = {
+    "title": s.TASK_TITLE,
+    "description": "## Outcome\n\nThe orders list answers one page at a time.",
+    "kind": "execute",
+    "size": 3,
+    "milestone": s.MILESTONE,
+    "labels": ["api"],
+    "dependencies": [s.EARLIER_TASK],
+    "acceptanceCriteria": ["The list takes pageSize and pageToken"],
+    "actor": "operator",
+}
+_PATCH: dict[str, Any] = {
+    "actor": "operator",
+    "etag": s.ETAG,
+    "changes": {"size": 5, "labels": ["api", "paging"]},
+    "comment": "Sized up: the token needs a migration.",
+}
+
+BODIES: dict[str, Any] = {
+    "TaskDetailV1": _DETAIL,
+    "TaskSummaryV1": _SUMMARY,
+    "TaskWrittenV1": _WRITTEN,
+    "TasksWrittenV1": {"tasks": [_WRITTEN]},
+    "TasksV1": {"tasks": [_LISTED], "nextPageToken": "", "totalSize": 1, "position": s.POSITION},
+    "CreateRequestV1": _CREATE,
+    "BatchCreateRequestV1": {"requests": [_CREATE]},
+    "BatchUpdateRequestV1": {"requests": [_PATCH | {"task": s.TASK}]},
+    "TaskPatchRequestV1": _PATCH,
+    "TaskJudgeRequestV1": {
+        "actor": "operator",
+        "task": {"id": s.TASK, "status": "ready"},
+        "changes": {"status": s.WORKING},
+    },
+    "TaskVerdictV1": {"allowed": True, "reason": "", "rule": "", "skill": "", "warnings": []},
+    "TaskStartRequest": {"model": "standard", "effort": "high", "harness": "claude-code", "actor": "operator"},
+    "TaskRestartRequest": {"requestId": "3b9f6a0e-58c4-4f1b-a2d7-9e1c0b7a6f42"},
+    "TaskFinishPhaseRequest": {"phase": "build", "outcome": "passed"},
+    "TaskTakeRequestV1": {"session": s.SESSION, "harness": "claude-code"},
+    "TaskLinkRequestV1": {"url": s.PULL, "role": "delivers", "session": s.SESSION, "harness": "claude-code"},
+    "TaskLinkAnswerV1": {"written": True},
+    "IncidentRequest": {
+        "actor": "operator",
+        "type": "alert",
+        "key": "orders-latency",
+        "failure": "The orders list takes over two seconds.",
+    },
+    "CommentsV1": {"comments": [_COMMENT], "nextPageToken": "", "totalSize": 1},
+    "TaskMoves": {"items": [_MOVE]},
+    "MachineTaskPageV1": {"position": s.POSITION, "rows": [_ROW], "nextPageToken": "", "totalSize": 1},
+    "WorkspaceV1": {
+        "kind": "worktree",
+        "folder": "/srv/app/worktrees/proj-45",
+        "madeOn": s.ENTERED,
+        "readyOn": s.ENTERED,
+        "removedOn": None,
+    },
+    "TaskRecordV1": {
+        "task": _DETAIL,
+        "rows": [_ROW],
+        "moves": [_MOVE],
+        "milestone": {"title": s.MILESTONE_TITLE, "description": "Every orders read is paged.", "specs": [s.DOC]},
+        "docs": [{"key": s.DOC, "title": s.DOC_TITLE, "type": "specification"}],
+        "faults": [],
+    },
+    "TaskSpendV1": {
+        "items": [
+            {
+                "task": s.TASK,
+                "phase": "build",
+                "sessions": 1,
+                "kind": "execute",
+                "size": 3,
+                "steps": 42,
+                "input": 18400,
+                "output": 9100,
+                "cacheRead": 640000,
+                "cacheWrite": 52000,
+                "wte": 184000,
+                "compactions": 0,
+                "models": ["claude-sonnet-5-6"],
+                "backgroundModels": [],
+                "taskWte": 212000,
+                "overcounted": False,
+                "normWte": 190000,
+                "aboveNorm": False,
+                "phaseNormWte": 160000,
+                "normProfile": "standard/high",
+                "noNormReason": None,
+                "phaseAboveNorm": False,
+            }
+        ]
+    },
+    "SpendListV1": {
+        "spend": [
+            {
+                "taskId": s.TASK_ID,
+                "kind": "execute",
+                "size": 3,
+                "completedOn": s.UPDATED,
+                "model": "standard",
+                "effort": "high",
+                "steps": 58,
+                "wte": 212000,
+                "firstSpendOn": s.ENTERED,
+                "sessions": 1,
+            }
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
+    "TaskSpendListV1": {
+        "items": [
+            {
+                "taskId": s.TASK_ID,
+                "key": s.TASK,
+                "title": s.TASK_TITLE,
+                "kind": "execute",
+                "size": 3,
+                "profile": "standard/high",
+                "completedOn": s.UPDATED,
+                "steps": 58,
+                "wte": 212000,
+                "normWte": 190000,
+                "normRatio": 1.12,
+                "stepsRatio": 1.05,
+                "wtePerStepRatio": 1.07,
+            }
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
+    "ActionRunListV1": {
+        "items": [
+            {
+                "id": "8412",
+                "taskId": s.TASK_ID,
+                "kind": "send_message",
+                "policy": s.POLICY,
+                "policyVersion": 3,
+                "rule": "tell-the-holder",
+                "outcome": "done",
+                "reason": None,
+                "startedOn": s.ENTERED,
+                "endedOn": s.ENTERED,
+            }
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
+    "AlertOwnerTaskListV1": {
+        "items": [
+            {
+                "alert": "orders-latency",
+                "taskId": s.TASK_ID,
+                "key": s.TASK,
+                "title": s.TASK_TITLE,
+                "state": s.WORKING,
+                "createdOn": s.CREATED,
+            }
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
+}

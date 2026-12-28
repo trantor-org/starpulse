@@ -142,6 +142,10 @@ mounts a JSON route the document omits; a served route that is no JSON API route
 its path (`TAGS` and `tag` in `starpulse/contracts/api/declared.py`); a route whose segment has no tag fails the build, so
 add the segment there.
 
+Each JSON body and each path or query parameter shows an example, written by hand in `starpulse/contracts/api/examples/`:
+a body's is named by its schema, and `samples.py` holds the task, milestone and doc they share.
+`tests/unit/contracts/test_openapi_examples.py` fails on a body or parameter with none, or one its schema does not take.
+
 [`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demo: the page
 is the normal multi-file build replaying a recording of a seeded server's reads, read-only
 ([`ci/demo_recording.py`](../ci/demo_recording.py) crawls the server and [`ci/replay.js`](../ci/replay.js) answers the page's `/api`
