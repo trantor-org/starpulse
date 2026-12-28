@@ -597,6 +597,9 @@ def _kept(
     if refused := _not_editable(task, request.etag, fields):
         raise not_held(feed, task) if held_fields(feed, task) is None else refused
     todo = dict(fields)
+    # with no writer, nothing else checks `depends`, and the edit would store a name nothing answers to
+    if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
+        raise refused
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:

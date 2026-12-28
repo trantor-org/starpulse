@@ -1,11 +1,11 @@
-"""The hook posts no session row follows, as `starpulse_session_hooks_unrecorded_total{reason}` on `/metrics`:
+"""The hook posts no session row follows, as `starpulse_harness_hooks_unrecorded_total{reason}` on `/metrics`:
 `unknown_session`, a post naming a session StarPulse does not know, and `unreadable`, a body it cannot read."""
 
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 
 _registry = CollectorRegistry()
 _unrecorded = Counter(
-    "starpulse_session_hooks_unrecorded_total",
+    "starpulse_harness_hooks_unrecorded_total",
     "Harness hook posts that recorded nothing, by reason",
     ["reason"],
     registry=_registry,

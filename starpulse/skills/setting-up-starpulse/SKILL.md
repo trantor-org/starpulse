@@ -9,8 +9,7 @@ StarPulse needs `uv`. Run it from the project whose work it should draw.
 
 ## Set up a new project
 
-1. Install a StarPulse release with `uv tool install`, as its README shows, so the harness hooks find `starpulse` on
-   `PATH`.
+1. Install a StarPulse release with `uv tool install`, as its README shows, so `starpulse` is on `PATH`.
 2. Ask which workspace fits (see `[workspace]` below), and for each account its harness, how StarPulse reaches its
    machine (`herdr` or `ssh`) and that adapter's address.
 3. Run `starpulse init --workspace <kind> --account <name> --multiplexer <way> ...` in the project, every answer as a
@@ -56,19 +55,20 @@ A policy's `make_workspace` and `remove_workspace` actions run them, on the mach
 
 ## Let a session the owner opens take a task
 
-The line `init` prints registers this for Claude Code, and its Cursor files for Cursor. A project set up by hand
-registers `starpulse session-hook` to run before the `board_take` tool, or the tool cannot tell which session calls it.
-Claude Code, in its settings:
+The line `init` prints registers this for Claude Code, and its Cursor files for Cursor. A project set up by hand adds
+an HTTP hook that posts to StarPulse before the `board_take` tool, or the tool cannot tell which session calls it.
+Claude Code, in its settings, with StarPulse's address:
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "mcp__starpulse__board_take",
-                           "hooks": [{"type": "command", "command": "starpulse session-hook"}]}]}}
+                           "hooks": [{"type": "http",
+                                      "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
 ```
 
-Cursor, in its `hooks.json`:
+Cursor runs a hook only as a command, so in its `hooks.json` it is one `curl` line:
 
 ```json
-{"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "starpulse session-hook"}]}}
+{"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "curl -sSf -m 45 -H \"Content-Type: application/json\" --data-binary @- \"http://127.0.0.1:8766/api/v1/sessions:hook?harness=cursor\""}]}}
 ```
 
 Done when `board_take` from a session opened by hand answers that session's row.

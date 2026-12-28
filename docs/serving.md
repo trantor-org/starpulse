@@ -984,9 +984,9 @@ load, naming the key. Delete the line and have the harness's status line post us
 
 #### [workspace]
 
-- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one, so a folder made on another machine stays when the task ends. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. What it started may run on, and on an account's machine so may the command.
+- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one. `remove` then runs for each folder made for the task, on each machine its sessions ran on that holds it, and any failure keeps the record. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. What it started may run on, and on an account's machine so may the command.
 - `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path. It can run again where the folder already exists, and then prints that folder.
-- `remove` (list of text): `commands` only, required: the argv that removes the folder of an ended task; `{id}` is its key and `{folder}` the folder `make` printed.
+- `remove` (list of text): `commands` only, required: the argv that removes a folder of an ended task; `{id}` is its key and `{folder}` a folder `make` printed.
 
 #### Environment variables
 
@@ -1367,8 +1367,8 @@ gives no automatic starts: every start and resume the server asks of
 the built-in starter is refused, naming the key, while a `[bridge]` command still runs. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
 `OTEL_RESOURCE_ATTRIBUTES` the pane inherits. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
 `cursor-agent create-chat` makes, which the launch then resumes. The session is handed one line, `Start <task>`: Claude
-Code's through its inbox, posted by the `SessionStart` hook in `--settings` (`starpulse session-hook "Start <task>"`),
-which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
+Code's through its inbox, posted by the `SessionStart` hook in `--settings`
+(`python -m starpulse.cli.report.launch_line "Start <task>"`), which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
 
 A Claude Code launch also carries, on its command, HTTP hooks that post each prompt, turn end and `board_take` call to
 `POST /api/v1/sessions:hook`, and the `starpulse` tool server; it writes no settings file of the harness. Both name

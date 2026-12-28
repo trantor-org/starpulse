@@ -54,7 +54,7 @@ POST /api/v1/sessions:hook?harness=<name>
                    Before a `board_take` call (`PreToolUse`, Cursor's `preToolUse`) the answer is the tool's input with
                    `session` and `harness` added, else `{}`; with a non-empty `X-Starpulse-Session` header, which a
                    launched session's hooks send, `{}`. A body it cannot read is answered 200. Both unrecorded
-                   posts count in `starpulse_session_hooks_unrecorded_total{reason}`. It is sent as
+                   posts count in `starpulse_harness_hooks_unrecorded_total{reason}`. It is sent as
                    `Content-Type: application/json` and takes no `requestId`
 POST /api/v1/accounts/{name}:reportUsage
                    The JSON a harness hands its status line, for the `[[accounts]]` row `name`: 202, and its

@@ -1,5 +1,5 @@
-"""What a harness's hook input says of its session, as `starpulse session-hook` and the hook route both read it, and
-the headers a session's hooks and tool calls name themselves with, and the command a terminal opens a session with."""
+"""What a harness's hook input says of its session, as the hook route reads it, the hook and the headers a session's
+hooks and tool calls name themselves with, and the command a terminal opens a session with."""
 
 import json
 import shlex

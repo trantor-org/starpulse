@@ -27,7 +27,7 @@ pub struct EndWorkspace {
 
 impl KeepWorkspace {
     /// Keep the workspace just made. A task's workspace that is not removed stays as it is, unless its folder is the
-    /// one `replaces` names; a removed one is replaced.
+    /// one `replaces` names, which `earlier` then lists; a removed one is replaced, with nothing earlier.
     ///
     /// # Errors
     /// When the store refuses a statement.
@@ -37,7 +37,9 @@ impl KeepWorkspace {
             "INSERT INTO workspaces (id, task_id, kind, folder, made_on, ready_on) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?5) \
              ON CONFLICT (task_id) DO UPDATE SET kind = excluded.kind, folder = excluded.folder, \
-             made_on = excluded.made_on, ready_on = excluded.ready_on, removed_on = NULL \
+             made_on = excluded.made_on, ready_on = excluded.ready_on, removed_on = NULL, \
+             earlier = CASE WHEN workspaces.removed_on IS NULL \
+             THEN json_insert(COALESCE(workspaces.earlier, '[]'), '$[#]', workspaces.folder) END \
              WHERE workspaces.removed_on IS NOT NULL OR workspaces.folder = ?6",
             bound![
                 Uuid::now_v7().to_string(),

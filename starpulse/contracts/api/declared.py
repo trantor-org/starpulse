@@ -103,7 +103,7 @@ BODIES: dict[str, Any] = {
     "v1_sessions": SessionsV1,
     "v1_session_change": SessionV1,
     "v1_session_messages": SessionMessagesV1,
-    "v1_session_hook": SessionHookAnswerV1,
+    "v1_harness_hook": SessionHookAnswerV1,
     "v1_scheduler": SchedulerReadV1,
     "v1_scheduler_change": SchedulerChangeV1,
     "v1_task_link": TaskLinkAnswerV1,

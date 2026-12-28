@@ -35,6 +35,8 @@ _WORKSPACE_COMMAND_S = 600.0
 REASON_CAP = 2000
 # A route merges the two outputs, so what the command printed is held back until its errors are out
 _PRINTED_LAST = """out=$("$@"); code=$?; printf '%s\\n' "$out"; exit "$code" """
+# Runs the argv where the folder `$0` names is, so a retry, or a machine that never held it, is no failure
+_WHERE_HELD = """[ ! -d "$0" ] || exec "$@" """
 
 WorkspaceKind = Literal["harness", "commands", "none"]
 
@@ -149,9 +151,10 @@ class Workspaces:
         """Remove the workspace of a task that has `ended`; why it failed or was kept, or None. A task with none has
         nothing to remove. StarPulse reads no checkout for unsaved work, so it keeps every folder of an open task.
 
-        The `remove` command runs on the machine of the latest of `sessions`. A harness's workspace is removed by the
-        harness, oldest session first, as only the session that made a worktree removes it. Every session is asked, and
-        any refusal keeps the record, for the first one's reason."""
+        The `remove` command runs for each folder made for the task, on each machine of `sessions` that holds it; any
+        failure keeps the record. A harness's workspace is removed by the harness, oldest session first, as only the
+        session that made a worktree removes it. Every session is asked, and any refusal keeps the record, for the first
+        one's reason."""
         held = self._records.read(task_id)
         if held is None or held["removedOn"] is not None:
             return None
@@ -160,9 +163,7 @@ class Workspaces:
         if held["kind"] == "commands":
             if not self._settings.remove:
                 return "no remove command is configured"
-            route = sessions[-1].route if sessions else None
-            failed, _ = self._runner(route)(_filled(self._settings.remove, id=task, folder=held["folder"]))
-            if failed is not None:
+            if failed := self._remove_folders(task_id, task, [session.route for session in sessions] or [None]):
                 return failed
         else:
             refused: list[str] = []
@@ -176,3 +177,15 @@ class Workspaces:
                 return f"{task}'s worktree is kept: {refused[0]}"
         self._records.end(task_id)
         return None
+
+    def _remove_folders(self, task_id: str, task: str, routes: Sequence[Multiplexer | None]) -> str | None:
+        # every pair is tried, so a machine that cannot be reached leaves no other machine's folder behind
+        failures = []
+        folders = self._records.folders(task_id)
+        for route in dict.fromkeys(routes):
+            for folder in folders:
+                command = _filled(self._settings.remove, id=task, folder=folder)
+                failed, _ = self._runner(route)(["sh", "-c", _WHERE_HELD, folder, *command])
+                if failed is not None:
+                    failures.append(failed)
+        return "; ".join(failures)[:REASON_CAP] or None

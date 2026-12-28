@@ -685,7 +685,8 @@ settled_spend = Table(
 )
 
 #: A task's workspace, one row for the folder its sessions work in: kept when one session replaces another, and stamped
-#: `removed_on` rather than deleted when it is removed, until a new one replaces it.
+#: `removed_on` rather than deleted when it is removed, until a new one replaces it. `earlier` lists the folders made
+#: before `folder`, on the machine of another session, which the removal takes too.
 workspaces = Table(
     "workspaces",
     metadata,
@@ -696,6 +697,7 @@ workspaces = Table(
     Column("made_on", UtcDateTime, nullable=False),
     Column("ready_on", UtcDateTime),
     Column("removed_on", UtcDateTime),
+    Column("earlier", JSON),
     one_of("workspaces", "kind", ("harness", "commands")),
     UniqueConstraint("task_id"),
 )
