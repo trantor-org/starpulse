@@ -7,7 +7,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use starpulse_engine::holder::{CLAIMED, hold};
+use starpulse_engine::holder::{CLAIMED, HOLDER, hold};
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
 
@@ -175,7 +175,10 @@ struct Held {
     state: String,
     /// The label of the lane held.
     label: String,
+    /// The session the last claim marked, which a claim or release compares against.
     assignee: String,
+    /// The task's live session, which an agent session's write is judged against.
+    holder: String,
     plan_revisions: i64,
     criteria: Vec<Value>,
     state_id: Option<String>,
@@ -416,7 +419,7 @@ impl EditTask {
         let Some(park) = &self.park else {
             return Err(Stop::Malformed("the edit names no park".to_owned()));
         };
-        match park.planned(db, &self.task, record, &held.state, &held.assignee) {
+        match park.planned(db, &self.task, record, &held.state, &held.holder) {
             Ok(planned) => Ok(json!(planned)),
             Err(Halt::Refused(refusal)) => Ok(refusal),
             Err(Halt::Failed(stop)) => Err(stop),
@@ -445,7 +448,7 @@ impl EditTask {
         if held.archived && self.board.done.as_ref() != Some(&held.state) {
             return not_held();
         }
-        let planned = match park.planned(db, &self.task, &record, &held.state, &held.assignee) {
+        let planned = match park.planned(db, &self.task, &record, &held.state, &held.holder) {
             Ok(planned) => planned,
             Err(Halt::Refused(refusal)) => return Ok(refusal),
             Err(Halt::Failed(stop)) => return Err(stop),
@@ -484,7 +487,7 @@ impl EditTask {
             task: &self.task,
             actor: &self.actor,
             state: &held.state,
-            assignee: &held.assignee,
+            holder: &held.holder,
             record,
             statuses: &statuses,
         };
@@ -585,7 +588,7 @@ impl EditTask {
                     task: &self.task,
                     actor: &self.actor,
                     state: &held.state,
-                    assignee: &held.assignee,
+                    holder: &held.holder,
                     record,
                     criteria: &held.criteria,
                 };
@@ -612,6 +615,10 @@ impl EditTask {
             .map(|(field, _)| *field)
             .collect();
         changed.extend(made.lists.iter().copied());
+        // `status` is no column, and the server records a move's lane only for an edit that names it
+        if made.moved.is_some() {
+            changed.push("status");
+        }
         if record.get("startCriteria") != made.record.get("startCriteria")
             && !changed.contains(&"startCriteria")
         {
@@ -1568,7 +1575,8 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
              t.state_times, t.archived_on IS NOT NULL, \
              (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
              (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
-             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version FROM tasks t WHERE t.id = ?1"
+             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version, {HOLDER} \
+             FROM tasks t WHERE t.id = ?1"
         ),
         [&uuid],
         |row| {
@@ -1578,6 +1586,7 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                 etag: None,
                 state: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
                 assignee: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                holder: row.get(11)?,
                 plan_revisions: row.get::<_, Option<i64>>(2)?.unwrap_or_default(),
                 criteria: Vec::new(),
                 state_id: row.get(3)?,

@@ -37,6 +37,7 @@ from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAda
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.installation_token import installation_token
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.main_green import MainGreen
 from starpulse.github.adapters.outbound.pin_reader import GitHub
 from starpulse.github.adapters.outbound.pull_conflicts import Conflicts
@@ -638,13 +639,15 @@ def start_delivery(
             owner_source=config.owner_source,
             guards=guards_of(feed.machines["board"]),
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
-            head=GitHubReader(
-                connect(
-                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
-                    _MERGEABLE_TIMEOUT,
-                    caller="task_actor_head",
-                )
-            ).head,
+            head=LocalMerges(config.github.clones if config.github else {}).heads(
+                GitHubReader(
+                    connect(
+                        os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                        _MERGEABLE_TIMEOUT,
+                        caller="task_actor_head",
+                    )
+                ).head
+            ),
             forge=GitHubReads(
                 connect(
                     os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),

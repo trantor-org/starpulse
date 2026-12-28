@@ -19,7 +19,8 @@ They are the `settings` of its `adapter_config` row (`PATCH /api/v1/admin/adapte
   none). Each is `{repository, branch, check}`: an `owner/name`, a glob of the head branch and the check's name. Until
   the check passes, the head's verdict is not `passed`.
 - `clones`: `owner/name` to the absolute path of a local clone whose `origin` is that repository (default none). A push
-  to a base of such a repository judges its open pull requests' conflicts with `git` there instead of asking GitHub.
+  to a base of such a repository judges its open pull requests' conflicts with `git` there instead of asking GitHub,
+  and the task actor reads their heads from `origin` there.
 - `summary_checks`: checks that only sum up other checks (default none). Each is `{repository, check}`. A listed check's
   failure sends no second message once another required check on the commit has failed; it still reads as failing.
 """

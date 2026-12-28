@@ -172,6 +172,7 @@ def _held_state(row: Row) -> dict[str, Any]:
         "state": lane,
         "label": row["state"] or "",
         "assignee": row["assignee"] or "",
+        "holder": row["holder"] or "",
         "plan_revisions": row["plan_revisions"] or 0,
         "criteria": [
             {key: item[key] for key in ("kind", "n", "text", "checked")}

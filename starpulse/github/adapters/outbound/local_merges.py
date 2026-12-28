@@ -1,6 +1,7 @@
-"""Whether a pull request's head merges into its base's tip, asked of a local clone with `git merge-tree`.
+"""A pull request's head, and whether it merges into its base's tip, asked of a local clone with `git`.
 
-It spends no GitHub API call: a commit the clone lacks is fetched from its `origin` by SHA with `git`."""
+Neither spends a GitHub API call: a head is read with a dry-run `git fetch` of the clone's `origin`, a merge is judged
+with `git merge-tree`, and a commit the clone lacks is fetched from `origin` by SHA."""
 
 import logging
 import os
@@ -42,6 +43,23 @@ class LocalMerges:
 
     def __init__(self, clones: Mapping[str, str]) -> None:
         self._clones = clones
+
+    def heads(self, otherwise: Callable[[str, int], str]) -> Callable[[str, int], str]:
+        """What reads a pull request's head: `origin` of its repository's clone, and `otherwise` for a repository with no
+        clone. A read `origin` does not answer, or has no head ref for, raises `OSError`."""
+
+        def head(repository: str, number: int) -> str:
+            if (clone := self._clones.get(repository)) is None:
+                return otherwise(repository, number)
+            # `fetch` asks `origin` for this ref alone, where `ls-remote` is sent every ref and filters them here. The dry
+            # run writes neither the ref named nor `FETCH_HEAD`, which concurrent reads would share.
+            refspec = f"+refs/pull/{number}/head:refs/starpulse/head"
+            done = _git(clone, "fetch", "--dry-run", "--porcelain", "--no-tags", "--no-auto-gc", "origin", refspec)
+            if done.returncode:
+                raise OSError(done.stderr.strip())
+            return done.stdout.split()[2]  # `* <old> <new> <ref>`
+
+        return head
 
     def at(self, repository: str, tip: str, heads: Iterable[str]) -> Callable[[str], str | None] | None:
         """What answers for each of `heads` whether it merges into `tip`, after fetching the commits the clone lacks;

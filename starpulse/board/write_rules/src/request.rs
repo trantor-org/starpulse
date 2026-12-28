@@ -65,7 +65,7 @@ pub(crate) struct Standing<'a> {
     pub(crate) task: &'a str,
     pub(crate) actor: &'a str,
     pub(crate) state: &'a str,
-    pub(crate) assignee: &'a str,
+    pub(crate) holder: &'a str,
     pub(crate) record: &'a Map<String, Value>,
     /// The criteria rows of both checklists.
     pub(crate) criteria: &'a [Value],
@@ -89,7 +89,7 @@ impl Request {
 
     /// The note a session that does not hold the working task leaves on it.
     fn noted(&self, held: &Standing) -> Option<String> {
-        let other = !held.assignee.is_empty() && held.assignee != self.session;
+        let other = !held.holder.is_empty() && held.holder != self.session;
         let working = self.working.as_deref() == Some(held.state);
         (!self.session.is_empty() && other && working).then(|| self.note.clone())
     }

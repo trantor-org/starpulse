@@ -214,9 +214,13 @@ class StartupMixin:
                 self._arm_phase(name, agent)  # its deadline is in memory, and no fact need come to derive it
                 self._arm_silence(name, agent)
                 self._owner_ready(agent)
+                kept = self._memory.of(name, read_of_many)
                 # the stop lost the bound on its next conversation
-                if "ending" in self._memory.of(name, read_of_many):
+                if "ending" in kept:
                     self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
+                # and the bound on a restart whose resume never answered, which alone still parks it
+                if kept.get("resume_unanswered") and "restarting" in kept:
+                    self._deadlines.arm(_RESTARTED + name, self._wall() + self._limits.attach_s)
 
     def _derive_merged(self: TaskActor, name: str) -> None:
         """Derive one task whose pull request is merged, in a hold of the lock of its own, as its merge webhook would."""
