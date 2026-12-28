@@ -12,6 +12,7 @@ from starpulse.actor.model.lane_order import unread
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.api.declared import PAGE_SIZE
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
@@ -45,8 +46,7 @@ MAX_SIZE = {
     "machines": {"BASIC": 250, "FULL": 25},
     "policies": {"BASIC": 250, "FULL": 250},
 }
-_SIZE = 50
-_MAX_COMMENTS = 250
+MAX_COMMENTS = 250
 #: `to_camel` once a name: its regexes on every record were a seventh of a milestone list's CPU.
 _camel = cache(to_camel)
 
@@ -54,7 +54,7 @@ Documents = Mapping[str, Mapping[str, Any]]
 
 
 def size_of(maximum: int, asked: int | None) -> int:
-    return min(asked or _SIZE, maximum)
+    return min(asked or PAGE_SIZE, maximum)
 
 
 def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
@@ -117,7 +117,7 @@ def list_comments(asked: CommentListRequestV1, board: NativeBoard, uuid: str) ->
         after, paged, _ = page_place(asked.pageToken, asked.filter, NUMBERED)
         if paged != uuid:
             raise InvalidPageToken().refused()
-    size = size_of(_MAX_COMMENTS, asked.pageSize)
+    size = size_of(MAX_COMMENTS, asked.pageSize)
     found, total = board.comments_page(uuid, groups, after, size + 1)
     page = found[:size]
     token = page_token((page[-1]["n"], uuid), asked.filter) if len(found) > size else ""

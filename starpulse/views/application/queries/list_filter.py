@@ -7,48 +7,65 @@ from typing import Any
 
 from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.documents.doc_types import TYPES
-from starpulse.contracts.requests.filters import Term, holds, parse_filter
+from starpulse.contracts.requests.filters import EQUALS, Takes, Term, holds, read_filter
 
-_EQUALS = ("=", "!=")
-_ARCHIVED = {"archived": _EQUALS}
-#: The operators each field of each list takes.
-TAKES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
-    "docs": {"id": _EQUALS, "type": _EQUALS, **_ARCHIVED},
-    "milestones": {"id": _EQUALS, "closed": _EQUALS, **_ARCHIVED},
-    "machines": {"name": _EQUALS, **_ARCHIVED},
-    "policies": {"name": _EQUALS, "on": _EQUALS, **_ARCHIVED},
+#: What a list that keeps its archived records apart says of them.
+_UNARCHIVED = "Archived records are left out unless the filter names `archived`."
+_BY_ID = f"{_UNARCHIVED[:-1]}, or only `id=`."
+_TASK_NAMED = "A task is named by its key or id."
+_ARCHIVED = {"archived": Takes(EQUALS, "archived or not", bool)}
+_ROWS_RULE = (
+    "`open=false` is refused: the list keeps every row or the open tasks' alone. `OR` joins a field only with itself."
+)
+#: What the filter of each list takes, by field.
+TAKES: Mapping[str, Mapping[str, Takes]] = {
+    "docs": {
+        "id": Takes(EQUALS, "with this key or id"),
+        "type": Takes(EQUALS, "of this type", TYPES),
+        **_ARCHIVED,
+    },
+    "milestones": {
+        "id": Takes(EQUALS, "with this key or id"),
+        "closed": Takes(EQUALS, "closed or not", bool),
+        **_ARCHIVED,
+    },
+    "machines": {"name": Takes(EQUALS, "with this name"), **_ARCHIVED},
+    "policies": {"name": Takes(EQUALS, "with this name"), "on": Takes(EQUALS, "turned on or not", bool), **_ARCHIVED},
     "jobs": {},
-    "rows": {"taskId": ("=",), "machine": ("=",), "open": _EQUALS},
-    "comments": {"actor": _EQUALS},
-    "taskRelations": {"taskId": ("=",), "relatedTaskId": ("=",), "done": ("=",)},
+    "rows": {
+        "taskId": Takes(("=",), "of this task"),
+        "machine": Takes(("=",), "on this machine"),
+        "open": Takes(EQUALS, "of open tasks", bool),
+    },
+    "comments": {"actor": Takes(EQUALS, "written by this actor")},
+    "taskRelations": {
+        "taskId": Takes(("=",), "of the task that waits or follows"),
+        "relatedTaskId": Takes(("=",), "of the task it waits on or follows"),
+        "done": Takes(("=",), "of a wait that is over or not", bool),
+    },
 }
-_FLAGS = ("archived", "closed", "done", "on", "open")
-#: The values of each field that holds a fixed set.
-_SETS = {("docs", "type"): TYPES}
+#: What each list's document says of its filter below the table of its fields.
+RULES: Mapping[str, str] = {
+    "docs": _BY_ID,
+    "milestones": _BY_ID,
+    "machines": _UNARCHIVED,
+    "policies": _UNARCHIVED,
+    "rows": f"{_TASK_NAMED} {_ROWS_RULE}",
+    "taskRelations": _TASK_NAMED,
+}
 
 
 def list_filter(resource: str, text: str) -> list[list[Term]]:
-    """The groups of terms `text` names over the fields of `resource`'s list, a true-or-false field's value a bool and
-    its operator `=`; raises its 400."""
-    takes = TAKES[resource]
+    """The groups of terms `text` names over the fields of `resource`'s list, a true-or-false field's operator `=`;
+    raises its 400."""
     try:
-        if text.strip() and not takes:
-            raise ValueError("this list has no filter field")
-        fields = {field: _SETS.get((resource, field), str) for field in takes}
-        return [[_term(term, takes) for term in group] for group in parse_filter(text, fields)]
+        return [[_flagged(term) for term in group] for group in read_filter(text, TAKES[resource])]
     except ValueError as fault:
         raise InvalidFilter(filter=text, fault=str(fault)).refused() from fault
 
 
-def _term(term: Term, takes: Mapping[str, tuple[str, ...]]) -> Term:
-    field, op, value = term
-    if op not in takes[field]:
-        raise ValueError(f"{field} takes {' or '.join(takes[field])}")
-    if field not in _FLAGS:
-        return term
-    if value.lower() not in ("true", "false"):
-        raise ValueError(f"{field} takes true or false, not {value!r}")
-    return Term(field, "=", (value.lower() == "true") == (op == "="))
+def _flagged(term: Term) -> Term:
+    return Term(term.field, "=", term.value == (term.op == "=")) if isinstance(term.value, bool) else term
 
 
 def scoped(groups: list[list[Term]]) -> list[list[Term]]:

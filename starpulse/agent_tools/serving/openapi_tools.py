@@ -195,7 +195,8 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
             continue
         key = parameter["name"]
         params[key] = parameter["in"]
-        properties[key] = _resolved(document, parameter.get("schema", {}))
+        described = {"description": parameter["description"]} if "description" in parameter else {}
+        properties[key] = _resolved(document, parameter.get("schema", {})) | described
         if parameter.get("required"):
             required.append(key)
     body = _resolved(

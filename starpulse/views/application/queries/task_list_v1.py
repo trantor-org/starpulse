@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import V1_FIELDS, V1_LISTED, Phase
+from starpulse.contracts.api.declared import PAGE_SIZE
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.v1_tasks import (
     TaskListRequestV1,
@@ -27,10 +28,8 @@ from starpulse.views.application.queries.page_tokens import page_place, page_tok
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields
 from starpulse.views.application.queries.task_filter import filtered, keeps
 
-#: The most Tasks each view answers at once, held low enough to stay inside the 200 ms budget, and how many when
-#: `pageSize` names none.
+#: The most Tasks each view answers at once, held low enough to stay inside the 200 ms budget.
 MAX_TASKS = {"BASIC": 250, "FULL": 5}
-_PAGE = 50
 #: A `pageToken`'s parts: the time and key the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[float, str, str])
 
@@ -64,7 +63,7 @@ class TaskViews:
             if asked.pageToken:
                 after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2]
             at = position()  # before the rows are read: a change after it is replayed, none is missed
-        size = min(asked.pageSize or _PAGE, MAX_TASKS[asked.view])
+        size = min(asked.pageSize or PAGE_SIZE, MAX_TASKS[asked.view])
         shape = V1_FIELDS if asked.view == "FULL" else V1_LISTED
         cards, following = self._feed.summary_rows(selection, size, after, phase=phase, shape=shape)
         rows(len(cards))

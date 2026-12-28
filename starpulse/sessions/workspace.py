@@ -211,15 +211,16 @@ class Workspaces:
         failures = []
         folders, made_by = self._records.made(task_id)
         reached = list(routes)
-        # a folder's machine has no session where the start that made it there failed
-        for account in made_by:
+        # a folder's machine has no session where the start that made it there failed; a record older than `made_by` names
+        # none, so this one is asked
+        for account in made_by or [None]:
             route = self._adapters.get(account) if account else None
             if account and not route:
                 gone = f"no adapter reaches the {account[0]} account {account[1]}"
                 failures.append(f"{gone}, so the folder made on its machine is kept")
             else:
                 reached.append(route)
-        for route in dict.fromkeys(reached or [None]):
+        for route in dict.fromkeys(reached):
             for folder in folders:
                 command = _filled(self._settings.remove, id=task, folder=folder)
                 failed, _ = self._runner(route)(["sh", "-c", _WHERE_HELD, folder, *command])

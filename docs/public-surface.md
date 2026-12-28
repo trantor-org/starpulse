@@ -117,6 +117,11 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ve
 
 ### Changes in 0.y
 
+Release note: the `filter` of each list describes its fields and comparisons on the parameter, with named `examples`, and
+not in the operation's description, so a list tool tells them on its `filter` argument. A View in a Board file may filter
+`/api/v1/sessions`, `/api/v1/spend`, `/api/v1/taskSpend` and `/api/v1/actionRuns` by the fields each takes, and
+`/api/v1/tasks/{id}/rows` by `machine`, `key`, `taskId`, `state` and `activeOn`, not `open`, which that list refuses.
+
 Release note: Python modules are no longer a public surface. An adapter or consumer that imports StarPulse has no
 compatibility promise: it runs as its own process and uses the command line, the HTTP API, the events and their schema
 files.

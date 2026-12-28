@@ -12,7 +12,7 @@ from starpulse.views.application.queries.page_tokens import following_of
 from starpulse.views.application.queries.record_reads_v1 import size_of
 
 #: The most rows an answer holds.
-_MAX_SIZE = 250
+MAX_SIZE = 250
 #: A `pageToken`'s parts: the alert and task key of the last row sent, and the empty filter.
 _TOKEN = TypeAdapter(tuple[str, str, str])
 
@@ -29,7 +29,7 @@ def listed(request: Request) -> AlertOwnerTaskListV1:
         feed.closed_referrers,
     )
     placed = sorted(((alert, card["id"]), (alert, card)) for alert, card in pairs)
-    page, token = following_of(placed, size_of(_MAX_SIZE, asked.pageSize), asked.pageToken, "", _TOKEN)
+    page, token = following_of(placed, size_of(MAX_SIZE, asked.pageSize), asked.pageToken, "", _TOKEN)
     items = [
         {
             "alert": alert,

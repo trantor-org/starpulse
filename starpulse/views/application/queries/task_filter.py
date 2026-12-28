@@ -1,10 +1,7 @@
 """The `filter` string of `GET /api/v1/tasks` as a selection of Tasks.
 
-Fields: `state`, `assignee`, `source`, `milestoneId` (a UUID or key) take `=` and `!=`, and `id` (a UUID or key) `:`
-too; `labels` and `q` (text in a key, title or label) take `:`; `pull` takes `=`; `archived` and `ended` take `=` and
-`!=` of `true` or `false`; `completedOn` and `archivedOn` take `<`, `<=`, `>` and `>=`. A list keeps every Task not
-archived; `id =` reaches every Task named, archived ones too, and `archived`, `completedOn` and `archivedOn` choose what
-is in reach, so each of the four joins by `OR` only with itself."""
+A list keeps every Task not archived; `id =` reaches every Task named, archived ones too, and `archived`, `completedOn`
+and `archivedOn` choose what is in reach, so each of the four joins by `OR` only with itself."""
 
 from collections.abc import Mapping
 from dataclasses import replace
@@ -15,52 +12,42 @@ from typing import Any
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.pulls.pull_urls import cited_pull
-from starpulse.contracts.requests.filters import Term, parse_filter
+from starpulse.contracts.requests.filters import EQUALS, ORDERS, Takes, Term, read_filter
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.schema.tables import stored
 
-_EQUALS = ("=", "!=")
-_COMPARES = ("<", "<=", ">", ">=")
-_COMPARED = dict(zip(_COMPARES, (lt, le, gt, ge), strict=True))
-#: The operators each field takes.
-_TAKES = {
-    "id": (*_EQUALS, ":"),
-    "state": _EQUALS,
-    "assignee": _EQUALS,
-    "source": _EQUALS,
-    "milestoneId": _EQUALS,
-    "labels": (":",),
-    "q": (":",),
-    "pull": ("=",),
-    "archived": _EQUALS,
-    "ended": _EQUALS,
-    "completedOn": _COMPARES,
-    "archivedOn": _COMPARES,
+_COMPARED = dict(zip(ORDERS, (lt, le, gt, ge), strict=True))
+#: What the filter of the Tasks takes, by field.
+TAKES = {
+    "id": Takes((*EQUALS, ":"), "with this key or id"),
+    "state": Takes(EQUALS, "in this lane"),
+    "assignee": Takes(EQUALS, "held by this session"),
+    "source": Takes(EQUALS, "filed by this program"),
+    "milestoneId": Takes(EQUALS, "in this milestone"),
+    "labels": Takes((":",), "with this label"),
+    "q": Takes((":",), "with this text"),
+    "pull": Takes(("=",), "of this pull request"),
+    "archived": Takes(EQUALS, "archived or not", bool),
+    "ended": Takes(EQUALS, "finished or not", bool),
+    "completedOn": Takes(ORDERS, "finished then", datetime),
+    "archivedOn": Takes(ORDERS, "archived then", datetime),
 }
-#: The fields a filter of the Tasks takes.
-FIELDS = frozenset(_TAKES)
+#: What the document says of the filter below the table of its fields.
+RULE = (
+    "`q` searches the key, title and labels. `milestoneId` takes a key or an id, `pull` a URL or `owner/name#12`, and "
+    '`assignee=""` keeps the tasks no session holds.\n\n'
+    "Left out, the list holds every task that is not archived. `id=`, `archived`, `completedOn` and `archivedOn` reach "
+    "archived tasks too, and `OR` joins each of these four fields only with itself."
+)
 _TIMES = ("completedOn", "archivedOn")
-_FIELDS = {field: datetime if field in _TIMES else str for field in _TAKES}
 #: The fields that choose which Tasks are in reach.
 _REACHING = ("id", "archived", *_TIMES)
-
-
-def _listed(words: tuple[str, ...] | list[str], joint: str) -> str:
-    return f" {joint} ".join(filter(None, (", ".join(words[:-1]), words[-1])))
-
-
-def operators() -> str:
-    """Each field with the operators it takes, the fields that take the same ones named together."""
-    fields: dict[tuple[str, ...], list[str]] = {}
-    for field, ops in _TAKES.items():
-        fields.setdefault(ops, []).append(field)
-    return "; ".join(f"{_listed(names, 'and')} with {_listed(ops, 'or')}" for ops, names in fields.items())
 
 
 def filtered(text: str, feed: BoardFeed) -> Selection:
     """The Tasks `text` keeps; raises its 400."""
     try:
-        groups = [_group(group, feed) for group in parse_filter(text, _FIELDS)]
+        groups = [_group(group, feed) for group in read_filter(text, TAKES)]
     except ValueError as fault:
         raise InvalidFilter(filter=text, fault=str(fault)).refused() from fault
     return _reaching(Selection(terms=groups, by_archival=True))
@@ -74,12 +61,10 @@ def _group(group: list[Term], feed: BoardFeed) -> list[Term]:
     listed: dict[str, list[str]] = {}
     out: list[Term] = []
     for field, op, value in group:
-        if op not in _TAKES[field]:
-            raise ValueError(f"{field} takes {' or '.join(_TAKES[field])}")
         if field in _TIMES:
             out.append(Term(field, op, value.timestamp()))
         elif field in ("archived", "ended"):
-            out.append(Term(field, "=", _flag(field, value) == (op == "=")))
+            out.append(Term(field, "=", value == (op == "=")))
         elif field == "q":
             out.append(Term(field, op, value.lower()))
         elif field == "pull":
@@ -91,12 +76,6 @@ def _group(group: list[Term], feed: BoardFeed) -> list[Term]:
             else:
                 listed.setdefault(field, []).append(held)
     return out + [Term(field, "=", values) for field, values in listed.items()]
-
-
-def _flag(field: str, value: str) -> bool:
-    if value.lower() not in ("true", "false"):
-        raise ValueError(f"{field} takes true or false, not {value!r}")
-    return value.lower() == "true"
 
 
 def pull_ref(feed: BoardFeed, named: str) -> str | None:

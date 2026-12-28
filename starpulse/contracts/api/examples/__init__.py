@@ -1,5 +1,5 @@
-"""The example each JSON body and each path or query parameter of the OpenAPI document shows. A body's is held by the
-name of its schema, so every operation that sends or takes a model shows the same record."""
+"""The example each JSON body and each path or query parameter of the OpenAPI document shows, a `filter` several by name.
+A body's is held by the name of its schema, so every operation that sends or takes a model shows the same record."""
 
 from typing import Any
 
@@ -24,22 +24,67 @@ _IDS = {
     "jobs": samples.JOB,
 }
 
-#: The `filter` of each list, by path.
+_SINCE = "2026-01-01T00:00:00Z"
+#: The filters the docs page offers for each list, by path: each a name, what it keeps and the `filter`.
 _FILTERS = {
-    "/api/v1/tasks": f'state="{samples.WORKING}" AND labels:api',
-    "/api/v1/tasks/{id}/rows": "open=true",
-    "/api/v1/tasks/{id}/comments": "actor=operator",
-    "/api/v1/taskRelations": "done=false",
-    "/api/v1/spend": "completedOn>=2026-01-01T00:00:00Z",
-    "/api/v1/taskSpend": "normRatio>1.5",
-    "/api/v1/actionRuns": "outcome=failed",
-    "/api/v1/sessions": "harness=claude-code AND state=working",
-    "/api/v1/machines": f"name={samples.MACHINE}",
-    "/api/v1/machines/{name}/rows": "open=true",
-    "/api/v1/policies": "on=true",
-    "/api/v1/docs": "type=specification",
-    "/api/v1/milestones": "closed=false",
-    "/api/v1/jobs": "",  # the Jobs list has no filter field
+    "/api/v1/tasks": (
+        ("inLanes", "Tasks in two lanes", "state=READY OR state=WAITING"),
+        ("openWithLabel", "Unfinished tasks with a label", "ended=false AND labels:api"),
+        ("search", "Search the key, title and labels", "q:orders"),
+        ("finishedSince", "Finished since a time", f"completedOn>={_SINCE}"),
+        ("milestone", "Tasks of a milestone", f"milestoneId={samples.MILESTONE}"),
+    ),
+    "/api/v1/tasks/{id}/rows": (
+        ("machine", "Rows on one machine", f"machine={samples.MACHINE}"),
+        ("activeSince", "Rows active since a time", f"activeOn>={_SINCE}"),
+    ),
+    "/api/v1/tasks/{id}/comments": (
+        ("operator", "Comments the operator wrote", "actor=operator"),
+        ("others", "Comments anyone else wrote", "actor!=operator"),
+    ),
+    "/api/v1/taskRelations": (
+        ("openWaits", "Waits that are not over", "done=false"),
+        ("ofTask", "What one task waits on or follows", f"taskId={samples.TASK}"),
+        ("onTask", "What waits on or follows one task", f"relatedTaskId={samples.TASK}"),
+    ),
+    "/api/v1/spend": (
+        ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
+        ("month", "Tasks finished in one month", f"completedOn>={_SINCE} AND completedOn<2026-02-01T00:00:00Z"),
+    ),
+    "/api/v1/taskSpend": (
+        ("overNorm", "Tasks that cost over half more than the norm", "normRatio>1.5"),
+        ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
+    ),
+    "/api/v1/actionRuns": (
+        ("failed", "Runs that failed", "outcome=failed"),
+        ("ofPolicy", "Runs of one policy", f"policy={samples.POLICY}"),
+        ("startedSince", "Runs started since a time", f"startedOn>={_SINCE}"),
+    ),
+    "/api/v1/sessions": (
+        ("working", "Sessions at work on one harness", "harness=claude-code AND state=working"),
+        ("quietSince", "Sessions with no turn since a time", f"lastTurnOn<{_SINCE}"),
+    ),
+    "/api/v1/machines": (
+        ("named", "One machine", f"name={samples.MACHINE}"),
+        ("archived", "Archived machines", "archived=true"),
+    ),
+    "/api/v1/machines/{name}/rows": (
+        ("open", "Rows of open tasks", "open=true"),
+        ("onMachine", "Rows on one machine, with `-` as the path's name", f"machine={samples.MACHINE}"),
+    ),
+    "/api/v1/policies": (
+        ("on", "Policies that are on", "on=true"),
+        ("archived", "Archived policies", "archived=true"),
+    ),
+    "/api/v1/docs": (
+        ("specifications", "Specifications", "type=specification"),
+        ("everyGuide", "Guides, archived ones too", "type=guide AND archived=true OR archived=false"),
+    ),
+    "/api/v1/milestones": (
+        ("open", "Open milestones", "closed=false"),
+        ("archived", "Archived milestones", "archived=true"),
+    ),
+    "/api/v1/jobs": (("every", "Every job", ""),),
 }
 
 _QUERIES: dict[str, Any] = {
@@ -59,13 +104,17 @@ _QUERIES: dict[str, Any] = {
 
 
 def add_examples(document: dict[str, Any]) -> None:
-    """Show an example on every JSON body and every path or query parameter of `document`."""
+    """Show an example on every JSON body and every path or query parameter of `document`, several on a `filter`."""
     for path, item in document["paths"].items():
         for method, operation in item.items():
             if method == "servers":
                 continue
             for parameter in operation.get("parameters", []):
-                if (shown := _parameter(path, parameter)) is not None:
+                if parameter["name"] == "filter" and path in _FILTERS:
+                    parameter["examples"] = {
+                        name: {"summary": keeps, "value": text} for name, keeps, text in _FILTERS[path]
+                    }
+                elif (shown := _parameter(path, parameter)) is not None:
                     parameter["example"] = shown
             bodies = [("request", operation.get("requestBody", {})), *operation["responses"].items()]
             for where, body in bodies:
@@ -83,7 +132,7 @@ def _parameter(path: str, parameter: dict[str, Any]) -> Any:
         return _IDS.get(path.split("/{")[0].rsplit("/", 1)[-1])
     if parameter["in"] != "query":
         return None
-    return _FILTERS.get(path) if name == "filter" else _QUERIES.get(name)
+    return _QUERIES.get(name)
 
 
 def _body(operation: str, where: str, content: dict[str, Any]) -> Any:
