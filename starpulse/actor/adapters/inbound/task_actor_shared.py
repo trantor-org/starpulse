@@ -8,7 +8,6 @@ from contextvars import ContextVar
 from typing import Any
 
 from starpulse.actor.adapters.inbound.task_actor_index import View
-from starpulse.actor.model import derivation
 from starpulse.board.model.writes import Written
 
 #: The wiring module's name: log records and their queries keep it wherever a concern lives.
@@ -118,8 +117,6 @@ _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or m
 #: The prefix of the deadline key that runs one call again: a write a locked board refused, a delivery run's end, a
 #: pull request read to retry.
 _OWED = "owed:"
-#: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
-_FREEZE_ZONE = derivation.PHOENIX
 
 
 def _run_left(delivery: Mapping[str, Any], now: float) -> float:

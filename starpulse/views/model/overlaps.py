@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 
 from _starpulse_machines import overlap
 
+from starpulse.actor.model.lane_order import EVENTS
 from starpulse.contracts.api.dto.policy_definition import ONE_RECORD_SUBJECTS
 from starpulse.machine_engine.model.compiled import sources_of
 from starpulse.pulls.model.hooks import BOARD
@@ -43,11 +44,21 @@ class Pair(NamedTuple):
         return f"{first} and {second} {said}"
 
 
+def _only_words(hook: Mapping[str, Any], action: Mapping[str, Any]) -> bool:
+    """Whether a rule only words a move the task actor's lane order makes by itself, so it adds no move."""
+    return (
+        hook["point"] == "condition"
+        and bool(action.get("ask") or action.get("reason"))
+        and action["event"] in EVENTS.get(hook.get("fact", ""), {}).values()
+    )
+
+
 def _movers(policies: Iterable[Mapping[str, Any]]) -> Iterator[Mover]:
     for policy in policies:
         for binding in policy["bindings"] if policy["on"] else ():
             action = binding.get("action") or {}
-            if (action.get("kind"), action.get("machine")) == ("post_event", BOARD):
+            moves = (action.get("kind"), action.get("machine")) == ("post_event", BOARD)
+            if moves and not _only_words(binding["hook"], action):
                 condition = binding.get("condition") or {"all": []}
                 yield Mover(policy["name"], binding["name"], binding["hook"], condition, action["event"])
 

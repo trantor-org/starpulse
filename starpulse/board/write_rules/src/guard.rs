@@ -30,6 +30,8 @@ pub struct Config {
     ready: String,
     entry: Vec<Effect>,
     pub matrix: Value,
+    /// The opening of the criterion an operator's render approval is checked as; empty when the board has none.
+    pub render_approval: String,
     warn_actors: Vec<String>,
     /// Judge the task actor by the rules too: a verdict to be read, never landed.
     audit: bool,
@@ -60,7 +62,15 @@ impl Config {
         criteria: Option<&[Value]>,
     ) -> Map<String, Value> {
         let key = |name: &str| self.key_of(name);
-        entry::entered(&self.entry, &self.matrix, front, earlier, &key, criteria)
+        entry::entered(
+            &self.entry,
+            &self.matrix,
+            &self.render_approval,
+            front,
+            earlier,
+            &key,
+            criteria,
+        )
     }
 }
 
@@ -490,6 +500,7 @@ impl Rules {
             front: entry::entered(
                 &config.entry,
                 &config.matrix,
+                &config.render_approval,
                 &moved,
                 Some(&task.front),
                 &|name| config.key_of(name),
@@ -579,6 +590,7 @@ impl Rules {
         let frontmatter = entry::entered(
             &config.entry,
             &config.matrix,
+            &config.render_approval,
             &after.front,
             earlier.map(|earlier| &earlier.front),
             &|name| config.key_of(name),

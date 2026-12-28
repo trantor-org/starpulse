@@ -51,6 +51,17 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    keeps the task's lane), and `ask`, `{happened, blocker, options, question}` with two to five
                    options, the question a move into Needs attention asks. In each text `{task}` is the task's key and
                    `{reason}` the failed action's reason. A failure's move into Needs attention tells no session.
+                   A `post_event` on a `condition` hook carries the words the task actor writes as the fact moves a
+                   task: `ask` for `pr_failing`, `pr_closed_unmerged`, `sign_off_owed`, `overdue`, `start_failed` and
+                   `session_lost_spent`, and `reason` for the closing comment of `owner_stale` (`{sha}`). Its texts
+                   also take `{reason}` (`pr_failing`, `start_failed`, `session_lost_spent`), `{what}` (the last two),
+                   `{criteria}` (`sign_off_owed` and the `open_criteria` case), `{pulls}` and `{replacements}`
+                   (`pr_closed_unmerged`), and `{days}`, `{sle}` and `{gate}` (`overdue`). `ask.cases` replaces texts
+                   for one case: `replaced` (a later pull request replaced the closed ones), `partly_replaced` (only
+                   some of them), `open_criteria` (a silent holder left criteria open) and `hook_blocked` (a Stop hook
+                   holds its turn). Such a row is read even where the order already supplies the fact, and there adds
+                   no move, so the overlap check leaves it out.
+                   With no `ask`, the park says only what the fact found.
                    An action that fails on a task raises the `task_change` of `failed_action`, whose value is
                    the action's kind, and is not taken again. The task actor's own failed runs raise it too:
                    `actor_fault`, `start_fault`, `release_fault`, `resume_fault`, `dispatch_fault` and

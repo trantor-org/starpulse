@@ -267,7 +267,7 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     """Refuse `ask` when the task may not make it, or when it repeats the ask the task stores and the operator answered
     since, citing the newest answer. An unanswered ask is asked again: an In Progress task holding one left the lane
     unanswered (a redispatch), and the re-park returns it there."""
-    if (broken := ask_refusal(ask, {"title": current.get("title")})) is not None:
+    if (broken := ask_refusal(ask)) is not None:
         field, message = broken
         raise InvalidAsk(field=f"operator.{field}", message=message).refused()
     criteria = current.get("acceptanceCriteria") or []

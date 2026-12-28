@@ -6,9 +6,6 @@ use serde_json::{Map, Value};
 use crate::refusal::truthy;
 use crate::rules::strip;
 
-/// What a criterion an operator's render approval opens with.
-const RENDER_APPROVAL: &str = "operator approved the render:";
-
 /// On entering `lane`, a task with no `field` takes its matrix cell's.
 #[derive(Clone, Deserialize)]
 pub(crate) struct Effect {
@@ -16,26 +13,33 @@ pub(crate) struct Effect {
     field: String,
 }
 
-fn approves_render(task: &Map<String, Value>) -> bool {
+/// Whether `text` opens with the board's render approval `phrase`, in any case; a board with none approves nothing.
+fn opens_with(text: &str, phrase: &str) -> bool {
+    !phrase.is_empty()
+        && strip(text)
+            .to_lowercase()
+            .starts_with(&phrase.to_lowercase())
+}
+
+fn approves_render(task: &Map<String, Value>, phrase: &str) -> bool {
     task.get("acceptance_criteria")
         .and_then(Value::as_array)
         .is_some_and(|criteria| {
-            criteria.iter().any(|text| {
-                text.as_str()
-                    .is_some_and(|text| strip(text).to_lowercase().starts_with(RENDER_APPROVAL))
-            })
+            criteria
+                .iter()
+                .any(|text| text.as_str().is_some_and(|text| opens_with(text, phrase)))
         })
 }
 
 /// The `field` of the board's default cell for the task's `kind` and `size`, lifted by a render approval.
-fn filled(task: &Map<String, Value>, matrix: &Value, field: &str) -> Option<Value> {
-    default_cell(task, matrix).get(field).cloned()
+fn filled(task: &Map<String, Value>, matrix: &Value, field: &str, phrase: &str) -> Option<Value> {
+    default_cell(task, matrix, phrase).get(field).cloned()
 }
 
 /// The board's default `model` and `effort` for the task's `kind` and `size`, lifted by a render approval; null when
 /// the task or the matrix lacks them.
 #[must_use]
-pub fn default_cell(task: &Map<String, Value>, matrix: &Value) -> Value {
+pub fn default_cell(task: &Map<String, Value>, matrix: &Value, phrase: &str) -> Value {
     let named = |key: &str| {
         let value = task.get(key).filter(|value| truthy(value))?;
         Some(
@@ -48,7 +52,7 @@ pub fn default_cell(task: &Map<String, Value>, matrix: &Value) -> Value {
         return Value::Null;
     };
     let cell = &matrix[kind][size];
-    if cell["model"] == "standard" && approves_render(task) {
+    if cell["model"] == "standard" && approves_render(task, phrase) {
         return serde_json::json!({ "model": "deep", "effort": "high" });
     }
     cell.clone()
@@ -60,6 +64,7 @@ pub fn default_cell(task: &Map<String, Value>, matrix: &Value) -> Value {
 pub(crate) fn entered(
     effects: &[Effect],
     matrix: &Value,
+    phrase: &str,
     front: &Map<String, Value>,
     earlier: Option<&Map<String, Value>>,
     key: &dyn Fn(&str) -> String,
@@ -89,8 +94,8 @@ pub(crate) fn entered(
     let mut written = front.clone();
     if let (Some(earlier), Some(was)) = (earlier, &was)
         && !of(was).is_empty()
-        && approves_render(&seen)
-        && !approves_render(earlier)
+        && approves_render(&seen, phrase)
+        && !approves_render(earlier, phrase)
     {
         let mut plain = front.clone();
         plain.insert("acceptance_criteria".to_owned(), Value::Array(Vec::new()));
@@ -98,11 +103,11 @@ pub(crate) fn entered(
             task.get(field).filter(|value| !value.is_null()).cloned()
         };
         if of(&lane).iter().all(|effect| {
-            let cell = filled(&plain, matrix, &effect.field);
+            let cell = filled(&plain, matrix, &effect.field, phrase);
             held(front, &effect.field) == cell && held(earlier, &effect.field) == cell
         }) {
             for effect in of(&lane) {
-                let value = filled(&seen, matrix, &effect.field).unwrap_or_default();
+                let value = filled(&seen, matrix, &effect.field, phrase).unwrap_or_default();
                 written.insert(effect.field.clone(), value);
             }
         }
@@ -110,7 +115,7 @@ pub(crate) fn entered(
     if was.as_ref() != Some(&lane) {
         for effect in of(&lane) {
             if !written.get(&effect.field).is_some_and(truthy)
-                && let Some(value) = filled(&seen, matrix, &effect.field)
+                && let Some(value) = filled(&seen, matrix, &effect.field, phrase)
             {
                 written.insert(effect.field.clone(), value);
             }

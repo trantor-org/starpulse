@@ -231,6 +231,96 @@
           "question": "Start one by hand or rescope?"
         }
       }
+    },
+    {
+      "name": "backlog-start_failed",
+      "hook": {
+        "point": "condition",
+        "lane": "backlog",
+        "fact": "start_failed"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} {what}",
+          "blocker": "{reason}",
+          "options": [
+            "resume it by hand",
+            "rescope the task"
+          ],
+          "question": "Which?",
+          "cases": {
+            "open_criteria": {
+              "question": "Open: {criteria}. Which will you resolve, strike through or rescope?"
+            },
+            "hook_blocked": {
+              "question": "Which hook blocks, and how do you clear it?"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "in_progress-start_failed",
+      "hook": {
+        "point": "condition",
+        "lane": "in_progress",
+        "fact": "start_failed"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} {what}",
+          "blocker": "{reason}",
+          "options": [
+            "resume it by hand",
+            "rescope the task"
+          ],
+          "question": "Which?",
+          "cases": {
+            "open_criteria": {
+              "question": "Open: {criteria}. Which will you resolve, strike through or rescope?"
+            },
+            "hook_blocked": {
+              "question": "Which hook blocks, and how do you clear it?"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "review-start_failed",
+      "hook": {
+        "point": "condition",
+        "lane": "review",
+        "fact": "start_failed"
+      },
+      "action": {
+        "kind": "post_event",
+        "machine": "board",
+        "event": "START_FAILED",
+        "ask": {
+          "happened": "{task} {what}",
+          "blocker": "{reason}",
+          "options": [
+            "resume it by hand",
+            "rescope the task"
+          ],
+          "question": "Which?",
+          "cases": {
+            "open_criteria": {
+              "question": "Open: {criteria}. Which will you resolve, strike through or rescope?"
+            },
+            "hook_blocked": {
+              "question": "Which hook blocks, and how do you clear it?"
+            }
+          }
+        }
+      }
     }
   ],
   "roles": {

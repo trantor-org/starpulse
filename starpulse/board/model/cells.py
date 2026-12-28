@@ -5,7 +5,7 @@ front matter fields to fill when the task holds none. `model` and `effort` are i
 board's `default_profiles` give the task's `kind` and `size` fields (nothing when it lacks either, and the lane's rules
 then judge the task as it is). A cell is a table, `{model = "standard", effort = "high"}`.
 
-A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high`. An edit adding one in
+A criterion opening with the board's `render_approval` phrase lifts a `standard` cell to `deep`, `high`. An edit adding one in
 such a lane re-fills a task still on its plain cell; a task in any other lane, In Progress included, keeps its model.
 """
 
@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 import _starpulse_board
 
-__all__ = ["Budgets", "Cells", "Effect", "default_cell", "keyed", "load"]
+__all__ = ["Budgets", "Cells", "Effect", "Matrix", "default_cell", "keyed", "load", "render_approval_of"]
 
 _ENTRY_KEYS = {"lane", "set"}
 #: The fields a matrix value fills, each by the part of the cell that fills it.
@@ -26,6 +26,19 @@ _FILLED = ("model", "effort")
 Cells = Mapping[str, Mapping[str, Mapping[str, str]]]
 #: Minutes by a task's `kind` then `size` field.
 Budgets = Mapping[str, Mapping[str, float]]
+
+
+class Matrix(dict[str, Mapping[str, Mapping[str, str]]]):
+    """The board's `default_profiles` with the `render_approval` phrase that lifts a cell of them."""
+
+    def __init__(self, cells: Cells, render_approval: str = "") -> None:
+        super().__init__(cells)
+        self.render_approval = render_approval
+
+
+def render_approval_of(defaults: Cells) -> str:
+    """The render approval phrase of `defaults`, empty for cells that carry none."""
+    return getattr(defaults, "render_approval", "")
 
 
 class Effect(NamedTuple):
@@ -37,9 +50,11 @@ class Effect(NamedTuple):
 
 # kept by its inputs: a card read asks once a card, and crossing into the crate costs a hundred lookups
 @lru_cache(maxsize=4096)
-def _lifted(kind: str, size: str, criteria: tuple[str, ...], cell: tuple[tuple[str, str], ...]) -> Mapping[str, str]:
+def _lifted(
+    kind: str, size: str, criteria: tuple[str, ...], cell: tuple[tuple[str, str], ...], phrase: str
+) -> Mapping[str, str]:
     read = {"kind": kind, "size": size, "acceptance_criteria": criteria}
-    lifted = _starpulse_board.default_cell(json.dumps(read), json.dumps({kind: {size: dict(cell)}}))
+    lifted = _starpulse_board.default_cell(json.dumps(read), json.dumps({kind: {size: dict(cell)}}), phrase)
     return MappingProxyType(json.loads(lifted) or {})
 
 
@@ -50,7 +65,7 @@ def default_cell(task: Mapping[str, Any], defaults: Cells) -> Mapping[str, str]:
     if (held := defaults.get(kind, {}).get(size)) is None:
         return {}
     criteria = tuple(each for each in task.get("acceptance_criteria") or () if isinstance(each, str))
-    return _lifted(kind, size, criteria, tuple(held.items()))
+    return _lifted(kind, size, criteria, tuple(held.items()), render_approval_of(defaults))
 
 
 def keyed(label: object) -> str:

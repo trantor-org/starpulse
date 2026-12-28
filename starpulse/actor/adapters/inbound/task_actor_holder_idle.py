@@ -1,13 +1,12 @@
 """An idle holder: its nudges, wakes, failed starts and the answers it follows."""
 
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, tzinfo
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import (
-    _FREEZE_ZONE,
     _ONE_TRY,
     _SILENT,
     ACTOR,
@@ -17,7 +16,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     note_unsettled,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, START_FAULT, StartFailure
+from starpulse.actor.model.derivation import START_FAULT, StartFailure
 from starpulse.board.adapters.holder_idle import HolderUnreachable, waiting
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
@@ -48,14 +47,14 @@ def _refusal_step(refusal: str) -> str:
     return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
 
 
-def _last_wait(late: Mapping[str, Any] | None, call: float | None, background: float | None) -> str:
+def _last_wait(late: Mapping[str, Any] | None, call: float | None, background: float | None, zone: tzinfo) -> str:
     """What a silent session was last waiting on: the checks past their bound, else its tool call or background command
     that stopped holding, else nothing."""
     if late:
         return f"the checks of pull request #{late['pr']}"
     for at, what in ((call, "a tool call started"), (background, "a background command last active")):
         if at is not None:
-            return f"{what} at {datetime.fromtimestamp(at, _FREEZE_ZONE):%H:%M %Z}"
+            return f"{what} at {datetime.fromtimestamp(at, zone):%H:%M %Z}"
     return "nothing"
 
 
@@ -117,7 +116,9 @@ class HolderIdleMixin:
             self._resume(name, lambda: self._send_handed(name), cause=row["reason"])
 
     def _wake_answered(self: TaskActor, name: str) -> None:
-        at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
+        at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime(
+            "%H:%M:%S"
+        )  # tells two answers' wakes apart
         with self._lock:
             agent = self._feed.task(name, lean=True)
         # delivery drops a parked task's resume, unless it says the answer left the task parked
@@ -380,7 +381,7 @@ class HolderIdleMixin:
         if held(Waits(call, background, pipeline), now, silence):
             return
         if spent:
-            self._park_silent(name, key, (heard["at"], nudged), _last_wait(late, call, background))
+            self._park_silent(name, key, (heard["at"], nudged), _last_wait(late, call, background, self._feed.zone))
         else:
             self._send_nudge(name, "session_silent", lambda: self._count_nudge(name, key))
 
@@ -408,7 +409,9 @@ class HolderIdleMixin:
             failure = derivation.nudge_spent(self._port, agent, open_criteria(agent.get("criteria", ())))
             idle = int((self._wall() - max(heard_at, derivation.entered(agent))) // 60)
             reason = f"{failure.reason}. Idle for {idle} minutes, last waiting on {waited}"
-            self._fail_start(name, reason, failure.what, failure.ask, lifted_by=failure.lifted_by)
+            self._fail_start(
+                name, reason, failure.what, failure.case, lifted_by=failure.lifted_by, criteria=failure.criteria
+            )
 
     def turn_end(self: TaskActor, stop: Mapping[str, Any]) -> dict[str, Any]:
         """The answer to a session ending its turn, from its `Stop` hook input: `declared`, else what is `missing` of the
@@ -446,7 +449,7 @@ class HolderIdleMixin:
             self._memory.keep(name, stop_refused=[mark, self._wall()])
             return True
         self._memory.keep(name, stuck=True)  # the turn is ending, and no second settle of it is heard
-        failure = derivation.refusal_spent(refused[1])
+        failure = derivation.refusal_spent(refused[1], self._feed.zone)
         self._fail_start(name, failure.reason, failure.what, lifted_by=failure.lifted_by)
         return False
 
@@ -575,7 +578,7 @@ class HolderIdleMixin:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working:
                 return False  # parked meanwhile: no wake
-            at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")
+            at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime("%H:%M:%S")
             # leads the step, as a wake line cuts a long value: a step due again is not the words the session already heard
             text = f"{at} nudge: {self._next_step(name, agent)}"
         if not self._holder(name) or self._port.alive(name) is False:
@@ -653,20 +656,20 @@ class HolderIdleMixin:
         name: str,
         why: str,
         what: str = "was resumed with no progress",
-        ask: str | None = None,
-        options: Sequence[str] = DEFAULT_OPTIONS,
+        case: str = "",
         board_fault: bool = False,
         fault: str = "",
         lifted_by: tuple[Lift, ...] | None = None,
+        criteria: str = "",
     ) -> None:
         """Record the start `name` needed and could not have. With `fault` it is kept as a failed run of that kind, which
         a rule moves; else the task is touched and the `start_failed` row of its lane parks it."""
         agent = self._feed.task(name, lean=True)
         visit = None if agent is None else (agent["state"], derivation.entered(agent))
-        if lifted_by is None:  # a question of the park's own, else the default ask
-            lifted_by = () if ask else ("pull_request",)
+        if lifted_by is None:  # a question of the park's own, else the plain one
+            lifted_by = () if case else ("pull_request",)
         self._start_failures[name] = StartFailure(
-            why, what, ask or DEFAULT_ASK, tuple(options), board_fault, visit, fault, lifted_by
+            why, what, case, criteria, board_fault=board_fault, visit=visit, fault=fault, lifted_by=lifted_by
         )
         self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed")])
         roles = self._feed.roles

@@ -8,14 +8,15 @@ and every effect (a hold comment, the unsettled flag, the pin and held sets) a `
 adapter alone touches the world (ADR Every Task State Re-Derives on One Trigger Set Through the Task Actor).
 """
 
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, tzinfo
 from typing import Any, NamedTuple, Protocol
 
 from starpulse.actor.model.met import PULLS
 from starpulse.board.model import start_criteria
-from starpulse.board.model.acceptance import RENDER_APPROVAL, open_sign_off, resolved, struck, worded
 from starpulse.board.model.acceptance import open_criteria as unresolved
+from starpulse.board.model.acceptance import open_sign_off, resolved, struck, worded
 from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.tasks.operator_ask import (
@@ -26,14 +27,10 @@ from starpulse.contracts.tasks.operator_ask import (
     OperatorAsk,
     StuckMark,
     render,
+    unasked,
 )
 from starpulse.machine_engine.model.state_roles import StateRoles
 
-#: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
-ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
-#: The options and ask of every actor park that gives no question of its own: the no-progress escalation among them.
-DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
-DEFAULT_ASK = "Which?"
 #: The failed run kinds of a start a task needed and could not have. A policy's rule on a kind says what happened and
 #: asks the operator; the actor parks no task for one.
 START_FAULT = "start_fault"
@@ -56,8 +53,8 @@ OPEN_CRITERIA_HOLD = "has open criteria"
 TERMINAL = ("MERGED", "CLOSED")
 #: A service level expectation counts in days; a deadline is in seconds.
 DAY_S = 86_400.0
-#: The zone the clock times of a comment name.
-PHOENIX = timezone(timedelta(hours=-7), "MST")
+#: The comment a failure's owner closes with when its rule names none.
+OWNER_CLOSED = "Closed: main passed its required checks at {sha} and no open task waits on this failure."
 
 Agent = dict[str, Any]
 Held = tuple[Any, str | OperatorAsk | StuckMark] | None
@@ -95,8 +92,8 @@ class StartFailure(NamedTuple):
 
     reason: str
     what: str
-    ask: str = DEFAULT_ASK
-    options: tuple[str, ...] = DEFAULT_OPTIONS
+    case: str = ""  # which of its rule's words to ask, beside the plain ones
+    criteria: str = ""  # the open criteria those words may name
     board_fault: bool = False
     visit: tuple[str, float] | None = None
     #: The failed run kind of a start that could not be had, which a rule moves; empty when the actor parks the task.
@@ -128,6 +125,9 @@ class TaskFacts(Protocol):
     def board_repo(self) -> str: ...
 
     def now(self) -> float: ...
+    def zone(self) -> tzinfo: ...
+    def render_approval(self) -> str: ...
+    def words(self, fact: str, lane: str) -> Mapping[str, Any]: ...
     def sle(self, lane: str) -> Mapping[str, int]: ...
     def record(self, url: str) -> dict[str, Any] | None: ...
     def head_pushed_at(self, url: str) -> float: ...
@@ -271,12 +271,13 @@ def latest_merge(facts: TaskFacts, agent: Agent) -> tuple[float, Mapping[str, An
     return max(merges, key=lambda merge: merge[0], default=None)
 
 
-def owed(agent: Agent) -> list[tuple[int, str]]:
+def owed(facts: TaskFacts, agent: Agent) -> list[tuple[int, str]]:
     """The word criteria the task still owes before Review, each as its number and text: neither checked nor struck
     through, and not naming the render approval. The merge checks one that opens with it, before a Review or Needs
     attention task closes. An event or a sign-off meets its criterion later."""
     criteria = filter(worded, agent.get("criteria", ()))
-    return [(n, text) for n, text in unresolved(criteria) if RENDER_APPROVAL not in text]
+    phrase = facts.render_approval()
+    return [(n, text) for n, text in unresolved(criteria) if not (phrase and phrase in text)]
 
 
 def pushed_back_at(agent: Agent) -> float:
@@ -318,7 +319,7 @@ def why_unready(record: dict[str, Any], held: bool, stale: bool = False) -> list
 
 def unready(facts: TaskFacts, agent: Agent) -> str | None:
     """Why each open pull request of the task's own delivery is not ready, else None."""
-    held, stale = bool(owed(agent)), unpushed(facts, agent)
+    held, stale = bool(owed(facts, agent)), unpushed(facts, agent)
     parts = []
     for url in facts.own_prs(agent):
         record = facts.record(url)
@@ -504,7 +505,7 @@ def _open_proof(facts: TaskFacts, agent: Agent, ending: bool) -> list[Mapping[st
     met or struck, no pull request of its own left to merge, review or ask about, and none waiting on its pull request.
     In the working lane the holder's turn has ended since the task entered it, unless it is `ending` now."""
     name, proofs = agent["id"], _proofs(agent)
-    if not proofs or owed(agent) or _awaits_pulls(proofs) or not facts.started(name):
+    if not proofs or owed(facts, agent) or _awaits_pulls(proofs) or not facts.started(name):
         return []
     records = [facts.record(url) for url in facts.own_prs(agent)]
     if any(record is None or record["state"] == "OPEN" for record in records):
@@ -521,18 +522,32 @@ def _open_proof(facts: TaskFacts, agent: Agent, ending: bool) -> list[Mapping[st
     return proofs if rested or settled else []
 
 
+def _filled(text: str, values: Mapping[str, str]) -> str:
+    return re.sub(r"\{(\w+)\}", lambda found: values.get(found[1], found[0]), text)
+
+
+def _asked(facts: TaskFacts, agent: Agent, fact: str, said: str, case: str = "", **values: str) -> OperatorAsk:
+    """The ask the rule on `fact` in the task's lane carries, the words of its `case` over them and each `{name}` filled
+    from `values`; a rule with none leaves `said` as all that happened."""
+    if not (ask := facts.words(fact, agent["state"]).get("ask")):
+        return unasked(said)
+    ask = {**ask, **{key: text for key, text in (ask.get("cases") or {}).get(case, {}).items() if text}}
+    values["task"] = agent["id"]
+    return attention_ask(
+        _filled(ask["happened"], values),
+        _filled(ask["blocker"], values),
+        [_filled(option, values) for option in ask["options"]],
+        _filled(ask["question"], values),
+    )
+
+
 def unmet_sign_off(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, OperatorAsk] | None:
     """The open sign-off criteria and the ask that puts them to the operator, else None."""
     signs = [each for each in _open_proof(facts, agent, ending) if each["proof"] == "sign-off"]
     if not signs:
         return None
     listed = "; ".join(f"#{each['n']} {each['text']}" for each in signs)
-    return listed, attention_ask(
-        f"Every other criterion is met; {listed} needs your sign-off",
-        "the task closes once you approve it",
-        ("approve it", "send it back with what to change"),
-        "Approve it?",
-    )
+    return listed, _asked(facts, agent, "unmet_sign_off", listed, criteria=listed)
 
 
 def unproven(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> tuple[str, str] | None:
@@ -565,15 +580,17 @@ def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] |
     records = [facts.record(url) for url in proved]
     if not records or any(not record or record["state"] != "CLOSED" for record in records):
         return None
-    why = "nothing of the task's work has merged"
+    case, pulls = "", ", ".join(proved)
     if replaced := _successors(facts, agent):
-        some = "it" if superseded(facts, agent) else "only some of them"
-        why = f"a later merged pull request replaced {some}: {', '.join(replaced)}"
-    return _pull_proof(facts, agent, proved), attention_ask(
-        f"Every pull request the task cites closed without merging: {', '.join(proved)}",
-        why,
-        ("redeliver it on a new pull request", "archive the task"),
-        "Redeliver or archive?",
+        case = "replaced" if superseded(facts, agent) else "partly_replaced"
+    return _pull_proof(facts, agent, proved), _asked(
+        facts,
+        agent,
+        "pr_closed_unmerged",
+        f"Closed without merging: {pulls}",
+        case,
+        pulls=pulls,
+        replacements=", ".join(replaced),
     )
 
 
@@ -686,7 +703,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     if operator_asked(facts, agent):
         return None
     parts = []
-    held, stale = bool(owed(agent)), unpushed(facts, agent)
+    held, stale = bool(owed(facts, agent)), unpushed(facts, agent)
     # In the working lane a PR merged before the work floor is shipped work (a post-merge send back).
     floor = work_floor(facts, agent) if agent["state"] == facts.roles.working else 0.0
     for url in facts.own_prs(agent):
@@ -741,15 +758,7 @@ def pr_checks_failed(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 def pr_failing(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
     """The open pull requests whose required checks failed, with the ask that says so, else None."""
     failing = pr_checks_failed(facts, agent)
-    return failing and (
-        failing[0],
-        attention_ask(
-            failing[1],
-            "its required checks fail on the pull request head",
-            ("fix it on the task branch and redeliver", "rescope the task"),
-            ATTENTION_QUESTION,
-        ),
-    )
+    return failing and (failing[0], _asked(facts, agent, "pr_failing", failing[1], reason=failing[1]))
 
 
 def pr_draft(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -798,7 +807,7 @@ def review_unchanged(facts: TaskFacts, agent: Agent) -> bool:
     head. A conflict alone is left to the installation's policy."""
     seen = facts.memory(agent["id"]).get("reviewed") or {}
     urls = facts.own_prs(agent)
-    held, stale = bool(owed(agent)), unpushed(facts, agent)
+    held, stale = bool(owed(facts, agent)), unpushed(facts, agent)
     return bool(urls) and all(
         (record := facts.record(url))
         and record["state"] == "OPEN"
@@ -839,7 +848,7 @@ def resumed_at(phase: str, placed: dict[str, Any], entered: float, delivery: str
 def owed_criteria(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The criteria a Review task still owes, which an operator's pushback adds: the move they cause sends them back to
     the holder, whose session they wake. Checking or striking one through is the reply."""
-    if not (open_ := owed(agent)):
+    if not (open_ := owed(facts, agent)):
         return None
     listed = "; ".join(f"#{n} {text}" for n, text in open_)
     return listed, f"Sent back: open criteria {listed}"
@@ -1043,13 +1052,9 @@ def past_deadline(facts: TaskFacts, agent: Agent) -> Held:
         if not (pinned := facts.waiting_on(agent)):
             return None
         gate = [pinned]
-    days = int((now - entered(agent)) // DAY_S)
-    return due[0], attention_ask(
-        f"Waiting {days} days, past its service level expectation ({due[1]})",
-        f"it is still gated on {', '.join(gate)}",
-        ("release it", "re-park it on a new wait", "close it"),
-        "Release it, re-park it on a new wait, or close it?",
-    )
+    days, gated = str(int((now - entered(agent)) // DAY_S)), ", ".join(gate)
+    said = f"Waiting {days} days, gated on {gated}"
+    return due[0], _asked(facts, agent, "past_deadline", said, days=days, sle=due[1], gate=gated)
 
 
 def heard_waits(facts: TaskFacts, agent: Agent) -> Held:
@@ -1094,8 +1099,8 @@ def _keeps_open(agent: Agent, ask: OperatorAsk) -> bool:
 
 
 def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The green main SHA and the closing note when the task owns a failure (`owner_source`), main's Validate passed,
-    and no open task lists it as a dependency; a red main names no signature, so it closes nothing."""
+    """The green main SHA and the closing note when the task owns a failure (`owner_source`), main passed its required
+    checks, and no open task lists it as a dependency; a red main names no signature, so it closes nothing."""
     if not facts.owns_failure(agent["id"]):
         return None
     waited_on = any(
@@ -1104,7 +1109,8 @@ def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     sha = None if waited_on else facts.main_green()
     if not sha:
         return None
-    return sha, f"Closed: main's Validate passed at {sha} and no open task waits on this failure."
+    said = facts.words("owner_stale", agent["state"]).get("reason") or OWNER_CLOSED
+    return sha, _filled(said, {"sha": sha, "task": agent["id"]})
 
 
 def unmet(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
@@ -1118,8 +1124,8 @@ def unmet(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
 
 
 def owner_green(facts: TaskFacts, dependency: str) -> bool:
-    """Whether the dependency owns a failure (`owner_source`) and main's Validate passed: the failure no longer holds
-    a task waiting on it, whatever lane the owner is in."""
+    """Whether the dependency owns a failure (`owner_source`) and main passed its required checks: the failure no longer
+    holds a task waiting on it, whatever lane the owner is in."""
     return facts.owns_failure(dependency) and bool(facts.main_green())
 
 
@@ -1236,15 +1242,17 @@ def session_pinned(facts: TaskFacts, agent: Agent) -> Held:
     return (dispatch.session, dispatch.kind, dispatch.at), ""
 
 
-def park_ask(facts: TaskFacts, agent: Agent, failure: StartFailure) -> OperatorAsk:
-    """The ask of a task parked for `failure`, which names a conflicting pull request first."""
+def park_ask(facts: TaskFacts, agent: Agent, fact: str, failure: StartFailure) -> OperatorAsk:
+    """The ask of a task `fact` parks for `failure`, which names a conflicting pull request first."""
     why = start_fault_reason(facts, agent, failure)
-    return attention_ask(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
+    said = f"{agent['id']} {failure.what}: {why}"
+    values = {"what": failure.what, "reason": why, "criteria": failure.criteria}
+    return _asked(facts, agent, fact, said, failure.case, **values)
 
 
-def stuck_on(facts: TaskFacts, agent: Agent, failure: StartFailure) -> StuckMark:
-    """The stuck mark of a task parked for `failure`."""
-    return {"ask": park_ask(facts, agent, failure), "lifted_by": list(failure.lifted_by)}
+def stuck_on(facts: TaskFacts, agent: Agent, fact: str, failure: StartFailure) -> StuckMark:
+    """The stuck mark of a task `fact` parks for `failure`."""
+    return {"ask": park_ask(facts, agent, fact, failure), "lifted_by": list(failure.lifted_by)}
 
 
 def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
@@ -1261,7 +1269,7 @@ def failed_start(facts: TaskFacts, agent: Agent) -> Held:
     failure = _failure(facts, agent)
     if failure is None or failure.fault:
         return None
-    return failure.reason, stuck_on(facts, agent, failure)
+    return failure.reason, stuck_on(facts, agent, "start_failed", failure)
 
 
 def start_fault_reason(facts: TaskFacts, agent: Agent, failure: StartFailure) -> str:
@@ -1324,9 +1332,9 @@ def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
     )
 
 
-def refusal_spent(refused_at: float) -> StartFailure:
+def refusal_spent(refused_at: float, zone: tzinfo) -> StartFailure:
     """The failure of a holder that ended its turn again with no progress after its stop was refused at `refused_at`."""
-    at = f"{datetime.fromtimestamp(refused_at, PHOENIX):%Y-%m-%d %H:%M %Z}"
+    at = f"{datetime.fromtimestamp(refused_at, zone):%Y-%m-%d %H:%M %Z}"
     why = f"{SPENT_REFUSAL}: its stop was refused {at}"
     return StartFailure(why, "made no progress after a refused stop", lifted_by=_NO_PROGRESS_LIFTS)
 
@@ -1522,7 +1530,7 @@ def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
     lost = lost_of(facts, agent)
     if lost is None or lost.spent is None:
         return None
-    return (lost.seq, "spent"), stuck_on(facts, agent, lost.spent)
+    return (lost.seq, "spent"), stuck_on(facts, agent, "session_lost_spent", lost.spent)
 
 
 def session_open(facts: TaskFacts, agent: Agent) -> Held:
@@ -1555,7 +1563,7 @@ def session_silent(facts: TaskFacts, agent: Agent) -> Held:
 def stalled(facts: TaskFacts, name: str, since: str) -> str:
     """The stall a park after a spent nudge names: the nudge, when it was sent, and `since`, what never followed it."""
     at = facts.nudged_at(name)
-    sent = f", sent {datetime.fromtimestamp(at, PHOENIX):%Y-%m-%d %H:%M %Z}" if at else ""
+    sent = f", sent {datetime.fromtimestamp(at, facts.zone()):%Y-%m-%d %H:%M %Z}" if at else ""
     return f"{SPENT_NUDGE}{sent}: {since}"
 
 
@@ -1570,7 +1578,8 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
         return StartFailure(
             stalled(facts, name, "no criterion checked or struck through, phase event or new head followed") + refused,
             "has open criteria",
-            f"Open: {listing}. Which will you resolve, strike through or rescope?",
+            "open_criteria",
+            listing,
             lifted_by=("wait",),
         )
     return StartFailure(

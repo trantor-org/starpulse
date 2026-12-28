@@ -268,6 +268,13 @@ class Config:
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires."""
 
     @property
+    def render_approval(self) -> str:
+        """`[board] render_approval`, the opening of the criterion a task carries for the operator's render approval: it
+        lifts a `standard` default model to `deep` at effort `high`, and merging the task's pull requests checks it.
+        None is empty."""
+        return str(self.board.get("render_approval", ""))
+
+    @property
     def timezone(self) -> str:
         """`[board] timezone`, the IANA zone the board's day starts at midnight in."""
         return str(self.board.get("timezone", "UTC"))

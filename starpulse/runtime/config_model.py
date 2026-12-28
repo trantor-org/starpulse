@@ -67,7 +67,7 @@ def memory_limit(context: str, table: MemoryFile) -> tuple[int, int]:
 #: in them. A key that holds a list or a table is not one.
 PARSED_VALUES: dict[tuple[str, ...], dict[str, str]] = {
     ("board",): {
-        **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "transcripts"), "string"),
+        **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "render_approval", "transcripts"), "string"),
         "cohort_milestone": "boolean",
         **dict.fromkeys(("phase_machine", "delivery_phase"), "string"),
     },

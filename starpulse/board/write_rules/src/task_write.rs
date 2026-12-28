@@ -300,6 +300,7 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
         "plan": text("plan"),
         "notes": text("notes"),
         "needs_attention": rendered(ask),
+        "ask_options": ask["options"],
         "stuck_lifts": lifts,
         "operator_answer": answer,
         "owed_answer": if owed { "operator_answer" } else { "" },
@@ -400,7 +401,7 @@ impl TaskWrite {
         let record = changed(record, &self.changes, &self.board).map_err(malformed)?;
         let earlier = drawn.as_ref().map(task);
         let asked = match asked_by(&self.changes) {
-            Some(ask) => ask_rules::refusal(ask, &record).map_err(malformed)?,
+            Some(ask) => ask_rules::refusal(ask).map_err(malformed)?,
             None => None,
         };
         let after = Task {

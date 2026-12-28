@@ -105,7 +105,7 @@ class SessionRowsMixin:
                 name,
                 f"its Stop hook blocked the turn more than {BLOCKED_STOPS} times in a row",
                 "is stuck on a blocking Stop hook",
-                ask="Which hook blocks, and how do you clear it?",
+                case="hook_blocked",
             )
 
     def gone_holder(self: TaskActor, name: str) -> str:

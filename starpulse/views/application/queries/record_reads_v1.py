@@ -179,7 +179,9 @@ def _unread_watches(document: Mapping[str, Any], feed: BoardFeed) -> dict[str, A
     """`unreadWatches` of the policy `document`, left out when the task actor reads every watch row it declares."""
     if (drawn := feed.machines.get("board")) is None:
         return {}
-    rows = unread(waits_of(policy_of(document["bindings"])), feed.roles, drawn)
+    policy = policy_of(document["bindings"])
+    # a row the lane order supplies is read all the same when it says its own words
+    rows = [row for row in unread(waits_of(policy), feed.roles, drawn) if row not in policy.words]
     return {"unreadWatches": [{"lane": lane, "fact": fact} for lane, fact in rows]} if rows else {}
 
 

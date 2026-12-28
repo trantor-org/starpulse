@@ -29,9 +29,11 @@ __all__ = [
     "request_name",
     "rule",
     "rule_key",
+    "said_by",
     "tokens",
     "waits_of",
     "watch",
+    "words_of",
 ]
 
 #: The named policies the board's rules and watches are bindings of.
@@ -65,14 +67,20 @@ class PolicyRule:
     unless_actor: list[str]
 
 
+#: What a watch says as it moves a task, by `(lane, fact)`, `fact` a name or a `rule_key`: its action's `ask` and `reason`.
+Words = Mapping[tuple[str, str], Mapping[str, Any]]
+_SAID = ("ask", "reason")
+
+
 @dataclass(frozen=True)
 class Policy:
-    """The rules and watches the governing policies bind, in binding order, and the role key each meaning the engine
-    acts on names in their `roles` sections."""
+    """The rules and watches the governing policies bind, in binding order, the words each watch says and the role key
+    each meaning the engine acts on names in their `roles` sections."""
 
     watches: tuple[Watch, ...] = ()
     rules: tuple[PolicyRule, ...] = ()
     roles: Mapping[str, str] = field(default_factory=dict)
+    words: Words = field(default_factory=dict)
 
 
 def rule(
@@ -118,9 +126,14 @@ def _tokens(block: Mapping[str, Any], negated: bool) -> Iterator[str]:
             yield from _tokens(each, negated != (group == "none"))
 
 
-def watch(lane: str, fact: str, event: str) -> dict[str, Any]:
+def watch(lane: str, fact: str, event: str, words: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The binding that posts `event` when `fact` becomes true in `lane`, `fact` a name or a `rule_key`."""
-    action = {"kind": "post_event", "machine": "harness" if fact in SESSION_FACTS else "board", "event": event}
+    action = {
+        "kind": "post_event",
+        "machine": "harness" if fact in SESSION_FACTS else "board",
+        "event": event,
+        **(words or {}),
+    }
     hook = {"point": "condition", "lane": lane}
     if fact.startswith("{"):
         label = "-".join(sorted(tokens(fact))).replace(":", "-").replace("!", "no-")
@@ -146,6 +159,7 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
     """The rules and watches `bindings` hold; a binding on any other hook point is neither."""
     rules: list[PolicyRule] = []
     watches: list[Watch] = []
+    words: dict[tuple[str, str], Mapping[str, Any]] = {}
     for each in bindings:
         hook = each["hook"]
         if hook["point"] == "write" and "refuse" in each:
@@ -167,7 +181,9 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
             and _watches(fact, action := each.get("action", {}))
         ):
             watches.append(Watch(hook["lane"], fact, action["event"], len(watches)))
-    return Policy(tuple(watches), tuple(rules))
+            if said := {key: action[key] for key in _SAID if action.get(key)}:
+                words[hook["lane"], fact] = said
+    return Policy(tuple(watches), tuple(rules), words=words)
 
 
 def _watches(fact: str, action: Mapping[str, Any]) -> bool:
@@ -193,17 +209,28 @@ def waits_of(policy: Policy) -> dict[str, dict[str, str]]:
     return waits
 
 
+def words_of(policy: Policy) -> Words:
+    """What each watch of the policy says as it moves a task."""
+    return policy.words
+
+
+def said_by(words: Words, lane: str, name: str) -> Mapping[str, Any]:
+    """What the watch in `lane` that reads `name` says: its fact, or a field its condition tests."""
+    return next((said for (at, fact), said in words.items() if at == lane and name in tokens(fact)), {})
+
+
 class Watches(Mapping[str, Mapping[str, str]]):
-    """The lanes' watched facts as `reread` last found them; a board replaces `read` once it has an event log.
+    """The lanes' watched facts and their `words` as `reread` last found them; a board replaces `read` once it has an
+    event log.
 
     A reread swaps the whole table, so a reader on another thread iterates one version of it."""
 
-    def __init__(self, held: Mapping[str, Mapping[str, str]]) -> None:
-        self._held = held
-        self.read: Callable[[], Mapping[str, Mapping[str, str]]] = lambda: held
+    def __init__(self, held: Mapping[str, Mapping[str, str]], words: Words | None = None) -> None:
+        self._held, self.words = held, words or {}
+        self.read: Callable[[], tuple[Mapping[str, Mapping[str, str]], Words]] = lambda: (self._held, self.words)
 
     def reread(self) -> None:
-        self._held = self.read()
+        self._held, self.words = self.read()
 
     def __getitem__(self, lane: str) -> Mapping[str, str]:
         return self._held[lane]
@@ -240,6 +267,9 @@ def documents(policy: Policy) -> list[dict[str, Any]]:
         ]
     )
     watches = named(
-        [watch(w.lane, w.fact, w.event) for w in sorted(policy.watches, key=lambda w: (w.lane, w.position))]
+        [
+            watch(w.lane, w.fact, w.event, policy.words.get((w.lane, w.fact)))
+            for w in sorted(policy.watches, key=lambda w: (w.lane, w.position))
+        ]
     )
     return [{"name": name, "on": True, "bindings": held} for name, held in ((RULES, rules), (WATCHES, watches)) if held]

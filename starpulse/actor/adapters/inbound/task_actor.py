@@ -77,7 +77,7 @@ from starpulse.actor.adapters.inbound.task_actor_until_event import UntilEventMi
 from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
-from starpulse.actor.model.derivation import ATTENTION_QUESTION, StartFailure
+from starpulse.actor.model.derivation import StartFailure
 from starpulse.actor.model.lane_order import moves_of, watched
 from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
 from starpulse.board.adapters.lane_requests import LaneRequests
@@ -100,7 +100,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.sessions.capacity import Capacity
     from starpulse.sessions.ports.harness import SessionRestarts
 
-__all__ = ["ACTOR", "ATTENTION_QUESTION", "TaskActor", "guards_of", "moves_of"]
+__all__ = ["ACTOR", "TaskActor", "guards_of", "moves_of"]
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
 #: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
@@ -177,7 +177,7 @@ class TaskActor(
     land, so the actor reads a refusal there first and skips a move the rules hold back.
     `latest(subject, since)` says whether an event subject's last event happened at or after `since` (None: none has). `read` is the
     board's task reader (`Board.read`).
-    `main_green` is the SHA of main's latest passed Validate (None: none passed, or no source),
+    `main_green` is the SHA of main's latest commit that passed its required checks (None: none passed, or no source),
     and `owner_source` the `source` prefix of the tasks that pass closes while nothing waits on them (empty: none).
     `alert_prefix` is the label prefix of the alert owner tasks whose sessions the actor starts itself (None: none).
     """

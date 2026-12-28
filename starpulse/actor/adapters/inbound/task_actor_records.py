@@ -262,7 +262,7 @@ class RecordsMixin:
                 self._touch_awaited(name)
             self._settle_busy(data)
             agent = self._feed.task(data["id"], lean=True)
-            if agent and criteria.awaits(agent, data.get("machine")):
+            if agent and criteria.awaits(agent, data.get("machine"), self._feed.render_approval):
                 self._unsettle([name])  # its event is no digest fact
                 self.touch([TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "criteria")])
             elif agent and (fact := self._raised_fact(agent["state"], data.get("machine"))):
@@ -287,7 +287,7 @@ class RecordsMixin:
             return True
         with self._feed.pinned_rows():
             agent = self._feed.task(name, lean=True)
-            if agent and criteria.awaits(agent, machine):
+            if agent and criteria.awaits(agent, machine, self._feed.render_approval):
                 return True
             return bool(agent and self._raised_fact(agent["state"], machine)) or self._exit_owed(name, memory, agent)
 

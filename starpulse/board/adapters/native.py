@@ -60,7 +60,7 @@ from starpulse.board.adapters.native_writes import (
 from starpulse.board.adapters.task_history import TaskHistory
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import cells
-from starpulse.board.model.bindings import Policy, Watches, waits_of
+from starpulse.board.model.bindings import Policy, Watches, waits_of, words_of
 from starpulse.board.model.judge import Judge, compiled
 from starpulse.board.model.writes import (
     OPERATOR,
@@ -113,6 +113,7 @@ _SETTINGS = {
     "time_budgets",
     "alert_rules",  # read by the park, not the board: `[board] alert_rules`
     "timezone",  # read by the feed, not the board: `[board] timezone`
+    "render_approval",
     "entry",
     "warn_actors",
     "transcripts",
@@ -351,7 +352,7 @@ class NativeBoard:
             states = document.get("states", {})
         store = _Store()
         view = TaskView()
-        matrix = settings.get("default_profiles", {})
+        matrix = cells.Matrix(settings.get("default_profiles", {}), str(settings.get("render_approval", "")))
 
         started = compiled(rows)
         governing = _Governing(lambda: started)
@@ -517,7 +518,9 @@ class NativeBoard:
         self._governing()  # loaded and compiled here, so no first read after a start pays for it
         if isinstance(watched := self.waits, Watches):  # a board with no machine file watches nothing
             watched.read = policy_store.current(
-                log, dict(watched), lambda held: waits_of(held) if held is not None else {}
+                log,
+                (dict(watched), watched.words),
+                lambda held: (waits_of(held), words_of(held)) if held is not None else ({}, {}),
             )
         self._view.attach(log.engine)
 
