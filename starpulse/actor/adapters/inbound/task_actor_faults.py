@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import PASS, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import PASS, logger, note_unsettled
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
 
@@ -40,6 +40,8 @@ class FaultsMixin:
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
         if self._keep_failure(name, ACTOR_FAULT, fault):
             self._memory.keep(name, fault=[lane, fault])
+        else:
+            note_unsettled()  # a Waiting task's unchanged facts would otherwise skip the next trigger
 
     def _fault_event(self: TaskActor, lane: str) -> str | None:
         """The event that moves a task of `lane` to Needs attention for a fault: `ACTOR_FAULT` when the machine names it

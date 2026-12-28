@@ -326,8 +326,10 @@ class _WatchedRoute:
     def close(self, name: str) -> None:
         self._call(lambda: self.route.close(name))
 
-    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
-        return self._call(lambda: self.route.run(command, cwd, stdin))
+    def run(
+        self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
+    ) -> Completed:
+        return self._call(lambda: self.route.run(command, cwd, stdin, timeout))
 
     def _call[T](self, call: Callable[[], T]) -> T:
         try:

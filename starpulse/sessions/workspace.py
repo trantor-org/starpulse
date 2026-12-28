@@ -80,11 +80,13 @@ def command_run(cwd: Path | None, limit: float = _COMMAND_S) -> Run:
 
 
 def _route_run(route: Multiplexer, cwd: Path) -> Run:
-    """A `Run` in `cwd` on the machine `route` reaches, printing errors first and the command's own output last."""
+    """A `Run` in `cwd` on the machine `route` reaches, printing errors first and the command's own output last, which
+    gives a command as long as a workspace command on this machine."""
 
     def ran(argv: Sequence[str]) -> tuple[str | None, str]:
         try:
-            done = route.run(["sh", "-c", _PRINTED_LAST, "sh", *argv], PurePosixPath(cwd))
+            wrapped = ["sh", "-c", _PRINTED_LAST, "sh", *argv]
+            done = route.run(wrapped, PurePosixPath(cwd), timeout=_WORKSPACE_COMMAND_S)
         except MultiplexerError as exc:
             return str(exc)[:REASON_CAP], ""
         if done.exit_code == 0:
@@ -148,8 +150,8 @@ class Workspaces:
         nothing to remove. StarPulse reads no checkout for unsaved work, so it keeps every folder of an open task.
 
         The `remove` command runs on the machine of the latest of `sessions`. A harness's workspace is removed by the
-        harness, oldest session first, as only the session that made a worktree removes it; the first refusal keeps the
-        record."""
+        harness, oldest session first, as only the session that made a worktree removes it. Every session is asked, and
+        any refusal keeps the record, for the first one's reason."""
         held = self._records.read(task_id)
         if held is None or held["removedOn"] is not None:
             return None
@@ -163,11 +165,14 @@ class Workspaces:
             if failed is not None:
                 return failed
         else:
+            refused: list[str] = []
             for session in sessions:
                 failed = "its harness removes no worktree"
                 if session.remove:
                     failed, _ = self._runner(session.route)(session.remove)
                 if failed is not None:
-                    return f"{task}'s worktree is kept: {failed}"
+                    refused.append(failed)
+            if refused:
+                return f"{task}'s worktree is kept: {refused[0]}"
         self._records.end(task_id)
         return None

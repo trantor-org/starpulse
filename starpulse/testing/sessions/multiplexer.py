@@ -45,7 +45,9 @@ class StubMultiplexer:
     def reached(self, address: str) -> str:
         return address
 
-    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
+    def run(
+        self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
+    ) -> Completed:
         if stdin is not None and not self.takes_input:
             raise MultiplexerError(f"{type(self).__name__} takes no input")
         try:
@@ -55,9 +57,10 @@ class StubMultiplexer:
                 input=(stdin or "").encode(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
+                timeout=timeout,
                 check=False,
             )
-        except OSError as error:
+        except (OSError, subprocess.TimeoutExpired) as error:
             raise MultiplexerError(str(error)) from error
         return Completed(done.returncode, done.stdout.decode(errors="replace"))
 
@@ -71,7 +74,9 @@ class AwayMultiplexer(StubMultiplexer):
         self.down, self.answer = down, answer
         self.inputs: list[str] = []
 
-    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
+    def run(
+        self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
+    ) -> Completed:
         if self.down:
             raise MultiplexerError(self.down)
         self.inputs.append(stdin or "")

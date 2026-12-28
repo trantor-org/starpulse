@@ -47,9 +47,12 @@ class Multiplexer(Protocol):
         """The address a session on this machine reaches StarPulse's `address` at."""
         ...
 
-    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
+    def run(
+        self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
+    ) -> Completed:
         """Run `command` in `cwd` to its end; a non-zero exit is an answer, not a failure. An adapter returns at least
-        8 MiB of output whole and raises past what it keeps."""
+        8 MiB of output whole and raises past what it keeps. One still running after `timeout` seconds raises, and what
+        it started may run on."""
         ...
 
 

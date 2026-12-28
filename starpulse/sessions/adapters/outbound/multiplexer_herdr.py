@@ -9,10 +9,12 @@ the bytes as written, standard error in order with standard output.
 import base64
 import hashlib
 import json
+import math
 import os
 import secrets
 import socket
 import subprocess
+import time
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -83,13 +85,15 @@ class HerdrMultiplexer:
     def reached(self, address: str) -> str:
         return address
 
-    def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
+    def run(
+        self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
+    ) -> Completed:
         program = command[0]
         made = self._exec(program, ["sh", "-c", _PREPARE, program], cwd, stdin or "").decode().strip()
         terminal = f"starpulse-run-{secrets.token_hex(6)}"
         try:
             self._open(program, terminal, ["sh", "-c", _REDIRECTED, made, *command], cwd)
-            code = self._exit_code(program, terminal)
+            code = self._exit_code(program, terminal, timeout)
             # read and removed from `/`: the command may have removed `cwd`
             output = self._exec(program, ["cat", f"{made}/out"], PurePosixPath("/"))
             return Completed(code, output.decode(errors="replace"))
@@ -104,16 +108,20 @@ class HerdrMultiplexer:
         if done.returncode != 0:
             raise MultiplexerError(f"herdr could not start {name}: {hc_error(done)[1]}")
 
-    def _exit_code(self, program: str, terminal: str) -> int:
-        """Wait for `terminal`'s program to end, however long it takes."""
+    def _exit_code(self, program: str, terminal: str, timeout: float | None) -> int:
+        """Wait for `terminal`'s program to end, for `timeout` seconds where one is given."""
+        ends = None if timeout is None else time.monotonic() + timeout
         while True:
-            flags = ["--json", "--timeout", str(_CHECK_IN_S)]
-            done = self._hc("wait", *flags, terminal, wait=_CHECK_IN_S + _TIMEOUT_S)
+            check_in = _CHECK_IN_S if ends is None else max(1, min(_CHECK_IN_S, math.ceil(ends - time.monotonic())))
+            flags = ["--json", "--timeout", str(check_in)]
+            done = self._hc("wait", *flags, terminal, wait=check_in + _TIMEOUT_S)
             if done.returncode != 0:
                 raise MultiplexerError(f"herdr could not wait for {program}: {hc_error(done)[1]}")
             result = json.loads(done.stdout)
             if result["ended"]:
                 break
+            if ends is not None and time.monotonic() >= ends:
+                raise MultiplexerError(f"{program} had not ended in {timeout:g} s")
         if result["signal"] is not None:
             return -result["signal"]
         if result["exit_code"] is None:

@@ -527,9 +527,9 @@ class WorkspaceFile(_Table):
             "harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a "
             "background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; "
             "any other worktree stays until a person removes it, and the action records why. Cursor Agent removes "
-            "none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command run on StarPulse's "
-            "machine has 10 minutes: one still running then is recorded as failed and the workspace record stays as "
-            "it was. Only the command's own process is killed, so what it started may run on."
+            "none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: "
+            "one still running then is recorded as failed and the workspace record stays as it was. What it started "
+            "may run on, and on an account's machine so may the command."
         ),
     )
     make: list[str] = Field(
