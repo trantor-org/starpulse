@@ -385,6 +385,18 @@ impl Board for Stored<'_> {
         held.into_iter().map(|(task, _)| task).collect()
     }
 
+    fn kind_of(&self, task: &str) -> Option<String> {
+        let done = self.config.done.as_deref().unwrap_or_default();
+        let query = format!(
+            "SELECT trim(CAST(t.kind AS TEXT)), '' FROM tasks t WHERE t.archived_on IS NULL \
+             AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0) AND t.state_id IS NOT \
+             (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
+             WHERE m.name = 'board' AND s.key = ?1) AND t.\"key\" IN (?2, upper(?2)) AND t.kind IS NOT NULL"
+        );
+        let held = self.read(|db| texts(db, &query, bound![done, task]));
+        held.into_iter().map(|(kind, _)| kind).next()
+    }
+
     fn dependencies_of(&self, ids: &[String]) -> HashMap<String, Vec<String>> {
         let wanted: Vec<String> = ids
             .iter()

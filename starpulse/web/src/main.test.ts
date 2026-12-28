@@ -6,7 +6,7 @@ const boot = vi.fn<(mount: () => void, preload: (view: ViewName) => void) => voi
 vi.mock("./boot", () => ({ boot }));
 vi.mock("./render/fonts", () => ({ loadFonts: vi.fn() }));
 vi.mock("./features/clusters/Clusters", () => (loaded.push("clusters"), {}));
-vi.mock("./templates/kanban/Kanban", () => (loaded.push("kanban"), {}));
+vi.mock("./templates/kanban/Kanban", () => (loaded.push("kanban"), { Kanban: () => null }));
 vi.mock("./mount", () => ({}));
 const needed = vi.hoisted(() => vi.fn((chunk: Promise<unknown>) => chunk));
 vi.mock("./shared/needed", () => ({ needed }));

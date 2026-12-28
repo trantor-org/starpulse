@@ -25,6 +25,7 @@ import { Kept, revealKept } from "./shared/Kept";
 import { SearchClear } from "./shared/SearchClear";
 import { useScrollRest } from "./shared/scrollRest";
 import { useBoardDrawn } from "./shared/boardDrawn";
+import { whenDrawn } from "./shared/boardMark";
 import { timeToPaint } from "./shared/timings";
 import { boardCount } from "./host/derive";
 import { Leaderboard } from "./features/kanban/Leaderboard";
@@ -52,8 +53,6 @@ export function App() {
   const renderer = useRef<Renderer | null>(held?.renderer ?? null);
   const [store] = useState(() => held?.store ?? new HudStore());
   const hud = useSyncExternalStore(store.subscribe, store.get);
-  // the navigator fills after the Board's first frame: it needs its width, not its contents
-  const shell = useBoardDrawn(hud.tree !== null);
   // the other views load once the Board is up, so the first switch to one finds it loaded
   const drawn = hud.tree !== null;
   useEffect(() => (drawn ? prefetchViews() : undefined), [drawn]);
@@ -64,7 +63,14 @@ export function App() {
   const [moves] = useState(() => new MoveStore(postMove, undefined, fetchStanding));
   // so does a started session: the card waits in In progress for its agent's claim whichever view is showing
   const [starts] = useState(() => new StartStore(postStart, moves));
-  useEffect(() => void fetchHarnesses().then((h) => starts.load(h)), [starts]);
+  // no read of the page's own is sent ahead of the first cards
+  useEffect(
+    () =>
+      void whenDrawn()
+        .then(() => fetchHarnesses())
+        .then((h) => starts.load(h)),
+    [starts],
+  );
   // a leaf of the Clusters view opens its modal over the view, drawn by a Kanban that holds only its dialogs
   const [leaf, setLeaf] = useState<{ id: string } | null>(null);
   // the Kanban's text search draws in the navigator's search slot
@@ -83,6 +89,9 @@ export function App() {
   // the Star Map is desktop-only: a phone width shows the Kanban in its place, and widening the page returns to what was chosen
   const phone = usePhone();
   const view = shownView(chosen, phone);
+  // the navigator fills after the Board's first frame: it needs its width, not its contents. The Kanban marks that frame
+  // itself, once its cards are in it
+  const shell = useBoardDrawn(hud.tree !== null && view !== "kanban");
   // the Jobs page draws the jobs the board's stream holds once the page has asked for them
   const jobsData = hud.jobsRead ? hud.dagData : null;
   // the Star Map's renderer is built the first time it is wanted: a page that opened on another view holds none, and a page without a boot builds it on mounting

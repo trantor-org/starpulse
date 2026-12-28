@@ -27,7 +27,7 @@ use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
 use starpulse_board::task_lists::{PutTaskKinds, PutTaskTypes};
 use starpulse_board::workspaces::{EndWorkspace, KeepWorkspace};
-use starpulse_board::{ask_rules, criteria, entry, links, readable};
+use starpulse_board::{ask_rules, criteria, entry, links, sections};
 use starpulse_engine::{Stop, Store};
 
 use crate::store::{Caller, carried, stopped};
@@ -86,6 +86,10 @@ impl Board for Reads<'_, '_> {
 
     fn holders(&self, field: &str, value: &str) -> Vec<String> {
         self.read("holders", (field, value))
+    }
+
+    fn kind_of(&self, task: &str) -> Option<String> {
+        self.read("kind_of", (task,))
     }
 
     fn dependencies_of(&self, ids: &[String]) -> HashMap<String, Vec<String>> {
@@ -195,13 +199,6 @@ impl Rules {
             })
             .collect();
         spelled(&reads.done(found)?)
-    }
-
-    /// What the first `readable` rule finds broken in the description, or "".
-    fn readable(&self, front: &str, body: &str) -> PyResult<String> {
-        self.0
-            .readable(&task(front, body)?)
-            .map_err(PyValueError::new_err)
     }
 }
 
@@ -344,7 +341,7 @@ fn ask_refusal(ask: &str, task: &str) -> PyResult<Option<(&'static str, &'static
 
 #[pyfunction]
 fn section_items(body: &str, name: &str) -> Vec<String> {
-    readable::section_items(body, name)
+    sections::section_items(body, name)
 }
 
 /// What `write` makes of `record` on the caller's `connection`, as JSON.

@@ -48,6 +48,8 @@ export type Link = "live" | "restarting" | "retrying" | "offline" | "stale" | "o
 export interface StreamHandlers {
   /** The sky as it stands: the read, then that read folded with every change after it. */
   snapshot(sky: Snapshot): void;
+  /** Resolves once the cards the first snapshot handed over are on screen; absent, they are taken as shown at once. */
+  shown?(): Promise<void>;
   /** Whether the connection is up. */
   live(on: boolean): void;
   /** What the connection is doing, each time that changes: `restarting` from the server's announcement, even while the connection is still open. */
@@ -281,6 +283,15 @@ export interface Held {
   jobsRead: boolean;
 }
 
+/** Holds cards the page holds none of yet, so each is set whole: `keep` and `upsertCard` pair one with a card that is not there. */
+function holdCards(held: Held, tasks: readonly GqlTask[]) {
+  for (const t of tasks) {
+    held.cards.set(t.id, taskOf(t));
+    taskWrites.mark(t.id, t.updated);
+    if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
+  }
+}
+
 export const hold = (read: Read, jobs: JobsRead | null): Held => {
   setTaskPrefix(read.board.taskPrefix);
   const held: Held = {
@@ -308,12 +319,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     milestones: read.milestones,
     sessions: read.sessions,
   };
-  // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
-  for (const t of read.tasks.items) {
-    held.cards.set(t.id, taskOf(t));
-    taskWrites.mark(t.id, t.updated);
-    if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
-  }
+  holdCards(held, read.tasks.items);
   holdRows(held, read.tasks.machineTasks ?? []);
   if (jobs) {
     held.tied = jobs.tied;
@@ -730,7 +736,7 @@ export function openStream(
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
-    /** What the Kanban's cards draw ahead of. */
+    /** The reads the Kanban's cards draw ahead of, asked once they show. */
     let later: Awaited<ReturnType<ReturnType<typeof kanbanReads>["first"]>>["later"] | null = null;
     let jobs: JobsRead | null = null;
     /** The Kanban's reads on this connection; null while it reads the Star Map. */
@@ -768,11 +774,15 @@ export function openStream(
         return bodyOf<T>(head ? timed(head) : post(url, { signal: limit }));
       };
       machines = kanbanReads(ask);
-      const since = ahead?.since ?? dayBefore(Date.now() / 1000 + skew);
       if (name === "kanban") {
         kanban = machines;
-        const settings = peekBootRead();
-        ({ read, later } = await kanban.first(since, settings && Promise.race([settings, late])));
+        ({ read, later } = await kanban.first(
+          () => Date.now() / 1000 + skew,
+          () => {
+            const settings = peekBootRead();
+            return settings && Promise.race([settings, late]);
+          },
+        ));
       } else {
         const map = hold(await starMapRead(ask, ahead?.map ?? starMapUrl()), null);
         if (over) return;
@@ -786,7 +796,7 @@ export function openStream(
         if (over) return;
         opened = true;
         jobsRead = startJobs();
-        read = await starRead(ask, machines, since);
+        read = await starRead(ask, machines, ahead?.since ?? dayBefore(Date.now() / 1000 + skew));
       }
       opened = true;
       if (jobsRead) jobs = await jobsRead.catch(() => null);
@@ -808,7 +818,10 @@ export function openStream(
         drawn = true;
       }
       try {
-        const rest = await later;
+        await handlers.shown?.();
+        if (over) return;
+        const rest = await later();
+        holdCards(next, rest.cards);
         holdRows(next, rest.rows);
         next.milestones = rest.milestones;
         next.sessions = rest.sessions;

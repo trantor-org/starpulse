@@ -57,6 +57,7 @@ class HerdrMultiplexer:
     """Runs sessions and commands on the machine whose herdr serves `socket`."""
 
     takes_input = True
+    exports: frozenset[str] = frozenset()
 
     def __init__(self, socket_path: Path) -> None:
         self._socket = socket_path
@@ -78,6 +79,9 @@ class HerdrMultiplexer:
         done = self._hc("kill", terminal_name(name))
         if done.returncode != 0 and (error := hc_error(done))[0] not in ("not_found", "finished"):
             raise MultiplexerError(f"herdr could not close {name}: {error[1]}")
+
+    def reached(self, address: str) -> str:
+        return address
 
     def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
         program = command[0]

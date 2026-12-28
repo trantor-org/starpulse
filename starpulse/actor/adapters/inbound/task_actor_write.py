@@ -20,7 +20,7 @@ from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Raced, Written, locked, moved_by
 from starpulse.event_log import lane_events
 from starpulse.event_log.store.action_runs import ACTOR_FAULT
-from starpulse.machine_engine.model.runner import field_matches
+from starpulse.machine_engine.model.runner import bars
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -190,8 +190,7 @@ class WriteMixin:
         agent = self._feed.task(name, lean=True)
         facts = {"ask_unanswered": agent is not None and start_criteria.unanswered(agent.get("start_criteria") or [])}
         # only this fact's `unless` clause is judged here: an `if` on `reviewable` is the board rules' own
-        barred = {key: match for key, match in (guard["unless"] or {}).items() if key in facts}
-        return bool(barred) and field_matches(barred, facts)
+        return bars(guard["unless"], facts)
 
     def _barred(self: TaskActor, name: str, source: str, target: str, event: str, session: str) -> bool:
         """Whether the guard refuses the move (`_bars`). A refused exit is a bug of its caller, so it is logged as an

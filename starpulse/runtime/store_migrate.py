@@ -92,7 +92,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         print(json.dumps({"store": shown, "revision": args.downgrade}))
         return 0
     try:
-        declared(config, base)
+        declared(config, base, stored=recorded(url) is not None and settled(url))
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
     if args.check:

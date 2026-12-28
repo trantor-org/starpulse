@@ -23,6 +23,7 @@ from sqlalchemy import Engine
 from starpulse.event_log import kept, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.wake import StopEvent
 from starpulse.sessions.adapters.outbound import claude_code_usage
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
@@ -50,6 +51,23 @@ class AccountRoutes:
 
     def of(self, account: Account | None) -> Multiplexer | None:
         return self.adapters.get((account.harness, account.name)) if account else None
+
+    def reached(self, account: Account | None, server: str) -> str:
+        """The address a session on `account` reaches StarPulse at: the one the account names, else `server` as its
+        adapter's machine reaches it."""
+        route = self.of(account)
+        named = account.starpulse_url if account else ""
+        return (named or (route.reached(server) if route else server)).rstrip("/")
+
+    def env(self, account: Account | None) -> Mapping[str, str]:
+        """The variables a session on `account` is opened with: its own, less those its way back gives, unless the
+        account names its own address."""
+        if not account:
+            return {}
+        route = self.of(account)
+        if not route or account.starpulse_url:
+            return account.env
+        return {name: value for name, value in account.env.items() if name not in route.exports}
 
     def launches(self, account: Account | None) -> bool:
         """Whether a session on `account`, or with None on no account, can be opened at all."""
@@ -136,6 +154,10 @@ class AccountStates:
         mine = f"{harness}/"
         return {key.removeprefix(mine): mark["reason"] for key, mark in self.marks().items() if key.startswith(mine)}
 
+    def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:
+        """Call `changed` once now and at each mark made or cleared, by whichever process, until `stop`."""
+        kept.follow(self._state, f"{_DOWN}.>", changed, stop)
+
     def failed(self, account: Account, error: str) -> None:
         """Mark `account` down for `error`, logged whole. One already down keeps its mark: an outage is logged once,
         whichever call finds it again."""
@@ -170,6 +192,10 @@ class _WatchedRoute:
         self.route = route
         self._states = states
         self.takes_input = route.takes_input
+        self.exports = route.exports
+
+    def reached(self, address: str) -> str:
+        return self.route.reached(address)
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         self._call(lambda: self.route.start(name, command, cwd))
@@ -200,17 +226,27 @@ class _WatchedRoute:
 
 @cache
 def _ssh(
-    harness: str, host: str, user: str, port: int | None, key: str, env: tuple[tuple[str, str], ...]
+    harness: str,
+    host: str,
+    user: str,
+    port: int | None,
+    key: str,
+    env: tuple[tuple[str, str], ...],
+    way_back: tuple[tuple[str, str], ...],
 ) -> Multiplexer:
     """One per machine a process reaches, so each keeps one connection."""
-    return SshMultiplexer(host, user=user, port=port, key=Path(key) if key else None, harness=harness, env=dict(env))
+    keyed = Path(key) if key else None
+    return SshMultiplexer(
+        host, user=user, port=port, key=keyed, harness=harness, env=dict(env), way_back=dict(way_back)
+    )
 
 
-def _adapter(account: Account) -> Multiplexer:
+def _adapter(account: Account, way_back: Mapping[str, str], exported: Mapping[str, str]) -> Multiplexer:
     if account.adapter == "herdr":
         return HerdrMultiplexer(Path(account.socket_path))
-    env = tuple(sorted(account.env.items()))
-    return _ssh(account.harness, account.ssh_host, account.ssh_user, account.ssh_port, account.ssh_key, env)
+    env = tuple(sorted({**exported, **account.env}.items()))
+    where = (account.ssh_host, account.ssh_user, account.ssh_port, account.ssh_key)
+    return _ssh(account.harness, *where, env, tuple(way_back.items()))
 
 
 def watched(
@@ -224,9 +260,18 @@ def watched(
     }
 
 
-def account_routes(accounts: Sequence[Account], terminal_written: bool, states: AccountStates) -> AccountRoutes:
-    """Each account's multiplexer adapter, as settings name it: the one every call to its machine goes through."""
-    adapters = {(a.harness, a.name): _adapter(a) for a in accounts if a.adapter}
+def account_routes(
+    accounts: Sequence[Account],
+    terminal_written: bool,
+    states: AccountStates,
+    way_back: Mapping[str, str],
+    exported: Mapping[str, str],
+) -> AccountRoutes:
+    """Each account's multiplexer adapter, as settings name it: the one every call to its machine goes through.
+
+    An SSH account's machine reaches `way_back`, StarPulse's addresses, and its sessions are given `exported` too.
+    """
+    adapters = {(a.harness, a.name): _adapter(a, way_back, exported) for a in accounts if a.adapter}
     return AccountRoutes(watched(accounts, adapters, states), terminal_written)
 
 
@@ -264,6 +309,10 @@ class Accounts:
         marks = self._states.marks()
         live = {harness: list(self._live(harness).values()) for harness in {a.harness for a in self._accounts}}
         return [self._record(a, marks.get(f"{a.harness}/{a.name}"), live[a.harness]) for a in self._accounts]
+
+    def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:
+        """Call `changed` once now and each time an account goes down or comes back, until `stop`."""
+        self._states.follow(changed, stop)
 
     def reconnect(self, name: str) -> dict[str, Any] | None:
         """Try the route of the account named `name` now and answer it as it then is; None when settings name no such

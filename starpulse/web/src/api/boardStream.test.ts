@@ -4,7 +4,8 @@ import { READ_TIMEOUT_MS } from "./jobReads";
 import { openStream } from "./pageStream";
 import type { Snapshot } from ".";
 import { jobsData } from "../tests/jobsFixtures";
-import { v1Change, v1Milestones, v1Session, v1Tasks } from "../tests/v1Answers";
+import { keepBootRead } from "../shared/bootRead";
+import { v1Change, v1Kanban, v1Milestones, v1Session, v1Tasks } from "../tests/v1Answers";
 
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
@@ -229,6 +230,26 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
       ...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)),
       ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done")),
     ].map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 }));
+  if (path === "/api/v1/kanban") {
+    const done = v1Tasks(
+      tasks.position,
+      finished().filter((t) => t.state === doneState),
+    ).tasks;
+    // as the server's first read answers: a dependency on an ended task left out
+    const open = (cards: ReturnType<typeof v1Tasks>["tasks"]) =>
+      cards.map((t) => ({ ...t, dependencies: t.dependencies.filter((d: { done: boolean }) => !d.done) }));
+    return Response.json(
+      v1Kanban({
+        position: tasks.position,
+        taskPrefix: board.taskPrefix,
+        roles: board.roles,
+        machine: definition("board"),
+        open: open(v1Tasks(tasks.position, tasks.items.filter((t) => !ended(t)).map(summary)).tasks),
+        finished: open(done.filter((t) => !t.archivedOn)),
+        archived: done.filter((t) => t.archivedOn),
+      }),
+    );
+  }
   if (path === "/api/v1/tasks") {
     const filter = new URLSearchParams(query).get("filter") ?? "";
     const found = filter.startsWith("completedOn")
@@ -245,7 +266,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   }
   if (path === "/api/v1/sessions") return Response.json({ sessions: [], nextPageToken: "", position: tasks.position });
   /** A machine's record, as both the list and the read by name answer it. */
-  const definition = (name: string) => {
+  function definition(name: string) {
     const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
     return (
       machine && {
@@ -258,7 +279,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
         ...machine.record,
       }
     );
-  };
+  }
   if (path === "/api/v1/machines")
     return Response.json({ machines: board.machines.map((m) => definition(m.name)), nextPageToken: "" });
   const stored = (tasks.machineTasks ?? []) as { machine: string; id: string; task?: string }[];
@@ -354,7 +375,6 @@ function server(read: typeof READ = READ) {
   const models: string[] = [];
   /** The signal of each jobs read, in the order asked. */
   const jobSignals: AbortSignal[] = [];
-  let mapped = false; // whether the next board read follows a Star Map's first read
   const operations: string[] = [];
   let rest = false; // whether the open tasks stream is GET /api/v1/stream, whose events each hold a health, a task or a session
   let combined: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -380,8 +400,7 @@ function server(read: typeof READ = READ) {
               : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
     const map = url.startsWith("/api/v1/starMap");
-    const model = map || (url === "/api/v1/board" && !mapped);
-    if (map || url === "/api/v1/board") mapped = map;
+    const model = map || url === "/api/v1/kanban";
     if (url === JOBS_READ) jobSignals.push(init!.signal!);
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
@@ -502,18 +521,126 @@ describe("openStream", () => {
     },
   );
 
-  it("streams from the earlier of the Kanban's two task reads, so a task finishing between them is replayed", async () => {
-    const s = server();
-    const opened: string[] = [];
-    const post = (url: string, init?: RequestInit) => {
-      if ((init?.headers as Record<string, string> | undefined)?.accept === "text/event-stream") opened.push(url);
-      return url.includes("completedOn") ? Promise.resolve(Response.json(v1Tasks(6, []))) : s.post(url, init);
-    };
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, "kanban");
+  it("sends no other read of the Kanban's until its first cards are on screen", async () => {
+    const s = server({
+      ...READ,
+      tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "ready"), milestone: { key: "m-7" } }] },
+    });
+    const asked: string[] = [],
+      skies: Snapshot[] = [];
+    let show = () => {};
+    const shown = new Promise<void>((go) => (show = go));
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {}, shown: () => shown },
+      (url, init) => (asked.push(url.split("?")[0]), s.post(url, init)),
+      undefined,
+      "kanban",
+    );
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(opened).toContain("/api/v1/stream?from=6&sessions=true");
+    expect([asked, lanes(skies.at(-1)!)]).toEqual([["/api/v1/health", "/api/v1/kanban"], ["TASK-1:ready"]]);
+
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.slice(2).sort()).toEqual([
+      "/api/v1/machines",
+      "/api/v1/machines/-/rows",
+      "/api/v1/milestones",
+      "/api/v1/sessions",
+      "/api/v1/stream",
+      "/api/v1/taskKinds",
+      "/api/v1/tasks",
+      "/api/v1/tasks",
+    ]);
     stream.close();
+  });
+
+  it("gives each card every dependency once the first ones show, finished tasks too", async () => {
+    const waiting = (id: string, state: string) => ({
+      ...task(id, state),
+      dependencies: [{ kind: "TASK" as const, task: { key: "TASK-2" }, done: true, source: null, criterion: null }],
+    });
+    const s = server({
+      ...FINISHING,
+      tasks: { ...READ.tasks, items: [waiting("TASK-1", "ready"), task("TASK-2", "done"), waiting("TASK-3", "done")] },
+    });
+    const skies: Snapshot[] = [];
+    let show = () => {};
+    const shown = new Promise<void>((go) => (show = go));
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {}, shown: () => shown },
+      s.post,
+      undefined,
+      "kanban",
+    );
+    const waits = () =>
+      Object.fromEntries(
+        skies
+          .at(-1)!
+          .flows.find((f) => f.name === "board")!
+          .agents.map((a) => [a.id, (a.dependencies ?? []).join()]),
+      );
+    await vi.advanceTimersByTimeAsync(0);
+    const first = waits();
+
+    show();
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([first, waits()]).toEqual([
+      { "TASK-1": "", "TASK-2": "", "TASK-3": "" },
+      { "TASK-1": "TASK-2", "TASK-2": "", "TASK-3": "TASK-2" },
+    ]);
+    stream.close();
+  });
+
+  it("reads the Kanban's first read again when it reconnects, and shows what changed while it was away", async () => {
+    const items = [task("TASK-1", "ready")];
+    const s = server({ ...READ, tasks: { ...READ.tasks, items } });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    items.push(task("TASK-2", "ready"));
+    s.end("tasks");
+    await vi.advanceTimersByTimeAsync(10);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([s.models, lanes(skies.at(-1)!)]).toEqual([
+      ["/api/v1/kanban", "/api/v1/kanban"],
+      ["TASK-1:ready", "TASK-2:ready"],
+    ]);
+    stream.close();
+  });
+
+  it("reads the Done cards a view keeps past a day behind the first ones", async () => {
+    keepBootRead(Promise.resolve({ board: { kanban: { keep: "hours", hours: 72 } } }));
+    const s = server({ ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } as never } });
+    const older = { ...task("TASK-9", "done"), entered: Date.now() / 1000 - 100_000 };
+    const asked: string[] = [],
+      skies: Snapshot[] = [];
+    const stream = openStream(
+      { snapshot: (sky) => void skies.push(sky), live: () => {} },
+      (url, init) =>
+        url.includes("completedOn")
+          ? (asked.push(url), Promise.resolve(Response.json(v1Tasks(7, [summary(older)]))))
+          : s.post(url, init),
+      undefined,
+      "kanban",
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const [from] = asked.map((url) => /completedOn >= "([^"]+)"$/.exec(decodeURIComponent(url))?.[1]);
+    expect([asked.length, Date.parse(from!) < Date.now() - 2 * 86_400_000]).toEqual([1, true]);
+    expect([lanes(skies[0]), lanes(skies.at(-1)!)]).toEqual([["TASK-1:ready"], ["TASK-1:ready", "TASK-9:done"]]);
+    stream.close();
+    keepBootRead(Promise.resolve(undefined));
   });
 
   it("takes the health, task changes and sessions off the Kanban's one stream", async () => {
@@ -598,19 +725,13 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([
-      [
-        "/api/v1/board",
-        "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
-        "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse",
-        `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${(win.__earlyRead as { since: string }).since}"`)}`,
-        "/api/v1/machines?view=FULL&pageSize=25",
-      ],
+      ["/api/v1/kanban"],
       [],
       ["TASK-1:ready"],
       true,
     ]);
     // the whole load, what follows the cards included, names no machine
-    expect(s.seen.filter((url) => /machines(?!.*\/rows)/.test(url))).toEqual([]);
+    expect(s.seen.filter((url) => /\/machines\/(?!-)/.test(url))).toEqual([]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");
@@ -620,7 +741,7 @@ describe("openStream", () => {
     vi.unstubAllGlobals();
   });
 
-  it("counts the milestones from the list that names their keys, reading them once", async () => {
+  it("counts the milestones its cards name in one read, asked behind them", async () => {
     const items = [{ ...task("TASK-1", "ready"), milestone: { key: "m-7" } }];
     const s = server({ ...READ, tasks: { ...READ.tasks, items } });
     const skies: Snapshot[] = [];
@@ -630,14 +751,15 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(s.seen.filter((url) => url.includes("/milestones"))).toEqual([
-      "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
+      `/api/v1/milestones?pageSize=250&filter=${encodeURIComponent('id = "m-7"')}`,
     ]);
     expect(skies.at(-1)!.milestones).toMatchObject([{ milestone: "m-7" }]);
     stream.close();
   });
 
-  it("draws a board whose tasks name no milestone when the milestones' list is refused", async () => {
-    const s = server();
+  it("draws the board's cards when the read of the milestones they name is refused", async () => {
+    const items = [{ ...task("TASK-1", "ready"), milestone: { key: "m-7" } }];
+    const s = server({ ...READ, tasks: { ...READ.tasks, items } });
     const refused: typeof s.post = (url, init) =>
       url.startsWith("/api/v1/milestones") ? Promise.resolve(new Response("{}", { status: 500 })) : s.post(url, init);
     const skies: Snapshot[] = [];
@@ -651,7 +773,7 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(skies.map(lanes).at(-1)).toEqual(["TASK-1:ready"]);
+    expect([skies.map(lanes).at(-1), skies.at(-1)!.milestones]).toEqual([["TASK-1:ready"], []]);
     stream.close();
   });
 
@@ -986,11 +1108,12 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
+    // a status machine's definition is read behind the cards, so its flow is not there ahead of its rows
     const harness = () =>
       skies
         .at(-1)!
-        .flows.find((f) => f.name === "harness")!
-        .agents.map((a) => a.state);
+        .flows.find((f) => f.name === "harness")
+        ?.agents.map((a) => a.state) ?? [];
     expect([
       lanes(skies.at(-1)!),
       harness(),
@@ -1176,8 +1299,8 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    // the Kanban's read starts with the board, the Star Map's with its own first read
-    expect(s.models).toEqual(["/api/v1/board", expect.stringMatching(/^\/api\/v1\/starMap\?shape=/)]);
+    // each view's read starts with its own first read
+    expect(s.models).toEqual(["/api/v1/kanban", expect.stringMatching(/^\/api\/v1\/starMap\?shape=/)]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });

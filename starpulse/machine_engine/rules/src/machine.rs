@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::runner::Guard;
 use crate::schema::{self, Step};
 use crate::yaml::{self, Kind, Node};
 use starpulse_contracts::repr;
@@ -60,8 +61,8 @@ pub struct Transition {
     pub event: String,
     pub to: String,
     #[serde(rename = "if")]
-    pub when: Option<Value>,
-    pub unless: Option<Value>,
+    pub when: Option<Guard>,
+    pub unless: Option<Guard>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -478,17 +479,18 @@ impl Machine {
                     )));
                 }
                 let guard = |name: &str| {
-                    transition
-                        .get(name)
-                        .and_then(|guard| guard.get("when"))
-                        .map(Node::to_json)
+                    let written = transition.get(name).map(Node::to_json);
+                    written
+                        .map(Guard::try_from)
+                        .transpose()
+                        .map_err(|why| refused(format!("event {event} `{name}`: {why}")))
                 };
                 for source in sources {
                     states[places[source]].transitions.push(Transition {
                         event: (*event).to_owned(),
                         to: to.to_owned(),
-                        when: guard("if"),
-                        unless: guard("unless"),
+                        when: guard("if")?,
+                        unless: guard("unless")?,
                     });
                 }
             }

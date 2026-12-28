@@ -118,6 +118,10 @@ class _Shelf(NamedTuple):
             held = scanned[field] = scanned[field] if field in scanned else self._open_values(field)
         return [task for task, values in held if value in _strings(values)]
 
+    def kind_of(self, task: str) -> str | None:
+        wanted = task.lower()
+        return next((str(kind) for other, kind in self._open_values("kind") if other.lower() == wanted and kind), None)
+
     def _open_values(self, field: str) -> list[tuple[str, Any]]:
         if field in CARD_COLUMNS:
             return self.view.open_values(self.done, field)

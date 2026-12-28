@@ -3,7 +3,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
-use starpulse_machine::{Field, Overlap, State};
+use starpulse_machine::{Field, Guard, Overlap, State};
 
 fn parsed<'a, T: serde::Deserialize<'a>>(text: &'a str) -> PyResult<T> {
     serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
@@ -46,15 +46,14 @@ fn compiled(document: &str) -> String {
     starpulse_machine::compiled(document)
 }
 
+/// Whether the guard block `when` holds on `facts`. The exported name is one the base's sources import when
+/// `ci/removed_fields.py` renders them over this build, so a rename here stops that render.
 #[pyfunction]
 fn field_matches(when: &str, facts: &str) -> PyResult<bool> {
-    Ok(starpulse_machine::field_matches(
-        &parsed::<Value>(when)?,
-        &parsed(facts)?,
-    ))
+    let guard = Guard::try_from(parsed::<Value>(when)?).map_err(PyValueError::new_err)?;
+    Ok(guard.holds(&parsed(facts)?))
 }
 
-/// Whether two conditions can hold on the same facts: None for never, else False where only possibly.
 #[pyfunction]
 fn overlap(one: &str, other: &str, one_record: Vec<String>) -> PyResult<Option<bool>> {
     let (one, other) = (parsed::<Value>(one)?, parsed::<Value>(other)?);

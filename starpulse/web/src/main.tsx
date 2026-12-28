@@ -1,5 +1,6 @@
 import "./style.css";
 import { boot } from "./boot";
+import { loadKanban } from "./kanbanView";
 import { loadFonts } from "./render/fonts";
 import { needed } from "./shared/needed";
 
@@ -9,7 +10,7 @@ void loadFonts();
 boot(
   () => void needed(import("./mount")),
   (view) => {
-    if (view === "kanban") void import("./templates/kanban/Kanban");
+    if (view === "kanban") void loadKanban();
     else if (view === "clusters") void import("./features/clusters/Clusters");
   },
 );

@@ -19,7 +19,6 @@ from starpulse.contracts.api.dto.policy_definition import (
     ConditionHook,
     CreateTaskAction,
     EngineRoles,
-    Expression,
     FreezeAction,
     Hook,
     LaunchAction,
@@ -40,6 +39,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     ThawAction,
     TransitionHook,
     WakeAction,
+    WriteCondition,
     WriteHook,
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
@@ -166,7 +166,7 @@ class StoredFactHook(_Request):
 class _BindingFieldsV1[Point](_Api):
     name: Text
     hook: Point
-    condition: Condition | Expression | None = None
+    condition: Condition | WriteCondition | None = None
     action: (
         Annotated[
             MakeWorkspaceAction

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BOARD_DRAWN, useBoardDrawn } from "./boardDrawn";
+import { BOARD_DRAWN, useBoardDrawn, useMarkDrawn } from "./boardDrawn";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -40,6 +40,26 @@ describe("the board-drawn mark", () => {
     for (const f of frames) f(0);
 
     expect(marks()).toBe(1);
+  });
+
+  it("asks for that frame in the commit that shows the cards, so the Kanban is revealed by the next paint", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const Cards = () => {
+      useMarkDrawn(true);
+      return <p />;
+    };
+    const host = document.body.appendChild(document.createElement("div"));
+    const shown = createRoot(host);
+    // a mutation is observed before the commit's passive effects run, as the browser may paint before they do
+    const askedAtCommit = new Promise<number>((resolve) =>
+      new MutationObserver(() => resolve(frames.length)).observe(host, { childList: true }),
+    );
+    shown.render(<Cards />);
+
+    expect(await askedAtCommit).toBe(1);
+    shown.unmount();
+    host.remove();
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   });
 
   it("is set once: later boards leave the first frame's time", () => {

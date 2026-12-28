@@ -35,12 +35,12 @@ def made_edit(write: str, record: Mapping[str, Any], held: Mapping[str, Any]) ->
 
 
 def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:
-    """The crate's rules for `guards` tables (`{on, require, reason, skill, unless_actor}`), a ValueError for one it
+    """The crate's rules for `guards` tables (`{on, condition, reason, skill, unless_actor}`), a ValueError for one it
     cannot read."""
     bindings = [
         {
             "hook": {"point": "write", **guard["on"]},
-            "condition": {"none_of": [guard["require"]]},
+            "condition": guard["condition"],
             "refuse": {key: guard[key] for key in ("reason", "skill", "unless_actor") if key in guard},
         }
         for guard in guards
@@ -75,6 +75,9 @@ class _Reads:
 
     def listed(self, field: str) -> list[str]:
         return self._judge.listed(field)
+
+    def kind_of(self, task: str) -> str | None:
+        return self._judge.kind_of(task)
 
     def dependencies_of(self, ids: list[str]) -> dict[str, list[str]]:
         return {task: list(held) for task, held in self._judge.dependencies_of(ids).items()}
@@ -113,6 +116,8 @@ class Judge:
     #: The key of the state each name spells, and the status each state key is spelled as.
     names: Mapping[str, str] = field(default_factory=dict)
     statuses: Mapping[str, str] = field(default_factory=dict)
+    #: The kind of an open task, None once it has ended.
+    kind_of: Callable[[str], str | None] = lambda _task: None
     #: The ids of the open tasks whose field holds a value.
     holders: Callable[[str, str], list[str]] = lambda _field, _value: []
     dependencies_of: Callable[[Collection[str]], Mapping[str, Sequence[str]]] = lambda _ids: {}
@@ -172,10 +177,6 @@ class Judge:
     def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:
         """`standings` of the one `lane`."""
         return self.standings(front, body, [lane])[lane]
-
-    def readable(self, front: Mapping[str, Any], body: str) -> str:
-        """What the board's `readable` rules find broken in the description of the task, or "" when it reads well."""
-        return self.rules().readable(_sent(dict(front)), body)
 
     def frozen_refusal(self, earlier: Mapping[str, Any] | None, front: Mapping[str, Any], actor: str) -> str | None:
         """Why a freeze refuses the write of `front` over the `earlier` front matter, or None."""

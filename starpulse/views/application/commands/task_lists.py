@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from starpulse.contracts.api.dto.errors import ListNameInUse, NoPolicyStore, UndeclaredPhase
-from starpulse.contracts.api.dto.policy_definition import Binding, Condition, CreateTaskAction, SetTaskFieldAction
+from starpulse.contracts.api.dto.policy_definition import Binding, CreateTaskAction, SetTaskFieldAction
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1
 from starpulse.event_log.machine_store import MachineStore
@@ -24,45 +24,35 @@ def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
     return registry
 
 
-def _tests(expression: Any) -> Iterator[Mapping[str, Any]]:
-    """Each `field` test of a write rule's expression."""
-    if isinstance(expression, list):
-        for each in expression:
-            yield from _tests(each)
-    elif isinstance(expression, dict):
-        if isinstance(spec := expression.get("field"), dict):
-            yield spec
-        yield from _tests(list(expression.values()))
+def _values(binding: Binding, field: str) -> Iterator[tuple[str, Any]]:
+    """The `(op, value)` of each clause of `binding`'s condition on the task's `field`."""
+    if binding.condition is None:
+        return
+    for clause in binding.condition.clauses():
+        if clause.subject in ("task", "task_before") and clause.field == field:
+            yield clause.op, clause.value
 
 
 def _spelled(binding: Binding, field: str, keys: set[str]) -> set[str]:
     """Each of `keys` a write rule's pattern over `field` spells as a word."""
+    if binding.refuse is None:
+        return set()
     patterns = [
-        pattern
-        for spec in _tests(binding.condition)
-        if spec.get("field") == field and isinstance(pattern := spec.get("matches"), str)
+        value for op, value in _values(binding, field) if op in ("matches", "no_match") and isinstance(value, str)
     ]
     return {key for key in keys if any(re.search(rf"\b{re.escape(key)}\b", pattern) for pattern in patterns)}
 
 
 def named(binding: Binding, field: str) -> set[str]:
     """The values of the task field `field` (`kind` or `type`) that `binding` names by text."""
-    action, condition, found = binding.action, binding.condition, []
+    action, found = binding.action, []
     if isinstance(action, CreateTaskAction):
         found.append(action.task_kind if field == "kind" else action.type)
     elif isinstance(action, SetTaskFieldAction) and action.field == field:
         found.append(action.value)
-    if isinstance(condition, Condition):
-        for clause in condition.clauses():
-            if clause.subject == "task" and clause.field == field:
-                found += clause.value if isinstance(clause.value, list) else [clause.value]
-    else:
-        found += [
-            value
-            for spec in _tests(condition)
-            if spec.get("field") == field and isinstance(values := spec.get("in"), list)
-            for value in values
-        ]
+    for op, value in _values(binding, field):
+        if binding.refuse is None or op in ("is", "is_not", "in"):
+            found += value if isinstance(value, list) else [value]
     return {value for value in found if isinstance(value, str)}
 
 

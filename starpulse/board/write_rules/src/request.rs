@@ -37,8 +37,8 @@ pub struct Request {
     /// The session of an agent's write that carries no comment, and the note it leaves on a task another holds.
     session: String,
     note: String,
-    /// The key of the working lane.
-    pub(crate) working: String,
+    /// The key of the working lane, none on a board that names none.
+    pub(crate) working: Option<String>,
     /// The stored ask the answer in hand names.
     ask: Value,
     /// The sign-off criterion the edit approves, `{n, text}`, and the words it was approved in.
@@ -81,7 +81,8 @@ impl Request {
     /// The note a session that does not hold the working task leaves on it.
     fn noted(&self, held: &Standing) -> Option<String> {
         let other = !held.assignee.is_empty() && held.assignee != self.session;
-        (!self.session.is_empty() && other && held.state == self.working).then(|| self.note.clone())
+        let working = self.working.as_deref() == Some(held.state);
+        (!self.session.is_empty() && other && working).then(|| self.note.clone())
     }
 
     /// What the edit of `held` may add, or why it is refused: the answer, then the proofs, the final summary and the

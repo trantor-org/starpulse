@@ -173,7 +173,7 @@ def builtin_starter(
     else `StartFailedError`. An account `down` names, as its route does not answer, takes no start at all.
     An account with a `session_limit` takes no start while `running`, each task holding a
     session slot to its account, names it that many times, whatever `allow_full` says.
-    The session reaches StarPulse at its account's `starpulse_url`, else at `server`.
+    The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
     `StartFailedError` naming the cause. It starts only the configured harness: another `harness` raises
@@ -251,10 +251,9 @@ def builtin_starter(
         try:
             session = adapter.new_session(_run_through(route, env) if route else here, opens_in)
             agent = known.agents().get((model or "", effort)) if known else None
-            reached = (account.starpulse_url if account else "") or server
-            launch = adapter.launch(task, verb, agent, session, reached.rstrip("/"))
+            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server))
             if route:
-                route.start(name, hook_rules.issued(session, launch, env), PurePosixPath(opens_in))
+                route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
             elif which(launch[0]) is None:
                 raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
             else:

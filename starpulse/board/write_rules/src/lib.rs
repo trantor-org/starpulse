@@ -2,6 +2,7 @@
 //! milestone, doc or policy write leaves.
 
 use starpulse_engine::refusal;
+pub use starpulse_machine::pattern;
 
 pub mod action_runs;
 pub mod activation;
@@ -19,13 +20,12 @@ pub mod links;
 pub mod loaded;
 pub mod milestones;
 pub mod notes;
-pub mod pattern;
 pub mod policies;
-pub mod readable;
 pub mod request;
 pub mod roles;
 pub mod rules;
 pub mod save;
+pub mod sections;
 pub mod task_lists;
 pub mod task_write;
 mod waits;

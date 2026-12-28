@@ -48,13 +48,9 @@ describe("index.html's first paint", () => {
 
 /** The list of the tasks that have not ended. */
 const OPEN = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
-const LISTS = (since: string) => [
-  "/api/v1/board",
-  "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse",
-  OPEN,
-  `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
-  "/api/v1/machines?view=FULL&pageSize=25",
-];
+const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
+/** The one read the Kanban's first cards wait on. */
+const CARDS = ["/api/v1/kanban"];
 /** The one read the Star Map's first draw waits on, for a 1280x720 window less the navigator. */
 const STAR = ["/api/v1/starMap?shape=1.431"];
 
@@ -64,7 +60,15 @@ describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
   const start = (
     search = "",
-    { pathname = "/", hash = "", phone = false, opensOn = "star-map", filled = true } = {},
+    {
+      pathname = "/",
+      hash = "",
+      phone = false,
+      opensOn = "star-map",
+      filled = true,
+      document = undefined as object | undefined,
+      script = inline[0],
+    } = {},
   ) => {
     const win: {
       location: { search: string; pathname: string; hash: string };
@@ -92,9 +96,30 @@ describe("index.html's early reads", () => {
       asked.push({ url, ...JSON.parse(String(init.body ?? "{}")) });
       return Promise.resolve({ ok: true, json: () => (parsed.push(url), Promise.resolve(`read ${url}`)) });
     };
-    new Function("window", "fetch", inline[0])(win, fetched);
+    new Function("window", "fetch", "document", script)(win, fetched, document);
     return { win, asked, parsed, signals };
   };
+
+  it.each([
+    ["the Kanban's address", "?view=kanban", {}, ["/assets/Kanban.js"]],
+    ["a phone, which shows the Kanban for the Star Map's", "?view=star-map", { phone: true }, ["/assets/Kanban.js"]],
+    ["the Star Map's address", "", {}, []],
+    ["the Admin's address", "?view=admin", {}, []],
+  ])(
+    "asks for the Kanban's code, ahead of the entry script, on %s only if it shows the Kanban",
+    (_, search, set, hrefs) => {
+      const asked: { rel?: string; href?: string }[] = [];
+      const document = { createElement: () => ({}), head: { appendChild: (link: object) => void asked.push(link) } };
+      // as the build writes the chunk's name in (vite.config.ts)
+      start(search, {
+        ...set,
+        document,
+        script: inline[0].replace("/*starpulse:kanban-code*/", '"/assets/Kanban.js"'),
+      });
+
+      expect(asked.map((link) => [link.rel, link.href])).toEqual(hrefs.map((href) => ["modulepreload", href]));
+    },
+  );
 
   it("runs before the bundle's module script, after the place the server writes the page's settings into", () => {
     expect(inline).toHaveLength(1);
@@ -103,13 +128,13 @@ describe("index.html's early reads", () => {
     expect(page.indexOf("<!--starpulse:boot-->")).toBeLessThan(page.indexOf("<script>"));
   });
 
-  it("asks for the Kanban's list reads while the bundle loads, and holds each under its URL for the stream", async () => {
+  it("asks for the Kanban's first read alone while the bundle loads, and holds it under its URL for the stream", async () => {
     const { win, asked } = start("?view=kanban");
-    const read = await win.__earlyRead!.urls!["/api/v1/board"];
+    const read = await win.__earlyRead!.urls!["/api/v1/kanban"];
 
-    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/v1/board"]);
-    expect(Object.keys(win.__earlyRead!.urls!)).toEqual(LISTS(win.__earlyRead!.since!));
-    expect(asked).toEqual(LISTS(win.__earlyRead!.since!).map((url) => ({ url })));
+    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/v1/kanban"]);
+    expect(Object.keys(win.__earlyRead!.urls!)).toEqual(CARDS);
+    expect(asked).toEqual(CARDS.map((url) => ({ url })));
   });
 
   it("parses the read's body as soon as it answers, while the bundle loads, so the stream finds it parsed", async () => {
@@ -118,7 +143,7 @@ describe("index.html's early reads", () => {
     expect(parsed).toEqual([]);
     await Promise.all(Object.values(win.__earlyRead!.urls!));
 
-    expect(parsed).toEqual(LISTS(win.__earlyRead!.since!));
+    expect(parsed).toEqual(CARDS);
   });
 
   it("asks for the Star Map's first read alone for a bare address when the server wrote that the Admin opens on it", () => {
@@ -144,18 +169,18 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? LISTS(win.__earlyRead!.since!) : STAR);
+    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? CARDS : STAR);
   });
 
   it.each([
     ["the address names Clusters", "?view=clusters", {}],
     ["the Admin opens on Clusters", "", { opensOn: "clusters" }],
-  ])("reads the Kanban's lists, each once, for the Clusters view beside it when %s", (_, search, where) => {
+  ])("reads the Clusters view's lists beside the Kanban's first read when %s", (_, search, where) => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe("kanban");
-    expect(asked.map((a) => a.url).sort()).toEqual(LISTS(win.__earlyRead!.since!).sort());
-    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse"]);
+    expect(asked.map((a) => a.url)).toEqual([OPEN, MILESTONES, ...CARDS]);
+    expect(Object.keys(win.__earlyList!)).toEqual([OPEN, MILESTONES]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
@@ -197,7 +222,7 @@ describe("index.html's early reads", () => {
       second,
     ]);
     expect(asked.filter((url) => url === second)).toEqual([second]);
-    expect(win.__earlyRead!.urls[second]).toBe(win.__earlyList![second]); // the Kanban's stream asks it by the same URL
+    expect(win.__earlyRead!.urls[second]).toBe(win.__earlyList![second]);
   });
 
   it("starts no early read of a page the server did not fill, such as the development server's", () => {

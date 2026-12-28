@@ -33,11 +33,27 @@ if (collecting()) {
   watch = setInterval(tick, TICK_MS);
 }
 
+const waiting = new Set<() => void>();
+
+/** Runs `then` once the first Board is marked, at once when it already is. */
+export const onDrawn = (then: () => void) => void (drawn() ? then() : waiting.add(then));
+
+/** Resolves once the first Board is marked, or after `NO_BOARD_MS` in a window that draws no frame or gets no Board. */
+export const whenDrawn = () =>
+  new Promise<void>((resolve) => {
+    if (drawn()) return resolve();
+    const done = () => (clearTimeout(limit), waiting.delete(done), resolve());
+    const limit = setTimeout(done, NO_BOARD_MS);
+    waiting.add(done);
+  });
+
 /** Marks the first Board's frame, once per page, and starts what the page sends to a configured collector. `level`: the
  *  frame shows a level below the Board, so it is that level's first paint too. */
 export function markDrawn(level = false) {
   if (drawn()) return;
   performance.mark(BOARD_DRAWN);
+  for (const then of [...waiting]) then();
+  waiting.clear();
   clearInterval(watch);
   if (!boardless && !hiddenSinceLoad()) {
     const ms = performance.now(),

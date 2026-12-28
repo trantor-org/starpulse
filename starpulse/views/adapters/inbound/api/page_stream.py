@@ -24,11 +24,13 @@ def followed(
     request: Request,
     changes_from: Callable[[Api, int], Callable[[int, str, dict], bytes | None]],
     session: Callable[[dict], str],
+    account: Callable[[dict], str],
 ) -> Response:
-    """The one stream a page follows, its Task changes past `from` sent as `changes_from` renders them and each session
-    as `session` does."""
+    """The one stream a page follows, its Task changes past `from` sent as `changes_from` renders them, each session
+    as `session` does and each account as `account` does."""
     api = seams(request)
     asked = checked_query(StreamRequest, query(request))
+    kept = api.services.accounts
     return api.streams.combined(
         request,
         asked.from_,
@@ -36,4 +38,6 @@ def followed(
         changes_from(api, asked.from_),
         session,
         partial(sessions.rows, api, None) if asked.sessions else None,
+        account,
+        kept.records if kept and asked.accounts else None,
     )

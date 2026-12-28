@@ -52,12 +52,12 @@ def _broken(
 
 
 def policy(bindings: Sequence[Mapping[str, Any]]) -> Policy:
-    """The policy `bindings` declare: its `rules`, each with its `position`, `require`, `reason`, `skill` and `unless_actor`."""
+    """The policy `bindings` declare: its `rules`, each with its `position`, `condition`, `reason`, `skill` and `unless_actor`."""
     return policy_of(bindings)
 
 
 def guards(bindings: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The board guards `bindings` declare, each as `{on, require, reason, ...}`."""
+    """The board guards `bindings` declare, each as `{on, condition, reason, ...}`."""
     return guards_of(policy_of(bindings))
 
 

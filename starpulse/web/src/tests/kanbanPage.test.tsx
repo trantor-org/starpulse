@@ -12,7 +12,7 @@ import { BoardKeepStore } from "../features/admin/boardKeep";
 import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
-import { v1Change, v1Session, v1Tasks } from "./v1Answers";
+import { v1Change, v1Kanban, v1Session, v1Tasks } from "./v1Answers";
 import { keepBootRead } from "../shared/bootRead";
 import { detailOf, wholeOf } from "./taskViewFixtures";
 
@@ -184,13 +184,37 @@ const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_prov
 function v1Read(url: string, reads: Record<string, unknown>) {
   const [path, query = ""] = url.split("?");
   const held = (key: string) => (reads[key] as { items: { key?: string; id?: string }[] } | undefined)?.items ?? [];
-  if (path === "/api/v1/board") return reads["/api/v1/board"];
+  if (path === "/api/v1/kanban") {
+    const { taskPrefix, roles, views } = reads["/api/v1/board"] as {
+      taskPrefix: string;
+      roles: object;
+      views: Record<string, object>;
+    };
+    const cards = held("/api/v1/tasks?limit=250") as { state?: string }[];
+    return v1Kanban({
+      position: 7,
+      taskPrefix,
+      roles,
+      view: views.kanban ?? null,
+      machine: reads["/api/v1/machines/board"],
+      open: v1Tasks(
+        7,
+        cards.filter((t) => t.state !== "done"),
+      ).tasks,
+      finished: v1Tasks(7, held("/api/v1/tasks?completeTime=&limit=250")).tasks,
+    });
+  }
   if (path === "/api/v1/sessions")
     return { position: 7, sessions: held("/api/v1/sessions").map(v1Session), nextPageToken: "" };
   if (path === "/api/v1/tasks") {
     const filter = new URLSearchParams(query).get("filter");
-    if (filter?.includes("completedOn <")) return v1Tasks(7, held("older")); // finished before the day's list
-    if (filter?.startsWith("completedOn")) return v1Tasks(7, held("/api/v1/tasks?completeTime=&limit=250"));
+    if (filter?.startsWith("completedOn")) {
+      const day = v1Tasks(7, held("/api/v1/tasks?completeTime=&limit=250"));
+      // from further back than a day, the list names what finished before the day's too
+      const from = Date.parse(/"(.+)"/.exec(filter)![1]);
+      if (from > Date.now() - 1.5 * 86_400_000) return day;
+      return { ...day, tasks: [...day.tasks, ...v1Tasks(7, held("older")).tasks] };
+    }
     const all = held("/api/v1/tasks?limit=250") as { state?: string }[];
     return v1Tasks(7, filter === "ended=false" ? all.filter((t) => t.state !== "done") : all);
   }
@@ -347,7 +371,7 @@ describe("the Kanban page", () => {
     await until(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
     await until(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
     expect(host.querySelectorAll(".ms")).toHaveLength(1);
-    expect(asked).toContain("/api/v1/milestones?pageSize=250&filter=closed%3Dfalse");
+    expect(asked).toContain(`/api/v1/milestones?pageSize=250&filter=${encodeURIComponent('id = "m-1"')}`);
     await until(() => expect(document.querySelector("#kbm")?.textContent).toContain("milestonem-2"));
     // a card in Ready has no phase track, so its rows are not read
     expect(asked.filter((url) => url === "/api/v1/tasks/PROJ-1/rows")).toEqual([]);

@@ -3,8 +3,8 @@
 A machine is declared in YAML and validated against `machine.schema.json`, the
 published schema. States carry `initial` or `final`, or an optional `role` of the owner's role list that `role_of`
 answers by state, so code reads roles and never a deployment's state names; each event lists
-transitions from one or more states to one state. A guard is a `when:` field match on the event that fires the
-transition (`equals`, `in`, `exists`). Config holds no expressions or code, so a shared definition is never executable.
+transitions from one or more states to one state. A guard is a group of condition blocks over the event that fires the
+transition. Config holds no expressions or code, so a shared definition is never executable.
 
 A machine composes with another through `submachines:`, each naming a state, a sibling machine file's stem and the
 events that machine's final states fire; the loader compiles each file on its own.
@@ -43,7 +43,7 @@ from typing import Any
 
 from _starpulse_machines import compiled
 
-from starpulse.machine_engine.model.runner import Machine, State, Transition, field_matches, machine_class
+from starpulse.machine_engine.model.runner import Machine, State, Transition, machine_class
 
 _LOG = logging.getLogger(__name__)
 
@@ -52,7 +52,6 @@ __all__ = [
     "Cue",
     "MachineDefinitionError",
     "Writer",
-    "field_matches",
     "refuse_unlisted",
     "role_of",
     "writers_of",

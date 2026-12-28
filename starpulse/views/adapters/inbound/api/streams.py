@@ -44,6 +44,10 @@ def _attach(attempt: Callable[[], Any]) -> Any:
     raise Unattachable
 
 
+#: What `Snapshots.announce` queues among the Board's changes.
+_NOTICES = ("restarting", "accounts")
+
+
 #: A comment frame, sent while a stream is idle: a closed page fails the write of it, which ends the stream.
 _PING = b": ping\n\n"
 
@@ -135,7 +139,7 @@ def _numbered(
 
     def frames(name: str, data: dict) -> Iterator[bytes]:
         nonlocal at
-        if name == "restarting":  # the process's own notice: it holds no stream position
+        if name in _NOTICES:  # the process's own notice: it holds no stream position
             return
         at += 1
         if (body := render(at, name, data)) is not None:
@@ -179,10 +183,27 @@ class Streams:
         task: Callable[[int, str, dict], bytes | None],
         session: Callable[[dict], str],
         sessions: Callable[[], list[dict]] | None,
+        account: Callable[[dict], str],
+        accounts: Callable[[], list[dict]] | None,
     ) -> Response:
         """`health`, `summary_changes` and `session_changes` on one stream, which a page holds open in place of three:
-        each `next` event holds a `health`, a `task` or, unless `sessions` is None, a `session`. A 410 `Refusal` as
+        each `next` event holds a `health`, a `task` or, unless `sessions` is None, a `session` or, unless `accounts` is
+        None, an `account`: each on connect, then each whose state, reason or time down is new. A 410 `Refusal` as
         `summary_changes` raises."""
+        told: dict[tuple[str, str], tuple] = {}  # each account to what of it was last sent
+
+        def changed_accounts() -> Iterator[bytes]:
+            try:
+                records = accounts() if accounts else []
+            except Unavailable:  # the rest of the stream goes on; the watch announces again once the bucket answers
+                logger.warning("cannot read the accounts for a stream", exc_info=True)
+                return
+            for record in records:
+                named = record["harness"], record["name"]
+                standing = record["state"], record.get("downReason"), record.get("downSince")
+                if told.get(named) != standing:
+                    told[named] = standing
+                    yield _frame("next", f'{{"account":{account(record)}}}')
 
         def tagged(at: int, name: str, data: dict) -> bytes | None:
             body = task(at, name, data)
@@ -191,6 +212,9 @@ class Streams:
         numbered = _numbered(position, tagged)
 
         def frames(name: str, data: dict) -> Iterator[bytes]:
+            if name == "accounts":
+                yield from changed_accounts()
+                return
             # `held` is a session as it stands, which is no change of the stream and so takes no position
             if name in ("session", "held") and sessions is not None:
                 yield _frame("next", f'{{"session":{session(data)}}}')
@@ -203,6 +227,7 @@ class Streams:
             def replayed() -> Iterator[tuple[str, dict]]:
                 yield from missed
                 yield from (("held", row) for row in (sessions() if sessions else ()))
+                yield "accounts", {}
 
             reported = self._health_of(lambda state: f'{{"health":{health(state)}}}')
             return Stream(

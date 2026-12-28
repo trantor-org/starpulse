@@ -382,6 +382,7 @@ class NativeBoard:
             final_lane=roles.final,
             ready=spelled.get(roles.meant(READY) or "", ""),
             holders=shelf.holders,
+            kind_of=shelf.kind_of,
             names=roles.names(),
             statuses=dict(spelled),
         )
@@ -635,8 +636,8 @@ class NativeBoard:
         return self._standing(task, lanes)
 
     def readable(self, front: Mapping[str, Any], body: str) -> str:
-        """What the board's `readable` rules find broken in the description of a task, or "" when it reads well."""
-        return self._guard.readable(front, body)
+        """ "", as no rule form judges how a description reads."""
+        return ""
 
     def reopen(self, task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
         """Return a Done task, archived or not, to the working State with `reason` as its comment, as `actor`. A task that

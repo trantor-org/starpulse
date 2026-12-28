@@ -80,3 +80,16 @@ export const v1Change = ({ card, event, ...change }: Fixture) => ({
   card: card ? v1Card(card) : null,
   event: event ? { ...event, taskId: change.id } : null,
 });
+
+/** `GET /api/v1/kanban` over the v1 cards `open`, `finished` and `archived`, and the board's `machine`. */
+export function v1Kanban({ open, finished = [], archived = [], view = null, ...rest }: Fixture) {
+  const named = [...open, ...finished, ...archived].flatMap((t: Fixture) => t.milestoneId ?? []);
+  return {
+    view,
+    ...rest,
+    tasks: open,
+    finishedTasks: finished,
+    archivedTasks: archived,
+    milestones: [...new Set<string>(named)].map((key) => ({ id: key, key })),
+  };
+}

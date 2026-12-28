@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Collection, MutableMapping
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +46,7 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
 )
 from starpulse.contracts.api.dto.v1 import MethodNotAllowed
+from starpulse.event_log.wake import StopEvent
 from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api import intake, metrics
@@ -817,10 +819,13 @@ def page_app(
     services: Services = Services(),
     clock: Callable[[], float] = time.time,
     mcp: StarletteWithLifespan | None = None,
+    stop: StopEvent | None = None,
 ) -> PageApp:
     """The Page API over `feed`, serving the snapshot and deltas the Board writer stored (`snapshots`), and `mcp`, the
-    agent sessions' MCP endpoint, at `/mcp`."""
+    agent sessions' MCP endpoint, at `/mcp`. Its streams hear of an account that goes down or comes back until `stop`."""
     services = replace(services, harnesses=services.harnesses or Harnesses((), {}))
+    if services.accounts:  # no wait: the writing thread is not held by a slow page
+        services.accounts.follow(partial(snapshots.announce, "accounts", {}, 0), stop or StopEvent())
 
     app: PageApp  # bound below: the gauge reads it when /metrics is scraped
     api = Api(

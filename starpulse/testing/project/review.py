@@ -1,6 +1,7 @@
 """A move to Review judged by a policy's rules over a real native board and a migrated store holding the pull request."""
 
 import dataclasses
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,8 @@ def review_after_push(
     bindings: Sequence[Mapping[str, Any]],
     *,
     conflict: str = "mergeable",
-    only: str = "pulls_clear",
+    only: str = "clear",
     positions: tuple[int, ...] = (),
-    reason: str = "what a page or dashboard draws",
     trail: Sequence[Mapping[str, str]] = (),
     title: str = "Title",
     description: str = "Why",
@@ -43,8 +43,7 @@ def review_after_push(
 ) -> Written:
     """The write that moves `task-1` from In Progress to Review as an agent, judged by the rules of `bindings` that read the pull request.
 
-    The rules kept are those at `positions`, else those requiring `only` (the `lens_verdict` ones also naming `reason`),
-    with no actor exempt. The task, on the board `config` declares in `base`, delivers pull request 5 of `acme/app`, whose
+    The rules kept are those at `positions`, else those with a clause on the field `only`, with no actor exempt. The task, on the board `config` declares in `base`, delivers pull request 5 of `acme/app`, whose
     verdict record the store holds with a `conflict` verdict and green checks; the qa machine holds the `trail` of steps
     (`state` and `event`, oldest first) for the task. The `criterion` is checked on the task. The result is `Written`: `ok`, and the board's `output` when it refuses.
     """
@@ -52,11 +51,7 @@ def review_after_push(
     clear = [
         rule
         for rule in declared.rules
-        if (
-            rule.position in positions
-            if positions
-            else only in rule.require and (only != "lens_verdict" or reason in rule.reason)
-        )
+        if (rule.position in positions if positions else f'"field": "{only}"' in json.dumps(rule.condition))
     ]
     assert clear
     held = dataclasses.replace(declared, rules=tuple(dataclasses.replace(rule, unless_actor=[]) for rule in clear))

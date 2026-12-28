@@ -33,11 +33,17 @@ function server(refusal: object) {
   const post = async (url: string) => {
     seen.push(url);
     if (url.startsWith("/api/v1/stream?")) return (connects.push(Date.now()), Response.json(refusal, { status: 422 }));
-    if (url === "/api/v1/board")
+    if (url === "/api/v1/kanban")
       return Response.json({
+        position: 7,
         taskPrefix: "TASK",
         roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
-        views: {},
+        view: null,
+        machine: MACHINE,
+        tasks: [],
+        finishedTasks: [],
+        archivedTasks: [],
+        milestones: [],
       });
     if (url.startsWith("/api/v1/machines?")) return Response.json({ machines: [MACHINE], nextPageToken: "" });
     return Response.json({
@@ -56,7 +62,7 @@ function server(refusal: object) {
     post,
     gaps,
     streams: () => seen.filter((u) => u.startsWith("/api/v1/stream?")).length,
-    reads: () => seen.filter((u) => u === "/api/v1/board").length,
+    reads: () => seen.filter((u) => u === "/api/v1/kanban").length,
   };
 }
 

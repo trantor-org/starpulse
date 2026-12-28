@@ -308,6 +308,12 @@ class ReadModel:
             texts, profiles = db.exec_driver_sql(sql, params).one()
         return (texts.split(b"\x1e"), from_json(profiles)) if texts else ([], [])
 
+    def milestone_keys(self, done: str, selection: hot_sql.Selection) -> dict[str, str]:
+        """The key of each milestone a Task `selection` keeps names, by the milestone's id."""
+        sql, bound = hot_sql.milestone_keys(selection)
+        with self._selecting(selection) as db:
+            return from_json(db.exec_driver_sql(sql, {**bound, **hot_sql.done_params(done)}).scalar_one())
+
     def etag(self, task_id: str) -> str | None:
         """The `etag` of the Task `task_id`, None when no row holds it."""
         with self._reading() as db:

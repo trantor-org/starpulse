@@ -41,22 +41,27 @@ Scalar = StrictBool | StrictInt | StrictFloat | StrictStr
 _Field = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"), AfterValidator(_unreserved)]
 
 
-class EventMatch(_Request):
-    """How one event field is matched: exactly one of `equals`, `in` and `exists`."""
+class MachineClause(_Request):
+    """One test of one field of the triggering event."""
 
-    equals: Scalar | None = None
-    in_: list[Scalar] | None = Field(None, alias="in", min_length=1)
-    exists: StrictBool | None = None
-
-    @model_validator(mode="after")
-    def _one(self) -> EventMatch:
-        if len(self.model_fields_set) != 1:
-            raise ValueError("a match names exactly one of equals, in and exists")
-        return self
+    subject: Literal["event"]
+    field: _Field
+    op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"]
+    value: Scalar | list[Scalar] | None = None
 
 
 class MachineGuard(_Request):
-    when: dict[_Field, EventMatch] = Field(min_length=1)
+    """One group of blocks: exactly one of `all`, `any` and `none`."""
+
+    all_: list[MachineGuard | MachineClause] | None = Field(None, alias="all", min_length=1)
+    any_: list[MachineGuard | MachineClause] | None = Field(None, alias="any", min_length=1)
+    none_: list[MachineGuard | MachineClause] | None = Field(None, alias="none", min_length=1)
+
+    @model_validator(mode="after")
+    def _one(self) -> MachineGuard:
+        if len(self.model_fields_set) != 1:
+            raise ValueError("a group names exactly one of all, any and none")
+        return self
 
 
 class MachineCite(_Request):

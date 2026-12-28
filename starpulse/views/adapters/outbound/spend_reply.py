@@ -55,7 +55,7 @@ _HELD = ", ".join(
 #: `stay`: each Stay a phase reads, `entered` and `span` in seconds (`span` null while open), `next` and `previous` the
 #: time and state its machine moved to and from, `own` a Stay of a phase of its own. `held`: the spend of the events
 #: inside each, per model and effort: an event is inside the Stay each machine held at its time, the latest one entered at
-#: or before it.
+#: or before it. `+:machine`: see `_CELL`.
 _STAYS = f"""
 event AS MATERIALIZED (
     SELECT id, seq, machine_id, state_id, occurred_on AS at FROM {machine_events.name} WHERE task_id = {_UUID}),
@@ -67,7 +67,7 @@ stay AS MATERIALIZED (
         SELECT named.name AS machine, (SELECT key FROM {machine_states.name} WHERE id = event.state_id) AS state,
             event.at, event.seq
         FROM event JOIN {machines.name} AS named ON named.id = event.machine_id WHERE event.state_id IS NOT NULL)
-    WHERE machine IN ('board', 'build', 'qa', 'deliver', :machine)
+    WHERE machine IN ('board', 'build', 'qa', 'deliver', +:machine)
     WINDOW run AS (PARTITION BY machine ORDER BY at, seq)),
 point AS MATERIALIZED (
     SELECT id, at FROM event
@@ -221,9 +221,11 @@ report AS (
         json_group_array(DISTINCT model ORDER BY model) FILTER (WHERE steps > 0 AND unseen <= 0) AS background_models
     FROM ranked GROUP BY phase, ord HAVING sum(steps) > 0 OR sum(compactions) > 0)"""
 
-_CELL = f"FROM {spend_norms.name} WHERE kind = :kind AND size = :size AND finished_on >= :since"
+#: `+:kind`, `+:machine`: SQLite (STAT4) prepares a statement again, at several ms for this one, each time it is bound a
+#: value it can weigh against an index's samples, which these two are where they stand bare.
+_CELL = f"FROM {spend_norms.name} WHERE kind = +:kind AND size = :size AND finished_on >= :since"
 _NORM = (
-    f"LEFT JOIN {spend_norms.name} AS {{name}} ON {{name}}.kind = :kind AND {{name}}.size = :size "
+    f"LEFT JOIN {spend_norms.name} AS {{name}} ON {{name}}.kind = +:kind AND {{name}}.size = :size "
     "AND {name}.finished_on >= :since AND {name}.phase = report.phase AND {name}.profile = {profile}"
 )
 #: Added one by one in phase order, which gives the float `spend.task_spend`'s running total does.

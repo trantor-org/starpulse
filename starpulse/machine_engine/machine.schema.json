@@ -355,31 +355,34 @@
       }
     },
     "guard": {
+      "description": "One group of blocks over the triggering event: `all`, `any` or `none`.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["when"],
-      "properties": {"when": {"$ref": "#/$defs/when"}}
-    },
-    "when": {
-      "description": "Every listed field of the triggering event must match.",
-      "type": "object",
-      "minProperties": 1,
-      "propertyNames": {
-        "type": "string",
-        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-        "not": {"enum": ["event", "event_data", "machine", "model", "source", "state", "target", "transition"]}
-      },
-      "additionalProperties": {"$ref": "#/$defs/match"}
-    },
-    "match": {
-      "type": "object",
       "minProperties": 1,
       "maxProperties": 1,
+      "properties": {
+        "all": {"$ref": "#/$defs/blocks"},
+        "any": {"$ref": "#/$defs/blocks"},
+        "none": {"$ref": "#/$defs/blocks"}
+      }
+    },
+    "blocks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/block"}},
+    "block": {
+      "description": "A further group, or a clause testing one field of the event.",
+      "type": "object",
       "additionalProperties": false,
       "properties": {
-        "equals": {"$ref": "#/$defs/scalar"},
-        "in": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/scalar"}},
-        "exists": {"type": "boolean"}
+        "all": {"$ref": "#/$defs/blocks"},
+        "any": {"$ref": "#/$defs/blocks"},
+        "none": {"$ref": "#/$defs/blocks"},
+        "subject": {"enum": ["event"]},
+        "field": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "not": {"enum": ["event", "event_data", "machine", "model", "source", "state", "target", "transition"]}
+        },
+        "op": {"enum": ["is", "is_not", "in", "has", "all_match", "set", "unset"]},
+        "value": {}
       }
     },
     "scalar": {"type": ["string", "number", "boolean"]}

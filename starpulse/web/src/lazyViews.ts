@@ -1,16 +1,24 @@
 // The views the Board does not draw first, each loaded the first time it is shown. The entry chunk then evaluates only what the
 // Board draws; `prefetchViews` fetches the rest once the Board is on screen, so the first switch to a view finds it loaded.
-import { lazy } from "react";
+import { type ComponentProps, createElement, lazy, useEffect, useState } from "react";
+import { kanbanView, loadKanban } from "./kanbanView";
 import { needed } from "./shared/needed";
 
 const load = {
-  kanban: () => import("./templates/kanban/Kanban"),
+  kanban: loadKanban,
   dags: () => import("./features/dags/Dags"),
   clusters: () => import("./features/clusters/Clusters"),
   admin: () => import("./AdminPage"),
 };
 
-export const Kanban = lazy(async () => ({ default: (await needed(load.kanban())).Kanban }));
+/** The Kanban, drawn in the commit that asks for it when its code is in (`kanbanView.ts`), else once it arrives. */
+export function Kanban(props: ComponentProps<NonNullable<ReturnType<typeof kanbanView>>>) {
+  const [View, setView] = useState(() => kanbanView());
+  useEffect(() => {
+    if (!View) void needed(load.kanban()).then((loaded) => setView(() => loaded));
+  }, [View]);
+  return View ? createElement(View, props) : null;
+}
 export const Dags = lazy(async () => ({ default: (await needed(load.dags())).Dags }));
 export const Clusters = lazy(async () => ({ default: (await needed(load.clusters())).Clusters }));
 export const AdminPage = lazy(async () => ({ default: (await needed(load.admin())).AdminPage }));

@@ -847,7 +847,10 @@ def session_tools(
     board = board_tools.tools(server, environ, search_url)
     if route:  # the far machine has its own environment, so none of the service's goes with a step
         folder = named if named and named.is_absolute() else None
-        step_env = step_environment(caller, address_of(caller) or base, {})
+        address = address_of(caller)
+        step_env = step_environment(caller, address or base, {})
+        if not address:  # a step's variables beat the machine's, which name its way back
+            step_env = {name: value for name, value in step_env.items() if name not in route.exports}
     else:
         folder, step_env = root, environ
     local = {**command_tools(folder, task, step_env, route), **board}

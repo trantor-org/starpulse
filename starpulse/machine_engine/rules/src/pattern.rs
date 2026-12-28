@@ -69,6 +69,12 @@ impl Drop for Reuse {
 #[derive(Clone)]
 pub struct Pattern(Arc<Compiled>);
 
+impl std::fmt::Debug for Pattern {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str("Pattern")
+    }
+}
+
 impl Deref for Pattern {
     type Target = Compiled;
 
@@ -187,7 +193,7 @@ impl Pattern {
     }
 
     /// `text` with each match written as `with` writes it, as `re.sub` does.
-    pub(crate) fn replaced(&self, text: &str, with: impl Fn(&str) -> String) -> String {
+    pub fn replaced(&self, text: &str, with: impl Fn(&str) -> String) -> String {
         let mut written = String::new();
         let mut from = 0;
         for (at, found) in self.placed(text) {
@@ -200,7 +206,8 @@ impl Pattern {
     }
 
     /// The pieces of `text` between the matches, as `re.split` gives them for a pattern with no group.
-    pub(crate) fn split<'t>(&self, text: &'t str) -> Vec<&'t str> {
+    #[must_use]
+    pub fn split<'t>(&self, text: &'t str) -> Vec<&'t str> {
         let mut pieces = Vec::new();
         let mut from = 0;
         for (at, found) in self.placed(text) {

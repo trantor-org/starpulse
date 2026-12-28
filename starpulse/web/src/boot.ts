@@ -16,7 +16,7 @@ import { loadHudViews } from "./render/hudViews";
 import { loadLateFonts } from "./render/fonts";
 import { renderer } from "./render/renderer";
 import type { Renderer } from "./render/rendererTypes";
-import { NO_BOARD_MS, markDrawn, noBoard } from "./shared/boardMark";
+import { NO_BOARD_MS, drawn as marked, markDrawn, noBoard, onDrawn, whenDrawn } from "./shared/boardMark";
 import { keepBootRead } from "./shared/bootRead";
 import { boardView, onPhone, renamedView, retired, shownView, viewOf, type ViewName } from "./shared/nav";
 
@@ -108,7 +108,11 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const open = () => {
     if (mounted) return;
     mounted = true;
-    if (filled?.prefs) readShared();
+    // behind the Kanban's first cards: no read is sent ahead of them
+    if (filled?.prefs) {
+      if (marked()) readShared();
+      else void whenDrawn().then(readShared);
+    }
     mount();
   };
   // the mark is the page's first paint; the page mounts two frames on, since the first one asked from here runs before
@@ -141,15 +145,22 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     const root = document.getElementById("root"),
       reveal = () => root?.style.removeProperty("visibility");
     root?.style.setProperty("visibility", "hidden");
-    const unsubscribe = store.subscribe(() => {
-      if (store.get().tree === null) return;
-      unsubscribe();
-      requestAnimationFrame(() => {
-        markDrawn();
-        reveal();
-        void loadLateFonts();
+    const show = () => {
+      reveal();
+      void loadLateFonts();
+    };
+    // the Kanban marks its own first frame, once its cards are in it; another view's is the frame after its Board arrives
+    if (shown === "kanban") onDrawn(show);
+    else {
+      const unsubscribe = store.subscribe(() => {
+        if (store.get().tree === null) return;
+        unsubscribe();
+        requestAnimationFrame(() => {
+          markDrawn();
+          show();
+        });
       });
-    });
+    }
     setTimeout(reveal, NO_BOARD_MS);
   };
   // the view a bare address opens is the Admin's choice, which the server holds: the Star Map is not built, and no read made, until it answers

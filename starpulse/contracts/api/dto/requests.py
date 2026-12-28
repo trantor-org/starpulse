@@ -350,10 +350,12 @@ class MilestoneCreateRequest(_Request):
 
 
 class StreamRequest(_Request):
-    """The query of `GET /api/v1/stream`: the stream position to follow the Tasks from, and whether the sessions are sent."""
+    """The query of `GET /api/v1/stream`: the stream position to follow the Tasks from, and whether the sessions and the
+    accounts are sent."""
 
     from_: Annotated[int, Field(ge=0, alias="from")]
     sessions: bool = False
+    accounts: bool = False
 
 
 class SchedulerStreamRequest(_Request):

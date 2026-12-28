@@ -2,9 +2,9 @@
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
 from collections.abc import Iterator
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, Field, JsonValue, StrictBool, StringConstraints, model_validator
+from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.requests import NewCriterion
@@ -53,58 +53,6 @@ class WriteHook(_Request):
     write: StrictBool = False
 
 
-#: What a condition leaf can be: a typed clause on the task's own fields, or a check the engine runs over stored data.
-CLAUSES = frozenset({"field", "label", "unchanged", "no_more", "dependencies"})
-CHECKS = frozenset(
-    {
-        "names_ids",
-        "unique",
-        "acyclic",
-        "retained",
-        "no_implied_dependency",
-        "no_added_dependency",
-        "pull_proof",
-        "matrix_profile",
-        "archive_cited",
-        "pulls_linked",
-        "pulls_ready",
-        "pulls_failing",
-        "pulls_clear",
-        "pulls_changed",  # retired: a stored policy that still names it loads, and it holds
-        "lens_verdict",
-        "pulls_merged",
-        "pulls_ended",
-        "readable",
-    }
-)
-_COMBINATORS = frozenset({"all_of", "any_of", "none_of", "exactly_one"})
-
-
-def _expression(spec: Any) -> Any:
-    """`spec` as a one-key expression: a combinator over a list of expressions, `before` an expression, else a clause or check with its parameters."""
-    if not isinstance(spec, dict) or len(spec) != 1:
-        raise ValueError("an expression is a one-key object")
-    ((kind, value),) = spec.items()
-    if kind in _COMBINATORS:
-        if not isinstance(value, list) or not value:
-            raise ValueError(f"{kind} takes a list of expressions")
-        for each in value:
-            _expression(each)
-    elif kind == "before":
-        _expression(value)
-    elif kind in CLAUSES | CHECKS:
-        if not isinstance(value, dict):
-            raise ValueError(f"{kind} takes its parameters as an object")
-    else:
-        raise ValueError(f"{kind!r} is no combinator, clause or check")
-    return spec
-
-
-#: A condition over the task as a write leaves it: `any_of`, `all_of`, `none_of`, `exactly_one` and `before` (the task as it was)
-#: over clauses on its fields and checks the engine provides.
-Expression = Annotated[dict[str, JsonValue], AfterValidator(_expression)]
-
-
 #: What a clause can speak about: StarPulse's own models, then those its adapters report. An owner declares none.
 SUBJECTS = (
     *("task", "session", "workspace", "criterion", "dependency_link", "milestone"),
@@ -145,6 +93,60 @@ class Condition(_Request):
         """Every clause in the group, however deep."""
         for block in self.all_ or self.any_ or self.none_ or []:
             if isinstance(block, Clause):
+                yield block
+            else:
+                yield from block.clauses()
+
+
+#: What a write rule's clause can speak about.
+WRITE_SUBJECTS = (
+    *("task", "task_before", "dependency_link", "named_task", "added_dependency"),
+    *("linked_pull_request", "added_pull_request", "pull_request", "trail"),
+)
+
+
+class WriteClause(_Request):
+    """One test a write rule makes of the task it leaves, the one it replaces or what the board holds about them."""
+
+    subject: Literal[WRITE_SUBJECTS]  # ty: ignore[invalid-type-form]
+    field: Text
+    op: Literal[
+        "is",
+        "is_not",
+        "in",
+        "has",
+        "all_match",
+        "set",
+        "unset",
+        "matches",
+        "no_match",
+        "at_least",
+        "unchanged",
+        "no_more",
+        "retained",
+        "last_after",
+    ]
+    value: JsonValue = None
+
+
+class WriteCondition(_Request):
+    """A write rule's group of blocks, under exactly one of `all`, `any` and `none`."""
+
+    all_: list[WriteClause | WriteCondition] | None = Field(None, alias="all", min_length=1)
+    any_: list[WriteClause | WriteCondition] | None = Field(None, alias="any", min_length=1)
+    none_: list[WriteClause | WriteCondition] | None = Field(None, alias="none", min_length=1)
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _one_group(self) -> Self:
+        given = [getattr(self, name) for name in self.model_fields_set]
+        if len(given) != 1 or given[0] is None:
+            raise ValueError("a condition has one of all, any and none")
+        return self
+
+    def clauses(self) -> Iterator[WriteClause]:
+        """Every clause in the group, however deep."""
+        for block in self.all_ or self.any_ or self.none_ or []:
+            if isinstance(block, WriteClause):
                 yield block
             else:
                 yield from block.clauses()
@@ -309,7 +311,7 @@ class Binding(_Request):
 
     name: Text
     hook: Hook
-    condition: Condition | Expression | None = None
+    condition: Condition | WriteCondition | None = None
     action: Action | None = None
     refuse: Refusal | None = None
 

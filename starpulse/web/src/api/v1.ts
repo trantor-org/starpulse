@@ -1,5 +1,5 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRowV1 } from ".";
+import type { DependencyV1, KanbanTaskV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRowV1 } from ".";
 import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
@@ -112,7 +112,16 @@ export async function milestoneKeys(ask: Ask, tasks: TaskListedV1[], list: Retur
 
 /** A listed task gone from the Board as the page remembers it, `at` the time it left the drawn lanes. */
 export const settledOfV1 = (
-  { key, state, title, model, effort, milestoneId, labels, createdOn }: TaskListedV1,
+  {
+    key,
+    state,
+    title,
+    model,
+    effort,
+    milestoneId,
+    labels,
+    createdOn,
+  }: Pick<TaskListedV1, "key" | "state" | "title" | "model" | "effort" | "milestoneId" | "labels" | "createdOn">,
   at: number | null | undefined,
 ): GqlSettled => ({
   id: key,
@@ -126,8 +135,11 @@ export const settledOfV1 = (
   labels,
 });
 
+/** A dependency of a listed Task, or the fields of one the Kanban's first read answers. */
+type Waited = Pick<DependencyV1, "kind"> & Partial<DependencyV1>;
+
 /** One dependency as the page holds it:the task waited on by key, with the title and lane v1 carries beside it. */
-export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState, done }: DependencyV1) => ({
+export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState, done }: Waited) => ({
   kind,
   ...(done && { done }),
   source: source ?? null,
@@ -137,8 +149,12 @@ export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, ta
   state: taskState ?? null,
 });
 
+/** A task as a card draws one: the fields the Kanban's first read answers, and the rest of a listed one's where known. */
+export type CardTask = Omit<KanbanTaskV1, "dependencies"> &
+  Partial<Omit<TaskListedV1, keyof KanbanTaskV1>> & { dependencies: Waited[] };
+
 /** A listed task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
-export function cardOfV1(task: TaskListedV1): GqlTask {
+export function cardOfV1(task: CardTask): GqlTask {
   const { id, key, milestoneId, rel, createdOn, enteredOn, completedOn, archivedOn, dependencies, ...fields } = task;
   const { updatedOn: updated, followsId: _followsId, followsKey: _follows, size: _size, ...drawn } = fields;
   const milestone = milestoneKey(milestoneId);

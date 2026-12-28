@@ -26,12 +26,38 @@ const scalar = {
   },
 };
 
+// Writes the Kanban's chunk, and each chunk it imports, into index.html's head script, which asks for them on the
+// Kanban's address. Their names are known only once built.
+const kanbanCode = () => {
+  let base = "/";
+  return {
+    name: "kanban-code",
+    configResolved: (config: { base: string }) => void (base = config.base),
+    transformIndexHtml: {
+      order: "post" as const,
+      handler(html: string, { bundle = {} }: { bundle?: object }) {
+        type Chunk = { fileName: string; facadeModuleId?: string | null; imports?: string[]; isEntry?: boolean };
+        const chunks = bundle as Record<string, Chunk>;
+        const all = Object.values(chunks);
+        const view = all.find((c) => c.facadeModuleId?.endsWith("templates/kanban/Kanban.tsx"));
+        if (!view) return html;
+        // the page's own tags already ask for the entry chunk and what it imports
+        const asked = new Set(all.flatMap((c) => (c.isEntry ? [c.fileName, ...(c.imports ?? [])] : [])));
+        const wanted = new Set([view.fileName]);
+        for (const file of wanted) for (const next of chunks[file]?.imports ?? []) wanted.add(next);
+        const hrefs = [...wanted].filter((file) => !asked.has(file)).map((file) => JSON.stringify(base + file));
+        return html.replace("/*starpulse:kanban-code*/", hrefs.join(","));
+      },
+    },
+  };
+};
+
 // Built into ../static, which starpulse.runtime.server serves at the site root. The
 // output is gitignored: the repo keeps source, and `pnpm --filter @starpulse/web
 // build` puts the bundle in place. The views the Board does not draw first are
 // chunks the page loads on demand (src/lazyViews.ts).
 export default defineConfig({
-  plugins: [genTypes, react(), scalar],
+  plugins: [genTypes, react(), kanbanCode(), scalar],
   build: { outDir: "../static", emptyOutDir: true },
   // `pnpm --filter @starpulse/web dev` reads a running starpulse.runtime.server's snapshot.
   server: { proxy: { "/api": "http://127.0.0.1:8766" } },

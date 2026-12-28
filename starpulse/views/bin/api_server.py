@@ -324,7 +324,7 @@ def serve_page(
         route_of=lambda caller: routes.route_of(log.engine, caller.session),
         address_of=lambda caller: routes.address_of(log.engine, caller.session, config.accounts),
     )
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp)
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port:
         base_url = f"http://127.0.0.1:{port}"
