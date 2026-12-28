@@ -51,6 +51,7 @@ POST /api/v1/sessions:hook?harness=<name>
                    nothing else and answers `{}`. Without it: `UserPromptSubmit` records `opened`; `Stop` records `active`
                    while a background task of the session runs, else `settled`; other events record nothing. 404
                    `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.
+                   503 `sessions_unavailable` for a report while the stream does not answer, with nothing recorded.
                    Before a `board_take` call (`PreToolUse`, Cursor's `preToolUse`) the answer is the tool's input with
                    `session` and `harness` added, else `{}`; with a non-empty `X-Starpulse-Session` header, which a
                    launched session's hooks send, `{}`. A body it cannot read is answered 200. Both unrecorded
