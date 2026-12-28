@@ -273,6 +273,9 @@ OWN: dict[tuple[str, str], Any] = {
     },
     ("post_api_v1_incidents", "202"): {"accepted": True, "id": s.TASK_ID, "key": s.TASK},
     ("post_api_v1_sessions_hook", "request"): {"hook_event_name": "Stop", "session_id": s.SESSION},
+    ("post_api_v1_accounts_name_reportUsage", "request"): {
+        "rate_limits": {"five_hour": {"used_percentage": 42.5, "resets_at": 1767225600}}
+    },
 }
 
 

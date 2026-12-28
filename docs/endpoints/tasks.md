@@ -11,7 +11,8 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    by `OR` only with itself. `id` adds the archived ones. `ended` only narrows: `ended=true` alone keeps the
                    done tasks, and reaches the archived ones with `archived=true`; no task read says whether the task has
                    ended. `assignee` is a session id: it keeps the tasks that session is the stored holder of, and each task
-                   another id holds whose newest session link is its own; no session file is read. With no term that reaches
+                   another id holds whose newest session link is its own; no session file is read. `assignee=""` keeps the tasks no
+                   session holds, and `assignee!=""` the held ones. With no term that reaches
                    further, the list holds every Task not archived, a done one of any age among them, so a caller that wants
                    the open ones says `ended=false`. `position` is the stream position the page was read at; 503 when the
                    Board's changes are unavailable. With `Accept: text/event-stream` and `from=<position>`: a `next` event holding

@@ -35,14 +35,14 @@ routes: list[ApiRoute] = [
         "/intake/grafana",
         ("POST",),
         returned("ingest", grafana, 202, keyed=False),
-        op=Op("Ingest a Grafana alert", BODIES["ingest"], "application/json", status=("202",)),
+        op=Op("Ingest Grafana alert", BODIES["ingest"], "application/json", status=("202",)),
     ),
     WriteRoute(
         "/intake/temporal-completion",
         ("POST",),
         returned("ingest", temporal_completion, 201, keyed=False),
         op=Op(
-            "Ingest a Temporal completion",
+            "Ingest Temporal completion",
             BODIES["ingest"],
             query=("workflow",),
             headers=("Nexus-Operation-State", "Nexus-Link"),

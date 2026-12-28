@@ -86,7 +86,7 @@ from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
 from starpulse.contracts.api.dto.v1_judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
-from starpulse.contracts.api.dto.v1_sessions import SessionReportV1, UsageReportV1
+from starpulse.contracts.api.dto.v1_sessions import SessionReportV1
 from starpulse.contracts.api.dto.v1_tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
@@ -650,9 +650,10 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             returned("v1_task_link", partial(link, link_events.EVENT), keeps=attrgetter("written")),
             op=Op(
-                "Link a pull request to a task, and answer whether the task actor wrote it",
+                "Link task",
                 BODIES["v1_task_link"],
                 TaskLinkRequestV1,
+                description="Link a pull request to a task, and answer whether the task actor wrote it",
             ),
         ),
         WriteRoute(
@@ -660,9 +661,10 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             returned("v1_task_link", partial(link, link_events.UNREQUESTED), keeps=attrgetter("written")),
             op=Op(
-                "Remove a pull request's link from a task, and answer whether the task actor removed it",
+                "Unlink task",
                 BODIES["v1_task_link"],
                 TaskLinkRequestV1,
+                description="Remove a pull request's link from a task, and answer whether the task actor removed it",
             ),
         ),
         WriteRoute(
@@ -670,9 +672,10 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             returned("v1_task_take", take),
             op=Op(
-                "Give the task to a session a person opened, on its own report: refused while the task has a session",
+                "Take task",
                 BODIES["v1_task_take"],
                 TaskTakeRequestV1,
+                description="Give the task to a session a person opened, on its own report: refused while the task has a session",
             ),
         ),
         WriteRoute(
@@ -680,10 +683,11 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(start, read=viewed_task),
             op=Op(
-                "Hand a task's session start to the task actor, which launches it and pins it as the holder",
+                "Start task",
                 BODIES["v1_task_start"],
                 TaskStartRequest,
                 status=("202",),
+                description="Hand a task's session start to the task actor, which launches it and pins it as the holder",
             ),
         ),
         WriteRoute(
@@ -691,10 +695,11 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(restart, read=viewed_task),
             op=Op(
-                "Stop a task's idle session and resume it under its own id",
+                "Restart task",
                 BODIES["v1_task_restart"],
                 TaskRestartRequest,
                 status=("202",),
+                description="Stop a task's idle session and resume it under its own id",
             ),
         ),
         WriteRoute(
@@ -702,28 +707,36 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(finish, read=viewed_task),
             op=Op(
-                "End a Task's phase with its one outcome",
+                "Finish task phase",
                 BODIES["v1_task_finish_phase"],
                 TaskFinishPhaseRequest,
                 status=("202",),
+                description="End a Task's phase with its one outcome",
             ),
         ),
         WriteRoute(
             "/v1/tasks/{id:path}:undelete",
             ("POST",),
             encoded(undelete, read=viewed_task),
-            op=Op("Restore an archived task", BODIES["v1_task_archive"], query=("requestId",), writer=True),
+            op=Op(
+                "Undelete task",
+                BODIES["v1_task_archive"],
+                query=("requestId",),
+                writer=True,
+                description="Restore an archived task",
+            ),
         ),
         WriteRoute(
             "/v1/tasks/{id:path}",
             ("DELETE",),
             encoded(archive, read=viewed_task),
             op=Op(
-                "Archive a task that is not Done: an agent's archive only asks the task actor",
+                "Delete task",
                 BODIES["v1_task_archive"],
                 query=("reason", "requestId"),
                 status=("200", "202"),
                 writer=True,
+                description="Archive a task that is not Done: an agent's archive only asks the task actor",
             ),
         ),
         ReadRoute(
@@ -731,7 +744,7 @@ def routes(api: Api) -> list[ApiRoute]:
             or_events(task_page, task_changes),
             frozenset(TaskListRequestV1.model_fields) | {"from"},
             op=Op(
-                f"A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes {operators()}",
+                "List tasks",
                 BODIES["v1_tasks"],
                 extra=(
                     (
@@ -742,28 +755,34 @@ def routes(api: Api) -> list[ApiRoute]:
                         TaskChangeV1,
                     ),
                 ),
+                description=f"A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes {operators()}",
             ),
         ),
         ReadRoute(
             "/v1/tasks/{id}",
             task_read,
             frozenset(TaskReadRequestV1.model_fields),
-            op=Op("A task by its UUID or key, an archived one's too, in the BASIC or FULL view", BODIES["v1_task"]),
+            op=Op(
+                "Get task",
+                BODIES["v1_task"],
+                description="A task by its UUID or key, an archived one's too, in the BASIC or FULL view",
+            ),
         ),
         WriteRoute(
             "/v1/tasks",
             ("POST",),
             encoded(create, keyed=False),
-            op=Op("Create a task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
+            op=Op("Create task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
         ),
         WriteRoute(
             "/v1/tasks:judge",
             ("POST",),
             returned("v1_task_verdict", judge, keyed=False),
             op=Op(
-                "Judge a proposed create, edit or move by the board's rules over the states given, writing nothing",
+                "Judge task",
                 BODIES["v1_task_verdict"],
                 TaskJudgeRequestV1,
+                description="Judge a proposed create, edit or move by the board's rules over the states given, writing nothing",
             ),
         ),
         WriteRoute(
@@ -771,10 +790,11 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(batch_create, keyed=False),
             op=Op(
-                "Create many tasks, all or none",
+                "Batch create tasks",
                 BODIES["v1_tasks_written"],
                 BatchCreateRequestV1,
                 status=("201", "202"),
+                description="Create many tasks, all or none",
             ),
         ),
         WriteRoute(
@@ -782,10 +802,11 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             encoded(batch_update, keyed=False),
             op=Op(
-                "Edit many tasks, all or none",
+                "Batch update tasks",
                 BODIES["v1_tasks_written"],
                 BatchUpdateRequestV1,
                 status=("200", "202"),
+                description="Edit many tasks, all or none",
             ),
         ),
         WriteRoute(
@@ -793,11 +814,12 @@ def routes(api: Api) -> list[ApiRoute]:
             ("PATCH",),
             encoded(edit, keyed=False),
             op=Op(
-                "Change the fields named of a task, over the etag read: edit, reopen, park, or ask for a freeze or "
-                "unfreeze",
+                "Update task",
                 BODIES["v1_task_written"],
                 TaskPatchRequestV1,
                 status=("200", "202"),
+                description="Change the fields named of a task, over the etag read: edit, reopen, park, or ask for a freeze or "
+                "unfreeze",
             ),
         ),
         ReadRoute(
@@ -805,33 +827,51 @@ def routes(api: Api) -> list[ApiRoute]:
             task_rows_read,
             frozenset(MachineTaskListRequestV1.model_fields),
             op=Op(
-                "A page of a task's machine rows, each with every step the event log holds of it",
+                "List task rows",
                 BODIES["v1_task_rows"],
+                description="A page of a task's machine rows, each with every step the event log holds of it",
             ),
         ),
         ReadRoute(
             "/v1/tasks/{id}/comments",
             task_comments_read,
             frozenset(CommentListRequestV1.model_fields),
-            op=Op("A page of a task's comments, oldest first. `filter` takes actor", BODIES["v1_task_comments"]),
+            op=Op(
+                "List task comments",
+                BODIES["v1_task_comments"],
+                description="A page of a task's comments, oldest first. `filter` takes actor",
+            ),
         ),
         ReadRoute(
-            "/v1/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])
+            "/v1/tasks/{id}/moves",
+            moves,
+            op=Op(
+                "List task moves",
+                BODIES["task_moves"],
+                description="The verdict on each column a task may move to",
+            ),
         ),
-        ReadRoute("/v1/tasks/{id}/spend", task_spend, op=Op("A task's spend by phase", BODIES["v1_task_spend"])),
+        ReadRoute(
+            "/v1/tasks/{id}/spend",
+            task_spend,
+            op=Op("Get task spend", BODIES["v1_task_spend"], description="A task's spend by phase"),
+        ),
         ReadRoute(
             "/v1/tasks/{id}/workspace",
             task_workspace_read,
             op=Op(
-                "A task's workspace record, a removed one too; 404 for a task with none", BODIES["v1_task_workspace"]
+                "Get task workspace",
+                BODIES["v1_task_workspace"],
+                description="A task's workspace record, a removed one too; 404 for a task with none",
             ),
         ),
         ReadRoute(
             "/v1/tasks/{id}/record",
             task_record_read,
             op=Op(
-                "What a task's open draws: its FULL view, rows, moves, milestone, linked docs and actor faults",
+                "Get task record",
                 BODIES["v1_task_record"],
+                description="What a task's open draws: its FULL view, rows, moves, milestone, linked docs and actor faults",
             ),
         ),
         ReadRoute(
@@ -839,7 +879,7 @@ def routes(api: Api) -> list[ApiRoute]:
             followed_stream,
             frozenset(StreamRequest.model_fields) - {"from_"} | {"from"},
             op=Op(
-                "The health, Task changes, sessions and accounts a page follows, on one connection",
+                "Get stream",
                 BODIES["error"],
                 required=("from",),
                 extra=(
@@ -851,6 +891,7 @@ def routes(api: Api) -> list[ApiRoute]:
                         StreamEventV1,
                     ),
                 ),
+                description="The health, Task changes, sessions and accounts a page follows, on one connection",
             ),
         ),
         ReadRoute(
@@ -858,8 +899,9 @@ def routes(api: Api) -> list[ApiRoute]:
             spend_read,
             frozenset(SpendListRequestV1.model_fields),
             op=Op(
-                "A page of what completed tasks spent, a row per task, model and effort. `filter` takes completedOn",
+                "List spend",
                 BODIES["v1_spend"],
+                description="A page of what completed tasks spent, a row per task, model and effort. `filter` takes completedOn",
             ),
         ),
         ReadRoute(
@@ -867,10 +909,11 @@ def routes(api: Api) -> list[ApiRoute]:
             task_spend_list,
             frozenset(TaskSpendListRequestV1.model_fields),
             op=Op(
-                "A page of the spend against the norm that completed tasks settled with in the last 30 days, a row per "
-                "task with a norm. `filter` takes completedOn and normRatio",
+                "List task spend",
                 BODIES["v1_task_spend_list"],
                 bare=Unimplemented,
+                description="A page of the spend against the norm that completed tasks settled with in the last 30 days, a row per "
+                "task with a norm. `filter` takes completedOn and normRatio",
             ),
         ),
         ReadRoute(
@@ -878,31 +921,53 @@ def routes(api: Api) -> list[ApiRoute]:
             action_run_list,
             frozenset(ActionRunListRequestV1.model_fields),
             op=Op(
-                "A page of the runs of policy actions, newest first. `filter` takes taskId, policy, rule, kind, outcome "
-                "and startedOn",
+                "List action runs",
                 BODIES["v1_action_runs"],
+                description="A page of the runs of policy actions, newest first. `filter` takes taskId, policy, rule, kind, outcome "
+                "and startedOn",
             ),
         ),
         ReadRoute(
             "/v1/alertOwnerTasks",
             alert_owners.listed,
             frozenset(AlertOwnerTaskListRequestV1.model_fields),
-            op=Op("The open tasks that answer an alert, a row per alert and task", BODIES["v1_alert_owner_tasks"]),
+            op=Op(
+                "List alert owner tasks",
+                BODIES["v1_alert_owner_tasks"],
+                description="The open tasks that answer an alert, a row per alert and task",
+            ),
         ),
         ReadRoute(
             "/v1/starMap",
             star_map.read,
             frozenset(StarMapRequestV1.model_fields),
-            op=Op("What the Star Map's first draw shows", BODIES["v1_star_map"], required=("shape",)),
+            op=Op(
+                "Get star map",
+                BODIES["v1_star_map"],
+                required=("shape",),
+                description="What the Star Map's first draw shows",
+            ),
         ),
-        ReadRoute("/v1/kanban", kanban.read, op=Op("What the Kanban's first cards show", BODIES["v1_kanban"])),
-        ReadRoute("/v1/board", board_read, op=Op("The board's task prefix, state roles and views", BODIES["v1_board"])),
-        ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),
+        ReadRoute(
+            "/v1/kanban",
+            kanban.read,
+            op=Op("Get kanban", BODIES["v1_kanban"], description="What the Kanban's first cards show"),
+        ),
+        ReadRoute(
+            "/v1/board",
+            board_read,
+            op=Op("Get board", BODIES["v1_board"], description="The board's task prefix, state roles and views"),
+        ),
+        ReadRoute(
+            "/v1/doctor",
+            board.doctor,
+            op=Op("Get doctor report", BODIES["doctor"], description="The contract report"),
+        ),
         ReadRoute(
             "/v1/health",
             or_events(ready, board.health_changes),
             op=Op(
-                "Whether the server is ready",
+                "Get health",
                 BODIES["ready"],
                 extra=(
                     (
@@ -911,28 +976,43 @@ def routes(api: Api) -> list[ApiRoute]:
                         "each time the components, build or restarting change",
                     ),
                 ),
+                description="Whether the server is ready",
             ),
         ),
         ReadRoute(
             "/v1/accounts",
             accounts,
-            op=Op("The accounts in settings, each with its adapter, state and usage", BODIES["v1_accounts"]),
+            op=Op(
+                "List accounts",
+                BODIES["v1_accounts"],
+                description="The accounts in settings, each with its adapter, state and usage",
+            ),
         ),
         WriteRoute(
             "/v1/accounts/{name}:reconnect",
             ("POST",),
             returned("v1_account", reconnect_account),
-            op=Op("Try an account's route again now", BODIES["v1_account"], query=("requestId",)),
+            op=Op(
+                "Reconnect account",
+                BODIES["v1_account"],
+                query=("requestId",),
+                description="Try an account's route again now",
+            ),
         ),
-        ReadRoute("/v1/harnesses", harnesses, op=Op("The harnesses and their windows", BODIES["v1_harnesses"])),
+        ReadRoute(
+            "/v1/harnesses",
+            harnesses,
+            op=Op("Get harness settings", BODIES["v1_harnesses"], description="The harnesses and their windows"),
+        ),
         WriteRoute(
             "/v1/harnesses",
             ("PATCH",),
             returned("v1_harnesses", change),
             op=Op(
-                "Change the tiers and any harness, naming only the harnesses that change",
+                "Update harness settings",
                 BODIES["v1_harnesses"],
                 HarnessesRequestV1,
+                description="Change the tiers and any harness, naming only the harnesses that change",
             ),
         ),
         ReadRoute(
@@ -940,7 +1020,7 @@ def routes(api: Api) -> list[ApiRoute]:
             session_read,
             frozenset({"pageSize", "pageToken", "filter", "stream"}),
             op=Op(
-                "Harness sessions",
+                "List sessions",
                 BODIES["v1_sessions"],
                 extra=(
                     (
@@ -949,20 +1029,26 @@ def routes(api: Api) -> list[ApiRoute]:
                         "for each whose state changes, the change that takes it out of the filter included",
                     ),
                 ),
+                description="Harness sessions",
             ),
         ),
         WriteRoute(
             "/v1/sessions/{id}:report",
             ("POST",),
             recorded(sessions.report),
-            op=Op("Record what a session says of itself", request=SessionReportV1, status=("202",)),
+            op=Op(
+                "Report session",
+                request=SessionReportV1,
+                status=("202",),
+                description="Record what a session says of itself",
+            ),
         ),
         WriteRoute(
             "/v1/sessions:hook",
             ("POST",),
             returned("v1_session_hook", sessions.hook, keyed=False),
             op=Op(
-                "A harness posts one hook input, as the harness wrote it",
+                "Hook session",
                 BODIES["v1_session_hook"],
                 "application/json",
                 query=("harness",),
@@ -972,7 +1058,8 @@ def routes(api: Api) -> list[ApiRoute]:
                     hook_rules.INBOX_HEADER,
                     hook_rules.INBOX_TOKEN_HEADER,
                 ),
-                description="A post carrying `X-Starpulse-Inbox-Token`, the token of the inbox socket "
+                description="A harness posts one hook input, as the harness wrote it. "
+                "A post carrying `X-Starpulse-Inbox-Token`, the token of the inbox socket "
                 "`X-Starpulse-Inbox` names, registers that inbox as the session's and records nothing else. Any other "
                 "post records opened, active or settled from the hook's event and session id. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
@@ -985,10 +1072,11 @@ def routes(api: Api) -> list[ApiRoute]:
             ("POST",),
             returned_then("v1_session_messages", sessions.collect),
             op=Op(
-                "Collect the messages waiting for a session, oldest first, which marks them delivered",
+                "Collect session",
                 BODIES["v1_session_messages"],
                 query=("requestId",),
-                description="At most 100 a call: call again until none is left. A call whose answer was lost is sent "
+                description="Collect the messages waiting for a session, oldest first, which marks them delivered. "
+                "At most 100 a call: call again until none is left. A call whose answer was lost is sent "
                 "again with its `requestId`, which answers the same messages.",
             ),
         ),
@@ -998,9 +1086,10 @@ def routes(api: Api) -> list[ApiRoute]:
             recorded(sessions.report_usage),
             op=Op(
                 "An account's status line posts the usage the harness handed it",
-                request=UsageReportV1,
+                request="application/json",
                 status=("202",),
-                description="Every account that names the same usage meter shows this usage.",
+                description="The body is the JSON a harness hands its status line, as it wrote it; for Claude Code its "
+                "`rate_limits` windows. Every account that names the same usage meter shows this usage.",
             ),
         ),
         ReadRoute(
@@ -1008,7 +1097,7 @@ def routes(api: Api) -> list[ApiRoute]:
             or_events(scheduler_status, partial(scheduler.changes, kind="v1_scheduler_change")),
             frozenset({"from"}),
             op=Op(
-                "The scheduler's status at a stream position",
+                "Get scheduler",
                 BODIES["v1_scheduler"],
                 bare=NoScheduler,
                 extra=(
@@ -1018,6 +1107,7 @@ def routes(api: Api) -> list[ApiRoute]:
                         "`SchedulerChange` for each status published after that position",
                     ),
                 ),
+                description="The scheduler's status at a stream position",
             ),
         ),
     ]

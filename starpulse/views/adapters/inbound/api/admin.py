@@ -81,32 +81,48 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/admin",
             status_v1,
             op=Op(
-                "Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
+                "Get admin settings",
                 BODIES["v1_admin"],
                 bare=NoScheduler,
+                description="Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
             ),
         ),
         ReadRoute(
             "/v1/admin/adapters",
             adapters_v1,
-            op=Op("Every adapter and whether it runs", BODIES["v1_adapters"], bare=NoAdapterConfig),
+            op=Op(
+                "List adapters",
+                BODIES["v1_adapters"],
+                bare=NoAdapterConfig,
+                description="Every adapter and whether it runs",
+            ),
         ),
-        ReadRoute("/v1/admin/adapters/{name}", adapter_v1, op=Op("One adapter's settings", BODIES["v1_adapter"])),
+        ReadRoute(
+            "/v1/admin/adapters/{name}",
+            adapter_v1,
+            op=Op("Get adapter", BODIES["v1_adapter"], description="One adapter's settings"),
+        ),
         WriteRoute(
             "/v1/admin",
             ("PATCH",),
             returned("v1_admin", change_v1),
             op=Op(
-                "Change any of Admin's settings, naming only those; it answers them all",
+                "Update admin settings",
                 BODIES["v1_admin"],
                 Admin,
                 query=("requestId",),
+                description="Change any of Admin's settings, naming only those; it answers them all",
             ),
         ),
         WriteRoute(
             "/v1/admin/adapters/{name}",
             ("PATCH",),
             returned("v1_adapter", configure_v1),
-            op=Op("Enable, disable or configure an adapter", BODIES["v1_adapter"], AdapterDocument),
+            op=Op(
+                "Update adapter",
+                BODIES["v1_adapter"],
+                AdapterDocument,
+                description="Enable, disable or configure an adapter",
+            ),
         ),
     ]

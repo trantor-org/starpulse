@@ -774,9 +774,9 @@ _HELD_IN = {
         'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN {0})'
     ),
     # A session holds the Tasks it is the stored holder of, and each Task another id holds whose newest session link is its
-    # own: the id a resume or model switch gave it, linked before the holder is re-pinned.
+    # own: the id a resume or model switch gave it, linked before the holder is re-pinned. An unheld Task holds `''`.
     "assignee": (
-        f"({holder_sql(_T)} <> '' AND ({holder_sql(_T)} IN {{0}} OR {_column('uuid')} IN "
+        f"({holder_sql(_T)} IN {{0}} OR ({holder_sql(_T)} <> '' AND {_column('uuid')} IN "
         f'(SELECT s."task_id" FROM "{session_tasks.name}" AS s WHERE {_HARNESS_LINK} '
         'AND (s."session" IN {0} OR EXISTS (SELECT 1 FROM json_each(s."harness_ids") WHERE value IN {0})) '
         f"AND {_NEWEST_LINK})))"

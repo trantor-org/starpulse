@@ -43,6 +43,7 @@ TIME_FIELDS = frozenset(
         "completedOn",
         "created",
         "createdOn",
+        "downSince",
         "endedOn",
         "entered",
         "enteredOn",
