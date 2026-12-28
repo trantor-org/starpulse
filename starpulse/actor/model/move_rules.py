@@ -12,10 +12,10 @@ from typing import Any
 from _starpulse_machines import Conditions
 
 from starpulse.actor.model.derivation import FIELDS, REQUESTS, Agent, Held, TaskFacts
-from starpulse.board.model.bindings import SESSION_FIELDS, tokens
+from starpulse.board.model.bindings import SESSION_FIELDS, rule_key, tokens
 from starpulse.board.model.task_fields import RECORD_FIELDS
 
-__all__ = ["holds", "reads_field", "session_field", "watches_field"]
+__all__ = ["holds", "met", "reads_field", "session_field", "watches_field"]
 
 #: The fields that only test: a move they allow records the words of another field.
 _WORDLESS = frozenset(("question", "dependency_finished", "reviewable"))
@@ -126,6 +126,25 @@ def holds(facts: TaskFacts, agent: Agent, fact: str) -> Held:
     if fact.startswith("{"):
         return _judge(facts, agent, fact)
     return answer(facts, agent) if (answer := FIELDS.get(fact)) else None
+
+
+def met(facts: TaskFacts, agent: Agent, fact: str) -> str:
+    """The watched `fact` with, where it holds for `agent`, only the blocks of each `any` that hold: a rule is carried out
+    as what is true of the task, never as an alternative that is not."""
+    if '"any"' not in fact or _judge(facts, agent, fact) is None:
+        return fact
+
+    def holding(block: Mapping[str, Any]) -> Mapping[str, Any]:
+        if "subject" in block:
+            return block
+        kept = dict(block)
+        if block.get("any"):
+            kept["any"] = [holding(each) for each in block["any"] if _judge(facts, agent, rule_key({"all": [each]}))]
+        if block.get("all"):
+            kept["all"] = [holding(each) for each in block["all"]]
+        return kept
+
+    return rule_key(holding(json.loads(fact)))
 
 
 def reads_field(fact: str, *fields: str) -> bool:

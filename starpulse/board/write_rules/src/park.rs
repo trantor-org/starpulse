@@ -10,7 +10,7 @@ use starpulse_engine::{Stop, Store, bound};
 
 use crate::ask_rules;
 use crate::board;
-use crate::request::struck;
+use crate::request::{counts_merge, struck};
 use crate::waits::{self, Waits};
 
 #[derive(Clone, Copy, Deserialize)]
@@ -623,9 +623,7 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
     let mut work = linked("delivers")?;
     let merges_count = items(parking.record, "acceptanceCriteria")
         .iter()
-        .any(|item| {
-            item["machine"] == "pull-request" && item["event"] == "PR_MERGED" && !struck(item)
-        });
+        .any(counts_merge);
     if work.is_empty() && merges_count {
         let elsewhere = format!(
             "SELECT EXISTS (SELECT 1 FROM task_links l JOIN tasks t ON t.id = l.task_id \
