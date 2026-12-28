@@ -11,8 +11,9 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from starpulse.event_log import kept, start_requests
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.scheduler.model.capacity_limits import NAMES
 
 logger = logging.getLogger(__name__)

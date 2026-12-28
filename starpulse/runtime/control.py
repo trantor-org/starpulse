@@ -24,8 +24,8 @@ from typing import Any, Protocol
 
 import psutil
 
-from starpulse.event_log.location import database_url, sqlite_file
-from starpulse.event_log.watch import DirectoryWatch, open_directory_watch
+from starpulse.event_log.database.location import database_url, sqlite_file
+from starpulse.event_log.wakes.watch import DirectoryWatch, open_directory_watch
 from starpulse.runtime.config_file import SETTINGS, discover, from_environment
 lazy from starpulse.runtime.closure import ReloadError
 

@@ -18,8 +18,8 @@ from starpulse.board.model import lane_writes
 from starpulse.board.model.judge import Judge
 from starpulse.board.model.writes import Written, chain_depth
 from starpulse.contracts.requests.writer import writer
-from starpulse.event_log import held as held_reads
-from starpulse.event_log.pinned import writing
+from starpulse.event_log.database.pinned import writing
+from starpulse.event_log.machines import held as held_reads
 from starpulse.event_log.readmodel.fold import apply
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StoredEvent
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING, StateRoles

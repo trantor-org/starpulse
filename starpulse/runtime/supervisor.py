@@ -30,8 +30,8 @@ from typing import Any
 
 import psutil
 
-from starpulse.event_log.location import WRITER_WAIT_S
-from starpulse.event_log.process_exit import ExitWatch
+from starpulse.event_log.database.location import WRITER_WAIT_S
+from starpulse.event_log.wakes.process_exit import ExitWatch
 from starpulse.runs.model import opt_in
 from starpulse.runtime import launch
 from starpulse.runtime.closure import ReloadError

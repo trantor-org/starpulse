@@ -19,16 +19,16 @@ from sqlalchemy import Connection, Engine, Select, bindparam, delete, func, sele
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.dialects.sqlite import Insert
 
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import queue_event
-from starpulse.event_log.tables import run_history, runs, workflows
+from starpulse.event_log.log.event_log import queue_event
+from starpulse.event_log.schema.tables import run_history, runs, workflows
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.writer.client import write
 from starpulse.event_log.writer.writes import Write
 from starpulse.runs.model import job_rows, run_events
 from starpulse.runs.model.rows import UNSETTLED, Rows, fold
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
 
 __all__ = [
     "import_report",

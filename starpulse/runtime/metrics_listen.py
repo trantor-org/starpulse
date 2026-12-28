@@ -12,8 +12,8 @@ from typing import Any
 
 from prometheus_client import CONTENT_TYPE_LATEST
 
-from starpulse.event_log import series
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.metrics import series
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.listen import bound_to, handed_socket
 from starpulse.views.adapters.outbound.process_metrics import process_gauges
 

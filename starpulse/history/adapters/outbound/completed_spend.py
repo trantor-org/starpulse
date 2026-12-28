@@ -9,8 +9,15 @@ from typing import Any
 from sqlalchemy import Engine
 
 from starpulse.contracts.requests.filters import Term
-from starpulse.event_log.pinned import connected
-from starpulse.event_log.tables import from_stored, machine_events, session_tasks, settled_spend, stored, task_spend
+from starpulse.event_log.database.pinned import connected
+from starpulse.event_log.schema.tables import (
+    from_stored,
+    machine_events,
+    session_tasks,
+    settled_spend,
+    stored,
+    task_spend,
+)
 
 __all__ = ["Place", "completed_spend", "finished_spend"]
 

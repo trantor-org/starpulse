@@ -20,7 +20,7 @@ from starpulse.contracts import RunEvent
 from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.event_log.store import run_errors
 from starpulse.event_log.store.run_errors import Kind
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.writes import PutRunError
 

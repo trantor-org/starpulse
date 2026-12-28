@@ -8,7 +8,7 @@ from typing import Any
 
 from starpulse.board.adapters.task_history import TaskHistory
 from starpulse.board.adapters.task_view import TaskView
-from starpulse.event_log import held as held_reads
+from starpulse.event_log.machines import held as held_reads
 from starpulse.event_log.writer import client
 from starpulse.event_log.writer.writes import Write, WriteTogether
 

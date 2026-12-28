@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from functools import partial
 
 from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1
-from starpulse.event_log.stamps import iso
+from starpulse.event_log.schema.stamps import iso
 from starpulse.views.adapters.inbound.api import kanban, star_map
 from starpulse.views.adapters.inbound.api.routing import Api
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine

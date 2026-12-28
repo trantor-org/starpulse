@@ -3,7 +3,7 @@
 from typing import Any
 
 from starpulse.bridge.following.durable import events_stream
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 
 
 def attach(log: EventLog, config: Any) -> None:

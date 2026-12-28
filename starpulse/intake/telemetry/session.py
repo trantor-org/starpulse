@@ -19,8 +19,8 @@ from typing import Any
 from sqlalchemy import Engine, Table
 
 from starpulse.bridge.following.intake import Intake, subject
-from starpulse.event_log import events as machine_events
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.harness.model.harness import HARNESS, ended_id
 from starpulse.intake.declaration import Kept
 from starpulse.intake.receiving import envelope

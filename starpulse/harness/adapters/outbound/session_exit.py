@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 
 import psutil
 
-from starpulse.event_log import process_exit
+from starpulse.event_log.wakes import process_exit
 
 logger = logging.getLogger(__name__)
 

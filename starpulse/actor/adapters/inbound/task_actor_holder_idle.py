@@ -22,10 +22,13 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
 from starpulse.contracts.tasks.operator_ask import chat_line
-from starpulse.event_log import events as machine_events
-from starpulse.event_log import session_activity, session_lines, session_tasks, start_requests, usage_limits
-from starpulse.event_log.incident_scope import INCIDENT_LABEL
-from starpulse.event_log.incident_scope import finders as finders_of
+from starpulse.event_log.asks import start_requests, usage_limits
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.sessions import activity as session_activity
+from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
+from starpulse.event_log.tasks.incident_scope import finders as finders_of
 from starpulse.history.model.liveness import Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.pulls.adapters.inbound.task_memory import digest
@@ -35,7 +38,7 @@ from starpulse.sessions.ports.session import SessionRefused
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.contracts.tasks.operator_ask import Lift
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
 lazy from starpulse.sessions.identity import held_tasks, holds
 
 _REFUSAL_CHARS = 300

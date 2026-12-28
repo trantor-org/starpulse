@@ -1,6 +1,6 @@
 """The bridge's series: the messages it published and the ones a consumer gave up on, both counted, and the consumers' lag.
 
-The bridge runs in the `contexts` child, which serves the counters (`event_log.series`). The consumers' lag is
+The bridge runs in the `contexts` child, which serves the counters (`event_log.metrics.series`). The consumers' lag is
 read at each scrape of the `contexts` worker's `/metrics`, so the bridge answers it over that request (`bridge.following.requests`).
 """
 
@@ -12,8 +12,8 @@ from typing import Protocol
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 from prometheus_client.core import GaugeMetricFamily
 
-from starpulse.event_log import series
-from starpulse.event_log.stream import Lag, Unavailable
+from starpulse.event_log.metrics import series
+from starpulse.event_log.outbox.stream import Lag, Unavailable
 
 logger = logging.getLogger(__name__)
 

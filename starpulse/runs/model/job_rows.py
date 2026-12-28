@@ -8,7 +8,7 @@ latest, the unsettled ones its `active` runs, and its failed and closed ones the
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from starpulse.event_log.stamps import epoch_of, iso_utc
+from starpulse.event_log.schema.stamps import epoch_of, iso_utc
 from starpulse.runs.model import run_events
 from starpulse.runs.model.rows import UNSETTLED, Rows
 

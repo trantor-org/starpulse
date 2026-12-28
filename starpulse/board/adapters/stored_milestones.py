@@ -21,14 +21,14 @@ from starpulse.board.model.writes import Written
 from starpulse.contracts.documents.doc_links import upcast
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.requests.writer import writer
-from starpulse.event_log import events as machine_events
-from starpulse.event_log.pinned import writing
+from starpulse.event_log.database.pinned import writing
+from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
-from starpulse.event_log.tables import documents, milestones
+from starpulse.event_log.schema.tables import documents, milestones
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack, the writes load pydantic
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.event_log.writer.writes import CreateMilestone
 
 __all__ = ["archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]

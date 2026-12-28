@@ -6,9 +6,10 @@ from typing import Any
 
 from starpulse.bridge.following.intake import Intake
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.event_log import claude_sessions, session_tasks
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import claude_sessions
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.adapters.inbound.telemetry import telemetry_log
 from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.intake.receiving.consume import dead_letters

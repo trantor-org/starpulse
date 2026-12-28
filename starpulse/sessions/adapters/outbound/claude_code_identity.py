@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from starpulse.event_log.claude_sessions import live_session
+from starpulse.event_log.sessions.claude_sessions import live_session
 
 
 class ClaudeCodeIdentity:

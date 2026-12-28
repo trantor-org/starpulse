@@ -16,10 +16,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.opening import database_url
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runs.adapters.outbound.run_history import import_state, record
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
 from starpulse.runs.bin.blocks import RunsConfig, runs_built_blocks

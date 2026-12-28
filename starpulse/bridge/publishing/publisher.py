@@ -21,7 +21,7 @@ from nats.errors import Error as NatsError
 from nats.js.api import ConsumerConfig, PubAck, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import BadRequestError, NoStreamResponseError, NotFoundError
 
-from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.outbox.stream import Unavailable
 
 __all__ = ["Publisher", "Unavailable"]
 

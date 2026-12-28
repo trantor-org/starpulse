@@ -24,7 +24,7 @@ from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.bindings import SESSION_FACTS, tokens
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
-from starpulse.event_log import start_requests
+from starpulse.event_log.asks import start_requests
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

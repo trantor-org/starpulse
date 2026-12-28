@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _REAP, _STARTED, _unpinned_why, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.event_log import session_tasks
-from starpulse.event_log.kept import keep_entry, load_map
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

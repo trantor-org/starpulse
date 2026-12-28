@@ -16,9 +16,10 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import outbox, write_timing
-from starpulse.event_log.location import WRITER_WAIT_S, writer_socket_path
-from starpulse.event_log.pinned import writing
+from starpulse.event_log.database.location import WRITER_WAIT_S, writer_socket_path
+from starpulse.event_log.database.pinned import writing
+from starpulse.event_log.metrics import write_timing
+from starpulse.event_log.outbox import outbox
 from starpulse.event_log.writer.writes import Write
 
 __all__ = [

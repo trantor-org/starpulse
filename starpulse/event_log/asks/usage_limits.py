@@ -1,0 +1,70 @@
+"""What is kept of accounts' usage limits: the usage their status lines post, and the task sessions that stopped on a
+limit and that the task actor has not yet answered.
+
+A meter's usage is the windows last posted for it, an entry of the `reported` map in the `state` bucket. A session's `StopFailure` hook reports the stop to the Claude Code receiver, which keeps it here as the task's entry of the
+`stopped` map in the `state` bucket (`kept`). The task actor follows the state, answers each stop once (a move to an account with room, or a wait
+for room) and takes the entry back, so the hook and the session-start service never decide a resume themselves.
+"""
+
+import time
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from starpulse.event_log.state import kept
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.event_log.state.bucket import Bucket
+    from starpulse.event_log.wakes.wake import StopEvent
+
+STOPPED = "usage-limits.stopped"
+#: The accounts a stop left full, outliving the stop's own entry, which the actor takes back once it answers.
+_HELD = "usage-limits.held"
+_REPORTED = "usage-limits.reported"
+
+
+def keep_usage(state: Bucket, meter: str, windows: Mapping[str, Mapping[str, float]]) -> None:
+    """Keep `windows` as the usage of `meter`, in place of what it was."""
+    kept.keep_entry(state, _REPORTED, meter, windows)
+
+
+def usage(state: Bucket) -> dict[str, dict[str, dict[str, float]]]:
+    """Each meter's last posted windows, as each window's `used_percentage` and `resets_at` epoch."""
+    return kept.load_map(state, _REPORTED)
+
+
+def report(state: Bucket, task: str, session: str, until: float, at: float | None = None) -> None:
+    """Keep `task`'s session `session` as stopped on a usage limit its account lifts at `until`, heard at `at` (now)."""
+    kept.keep_entry(state, STOPPED, task, {"session": session, "until": until, "at": time.time() if at is None else at})
+
+
+def stopped(state: Bucket) -> dict[str, dict[str, Any]]:
+    """Each task whose usage-limit stop is not yet answered: its `session`, the `until` epoch its account is full to,
+    and the `at` it was heard."""
+    return {task: row for task, row in kept.load_map(state, STOPPED).items() if isinstance(row, dict)}
+
+
+def settle(state: Bucket, task: str, heard_by: float) -> None:
+    """Take back `task`'s answered stop, heard no later than `heard_by`: a stop heard again since stays."""
+    kept.swap_entry(
+        state, STOPPED, task, lambda row: None if isinstance(row, dict) and row.get("at", 0) <= heard_by else row
+    )
+
+
+def hold(state: Bucket, harness: str, account: str, until: float) -> None:
+    """Keep `harness`'s account `account` as full until the epoch `until`, or a later one it is already held to."""
+    kept.swap_entry(state, _HELD, f"{harness}/{account}", lambda held_to: max(until, held_to or 0))
+
+
+def held(state: Bucket, harness: str) -> set[str]:
+    """The names of `harness`'s accounts a usage-limit stop still holds as full."""
+    now, prefix = time.time(), f"{harness}/"
+    return {
+        entry.removeprefix(prefix)
+        for entry, until in kept.load_map(state, _HELD).items()
+        if entry.startswith(prefix) and until > now
+    }
+
+
+def follow(heard: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
+    """Call `heard` at each change of the stops and once now, for a stop heard while the actor was down."""
+    kept.follow(state, f"{STOPPED}.>", heard, stop)

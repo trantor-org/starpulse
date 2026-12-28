@@ -21,10 +21,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import kept, start_requests
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting

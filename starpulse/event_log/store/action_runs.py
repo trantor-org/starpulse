@@ -8,9 +8,9 @@ from uuid import uuid4
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 
 from starpulse.contracts.requests.filters import Term
-from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import action_runs
+from starpulse.event_log.schema import fixed_sql
+from starpulse.event_log.schema.tables import action_runs
 
 __all__ = ["ACTOR_FAULT", "ActionRuns"]
 

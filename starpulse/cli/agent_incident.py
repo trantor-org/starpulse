@@ -16,7 +16,7 @@ from starpulse.cli import agent_wire
 from starpulse.cli.agent_subscribe import bridge
 from starpulse.cli.agent_tasks import record_call, writer
 from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
-from starpulse.event_log.incident_scope import GLOBAL
+from starpulse.event_log.tasks.incident_scope import GLOBAL
 
 
 def _publish(port: int, board: str, subject: str, body: bytes) -> None:

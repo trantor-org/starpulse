@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
-from starpulse.event_log.incident_scope import INCIDENT_LABEL, dependency_closure, holds
+from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, dependency_closure, holds
 from starpulse.scheduler.model.config import DIMENSIONS, Scheduler
 from starpulse.scheduler.model.inputs import points
 from starpulse.scheduler.model.sampler import Reading

@@ -42,7 +42,7 @@ if TYPE_CHECKING:  # annotation only: the ledger opens the database stack
     from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 lazy from sqlalchemy.exc import SQLAlchemyError
 
-lazy from starpulse.event_log.stream import Unavailable
+lazy from starpulse.event_log.outbox.stream import Unavailable
 lazy from starpulse.harness.adapters.outbound import step_seconds
 
 __all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "redactor", "signals", "telemetry_log"]

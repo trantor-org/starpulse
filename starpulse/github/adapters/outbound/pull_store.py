@@ -12,7 +12,7 @@ from typing import Any
 import _starpulse_pulls
 from sqlalchemy import Engine, Select, select, tuple_
 
-from starpulse.event_log.tables import github_pulls, pull_requests
+from starpulse.event_log.schema.tables import github_pulls, pull_requests
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import SavePulls
 from starpulse.github.model.verdict import current

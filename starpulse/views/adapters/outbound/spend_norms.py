@@ -11,7 +11,7 @@ from sqlalchemy import Engine, func, literal_column, select
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.tables import machine_events, spend_weights, stored
+from starpulse.event_log.schema.tables import machine_events, spend_weights, stored
 from starpulse.history.model import spend
 
 __all__ = ["appended", "newest_event", "norms_of", "peers_of", "to_start_from", "weights_of"]

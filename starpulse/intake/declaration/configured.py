@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
-from starpulse.event_log.tables import adapter_config
+from starpulse.event_log.schema.tables import adapter_config
 from starpulse.event_log.writer import client
 from starpulse.event_log.writer.writes import PutAdapterConfig
 from starpulse.intake.declaration.catalog import Kind

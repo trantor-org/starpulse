@@ -11,7 +11,7 @@ from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native_record import _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.board.adapters.task_history import Record, TaskHistory
-from starpulse.event_log.tables import milestones
+from starpulse.event_log.schema.tables import milestones
 
 
 def dependencies_first(records: Mapping[str, Record]) -> list[str]:

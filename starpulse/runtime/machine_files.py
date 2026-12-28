@@ -25,9 +25,9 @@ import yaml
 from starpulse.board.adapters.project_machines import directory
 from starpulse.cli import agent_wire
 from starpulse.cli.board_tools import validate
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.machine_store import MachineStore
-from starpulse.event_log.opening import database_url
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, StrandedTasks
 from starpulse.machine_engine.adapters.machine_files import read_document
 from starpulse.machine_engine.model.compiled import MachineDefinitionError

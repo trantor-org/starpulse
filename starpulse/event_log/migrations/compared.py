@@ -2,8 +2,8 @@
 chain and the metadata disagree on left out."""
 
 from starpulse.event_log.readmodel import read_model  # noqa: F401 - declares the read model's tables
+from starpulse.event_log.schema.tables import metadata
 from starpulse.event_log.store import metadata as store_metadata
-from starpulse.event_log.tables import metadata
 
 METADATA = [metadata, store_metadata]  # the read model's tables are in the first
 #: Columns, and indexes, the release before this one still reads, so a later migration drops them (expand/contract).

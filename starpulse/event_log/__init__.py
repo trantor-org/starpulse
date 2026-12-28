@@ -8,8 +8,8 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import Entry, EventLog
-    from starpulse.event_log.schema import store_tables
+    from starpulse.event_log.log.event_log import Entry, EventLog
+    from starpulse.event_log.schema.schema import store_tables
 
 __all__ = [
     "Entry",
@@ -20,6 +20,6 @@ __all__ = [
 
 def __getattr__(name: str) -> Any:
     if name in __all__:
-        module = "schema" if name == "store_tables" else "event_log"
+        module = "schema.schema" if name == "store_tables" else "log.event_log"
         return getattr(importlib.import_module(f"starpulse.event_log.{module}"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

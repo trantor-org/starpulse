@@ -3,7 +3,7 @@
 import json
 import re
 
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.github.model.cursor import Cursor
 
 __all__ = ["KvCursors", "key_of"]

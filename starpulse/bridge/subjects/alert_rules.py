@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from starpulse.bridge.subjects.naming import token
-from starpulse.event_log.incident_scope import wait_key
+from starpulse.event_log.tasks.incident_scope import wait_key
 from starpulse.yaml_load import load_yaml
 
 

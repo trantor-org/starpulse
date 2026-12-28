@@ -18,7 +18,7 @@ from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, KeyValueConfig
 from nats.js.errors import BadRequestError, KeyWrongLastSequenceError, NoStreamResponseError, NotFoundError
 
 from starpulse.bridge.publishing.publisher import Publisher, log_nats_error
-from starpulse.event_log.bucket import Changes, Stop
+from starpulse.event_log.state.bucket import Changes, Stop
 
 logger = logging.getLogger(__name__)
 _RETRY_S = 5.0

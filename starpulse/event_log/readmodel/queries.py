@@ -31,9 +31,9 @@ from sqlalchemy import (
 )
 
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
+from starpulse.event_log.schema.tables import milestones, session_tasks, spend_weights, task_links
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import milestones, session_tasks, spend_weights, task_links
 
 #: The Task model's `id` and `uuid` as a row read by name holds them: the table stores them as `key` and `id`.
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")

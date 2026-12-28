@@ -17,11 +17,11 @@ from starpulse.board.model.bindings import Policy
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
-from starpulse.event_log import events as machine_events
-from starpulse.event_log.event_log import EventLog, Followed, Sent, rebuild_in_append, write_in_append
-from starpulse.event_log.opening import database_url
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.log.event_log import EventLog, Followed, Sent, rebuild_in_append, write_in_append
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import DOCUMENT as SESSION_DOCUMENT
 from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
@@ -39,7 +39,7 @@ lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
 lazy from starpulse.bridge.following.intake import STREAM, Intake
 lazy from starpulse.bridge.publishing.metrics import ConsumerLag
-lazy from starpulse.event_log.machine_store import MachineStore
+lazy from starpulse.event_log.machines.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS, TASK_MACHINE

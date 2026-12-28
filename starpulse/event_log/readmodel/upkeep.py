@@ -6,12 +6,12 @@ from typing import Any, ClassVar
 from pydantic import field_serializer
 from sqlalchemy import Connection, case, delete, exists, func, or_, select, update
 
-from starpulse.event_log import changes
+from starpulse.event_log.log import changes
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.rows import raise_counters
 from starpulse.event_log.readmodel.tables import tasks
+from starpulse.event_log.schema.tables import documents, milestones, pull_requests, stored, task_links
 from starpulse.event_log.store.board_tables import machine_states
-from starpulse.event_log.tables import documents, milestones, pull_requests, stored, task_links
 from starpulse.event_log.writer.writes import Write
 
 __all__ = ["PRUNE_BATCH", "Prune"]

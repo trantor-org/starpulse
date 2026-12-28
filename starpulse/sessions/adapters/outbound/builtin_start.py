@@ -20,9 +20,10 @@ from typing import Any
 from sqlalchemy import select
 
 from starpulse.contracts.events.adapter_records import StartFailedError
-from starpulse.event_log import events, session_tasks
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log import events
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses

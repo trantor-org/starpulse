@@ -23,12 +23,12 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import readers
-from starpulse.event_log.bucket import Bucket, Changes
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.readers import readers
+from starpulse.event_log.state.bucket import Bucket, Changes
+from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.log.event_log import Entry, EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 logger = logging.getLogger(__name__)

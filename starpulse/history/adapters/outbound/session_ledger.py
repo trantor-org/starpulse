@@ -17,7 +17,7 @@ write, which the store's writer counts once (a store with no writer gives the st
 export's growth, for good: the delivery again folds against the new key and counts nothing, and a series that only rises
 is not rewound.
 
-It also notes the session's last record time and open tool calls under its task (`event_log.session_activity`), once its key is put.
+It also notes the session's last record time and open tool calls under its task (`event_log.sessions.activity`), once its key is put.
 
 The same write observes each case the export ended (`history.adapters.outbound.skill_cases`) once its key is put;
 an `ended` export settles the whole tail and observes the case still open, as unfinished. It also adds each Model step
@@ -38,11 +38,11 @@ from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple
 
 from starpulse.contracts.sessions.signals import Signal
-from starpulse.event_log import session_tasks
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.kept import keep_entry, load_map, swap_entry
-from starpulse.event_log.session_activity import Activity
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions.activity import Activity
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.state.kept import keep_entry, load_map, swap_entry
 from starpulse.history.adapters.outbound import skill_cases, stays
 from starpulse.history.model import ledger
 from starpulse.history.model.steps import profile_of_most, profile_totals, session_totals

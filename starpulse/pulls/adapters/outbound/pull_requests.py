@@ -18,7 +18,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
-    from starpulse.event_log.wake import StopEvent
+    from starpulse.event_log.wakes.wake import StopEvent
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 logger = logging.getLogger(__name__)

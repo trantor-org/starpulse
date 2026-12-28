@@ -50,8 +50,8 @@ from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.events.adapter_records import CloudEvent, LinkRequest, SessionEndRequest, StartIntent
 from starpulse.contracts.requests.refusals import InvalidBody
-from starpulse.event_log import link_events, session_end_requests, start_intents
-from starpulse.event_log.events import STREAM
+from starpulse.event_log.asks import link_events, session_end_requests, start_intents
+from starpulse.event_log.log.events import STREAM
 from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.declaration import Kept, project
 from starpulse.intake.declaration.stored import FIELDS, SHARED
@@ -61,7 +61,7 @@ from starpulse.runs.model import run_events
 from starpulse.runs.model.config import MAX_BATCH
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.runs.model.config import Producer
 
 #: The structured and batch content types the ingest takes.

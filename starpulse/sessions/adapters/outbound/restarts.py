@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy import Engine
 
 from starpulse.contracts.events.adapter_records import StartFailedError
-from starpulse.event_log import session_tasks
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name

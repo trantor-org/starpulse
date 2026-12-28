@@ -5,7 +5,7 @@ from typing import get_args
 from sqlalchemy import JSON, Column, ForeignKey, MetaData, String, Table, Text, UniqueConstraint
 
 from starpulse.contracts.values.store_values import PolicyEnd
-from starpulse.event_log.tables import (
+from starpulse.event_log.schema.tables import (
     UtcDateTime,
     machine_active,
     machine_states,

@@ -1,6 +1,6 @@
 """The task actor's series, counted with prometheus_client in a registry of their own.
 
-Under `serve` the Pulls worker counts and serves them (`event_log.series`). The gauges read the
+Under `serve` the Pulls worker counts and serves them (`event_log.metrics.series`). The gauges read the
 actor's state: `TaskActor.publish` sets them after each turn.
 """
 
@@ -9,7 +9,7 @@ from functools import partial
 
 from prometheus_client import Counter, Gauge, Histogram, generate_latest
 
-from starpulse.event_log import series
+from starpulse.event_log.metrics import series
 
 __all__ = [
     "AWAIT_MISSES_METRIC",

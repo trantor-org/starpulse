@@ -28,7 +28,7 @@ from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.subjects.naming import token
 from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.contracts.events.adapter_records import RefKind
-from starpulse.event_log.location import sqlite_file
+from starpulse.event_log.database.location import sqlite_file
 from starpulse.runtime.nats_server import DEFAULT_BOARD
 from starpulse.sessions.harness import ADAPTERS
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS

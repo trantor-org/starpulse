@@ -15,13 +15,13 @@ from starpulse.actor.model.derivation import SESSION_SETTLED, SessionEvent
 from starpulse.actor.model.session_memory import AT_WORK, STOPPED
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, waiting
 from starpulse.contracts.pulls.pull_urls import pull_url
-from starpulse.event_log import changes as fact_streams
-from starpulse.event_log import readers
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log import changes as fact_streams
+from starpulse.event_log.readers import readers
+from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.log.event_log import Entry, EventLog
 
 #: Most seconds a pass over many tasks waits for the facts and changes pending before it takes its next task, so steady
 #: traffic slows the pass down but never stops it.

@@ -15,11 +15,12 @@ from prometheus_client import CollectorRegistry, Histogram, generate_latest
 from sqlalchemy import Engine, Executable, Select, Table, bindparam, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
-from starpulse.event_log import changes, series
-from starpulse.event_log.migrate import require_migrated
-from starpulse.event_log.pinned import connected
-from starpulse.event_log.pull_links import attach
-from starpulse.event_log.tables import pull_requests
+from starpulse.event_log.database.migrate import require_migrated
+from starpulse.event_log.database.pinned import connected
+from starpulse.event_log.log import changes
+from starpulse.event_log.metrics import series
+from starpulse.event_log.schema.tables import pull_requests
+from starpulse.event_log.tasks.pull_links import attach
 
 __all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "StoredPulls", "stored_head", "stored_updated_at"]
 

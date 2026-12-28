@@ -18,22 +18,17 @@ from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.event_log import events as machine_events
-from starpulse.event_log import (
-    link_events,
-    session_end_requests,
-    session_lines,
-    session_tasks,
-    start_intents,
-    usage_limits,
-)
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.incident_requests import follow_requested
-from starpulse.event_log.location import project_folder
+from starpulse.event_log.asks import link_events, session_end_requests, start_intents, usage_limits
+from starpulse.event_log.asks.incident_requests import follow_requested
+from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
+from starpulse.event_log.asks.usage_limits import follow as follow_limits
+from starpulse.event_log.database.location import project_folder
+from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
-from starpulse.event_log.usage_limits import follow as follow_limits
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.github.adapters.outbound.forge import GitHubForge
 from starpulse.github.adapters.outbound.forge_reads import GitHubReads
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
@@ -75,7 +70,7 @@ if TYPE_CHECKING:
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness, Windows
@@ -217,7 +212,7 @@ def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[st
 
     def send(event_id: str, fields: dict[str, Any]) -> None:
         from starpulse.bridge.publishing.incident_publish import publish_direct  # noqa: PLC0415 - the NATS client loads only for an answer
-        from starpulse.event_log.event_log import Entry  # noqa: PLC0415 - the event log opens the database stack
+        from starpulse.event_log.log.event_log import Entry  # noqa: PLC0415 - the event log opens the database stack
 
         board = config.bridge.board
         entry = Entry(0, machine_events.STREAM, event_id, fields, fields["time"])

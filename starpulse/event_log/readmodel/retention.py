@@ -8,8 +8,8 @@ from sqlalchemy import Engine
 
 from starpulse.event_log.readmodel.tables import tasks
 from starpulse.event_log.readmodel.upkeep import PRUNE_BATCH, Prune
-from starpulse.event_log.stamps import iso_utc
-from starpulse.event_log.tables import metadata
+from starpulse.event_log.schema.stamps import iso_utc
+from starpulse.event_log.schema.tables import metadata
 from starpulse.event_log.writer import client
 
 __all__ = ["naming_task", "prune"]

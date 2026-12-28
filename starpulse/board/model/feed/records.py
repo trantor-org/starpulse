@@ -7,15 +7,15 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from starpulse.board.model import lane_writes, write_steps
-from starpulse.event_log import lane_events
-from starpulse.event_log.pinned import after_write
+from starpulse.event_log.database.pinned import after_write
+from starpulse.event_log.log import lane_events
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from sqlalchemy import Connection
 
     from starpulse.board.model.writes import Written
     from starpulse.contracts.events.adapter_records import TaskKeys
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
     from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.board.model.feed.shared import LaneRecorder, logger

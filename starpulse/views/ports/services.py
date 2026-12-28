@@ -9,7 +9,7 @@ from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.adapters.display_settings import DisplaySettings
-    from starpulse.event_log.machine_store import MachineStore
+    from starpulse.event_log.machines.machine_store import MachineStore
     from starpulse.event_log.store.policy_registry import PolicyRegistry
     from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.harness.model.analytics import Analytics

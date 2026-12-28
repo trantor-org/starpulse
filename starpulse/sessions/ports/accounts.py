@@ -6,7 +6,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import Engine
 
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer
 

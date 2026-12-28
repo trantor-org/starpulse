@@ -16,11 +16,11 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from starpulse.event_log import events
-from starpulse.event_log.stamps import epoch_of
+from starpulse.event_log.log import events
+from starpulse.event_log.schema.stamps import epoch_of
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 

@@ -56,7 +56,7 @@ lazy from starpulse.cli.lane_scope import scope, scope_through
 lazy from starpulse.cli.project import Project
 lazy from starpulse.cli.stopping import STOPPING
 lazy from starpulse.contracts.tasks.task_keys import native_keys
-lazy from starpulse.event_log.served_tools import fingerprint
+lazy from starpulse.event_log.state.served_tools import fingerprint
 lazy from starpulse.runtime.config_file import holds_settings
 
 __all__ = [

@@ -27,7 +27,7 @@ from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.event_log.event_log import Entry
+    from starpulse.event_log.log.event_log import Entry
 
 #: How many record changes of a task a write handled after them can still pair with.
 _PAIRED = 8

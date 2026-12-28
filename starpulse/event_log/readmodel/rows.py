@@ -14,7 +14,6 @@ from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
 from starpulse.contracts.values.store_values import ENTRY_WAITS
-from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import criterion_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
@@ -28,11 +27,12 @@ from starpulse.event_log.readmodel.queries import (
 )
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, task_waits, tasks
 from starpulse.event_log.readmodel.upsert import upsert_changed
+from starpulse.event_log.schema import fixed_sql
+from starpulse.event_log.schema.tables import documents, from_stored, milestones
+from starpulse.event_log.schema.tables import stored as stored_time
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import documents, from_stored, milestones
-from starpulse.event_log.tables import stored as stored_time
 
 log = logging.getLogger(__name__)
 

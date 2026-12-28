@@ -14,8 +14,8 @@ from starpulse.bridge.following.consumers import Consumers
 from starpulse.bridge.following.delivery import Event, JetStreamMailbox
 from starpulse.bridge.publishing.publisher import Publisher
 from starpulse.bridge.subjects.naming import stream_subjects
-from starpulse.event_log.incident_scope import token
-from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.tasks.incident_scope import token
 from starpulse.runtime.session_delivery import held_back, line_for, passes_over
 from starpulse.views.ports.services import Collected
 

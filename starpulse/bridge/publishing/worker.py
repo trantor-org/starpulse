@@ -35,10 +35,10 @@ from starpulse.bridge.subjects.naming import (
     wake_subject,
 )
 from starpulse.bridge.subjects.subscriptions import Rules
-from starpulse.event_log import readers
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.readers import readers
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import RETRY_DELAY, StopEvent
 
 __all__ = ["run"]
 

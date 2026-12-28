@@ -10,7 +10,7 @@ from typing import Any
 import _starpulse_board
 from sqlalchemy import Connection, Engine, Table, select
 
-from starpulse.event_log.tables import task_kind_paths, task_kinds, task_types
+from starpulse.event_log.schema.tables import task_kind_paths, task_kinds, task_types
 
 
 class NameInUse(ValueError):

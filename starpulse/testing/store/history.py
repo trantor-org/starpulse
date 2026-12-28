@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import MetaData, Table, insert
 
 from starpulse.contracts.tasks.classification import CHECKED
-from starpulse.event_log import machine_refs
+from starpulse.event_log.machines import machine_refs
 from starpulse.history import HistoryStore
 from starpulse.testing.store.event_log import migrated
 

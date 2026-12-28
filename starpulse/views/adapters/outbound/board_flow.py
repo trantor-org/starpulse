@@ -14,7 +14,7 @@ while the worker was down is counted, and a replacement worker's counts start at
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
 can never be Done. `park_sources` adds `starpulse_board_needs_attention_tasks{source}` and `open_asks`
 `starpulse_board_open_asks`. `runtime.board_figures` draws these; the follower's process serves the counters
-(`event_log.series`)."""
+(`event_log.metrics.series`)."""
 
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -24,9 +24,11 @@ from typing import Any
 from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log import lane_events, readers, series
-from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log import lane_events
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.metrics import series
+from starpulse.event_log.readers import readers
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.history.adapters.outbound.history import HistoryStore
 
 __all__ = ["BoardFlow", "open_asks", "open_tasks_exposition", "park_sources"]

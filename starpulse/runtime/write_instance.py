@@ -18,7 +18,7 @@ from starpulse.board.adapters.native import board_folder
 from starpulse.board.model.view import AGENT
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import writer_of
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config import load
 from starpulse.runtime.config_file import settings_path
 from starpulse.runtime.placed import Placed, assembled

@@ -1,7 +1,7 @@
 """Step timings and model-request totals as Prometheus series, so the event store keeps no telemetry of its own.
 
 The seconds a `request`, `tool` or `hook` signal took are observed in `starpulse_step_seconds{harness,kind}` as the
-fold consumes the signal; the folding process serves them for Prometheus to scrape (`event_log.series`).
+fold consumes the signal; the folding process serves them for Prometheus to scrape (`event_log.metrics.series`).
 A `tool` signal's seconds are
 also observed in `starpulse_command_seconds{harness,command}`, `command` being the configured command it ran
 (`[analytics] commands`), else its tool's name, an MCP tool's server alone. The signal itself,
@@ -20,7 +20,7 @@ from typing import Any
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, Summary, generate_latest
 
 from starpulse.contracts.sessions.signals import Signal
-from starpulse.event_log import series
+from starpulse.event_log.metrics import series
 from starpulse.history.adapters.outbound import skill_cases
 
 __all__ = ["CONTENT_TYPE", "dropped", "exposition", "observe", "unassigned"]

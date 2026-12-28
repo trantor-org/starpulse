@@ -10,7 +10,7 @@ from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.actor.model.session_memory import BLOCKED_STOPS, ROW_EVENTS, STARTED
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model import start_criteria
-from starpulse.event_log import usage_limits
+from starpulse.event_log.asks import usage_limits
 from starpulse.history.adapters.outbound import sieve
 lazy from starpulse.sessions.identity import conversation, holds
 

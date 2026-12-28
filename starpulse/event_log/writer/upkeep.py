@@ -7,8 +7,8 @@ from pydantic import field_serializer
 from sqlalchemy import Connection
 from sqlalchemy.dialects import sqlite
 
-from starpulse.event_log import machine_refs
-from starpulse.event_log.tables import machine_geometry, stored
+from starpulse.event_log.machines import machine_refs
+from starpulse.event_log.schema.tables import machine_geometry, stored
 from starpulse.event_log.writer.writes import Write
 
 __all__ = ["DeclareMachines", "PutGeometry"]

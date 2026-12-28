@@ -18,8 +18,8 @@ from urllib.parse import quote
 
 # Python's own: this process opens the store through no other library, and `VACUUM`'s copy of it goes to disk.
 from starpulse import builtin_sqlite3 as sqlite3
-from starpulse.event_log.location import sqlite_file
-from starpulse.event_log.opening import database_url
+from starpulse.event_log.database.location import sqlite_file
+from starpulse.event_log.database.opening import database_url
 from starpulse.runtime.backup import BUSY_TIMEOUT_S
 from starpulse.runtime.config import discover, load
 

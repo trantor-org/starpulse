@@ -26,7 +26,7 @@ from starpulse.bridge.subjects.subscriptions import explicit_subject
 
 # Only the bridge serves: a client that asks it pays for no event log or database.
 lazy from starpulse.bridge.following.subscriber import Subscriber
-lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.event_log.wakes.wake import StopEvent
 
 logger = logging.getLogger(__name__)
 

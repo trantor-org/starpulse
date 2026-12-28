@@ -21,10 +21,11 @@ from typing import Any
 from sqlalchemy import Engine
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.event_log import kept, session_tasks
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import claude_code_usage, held_lines
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer

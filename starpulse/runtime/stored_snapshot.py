@@ -4,9 +4,9 @@ import threading
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.held import HeldSnapshot
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel.changes import MemoryChanges
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 
 

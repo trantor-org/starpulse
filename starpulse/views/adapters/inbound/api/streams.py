@@ -14,8 +14,8 @@ from starlette.responses import Response, StreamingResponse
 
 from starpulse.contracts.api.dto.errors import Gone, Refusal
 from starpulse.contracts.api.dto.errors import Unavailable as Busy
+from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.readmodel.changes import Outdated, outdated
-from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker, refusal_body
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
 

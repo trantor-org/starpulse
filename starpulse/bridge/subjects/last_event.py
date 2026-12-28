@@ -14,9 +14,9 @@ from functools import cache
 from sqlalchemy import Engine, select
 
 from starpulse.bridge.subjects.naming import token
-from starpulse.event_log.incident_scope import wait_key
-from starpulse.event_log.machine_refs import id_of
-from starpulse.event_log.tables import machine_events, pull_requests
+from starpulse.event_log.machines.machine_refs import id_of
+from starpulse.event_log.schema.tables import machine_events, pull_requests
+from starpulse.event_log.tasks.incident_scope import wait_key
 
 #: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`, `job.<job>`), so the latest one is
 #: a lookup, and the pull requests (`pr.<n>`), which the pull store's rows answer.

@@ -7,7 +7,7 @@ from contextlib import closing
 from typing import Any
 from urllib.parse import quote
 
-from starpulse.event_log.location import sqlite_file
+from starpulse.event_log.database.location import sqlite_file
 
 __all__ = ["enabled"]
 
@@ -36,7 +36,7 @@ def enabled(url: str) -> dict[str, dict[str, Any]]:
 def _from_server(url: str) -> dict[str, dict[str, Any]]:
     from sqlalchemy import inspect, text
 
-    from starpulse.event_log.event_log import store_engine
+    from starpulse.event_log.log.event_log import store_engine
 
     engine = store_engine(url)
     try:

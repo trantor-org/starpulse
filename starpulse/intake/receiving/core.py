@@ -10,8 +10,8 @@ from sqlalchemy import Engine
 
 from starpulse.bridge.following.intake import Intake
 from starpulse.bridge.publishing.publisher import Publisher
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.intake.receiving.consume import Consumer, dead_letters
 from starpulse.intake.receiving.metrics import Metrics
 from starpulse.intake.receiving.port import Adapter

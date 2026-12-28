@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from starpulse.event_log import events
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log import events
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.model.config import Producer
 

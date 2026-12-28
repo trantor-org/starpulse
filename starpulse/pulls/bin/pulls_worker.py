@@ -18,12 +18,12 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import changes
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.opening import database_url
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log import changes
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store import StaleVersion
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.pulls.adapters.inbound.delivery import (
     Projected,
     Publisher,

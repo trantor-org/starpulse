@@ -8,7 +8,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, logger
 from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import effects_of
 from starpulse.board.model.board_feed import sequence_of
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine.model.phase import standing
 
 if TYPE_CHECKING:  # annotation only

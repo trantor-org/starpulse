@@ -12,7 +12,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NotHere
-from starpulse.event_log.stamps import epoch_of, iso
+from starpulse.event_log.schema.stamps import epoch_of, iso
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.task_detail import finished_rounds
 from starpulse.views.model.machine_shape import BOARD

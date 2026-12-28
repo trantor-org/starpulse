@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import _starpulse_scheduler
 
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
 
 logger = logging.getLogger(__name__)

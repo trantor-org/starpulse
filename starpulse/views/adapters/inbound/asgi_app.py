@@ -46,7 +46,7 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
 )
 from starpulse.contracts.api.dto.v1 import MethodNotAllowed
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api import intake, metrics

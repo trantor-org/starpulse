@@ -20,10 +20,10 @@ from typing import Any
 
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.bridge.following.intake import Intake
-from starpulse.event_log import series
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.metrics import series
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.github.adapters.inbound.github_intake import GitHubAdapter
 from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACHINE
 from starpulse.github.adapters.inbound.head_checks import HeadChecks

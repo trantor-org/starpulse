@@ -5,8 +5,8 @@ from collections.abc import Callable
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.bridge.subjects.naming import subject_for
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.wakes.wake import StopEvent
 
 
 def account_room(

@@ -17,8 +17,8 @@ from starpulse.contracts.api.dto.v1_sessions import (
     SessionMessagesV1,
     SessionReportV1,
 )
-from starpulse.event_log import session_tasks
-from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api.answering import query, seams
 from starpulse.views.adapters.inbound.api.tasks import history_key

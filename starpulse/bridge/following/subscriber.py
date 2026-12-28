@@ -37,8 +37,8 @@ from starpulse.bridge.subjects.naming import (
     token,
 )
 from starpulse.bridge.subjects.subscriptions import EXPLICIT, Rules, Subscription, covers, expand
-from starpulse.event_log import session_lines
-from starpulse.event_log.event_log import Entry
+from starpulse.event_log.log.event_log import Entry
+from starpulse.event_log.sessions import lines as session_lines
 
 #: Takes the sessions with a consumer; answers those whose registration it just removed and those no registration
 #: reaches and no process runs.

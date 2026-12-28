@@ -25,14 +25,14 @@ commit.
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.event_log.stamps import iso_utc
+from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.verdict import verdict_said
 from starpulse.pulls.ports.forge import ForgeFields, Patch, Record
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.event_log.event_log import Entry
+    from starpulse.event_log.log.event_log import Entry
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 JOBS_STREAM = "ci:jobs"

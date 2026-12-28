@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.actor.model import derivation, incident_park
-from starpulse.event_log import incident_requests
-from starpulse.event_log.incident_scope import GLOBAL, INCIDENT_LABEL, dependency_closure, holds, topic_of
-from starpulse.event_log.incident_scope import finders as finders_of
+from starpulse.event_log.asks import incident_requests
+from starpulse.event_log.tasks.incident_scope import GLOBAL, INCIDENT_LABEL, dependency_closure, holds, topic_of
+from starpulse.event_log.tasks.incident_scope import finders as finders_of
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

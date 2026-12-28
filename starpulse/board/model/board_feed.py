@@ -16,13 +16,13 @@ from zoneinfo import ZoneInfo
 from starpulse.board.model.cells import Budgets, Cells, Matrix
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.pulls.pull_urls import NO_FORGE, Changes
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.compiled import Writer
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.feed.lifecycle import LifecycleMixin

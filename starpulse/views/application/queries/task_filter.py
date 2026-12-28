@@ -17,7 +17,7 @@ from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.pulls.pull_urls import cited_pull
 from starpulse.contracts.requests.filters import Term, parse_filter
 from starpulse.event_log.readmodel.hot_sql import Selection
-from starpulse.event_log.tables import stored
+from starpulse.event_log.schema.tables import stored
 
 _EQUALS = ("=", "!=")
 _COMPARES = ("<", "<=", ">", ">=")

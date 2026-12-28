@@ -18,9 +18,9 @@ from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_task
 from starpulse.contracts.pulls.pull_urls import Changes, link_url
-from starpulse.event_log import session_tasks
-from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 

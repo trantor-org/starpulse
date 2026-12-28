@@ -13,7 +13,7 @@ from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.ports.notify import Registration
 
 # Only a caller that posts a line pays for them; a registration does not.
-lazy from starpulse.event_log import claude_sessions
+lazy from starpulse.event_log.sessions import claude_sessions
 lazy from starpulse.sessions.adapters.outbound import claude_code_notify
 
 #: How long a line waits for its session's running process to register its inbox.

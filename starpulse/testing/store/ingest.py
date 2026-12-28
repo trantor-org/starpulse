@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.bridge.following import ingest
-from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine import describe, load_machine
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.ingest import tokens

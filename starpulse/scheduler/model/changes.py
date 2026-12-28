@@ -3,7 +3,7 @@ the quiet hours or a usage-limit pause, holding the old and new value, so the ho
 
 from typing import Any
 
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 
 STREAM = "scheduler.changes"
 

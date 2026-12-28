@@ -24,9 +24,9 @@ from starpulse.board.adapters.native_record import (
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model.judge import Judge
 from starpulse.contracts.documents.doc_links import doc_id, upcast
-from starpulse.event_log.incident_scope import INCIDENT_LABEL
-from starpulse.event_log.pinned import connected
+from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import rows
+from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
 lazy from starpulse.contracts.tasks.operator_ask import pending
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.

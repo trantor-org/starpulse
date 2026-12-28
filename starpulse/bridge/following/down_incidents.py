@@ -21,11 +21,11 @@ from starpulse.bridge.following.durable import JetStreamStream, lag
 from starpulse.bridge.publishing.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS
 from starpulse.contracts.events.adapter_records import REF_PATTERN
-from starpulse.event_log import incident_requests
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.stream import Lag
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.asks import incident_requests
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.outbox.stream import Lag
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
 

@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import kept, session_tasks, usage_limits
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.asks import usage_limits
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.runtime import buckets
 from starpulse.runtime.config import Config

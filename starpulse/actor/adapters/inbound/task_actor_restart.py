@@ -8,7 +8,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _RESTARTED, _STAR
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.writes import Raced, locked
-from starpulse.event_log import start_requests
+from starpulse.event_log.asks import start_requests
 from starpulse.pulls.adapters.inbound.task_memory import digest
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
@@ -16,7 +16,7 @@ from starpulse.sessions.ports.session import SessionRefused
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.event_log.bucket import Bucket
+    from starpulse.event_log.state.bucket import Bucket
     from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
 
 #: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a

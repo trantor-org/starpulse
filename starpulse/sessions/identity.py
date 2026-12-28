@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from starpulse.event_log import session_tasks
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import RunningSession, SessionHarness
 from starpulse.sessions.ports.identity import SessionIdentity

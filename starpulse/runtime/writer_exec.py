@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import NoReturn
 
 from starpulse.bridge.following.durable import relay_declaration
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.location import database_url
+from starpulse.event_log.database.location import database_url
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.runtime.config import discover, load
 
 #: The program's name, installed beside the interpreter.

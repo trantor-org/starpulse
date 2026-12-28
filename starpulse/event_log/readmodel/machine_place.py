@@ -9,9 +9,9 @@ from pydantic_core import to_json
 from sqlalchemy import Connection, Engine, select
 
 from starpulse.contracts.events.adapter_records import TaskKeys
-from starpulse.event_log.events import STREAM
+from starpulse.event_log.log.events import STREAM
 from starpulse.event_log.readmodel.machine_fold import Placer
-from starpulse.event_log.tables import event_outbox
+from starpulse.event_log.schema.tables import event_outbox
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 
-from starpulse.event_log.incident_scope import token
+from starpulse.event_log.tasks.incident_scope import token
 from starpulse.sessions.adapters.outbound.account_routes import Holding
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import ACTION_ABILITIES, SessionHarness

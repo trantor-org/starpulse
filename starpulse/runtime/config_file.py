@@ -5,7 +5,7 @@ import shlex
 import tomllib
 from pathlib import Path, PurePath
 
-from starpulse.event_log.location import PROJECT_DIRECTORY
+from starpulse.event_log.database.location import PROJECT_DIRECTORY
 from starpulse.runtime.nats_server import DEFAULT_BOARD, DEFAULT_PORT, Bridge
 
 #: Where a project keeps its settings file, from its folder.

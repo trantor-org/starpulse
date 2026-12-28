@@ -51,7 +51,7 @@ from starpulse.contracts.api.dto.policy_definition import (
 )
 from starpulse.contracts.api.dto.v1_records import PolicyCreateV1, PolicyPatchV1
 from starpulse.contracts.values.store_values import PolicyEnd
-from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.declaration.catalog import CATALOG
