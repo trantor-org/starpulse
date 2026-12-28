@@ -528,6 +528,16 @@ class TakeRefused(Conflict):
         return self.why
 
 
+class SwitchRefused(Conflict):
+    """A switch of account the task actor refused, in its words."""
+
+    code: Literal["switch_refused"] = "switch_refused"
+    why: str
+
+    def _message(self) -> str:
+        return self.why
+
+
 class NotDispatchable(Conflict):
     """A dispatch to a task in a lane that takes none."""
 
@@ -1493,6 +1503,16 @@ class TakeUnconfirmed(Unavailable):
         return f"the task actor has not answered for {self.task}: ask again"
 
 
+class SwitchUnconfirmed(Unavailable):
+    """A switch the task actor did not answer in time: the task may still be moving, so read its sessions first."""
+
+    code: Literal["switch_unconfirmed"] = "switch_unconfirmed"
+    task: str
+
+    def _message(self) -> str:
+        return f"the task actor has not answered for {self.task}: read its sessions before asking again"
+
+
 class LinkUnconfirmed(Unavailable):
     """A link ask the task actor did not answer in time: the link may still be written, and asking again is safe."""
 
@@ -1601,6 +1621,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         TaskFrozen,
         NotDispatchable,
         TakeRefused,
+        SwitchRefused,
         AlreadyHeld,
         StartHeld,
         NotStartable,
@@ -1689,6 +1710,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         WriteOutcomeUnknown,
         LinkUnconfirmed,
         TakeUnconfirmed,
+        SwitchUnconfirmed,
     ),
 }
 

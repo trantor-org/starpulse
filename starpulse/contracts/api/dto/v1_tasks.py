@@ -52,6 +52,13 @@ class TaskTakeRequestV1(_Request):
     requestId: RequestId = None
 
 
+class TaskSwitchRequestV1(_Request):
+    """The account to move the task's session to."""
+
+    account: str | None = Field(None, description="Null for the one the pick chooses.")
+    requestId: RequestId = None
+
+
 class TaskLinkAnswerV1(_Api):
     """What the task actor did with the ask."""
 

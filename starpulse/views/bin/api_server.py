@@ -34,6 +34,7 @@ from starpulse.board.model import declared_views
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
+from starpulse.event_log.sessions import switched
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -264,6 +265,8 @@ def serve_page(
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=answers.ask if config.task_actor else None,
         ask_take=partial(start_intents.ask, answers) if config.task_actor else None,
+        ask_switch=partial(start_intents.ask_switch, answers) if config.task_actor else None,
+        switched=partial(switched.of, state),
         record_phase=lambda machine, event, task: machine_events.publish(
             machine, event, actor="agent", task=task, log=log
         ),
@@ -327,6 +330,7 @@ def serve_page(
         route_of=lambda caller: routes.route_of(log.engine, caller.session),
         address_of=lambda caller: routes.address_of(log.engine, caller.session, config.accounts),
         machine_of=lambda session: routes.machine_of(log.engine, session, config.accounts),
+        refused_of=lambda caller: switched.refusal(switched.of(state, caller.session)),
     )
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it

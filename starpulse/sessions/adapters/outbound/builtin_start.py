@@ -219,6 +219,8 @@ def builtin_starter(
     cannot make, or a terminal that cannot start, raises
     `StartFailedError` naming the cause. It starts only the configured harness: another `harness` raises
     `StartFailedError` naming `session_start_url`, the seam that dispatches one.
+    A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
+    name of its own, and its row's reason is `switch`.
     `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's). `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
@@ -256,6 +258,8 @@ def builtin_starter(
         effort: str | None = None,
         text: str | None = None,
         quiet: str | None = None,
+        leaving: str | None = None,
+        to: str | None = None,
     ) -> str:
         _ = mode, text  # `text` is the session-start service's Resume message; the built-in launch takes none
         if quiet:  # every launch here is a new session on a prompt
@@ -267,13 +271,20 @@ def builtin_starter(
         if "launch" not in adapter.abilities:
             raise StartFailedError(f"{adapter.name} cannot start a session: it has no launch ability")
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
-        counted = running if any(a.session_limit for a in accounts) else dict
+        pool = accounts
+        if leaving is not None:  # a switch: another account than the task's session is on, and `to` when it names one
+            if to == leaving:
+                raise StartFailedError(f"{task} already runs on the {to} account")
+            pool = [a for a in accounts if a.name != leaving and to in (None, a.name)]
+            if not any(a.harness == adapter.name for a in pool):
+                raise StartFailedError("no other account has room")
+        counted = running if any(a.session_limit for a in pool) else dict
         account = _claim_account(
             task,
-            partial(_next_account, adapter, accounts, held, allow_full, routes, down, usage, choice, took),
+            partial(_next_account, adapter, pool, held, allow_full, routes, down, usage, choice, took),
             counted,
         )
-        opened = partial(open_session, task, verb, known, model, effort, account)
+        opened = partial(open_session, task, verb, known, model, effort, account, leaving is not None)
         try:
             if routes.of(account) is None:
                 _check_terminal()
@@ -288,6 +299,7 @@ def builtin_starter(
         model: str | None,
         effort: str | None,
         account: Account | None,
+        switching: bool,
     ) -> str:
         env = account.env if account else {}
         opens_in, worktree = folder(task)
@@ -296,6 +308,8 @@ def builtin_starter(
         here = partial(run, env={**os.environ, **env}) if env else run
         try:
             session = adapter.new_session(_run_through(route, env) if route else here, opens_in)
+            if switching:  # the old session may still hold the task's name on the same machine
+                name = f"{name}-{session[-8:]}"
             agent = known.agents().get((model or "", effort)) if known else None
             hold = (
                 partial(held_lines.hold, lines, adapter.name, account.name, session)
@@ -320,7 +334,7 @@ def builtin_starter(
             # the session holds its task from here: the row is made now, so its own report adds nothing to it and it
             # takes the start's reason and account
             try:
-                reason = (woken(task) if woken else None) or "claim"
+                reason = "switch" if switching else (woken(task) if woken else None) or "claim"
                 session_tasks.bind(
                     log.engine,
                     adapter.name,

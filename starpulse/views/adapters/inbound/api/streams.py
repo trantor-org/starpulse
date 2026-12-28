@@ -192,12 +192,14 @@ class Streams:
         `summary_changes` raises."""
         told: dict[tuple[str, str], tuple] = {}  # each account to what of it was last sent
 
-        def changed_accounts() -> Iterator[bytes]:
+        def connected_accounts() -> list[dict]:
             try:
-                records = accounts() if accounts else []
-            except Unavailable:  # the rest of the stream goes on; the watch announces again once the bucket answers
+                return accounts() if accounts else []
+            except Unavailable:  # the stream goes on without them; the watch's next announcement sends them
                 logger.warning("cannot read the accounts for a stream", exc_info=True)
-                return
+                return []
+
+        def changed_accounts(records: list[dict]) -> Iterator[bytes]:
             for record in records:
                 named = record["harness"], record["name"]
                 standing = record["state"], record.get("downReason"), record.get("downSince")
@@ -213,7 +215,8 @@ class Streams:
 
         def frames(name: str, data: dict) -> Iterator[bytes]:
             if name == "accounts":
-                yield from changed_accounts()
+                if accounts:  # an announcement reaches every stream, and only one that asked is sent them
+                    yield from changed_accounts(data["records"])
                 return
             # `held` is a session as it stands, which is no change of the stream and so takes no position
             if name in ("session", "held") and sessions is not None:
@@ -227,7 +230,7 @@ class Streams:
             def replayed() -> Iterator[tuple[str, dict]]:
                 yield from missed
                 yield from (("held", row) for row in (sessions() if sessions else ()))
-                yield "accounts", {}
+                yield "accounts", {"records": connected_accounts()}
 
             reported = self._health_of(lambda state: f'{{"health":{health(state)}}}')
             return Stream(

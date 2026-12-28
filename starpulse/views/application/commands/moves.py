@@ -188,6 +188,18 @@ def open_dependencies(feed: BoardFeed, task_row: Mapping[str, Any]) -> list[str]
     return [dependency for dependency in dependencies if dependency not in finished]
 
 
+def lane_refusal(feed: BoardFeed, task: str, task_row: Mapping[str, Any], rebind: bool) -> Refusal | None:
+    """The 409 for a task whose lane takes no dispatch: one outside Ready, Needs attention and In Progress (Review too
+    for a `rebind`), or a Ready one with open dependencies."""
+    roles, state = feed.roles, task_row["state"]
+    lanes = (roles.meant(READY), roles.meant(ATTENTION), roles.meant(WORKING))
+    if state not in (*lanes, *([roles.meant(REVIEW)] if rebind else [])):
+        return NotDispatchable(task=task, state=state).refused()
+    if state == roles.meant(READY) and (unfinished := open_dependencies(feed, task_row)):
+        return StartBlocked(task=task, state=state, open=unfinished, returns_to=roles.meant(WAITING)).refused()
+    return None
+
+
 def dispatch_task(
     task: str,
     session: str,
@@ -215,19 +227,11 @@ def dispatch_task(
         raise refused
     if (task_row := held_task(feed, task, lean=True)) is None:
         raise not_held(feed, task)
-    roles, holder = feed.roles, str(task_row.get("assignee") or "")
+    holder = str(task_row.get("assignee") or "")
     if frozen := task_row.get("frozen"):
         raise TaskFrozen(task=task, by=frozen["by"], reason=frozen["reason"]).refused()
-    if task_row["state"] not in (
-        roles.meant(READY),
-        roles.meant(ATTENTION),
-        roles.meant(WORKING),
-        *([roles.meant(REVIEW)] if rebind else []),
-    ):
-        raise NotDispatchable(task=task, state=task_row["state"]).refused()
-    if task_row["state"] == roles.meant(READY) and (unfinished := open_dependencies(feed, task_row)):
-        returns_to = roles.meant(WAITING)
-        raise StartBlocked(task=task, state=task_row["state"], open=unfinished, returns_to=returns_to).refused()
+    if refused := lane_refusal(feed, task, task_row, rebind):
+        raise refused
     if holder and holder != replaces and not holds(holder, session, feed.continuation(task)):
         raise AlreadyHeld(task=task, holder=holder).refused()
     if refused := holding_refusal(feed, task, session):

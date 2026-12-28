@@ -29,11 +29,12 @@ class WorkspaceRecords:
             row = db.execute(select(*_FIELDS).where(workspaces.c.task_id == task_uuid.of(task))).mappings().first()
         return None if row is None else dict(row)
 
-    def keep(self, task_id: str, kind: str, folder: str) -> None:
+    def keep(self, task_id: str, kind: str, folder: str, *, replaces: str | None = None) -> None:
+        """Record the workspace made for a task; a record not removed is replaced only where its folder is `replaces`."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
         from starpulse.event_log.writer.writes import KeepWorkspace  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        client.write(self._engine, KeepWorkspace(task_id=task_id, kind=kind, folder=folder))
+        client.write(self._engine, KeepWorkspace(task_id=task_id, kind=kind, folder=folder, replaces=replaces))
 
     def end(self, task_id: str) -> None:
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic

@@ -82,8 +82,10 @@ class Subscriber:
         settle: Settle | None = None,
         running: Callable[[str], bool] | None = None,
         bound: Callable[[str], str | None] | None = None,
+        switched: Callable[[str], bool] = lambda session: False,
     ) -> None:
         self._board, self._rules, self._store, self._feed = board, rules, store, feed
+        self._switched = switched
         self._running = running
         self._bound = bound
         self._settle = settle
@@ -117,6 +119,7 @@ class Subscriber:
                 self._grant(holder, task, expand(self._board, rules.pr_opened, task=self.uuid_of(task), pr=number))
             elif entry.stream == MACHINE and entry.fields.get("event") == DISPATCHED:
                 data = entry.fields.get("data") or {}
+                self._unsubscribe_switched(data.get("replaces") or "")
                 self._dispatched(task, token(data.get("session") or ""), token(data.get("replaces") or ""))
 
     def expects(self, entry: Entry) -> None:
@@ -278,6 +281,12 @@ class Subscriber:
             subscription.drop(task)
             self._put(session, subscription)
         self._grant(holder, task, self._held(task, rules) if holder else [], incidents)
+
+    def _unsubscribe_switched(self, session: str) -> None:
+        """Drop every subscription, its own included, of a `session` its task was switched from to another account:
+        nothing that arrives for them may wake it."""
+        if session and self._switched(session):
+            self._put(token(session), Subscription())
 
     def _dispatched(self, task: str, session: str, replaces: str) -> None:
         """A session dispatched to a task adopts it, and one already in the working lane, as at the scheduler's start, gets no

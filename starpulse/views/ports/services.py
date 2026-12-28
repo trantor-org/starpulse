@@ -57,6 +57,10 @@ class Services:
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
     #: Asks the task actor to hold a task for a session that takes it, and returns its answer.
     ask_take: Callable[[Mapping[str, Any]], tuple[str, dict[str, Any]] | None] | None = None
+    #: Asks the task actor to move a held task's session to another account, and returns its answer.
+    ask_switch: Callable[[Mapping[str, Any]], tuple[str, dict[str, Any]] | None] | None = None
+    #: The mark of a session a task was switched away from; None for any other session.
+    switched: Callable[[str], Mapping[str, Any] | None] = lambda session: None
     #: Appends the (machine, event, task) a `finishPhase` call ends a phase with; None: the server takes none.
     record_phase: Callable[[str, str, str], object] | None = None
     """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;

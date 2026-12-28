@@ -28,10 +28,12 @@ class DispatchMixin:
         self,
         answer_link: Callable[..., tuple[str, str, dict[str, Any]]] | None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None,
+        answer_switch: Callable[..., tuple[str, str, dict[str, Any]]] | None,
         answered: Callable[[str, dict[str, Any]], None],
     ) -> None:
         self._answer_link = answer_link
         self._answer_start = answer_start
+        self._answer_switch = answer_switch
         self._answered = answered
 
     def link_requested(self: TaskActor, ask: Mapping[str, Any]) -> None:
@@ -63,8 +65,15 @@ class DispatchMixin:
         """A hand-started session's start command sent a start intent (a `start-requested` entry's fields): adopt the
         session as the task's holder by the dispatch it publishes, once the harness confirms it live, and publish
         `start-adopted`, or `start-refused` with its reason and no holder, on the task's topic, naming the ask's `request`.
-        A task a live session holds refuses it; the holder's session end frees it for the intent sent again."""
-        if answer := self._answer_start:
+        A task a live session holds refuses it; the holder's session end frees it for the intent sent again.
+
+        A `switch` ask moves a held task to a session on another account and is answered the same way, off this thread:
+        it waits for that session to start."""
+        if ask.get("switch"):
+            if switch := self._answer_switch:
+                answering = partial(switch, pin=partial(self._dispatch_now, switching=True))
+                self.queued(str(ask["task"]), partial(self._publish_answer, ask, answering, start_intents.MACHINE))
+        elif answer := self._answer_start:
             self._publish_answer(ask, partial(self._pinned_start, answer), start_intents.MACHINE)
 
     def session_end_requested(self: TaskActor, signal: Mapping[str, Any]) -> None:
@@ -101,16 +110,17 @@ class DispatchMixin:
             return start_intents.REFUSED, task, {**data, "error": why}
         return event, task, data
 
-    def _dispatch_now(self: TaskActor, name: str, session: str) -> str:
-        # why the dispatch left the session without the task, else empty
+    def _dispatch_now(self: TaskActor, name: str, session: str, switching: bool = False) -> str:
+        # why the dispatch left the session without the task, else empty; a switch moves no parked or reviewed task
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None:
                 return f"{name}: the dispatch was not acted on: no feed row"
-            if why := derivation.undispatched(self._port, agent, session, rebind=False):
+            rebind = switching and self._feed.roles.rebinds(agent["state"])
+            if why := derivation.undispatched(self._port, agent, session, rebind=rebind):
                 return why
             self._memory.keep(name, unpinned=None)
-            self.harness_event(name, derivation.SESSION_DISPATCHED, session=session)
+            self.harness_event(name, derivation.SESSION_DISPATCHED, session=session, rebind=rebind)
             why = self._memory.of(name).get("unpinned") or ""
             self._memory.keep(name, unpinned=None)
             return why

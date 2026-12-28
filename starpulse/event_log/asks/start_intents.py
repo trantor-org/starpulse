@@ -24,6 +24,8 @@ EVENT = "start-requested"
 MACHINE = "task-start"
 ADOPTED = "start-adopted"
 REFUSED = "start-refused"
+#: How long the actor has to answer a switch before it is unconfirmed: a session on another machine starts in it.
+SWITCH_WAIT_S = 60.0
 
 
 def entry(request: str, data: Mapping[str, Any], at: float, source: str) -> dict[str, Any]:
@@ -34,6 +36,11 @@ def entry(request: str, data: Mapping[str, Any], at: float, source: str) -> dict
 def ask(answers: link_events.Answers, data: Mapping[str, Any]) -> tuple[str, dict] | None:
     """`link_events.Answers.ask` of the start intent `data`, as the take of `/api/v1` sends it."""
     return answers.ask(data, EVENT, stream=STREAM)
+
+
+def ask_switch(answers: link_events.Answers, data: Mapping[str, Any]) -> tuple[str, dict] | None:
+    """`ask` of the switch `data`, which waits `SWITCH_WAIT_S` as its answer follows a session's start."""
+    return answers.ask(data, EVENT, stream=STREAM, wait_s=SWITCH_WAIT_S)
 
 
 def follow(requested: Callable[[Mapping[str, Any]], None], log: EventLog, stop: StopEvent) -> threading.Thread:

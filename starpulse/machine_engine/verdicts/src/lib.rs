@@ -51,7 +51,7 @@ fn compiled(document: &str) -> String {
 #[pyfunction]
 fn field_matches(when: &str, facts: &str) -> PyResult<bool> {
     let guard = Guard::try_from(parsed::<Value>(when)?).map_err(PyValueError::new_err)?;
-    Ok(guard.holds(&parsed(facts)?))
+    Ok(guard.holds(&parsed(facts)?).unwrap_or(false))
 }
 
 #[pyfunction]

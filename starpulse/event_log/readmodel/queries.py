@@ -515,5 +515,5 @@ def created(ids: Collection[str]) -> Select[Any, Any]:
 
 
 def dependencies_of(ids: Collection[str]) -> Select[Any]:
-    """The id and dependencies of each Task `ids` names, archived ones included, each one a primary-key seek."""
-    return select(ID, DEPENDENCIES).where(tasks.c.id.in_(ids))
+    """The id and dependencies of each Task `ids` names in any case, archived ones included, each one an index seek."""
+    return select(ID, DEPENDENCIES).where(func.lower(tasks.c.id).in_([task.lower() for task in ids]))

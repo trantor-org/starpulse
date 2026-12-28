@@ -579,11 +579,16 @@ class _Deliver(BaseModel):
 
 
 def command_tools(
-    root: Path | None, task: str | None, environ: Mapping[str, str] | None = None, route: Multiplexer | None = None
+    root: Path | None,
+    task: str | None,
+    environ: Mapping[str, str] | None = None,
+    route: Multiplexer | None = None,
+    refused: Callable[[], str] = lambda: "",
 ) -> dict[str, LocalTool]:
     """`command_run`, `command_show` and `deliver` for `root`, the session's folder, and its repository when it is in one;
     `task` fills `{task}` when a call names none. A step runs in `environ`, its `WORKSPACE` the checkout it runs in.
-    With `route`, `root` and each `cwd` are folders of the machine it reaches, where steps run with `environ` added."""
+    With `route`, `root` and each `cwd` are folders of the machine it reaches, where steps run with `environ` added.
+    Every step is refused while `refused` gives a reason."""
 
     def session_root() -> Path | None:
         """`root`, which on another machine is checked at each call, so a route that is down fails it by its reason."""
@@ -591,6 +596,8 @@ def command_tools(
 
     def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
         try:
+            if why := refused():
+                raise api_client.CliError("refused", why)
             mine = session_root()
             if not (named := arguments.get("cwd") or mine):
                 raise api_client.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
@@ -820,6 +827,7 @@ def session_tools(
     route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
     address_of: Callable[[Caller], str] = lambda caller: "",
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
+    refused_of: Callable[[Caller], str] = lambda caller: "",
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -858,7 +866,7 @@ def session_tools(
             step_env = {name: value for name, value in step_env.items() if name not in route.exports}
     else:
         folder, step_env = root, environ
-    local = {**command_tools(folder, task, step_env, route), **board}
+    local = {**command_tools(folder, task, step_env, route, partial(refused_of, caller)), **board}
 
     def read_document() -> Mapping[str, Any]:
         api = document()
@@ -924,13 +932,14 @@ def mcp_app(
     route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
     address_of: Callable[[Caller], str] = lambda caller: "",
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
+    refused_of: Callable[[Caller], str] = lambda caller: "",
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
     listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
-    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `route_of`, `address_of` and
-    `machine_of` are `session_tools`'s."""
+    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `route_of`, `address_of`,
+    `machine_of` and `refused_of` are `session_tools`'s."""
     reads = Reads(activation)
     make = partial(
         session_tools,
@@ -943,6 +952,7 @@ def mcp_app(
         route_of=route_of,
         address_of=address_of,
         machine_of=machine_of,
+        refused_of=refused_of,
     )
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False

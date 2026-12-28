@@ -95,6 +95,15 @@ POST /api/v1/tasks/{id}:take
                    outside the lanes a session is dispatched in, or the session has had another task: a session keeps the
                    row of its first one, so a second task needs a new session; 503
                    (`TAKE_UNCONFIRMED`) when the actor does not answer in 10 seconds, and asking again is safe
+POST /api/v1/tasks/{id}:switchAccount
+                   `{account, requestId}`, both optional: restart a held Task's session on another account, `account`
+                   when named, else the one the pick chooses. 200 with the new session's row once it holds the Task; its
+                   row's reason is `switch` and it names the session it replaces. 409 (`SWITCH_REFUSED`, with why) when
+                   no other account has room, `account` is the one it runs on, the Task is frozen or in a lane that
+                   takes no dispatch, no account's adapter opened its session, `session_start_url` starts sessions, or
+                   the dispatch of the new session does not hold, which closes it; 503 (`SWITCH_UNCONFIRMED`) when the actor does not answer in 60
+                   seconds, so read the Task's sessions before asking again. See [Switching
+                   accounts](../serving.md#switching-a-task-to-another-account)
 GET /api/v1/tasks/{id}/rows
                    `{position, rows, nextPageToken, totalSize}`: the Task's row on the Board (machine `board`, a step per
                    lane change, the first `by` the Task's creator) and on each machine, the board's first and then by

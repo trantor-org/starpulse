@@ -15,6 +15,8 @@ pub struct KeepWorkspace {
     /// `harness` or `commands`: the kind `none` keeps no record.
     kind: String,
     folder: String,
+    /// The folder of the record this one replaces, as when a session's machine lacks it.
+    replaces: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -24,7 +26,8 @@ pub struct EndWorkspace {
 }
 
 impl KeepWorkspace {
-    /// Keep the workspace just made. A task's workspace that is not removed stays as it is; a removed one is replaced.
+    /// Keep the workspace just made. A task's workspace that is not removed stays as it is, unless its folder is the
+    /// one `replaces` names; a removed one is replaced.
     ///
     /// # Errors
     /// When the store refuses a statement.
@@ -35,13 +38,14 @@ impl KeepWorkspace {
              VALUES (?1, ?2, ?3, ?4, ?5, ?5) \
              ON CONFLICT (task_id) DO UPDATE SET kind = excluded.kind, folder = excluded.folder, \
              made_on = excluded.made_on, ready_on = excluded.ready_on, removed_on = NULL \
-             WHERE workspaces.removed_on IS NOT NULL",
+             WHERE workspaces.removed_on IS NOT NULL OR workspaces.folder = ?6",
             bound![
                 Uuid::now_v7().to_string(),
                 self.task_id,
                 self.kind,
                 self.folder,
-                made
+                made,
+                self.replaces
             ],
         )?;
         Ok(Value::Null)

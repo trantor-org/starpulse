@@ -354,8 +354,8 @@ export function kanbanReads(ask: Ask) {
     async function later() {
       const definitions = everyMachine(),
         read = listedCards();
-      const drawn = new Set(cards.map((t) => t.id));
-      const all = read.then((found) => [...cards, ...found.filter((t) => !drawn.has(t.id))]);
+      // a card in both reads takes the later one's copy, which is the one drawn
+      const all = read.then((found) => [...new Map([...cards, ...found].map((t) => [t.id, t])).values()]);
       const [outline, lines, sessions, kinds, more] = await Promise.all([
         all.then((found) =>
           milestones(

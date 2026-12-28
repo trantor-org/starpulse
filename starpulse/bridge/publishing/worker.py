@@ -37,6 +37,7 @@ from starpulse.bridge.subjects.naming import (
 from starpulse.bridge.subjects.subscriptions import Rules
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.readers import readers
+from starpulse.event_log.sessions import switched
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import RETRY_DELAY, StopEvent
 
@@ -145,7 +146,16 @@ def start(
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
     publisher = Publisher(url, stream, stream_subjects(board))
-    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, running, bound)
+    subscriber = Subscriber(
+        board,
+        rules,
+        Consumers(publisher, stream),
+        feed,
+        settle,
+        running,
+        bound,
+        lambda session: switched.of(state, session) is not None,
+    )
     delivery: Delivery | None = None
     mailbox: JetStreamMailbox | None = None
     if route:
