@@ -1,4 +1,4 @@
-//! The task a session is bound to and what its Model requests spent. The writer and Python (`sessions/extension`) both
+//! The task a session is bound to and what its Model requests spent. The writer and Python (`sessions/verdicts`) both
 //! write them through here: the caller's `Store` runs each statement on its own connection, so this crate opens no store.
 //! The writer keeps each spend write's id for a day, so one sent to it again adds nothing a second time.
 

@@ -195,9 +195,10 @@ def rows_of_machine(
         return _page(at, feed.machine_array(_FIELDS, only, open_only=open_only)[0].encode())
     named = list(dict.fromkeys(tasks))
     loose: set[str] = set()
+    located: dict[str, tuple[str, bool, bool, float | None]] = {}
     if open_only:
         opened = feed.open_keys()
-        located = {task: feed.locate(task) for task in named}
+        located = feed.locate_many(named)
         # a name no Board task answers to stays for the check below, which refuses it as it does without `open`, and
         # gives no row: such a run is no open Task
         loose = {task for task, (_, board, archived, _) in located.items() if not (board or archived)}
@@ -206,7 +207,8 @@ def rows_of_machine(
     held = set().union(*placed.values())
     unplaced = [task for task in named if any(task not in rows for rows in placed.values())]
     made = feed.created(unplaced)
-    since = {task: made.get(task) or _written(task, feed) for task in unplaced}
+    located |= feed.locate_many([task for task in unplaced if not made.get(task) and task not in located])
+    since = {task: made.get(task) or _written(located[task]) for task in unplaced}
     if unknown := next((task for task in unplaced if since[task] is None and task not in held), None):
         raise NotHere(noun="task", ref=unknown).refused()
     found: list[dict[str, object]] = []
@@ -220,10 +222,10 @@ def rows_of_machine(
     return _page(at, to_json(found))
 
 
-def _written(task: str, feed: BoardFeed) -> float | None:
-    """When the Board task a key, UUID or alias names was last written, for the one the batch read by id did not find;
-    None for no Board task."""
-    _, open_, archived, updated = feed.locate(task)
+def _written(located: tuple[str, bool, bool, float | None]) -> float | None:
+    """When the Board task `locate` found was last written, for the one the batch read by id did not find; None for no
+    Board task."""
+    _, open_, archived, updated = located
     return (updated or 0.0) if open_ or archived else None
 
 

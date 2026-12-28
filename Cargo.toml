@@ -7,9 +7,6 @@ resolver = "3"
 members = [
     "starpulse/*/*/engine",
     "starpulse/*/*/program",
-    "starpulse/*/binding",
-    "starpulse/*/extension",
-    "starpulse/*/rules",
     "starpulse/*/verdicts",
     "starpulse/*/write_rules",
 ]

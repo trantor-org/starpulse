@@ -19,7 +19,7 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import cgroup_freeze, claude_code_notify, claude_code_usage
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
-from starpulse.sessions.ports.harness import Ability, Account, RunningSession, Windows
+from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
@@ -55,8 +55,8 @@ class ClaudeCodeSessions:
         self._socket_runs = claude_sessions.socket_runs(self._sessions)
         self._identity = ClaudeCodeIdentity(self._sessions)
 
-    def accounts_with_room(self, accounts: Sequence[Account], usage: Mapping[str, Windows]) -> Sequence[Account]:
-        return claude_code_usage.with_room(accounts, usage, time.time())
+    def account_usage(self, account: Account, usage: Mapping[str, Windows]) -> AccountUsage:
+        return claude_code_usage.account_usage(account, usage, time.time())
 
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity

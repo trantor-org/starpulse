@@ -151,9 +151,15 @@ def declared(
 
 def documents(config: Config, base: Path) -> dict[str, Mapping[str, Any]]:
     """Each machine document `declared` draws by name: the Board's under `board`, the project's files, the session table
-    unless the board declares a machine of its name, and the CI machine when `[ci]` attaches it."""
+    unless the board declares a machine of its name, and the CI machine when `[ci]` attaches it. With the Board's file
+    removed, its document is the version active in the store."""
     board = base / str(config.board["machine"]) if "machine" in config.board else None
-    held = project_machines.documents(base, board)
+    stored_board = None
+    if board and not board.exists():
+        stored_board = policy_store.active_board(database_url(config.database_url, base))
+    held = project_machines.documents(base, None if stored_board else board)
+    if stored_board:
+        held = {"board": stored_board} | held
     held = {SESSION_DOCUMENT["name"]: SESSION_DOCUMENT} | held
     return attach_document(held, config.ci) if config.ci and "board" in held else held
 

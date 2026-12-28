@@ -31,10 +31,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from starpulse.actor.model.limits import SessionLimits
+from starpulse.agent_tools.steps.project import Project, ProjectError, parse_project
 from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subjects.subscriptions import parse_rules
-from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts.tasks.classification import ALLOWED
 from starpulse.event_log.database.location import DEFAULT_FILE, database_url, project_folder
 from starpulse.github.model.settings import GitHub, parse_github

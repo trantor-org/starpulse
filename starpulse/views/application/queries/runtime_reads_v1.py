@@ -142,10 +142,12 @@ def _narrowing(text: str, feed: BoardFeed) -> tuple[list[str] | None, set[str] |
     tasks: list[str] | None = None
     machines: set[str] | None = None
     open_only = False
-    for group in list_filter("rows", text):
+    groups = list_filter("rows", text)
+    located = feed.locate_many([str(term.value) for group in groups for term in group if term.field == "taskId"])
+    for group in groups:
         fields = {term.field for term in group}
         if fields == {"taskId"}:
-            named = [feed.locate(str(term.value))[0] for term in group]
+            named = [located[str(term.value)][0] for term in group]
             tasks = named if tasks is None else [task for task in tasks if task in named]
         elif fields == {"machine"}:
             among = {str(term.value) for term in group}

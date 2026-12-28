@@ -187,7 +187,7 @@ def machine_row(entry_id: str, fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class _Caller:
-    """What the History crate (`history/extension`) asks of one connection: its statements run here, in the caller's
+    """What the History crate (`history/verdicts`) asks of one connection: its statements run here, in the caller's
     transaction."""
 
     def __init__(self, db: Connection, machines: Mapping[str, dict]) -> None:

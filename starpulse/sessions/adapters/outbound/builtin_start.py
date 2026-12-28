@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import select
 
 from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule
 from starpulse.event_log.log import events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
@@ -28,6 +29,7 @@ from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions import hook_rules
+from starpulse.sessions.account_pick import pick_account
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.session_start import starter
@@ -66,6 +68,8 @@ def scheduler_starter(
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
     lines: Path | None = None,
     usage: Callable[[], Mapping[str, Windows]] = dict,
+    choice: Callable[[], AccountChoice] = AccountChoice,
+    took: Callable[[str], None] = lambda account: None,
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -85,6 +89,8 @@ def scheduler_starter(
         down=down,
         lines=lines,
         usage=usage,
+        choice=choice,
+        took=took,
     )
 
 
@@ -96,6 +102,8 @@ def _next_account(
     routes: AccountRoutes,
     down: Callable[[str], Mapping[str, str]],
     usage: Callable[[], Mapping[str, Windows]],
+    choice: Callable[[], AccountChoice],
+    took: Callable[[str], None],
     sessions: Mapping[str, int],
 ) -> Account | None:
     named = [account for account in accounts if account.harness == adapter.name]
@@ -111,19 +119,13 @@ def _next_account(
         if a.name not in unreached and a.session_limit and sessions.get(a.name, 0) >= a.session_limit
     }
     stopped = held(adapter.name)
-    usable = [a for a in mine if a.name not in stopped and a.name not in capped and a.name not in unreached]
-    free = next(iter(adapter.accounts_with_room(usable, usage())), None)
-    if free is None and usable and allow_full():
-        free = usable[0]  # full by its usage, not refusing: a stopped one stays refused
+    chosen = choice()
+    account_usage = partial(adapter.account_usage, usage=usage())
+    free = pick_account(mine, {*stopped, *capped, *unreached}, account_usage, chosen, allow_full())
     if free is None:
-        why = [
-            f"account {name} is full, {sessions[name]} of its {limit} sessions are live"
-            for name, limit in capped.items()
-        ]
-        why += [f"account {a.name} is down: {unreached[a.name]}" for a in mine if a.name in unreached]
-        if len(why) < len(mine):
-            why.append("the rest are full" if why else "each is full")
-        raise StartFailedError(f"no {adapter.name} account has room: {'; '.join(why)}")
+        raise StartFailedError(_refusal(adapter.name, named, mine, capped, unreached, sessions, chosen))
+    if chosen.rule is AccountRule.ROUND_ROBIN:
+        took(free.name)
     return free
 
 
@@ -136,6 +138,30 @@ def _run_through(route: Multiplexer, env: Mapping[str, str]) -> Callable[..., An
         return subprocess.CompletedProcess(argv, done.exit_code, done.output, done.output)
 
     return run
+
+
+def _refusal(
+    harness: str,
+    named: Sequence[Account],
+    mine: Sequence[Account],
+    capped: Mapping[str, int],
+    unreached: Mapping[str, str],
+    sessions: Mapping[str, int],
+    choice: AccountChoice,
+) -> str:
+    """Why no account takes a start. `no <harness> account has room` marks a start that waits for room."""
+    why = {name: f"is full, {sessions[name]} of its {limit} sessions are live" for name, limit in capped.items()}
+    why |= {a.name: f"is down: {unreached[a.name]}" for a in mine if a.name in unreached}
+    if choice.rule is AccountRule.MANUAL_TARGET:
+        if all(account.name != choice.target for account in named):
+            return f"the manual target {choice.target} is no {harness} account"
+        if all(account.name != choice.target for account in mine):
+            return f"the manual target {choice.target} names no multiplexer adapter"
+        return f"no {harness} account has room: the manual target {choice.target} {why.get(choice.target, 'is full')}"
+    reasons = [f"account {name} {reason}" for name, reason in why.items()]
+    if len(why) < len(mine):
+        reasons.append("the rest are full" if why else "each is full")
+    return f"no {harness} account has room: {'; '.join(reasons)}"
 
 
 def _claim_account(
@@ -172,6 +198,8 @@ def builtin_starter(
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
     lines: Path | None = None,
     usage: Callable[[], Mapping[str, Windows]] = dict,
+    choice: Callable[[], AccountChoice] = AccountChoice,
+    took: Callable[[str], None] = lambda account: None,
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -181,11 +209,11 @@ def builtin_starter(
     are not asked; one `routes` does not launch is never picked. The first line of a session opened through one is held
     in `lines` until it registers its inbox.
 
-    With `accounts` of the adapter's harness, the session runs on the best one the adapter reports room on, by each
-    meter's `usage`, that `held` does not name, and its row names it. With none, `allow_full` takes a full one `held`
-    does not name, else `StartFailedError`. An account `down` names, as its route does not answer, takes no start at
-    all. An account with a `session_limit` takes no start while `running`, each task holding a
-    session slot to its account, names it that many times, whatever `allow_full` says.
+    With `accounts` of the adapter's harness, the session runs on the one `pick_account` takes by `choice` and each
+    meter's `usage`, never one `held` names, and its row names it, else `StartFailedError`; round robin's pick is kept by
+    `took`. An account `down` names, as its route does not answer, takes no start at all. An account with a
+    `session_limit` takes no start while `running`, each task holding a session slot to its account, names it that many
+    times, whatever `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
@@ -241,7 +269,9 @@ def builtin_starter(
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
         counted = running if any(a.session_limit for a in accounts) else dict
         account = _claim_account(
-            task, partial(_next_account, adapter, accounts, held, allow_full, routes, down, usage), counted
+            task,
+            partial(_next_account, adapter, accounts, held, allow_full, routes, down, usage, choice, took),
+            counted,
         )
         opened = partial(open_session, task, verb, known, model, effort, account)
         try:

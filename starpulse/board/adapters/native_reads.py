@@ -26,6 +26,7 @@ from starpulse.board.model.judge import Judge
 from starpulse.contracts.documents.doc_links import doc_id, upcast
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import rows
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
 lazy from starpulse.contracts.tasks.operator_ask import pending
 
@@ -158,18 +159,39 @@ def _opened(
         with connected(bound) as db:
             if (found := rows.opened(db, task)) is None:
                 return None
-        items = _checklists(found.pop("criteria"))
-        incident, milestone, owned = found.pop("incident"), found.pop("milestone"), found.pop("owned")
-        stored = {"documentation": upcast(found["documentation"])}
-        record = found | {
-            "documentation": _documentation(_numbered(owned), stored),
-            "acceptanceCriteria": items["ac"],
-            "definitionOfDone": items["dod"],
-            "actorMemory": {INCIDENT_LABEL: incident} if incident else {},
-        }
-        return record, stored_milestones.opened(milestone) if milestone else None
+        milestone = found.pop("milestone")
+        return _assembled(found), stored_milestones.opened(milestone) if milestone else None
 
     return read
+
+
+def _full(engine: Callable[[], Engine | None]) -> Callable[[str], dict[str, Any] | None]:
+    """A board reader of what a task's `FULL` view adds to its card, assembled by one statement: the fields of its
+    record the view takes and its `sessions`; None for a task with no History."""
+
+    def read(task: str, /) -> dict[str, Any] | None:
+        if (bound := engine()) is None:
+            return None
+        with connected(bound) as db:
+            if (found := rows.full(db, task)) is None:
+                return None
+        links = [link for row in found.pop("sessions") if (link := session_tasks.link_of(row))]
+        return _assembled(found) | {"sessions": links}
+
+    return read
+
+
+def _assembled(found: dict[str, Any]) -> dict[str, Any]:
+    """The record fields of what `rows.opened` or `rows.full` answers, as `_owned_from` spells them."""
+    items = _checklists(found.pop("criteria"))
+    incident, owned = found.pop("incident"), found.pop("owned")
+    stored = {"documentation": upcast(found["documentation"])}
+    return found | {
+        "documentation": _documentation(_numbered(owned), stored),
+        "acceptanceCriteria": items["ac"],
+        "definitionOfDone": items["dod"],
+        "actorMemory": {INCIDENT_LABEL: incident} if incident else {},
+    }
 
 
 def _served_many(view: TaskView, docs: DocIndex) -> Callable[..., dict[str, dict[str, Any]]]:

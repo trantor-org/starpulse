@@ -2,7 +2,7 @@
 
 A `Machine` subclass carries the `states` a definition declares. An instance sits in one state and takes the first
 transition of an event whose `when` group of blocks holds, and `unless` does not, on the facts sent with it; an
-event the state cannot take is ignored. The crate in `machine_engine/rules` judges the guards and picks the
+event the state cannot take is ignored. The crate in `machine_engine/write_rules` judges the guards and picks the
 transition. A taken transition tells the machine's model, when it defines them: `on_transition(event)` and
 `on_<EVENT>()`.
 """

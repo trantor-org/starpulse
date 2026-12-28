@@ -309,7 +309,7 @@ def who_of(request: _Writer) -> Who:
     return who
 
 
-def is_holder(task_row: dict, who: Who) -> bool:
+def is_holder(task_row: Mapping[str, Any], who: Who) -> bool:
     """Whether `who` is the agent session that holds `task_row`."""
     holder = task_row.get("assignee") or ""
     return who.actor == AGENT and bool(who.session) and holder == who.session

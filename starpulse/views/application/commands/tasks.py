@@ -302,7 +302,7 @@ def _unaccepted(
     kept = [proof_of(item) for item in held]
     if not (new := [proof for proof in named if proof.get("proof") == "event" and proof not in kept]):
         return None
-    known = accepted()
+    known = accepted({proof["machine"] for proof in new})
     for proof in new:
         if not _accepts(known, proof):
             return ProofUnaccepted(machine=proof["machine"], event=proof["event"]).refused()
@@ -339,7 +339,11 @@ def changed_fields(
         if stops:
             todo["startCriteria"] = [
                 *stops,
-                *(each for each in todo.get("startCriteria", []) if each["kind"] == "pushback"),
+                *(
+                    each
+                    for each in fields.get("startCriteria", [])
+                    if each["kind"] == "pushback" or each.get("gate") != "stop"
+                ),
             ]
         else:  # an empty `startCriteria` replaces the event waits, never the stop criteria
             todo[start_criteria.CLEAR_STOPS] = True
@@ -354,12 +358,9 @@ def changed_fields(
     return todo
 
 
-#: The edit changes that move a task, change what it waits on or set who holds it, and the task actor's own memory: an edit
-#: of any other keeps the task's lane and wait, so the writer checks it over the task as it stands.
-_MOVES_OR_WAITS = frozenset(
-    {"status", "dependencies", "dependencyNeeds", "startCriteria", "ask", "stuck", "assignee", "actorMemory"}
-    | {"frozen", "completed", "retired", "archived"}
-)
+#: The edit changes that move a task or set who holds it, and the task actor's own memory: an edit of any other keeps the
+#: task's lane, so the writer checks it over the task as it stands.
+_MOVES = frozenset({"status", "stuck", "assignee", "actorMemory", "frozen", "completed", "retired", "archived"})
 #: Set while an `/api/v1` edit is made, whose `etag` the writer compares.
 _COMPARING: ContextVar[bool] = ContextVar("comparing_etag", default=False)
 
@@ -381,7 +382,7 @@ def keeps_lane(request: TaskPatchRequest, task: str) -> bool:
         and request.reason is None
         and "parkNote" not in request.changes
         and noted(task) is None
-        and not request.changes.keys() & _MOVES_OR_WAITS
+        and not request.changes.keys() & _MOVES
     )
 
 
@@ -612,7 +613,7 @@ def _kept(
     board: NativeBoard,
     accepted: Callable[..., Documents],
 ) -> Edited:
-    """An edit that keeps its task's lane and wait: the writer checks and makes it, and nothing of the task is read."""
+    """An edit that keeps its task's lane: the writer checks and makes it, and nothing of the task is read."""
     changes, comment = request.changes, request.comment or ""
     fields = record_fields(changes)
     if refused := _not_editable(task, request.etag, fields):
@@ -626,13 +627,16 @@ def _kept(
         answer = {key: value for key, value in changes[_ANSWER].items() if key != "approves"}
         todo[_ANSWER] = answer | ({"writer": who.session} if who.session else {})
     checks = _checks(request, feed, who, accepted)
-    # read from the request alone: an edit that names its lane or wait already sends what these would add
+    # read from the request alone: an edit that names its lane already sends what these would add
     if "description" in changes:
         checks["stops"] = _stops(changes["description"])
+    if "startCriteria" in changes:
+        checks["lists_waits"] = True
     if who.actor == AGENT and who.session and not comment.strip():
         checks |= {"session": who.session, "note": _not_the_holder(who, changes)}
     write_steps.step("check")
-    with feed.recording_of(task), checking(checks), awaiting({}, partial(writer_refusal, feed, task)):
+    waits = {"depends": list(todo.get("dependencies") or [])}
+    with feed.recording_of(task), checking(checks), awaiting(waits, partial(writer_refusal, feed, task)):
         write_steps.step("edit_lock")
         write_steps.step("load")
         written = record_written(feed, task, who, lambda: board.edit(task, todo, comment, actor=who.actor))
@@ -1015,32 +1019,22 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return added
     ((field, value), *others) = list(changes.items()) or [("", None)]
     parks = not others and field in WAITS and request.etag is None and request.move_to is None
+    tell = partial(_tell_parked, task=task, names=changes.get("dependencies") or [], who=who, onto=onto)
+    if parks:
+        # the writer judges the park and plans it, so nothing of the task is read ahead of it
+        return park_task(task, WAITS[field], value, comment, who, feed, board.edit, parked=tell)
     with nullcontext() if keeps_lane(request, task) else _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_fields(feed, task) if "dependencies" in changes else None
-        if parks:
-            wait = WAITS[field]
-            written = park_task(
-                task,
-                wait,
-                value,
-                comment,
-                who,
-                feed,
-                board.read,
-                board.edit,
-                afresh=board.one_row,
-            )
-        else:
-            written = _edited(
-                request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint, accepted=onto.accepted
-            )
+        written = _edited(
+            request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint, accepted=onto.accepted
+        )
     if held is not None:
-        _tell_parked(held, task, changes["dependencies"], who, onto)
+        tell(held)
     return written
 
 
-def _tell_parked(task_row: dict, task: str, names: list[str], who: Who, onto: Onto) -> None:
+def _tell_parked(task_row: Mapping[str, Any], task: str, names: list[str], who: Who, onto: Onto) -> None:
     """Tell the running holder of the In Progress `task_row` to stop when another writer made its task wait: the task actor
     moves it to Waiting, and no move of its reaches the session. A holder that added the wait knows of it, and a wake
     would resume one that no longer runs."""

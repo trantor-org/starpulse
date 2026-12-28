@@ -7,6 +7,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.scheduler import QuietHours
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.preference_values import (
     Clock,
@@ -109,3 +110,18 @@ class Admin(_Request):
         description="The IANA zone the board's day starts at midnight in, `[board] timezone` of `starpulse.toml`.",
         json_schema_extra={"readOnly": True},
     )
+
+
+class AccountPick(_Request):
+    """Which account takes the next session; a write names only what changes."""
+
+    rule: AccountRule = Field(
+        default=AccountRule.CLOSEST_REFRESH,
+        description="closestRefresh takes an account with room under the preferred share of its usage, then the one "
+        "whose week resets soonest. highWater takes the first listed account under `highWaterPercent`, then the next. "
+        "roundRobin takes each account in turn. manualTarget takes `target`, and refuses the start when it is full.",
+    )
+    highWaterPercent: StrictInt = Field(
+        default=95, ge=1, le=100, description="The mark for highWater. The other rules ignore it."
+    )
+    target: str = Field(default="", description="An account's name, required for manualTarget; empty names none.")

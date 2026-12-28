@@ -45,6 +45,12 @@ _STUB = (
     f"{queries.holder_sql('tasks')} AS holder, "
     f"{queries.dependency_keys('tasks.id')} AS dependencies FROM tasks WHERE key = ? OR id = ?"
 )
+#: `_STUB`'s fields that place a task, for many at once, each name bound in one JSON array.
+_PLACES = (
+    f"SELECT key AS id, id AS uuid, {epoch_sql('updated_on')} AS updated_on, "
+    f"{epoch_sql('archived_on')} AS archived_on, {rows.ARCHIVED_SQL} AS archived FROM tasks "
+    "WHERE key IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))"
+)
 
 
 #: Each alias a Task lists beside the Task, in the rows `ix_tasks_aliased` holds.
@@ -226,6 +232,25 @@ class ReadModel:
             "labels": fixed_sql.loads(found["labels"] or "[]"),
             "dependencies": fixed_sql.loads(found["dependencies"]),
         }
+
+    def places(self, tokens: Collection[str]) -> dict[str, Mapping[str, Any]]:
+        """The id, archived flag and dates of the Task each of `tokens` finds, as `stub` has them, read together: as many
+        statements however many tokens. A token that names no Task is absent."""
+        with self._reading() as db:
+
+            def stored(names: Collection[str]) -> dict[str, Mapping[str, Any]]:
+                bound = json.dumps(list(names))
+                found: dict[str, Mapping[str, Any]] = {}
+                for row in db.exec_driver_sql(_PLACES, (bound, bound)).mappings():
+                    found[row["uuid"]] = found[row["id"]] = row
+                return {name: found[name] for name in names if name in found}
+
+            places = stored(tokens)
+            missed = [token for token in tokens if token not in places]
+            if missed and (named := rows.spelled_many(db, missed)):
+                keyed = stored(set(named.values()))
+                places |= {token: keyed[key] for token, key in named.items()}
+        return places
 
     def resolve(self, token: str) -> str | None:
         """The id of the Task that `token` names, as its id in any case, its UUID or an alias; None when it names none."""

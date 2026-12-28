@@ -391,6 +391,10 @@ changes! {
     enabled: bool,
     enabled_on: Option<String>,
     full_accounts: bool,
+    account_rule: String,
+    account_high_water_percent: i64,
+    account_target: String,
+    account_turn: String,
 }
 
 #[derive(Deserialize)]

@@ -1,5 +1,5 @@
 //! A `machine:events` entry placed on its task's `machine_tasks` row, folded into the row's state and trail, and a
-//! working card's phase. The writer and Python (`event_log/extension`) both place through here: the caller's `Store`
+//! working card's phase. The writer and Python (`event_log/verdicts`) both place through here: the caller's `Store`
 //! runs each statement on its own connection, so this crate opens no store.
 
 use std::rc::Rc;

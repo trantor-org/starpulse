@@ -31,7 +31,7 @@ starpulse-events = { path = "../../write_rules" }
 starpulse-harness = { path = "../../../harness/write_rules" }
 starpulse-history = { path = "../../../history/write_rules" }
 starpulse-intake = { path = "../../../intake/write_rules" }
-starpulse-machine = { path = "../../../machine_engine/rules" }
+starpulse-machine = { path = "../../../machine_engine/write_rules" }
 starpulse-pulls = { path = "../../../pulls/write_rules" }
 starpulse-runs = { path = "../../../runs/write_rules" }
 starpulse-scheduler = { path = "../../../scheduler/write_rules" }

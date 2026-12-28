@@ -56,6 +56,7 @@ from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
 from starpulse.runtime.session_reopen import TERMINALS, account_routes, reopener, served
+from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.account_routes import AccountStates
@@ -295,6 +296,8 @@ def _scheduler_start(
         _down(config),
         lines=directory(base, config.bridge.sessions_dir),
         usage=_usage(config),
+        choice=AccountPickSetting(log).get,
+        took=AccountPickSetting(log).took,
     )
 
 
@@ -358,6 +361,8 @@ def _resumer(
         down=_down(config),
         lines=directory(base, config.bridge.sessions_dir),
         usage=_usage(config),
+        choice=AccountPickSetting(log).get,
+        took=AccountPickSetting(log).took,
     )
     if not config.start_sessions:
         start = _no_session

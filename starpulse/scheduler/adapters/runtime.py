@@ -13,11 +13,13 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.harness.model.harness import HARNESS
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.adapters.run_metrics import RunMetrics
+from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
@@ -44,6 +46,7 @@ class Runtime:
     session_caps: SessionCapSetting
     capacity_limits: CapacityLimitSetting
     full_accounts: FullAccountsSetting
+    account_pick: AccountPickSetting
     loop: Loop | None = None
     _push_status: Callable[[], None] | None = None
     _served: dict[str, Any] | None = None
@@ -76,6 +79,15 @@ class Runtime:
         """Keep the selected harness's session cap (None clears it, back to `starpulse.toml`); a value that is not a whole
         number above zero raises ValueError. The loop wakes, since a higher cap may let a task in."""
         self.session_caps.set(self.harness.get(), raw)
+        if self.loop is not None:
+            self.loop.wake()
+        self.push_status()
+
+    def set_account_pick(
+        self, rule: AccountRule | None = None, high_water_percent: int | None = None, target: str | None = None
+    ) -> None:
+        """Keep which account takes the next session. The loop wakes, since a refused start may now have an account."""
+        self.account_pick.set(rule, high_water_percent, target)
         if self.loop is not None:
             self.loop.wake()
         self.push_status()
@@ -273,6 +285,7 @@ def build(
         session_caps,
         capacity_limits,
         full_accounts,
+        AccountPickSetting(log),
         loop,
         reading=feed.one_read,
     )

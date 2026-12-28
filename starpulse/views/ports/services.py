@@ -113,6 +113,9 @@ class Services:
     #: Whether the app builds its OpenAPI document before it accepts; False leaves it to the first request for it.
     prerenders_document: bool = True
 
+    #: The names of the configured accounts, one of which a manual account pick names.
+    account_names: frozenset[str] = frozenset()
+
     def harness_config(self) -> Harnesses | None:
         """The harness config `GET /api/v1/harnesses` answers and `:start` checks: the kept one, else the declared one."""
         return self.harness_settings.read() if self.harness_settings else self.harnesses

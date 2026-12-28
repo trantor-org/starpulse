@@ -1,0 +1,427 @@
+"""How an agent verb reaches a server: its address and token, the JSON reads and writes, and the error a verb raises."""
+
+import contextlib
+import functools
+import json
+import os
+import ssl
+import sys
+import time
+import urllib.parse
+import uuid
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any, NamedTuple
+
+lazy import httpx2
+
+from starpulse.contracts.requests.writer import HEADER, writer_name
+from starpulse.event_log.schema.stamps import epochs
+from starpulse.sessions.ports.harness import SessionHarness
+lazy from starpulse.runtime.config import ConfigError, discover, load
+
+__all__ = [
+    "CliError",
+    "auth",
+    "delete",
+    "get",
+    "get_pages",
+    "patch",
+    "post",
+    "refusal_of",
+    "said",
+    "send_keyed",
+    "server_url",
+]
+
+#: serve's default `--port`, where a server runs unless the caller says otherwise.
+DEFAULT_SERVER = "http://localhost:8766"
+#: A read the server refuses with a 503 and `Retry-After` is sent again after that wait, at most this many sends in all,
+#: each wait capped at `BUSY_PAUSE_MAX_S` seconds: a refusal is a saturated pool, over within moments.
+BUSY_SENDS = 4
+BUSY_PAUSE_MAX_S = 8
+#: A create the server did not answer is sent again under its `requestId`, at most this many sends in all, pausing
+#: the server's `retry_after` (`KEYED_PAUSE_S` seconds when it names none, at most `BUSY_PAUSE_MAX_S`) between: the server answers a repeated key with
+#: the first send's answer and files nothing.
+KEYED_SENDS = 4
+KEYED_PAUSE_S = 2
+
+
+class CliError(Exception):
+    """A request a verb cannot answer: `code` is one of `_ERROR_EXIT`, the message says why."""
+
+    def __init__(self, code: str, message: str, **extra: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.extra = extra
+        """Keys the error document carries beside `error` and `code`."""
+
+
+def session_harness(config: Path | None = None, transcripts: str | None = None) -> SessionHarness:
+    """The harness adapter the config names, the default one's when there is no config; refused when the config is unreadable."""
+    try:
+        return load(discover(config), adapters=False).session_harness(transcripts)
+    except (ConfigError, OSError, ValueError) as exc:
+        raise CliError("refused", f"config: {exc}") from exc
+
+
+class Refused(NamedTuple):
+    """What a server's refusal says: its `cause`, empty when it names none, its `message` and its other `fields`."""
+
+    cause: str
+    message: str
+    fields: Mapping[str, Any]
+
+
+def refusal_of(reply: object) -> Refused:
+    """The refusal `reply` holds: AIP-193's `error`, else a flat `error` string."""
+    document: Mapping[str, Any] = reply if isinstance(reply, Mapping) else {}
+    error = document.get("error")
+    if not isinstance(error, Mapping):
+        return Refused(str(document.get("code") or ""), str(error or ""), document)
+    detail = next(iter(error.get("details") or []), {})
+    return Refused(str(detail.get("reason", "")), str(error.get("message", "")), detail.get("metadata") or {})
+
+
+def said(reply: object) -> str:
+    """The cause and message of the refusal `reply` holds, as a caller is told them; "" when it holds neither."""
+    cause, message, _ = refusal_of(reply)
+    return f"{cause}: {message}" if cause and message else message or cause
+
+
+class Server(str):
+    """A server's address, which formats as the address, carrying the bearer token every request to it sends."""
+
+    token: str
+    defaulted: bool
+    """True when neither `--server` nor `STARPULSE_URL` named it."""
+
+    def __new__(cls, address: str, token: str = "", defaulted: bool = False) -> Server:
+        server = super().__new__(cls, address)
+        server.token = token
+        server.defaulted = defaulted
+        return server
+
+    def refusal(self, status: int, reply: object) -> CliError | None:
+        """The error for the default server's 400 with no JSON reply, which is a TLS server refusing plain http when the
+        caller never said where the server is; None for any other reply, which keeps its own reason."""
+        if status != 400 or not self.defaulted or reply:
+            return None
+        return CliError(
+            "unavailable",
+            f"{self} answered 400, a TLS server refusing plain http: STARPULSE_URL is unset, "
+            "so set it (export STARPULSE_URL=https://host:port) or pass --server",
+        )
+
+
+def server_url(flag: str | None, environ: Mapping[str, str]) -> Server:
+    """The server to read: the `--server` flag, else `STARPULSE_URL`, else the default, without a trailing slash, with
+    `STARPULSE_TOKEN` as its bearer token."""
+    named = flag or environ.get("STARPULSE_URL")
+    return Server((named or DEFAULT_SERVER).rstrip("/"), environ.get("STARPULSE_TOKEN", ""), defaulted=not named)
+
+
+@functools.cache
+def _checkout_commit() -> str:
+    """The commit this client was released from, as its installed environment or published package records it, else
+    that of the checkout it runs from, read from its `.git`; "" with neither."""
+    for stamp in (Path(sys.prefix, "release-commit"), Path(__file__).parents[2] / "release-commit"):
+        with contextlib.suppress(OSError):
+            return stamp.read_text().strip()
+    here = Path(__file__).resolve()
+    if (dot := next((d / ".git" for d in here.parents if (d / ".git").exists()), None)) is None:
+        return ""
+    try:
+        git = Path(dot.read_text().partition("gitdir:")[2].strip()) if dot.is_file() else dot
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head
+        ref = head.removeprefix("ref: ")
+        common = git / (git / "commondir").read_text().strip() if (git / "commondir").exists() else git
+        if (loose := common / ref).exists():
+            return loose.read_text().strip()
+        packed = (common / "packed-refs").read_text().splitlines()
+        return next((line.split()[0] for line in packed if line.endswith(f" {ref}")), "")
+    except OSError:
+        return ""
+
+
+def auth(base: str, environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The headers every request to `base` carries: the `cli` client name, which the server's latency metric labels as
+    its caller, the commit it runs from, by which a server that refuses a field it does not take names the client
+    stale (a server that knows no such header ignores it), the session `environ` names as the writer, if any, and the
+    Authorization bearer token, if any."""
+    named = {"X-StarPulse-Client": "cli", **({"X-StarPulse-Client-Commit": c} if (c := _checkout_commit()) else {})}
+    if writer := writer_name(environ.get("STARPULSE_SESSION", ""), environ.get("STARPULSE_HARNESS", "")):
+        named[HEADER] = writer
+    return {**named, "Authorization": f"Bearer {base.token}"} if isinstance(base, Server) and base.token else named
+
+
+@functools.cache
+def _tls() -> ssl.SSLContext:
+    """One TLS context for every GET: building one reads the whole trust store, which `httpx2` does on each request."""
+    return httpx2.create_ssl_context()
+
+
+def _open_get(url: str, headers: Mapping[str, str], timeout: float) -> httpx2.Response:
+    """The response to a GET, sent once more when the server closed the connection before any byte (an empty reply, as
+    a restart does to a request it had taken); a second empty reply, and any other failure, raises."""
+    get = functools.partial(
+        httpx2.request, "GET", url, headers=headers, timeout=timeout, follow_redirects=True, verify=_tls()
+    )
+    try:
+        return get()
+    except httpx2.RemoteProtocolError, httpx2.ReadError:  # a closed connection; a refused one is neither
+        return get()
+
+
+def get(base: str, path: str, timeout: float = 10.0) -> tuple[int, Any]:
+    """The status and JSON body the server at `base` answers `path` with; None for a body that is no JSON. `timeout`
+    is the seconds the server may take to answer; an empty reply is sent once more, and a 503 that carries
+    `Retry-After` is waited out and sent again, up to `BUSY_SENDS` sends."""
+    for send in range(1, BUSY_SENDS + 1):
+        status, document, wait = _get_once(base, path, timeout)
+        if status != 503 or not wait.isdigit() or send == BUSY_SENDS:
+            return status, document
+        # adr-exempt: retry
+        time.sleep(min(int(wait), BUSY_PAUSE_MAX_S))
+    raise AssertionError("unreachable")
+
+
+def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
+    """One read's status, JSON body and `Retry-After` header (empty when absent)."""
+    try:
+        resp = _open_get(f"{base}{path}", auth(base), timeout)
+        if resp.is_success:
+            return resp.status_code, epochs(resp.json()), ""
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
+        raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if isinstance(base, Server) and (refusal := base.refusal(resp.status_code, body)):
+        raise refusal
+    return resp.status_code, body, resp.headers.get("Retry-After", "")
+
+
+def get_checked(base: str) -> dict[str, Any]:
+    """What `doctor` checks of a server: that it counts its tasks, and what its runs adapter lists and reports."""
+    status, counted = get(base, "/api/v1/tasks?pageSize=1&filter=ended%3Dfalse")
+    if status != 200 or not isinstance(counted, dict) or "totalSize" not in counted:
+        raise CliError("unavailable", f"{base} answered {status} for /api/v1/tasks: is it a StarPulse server?")
+    runs = get_runs(base)
+    return {
+        "flows": [{"name": "board", "open": counted["totalSize"]}],
+        "dags": [{"name": name} for name in runs["workflows"]],  # the list holds only the active and recent jobs
+        "error": runs["error"],
+        "cues": runs.get("cues", []),
+    }
+
+
+def read_json(base: str, path: str) -> Any:
+    """The JSON body `path` answers a GET with; a 404 is `not_found`, any other refusal `unavailable`."""
+    status, document = get(base, path)
+    if status == 404:
+        raise CliError("not_found", f"{base} holds nothing at {path}")
+    if status != 200:
+        raise CliError("unavailable", f"{base} answered {status} for {path}: is it a StarPulse server?")
+    return document
+
+
+def get_task(base: str, task: str) -> dict[str, Any] | None:
+    """The `FULL` view of `task` (`GET /api/v1/tasks/{id}`), or None when the board holds none."""
+    try:
+        return read_json(base, f"/api/v1/tasks/{urllib.parse.quote(task, safe='')}")
+    except CliError as missing:
+        if missing.code == "not_found":
+            return None
+        raise
+
+
+def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
+    """Every item of the list `path` answers a GET of `query` with, read one default-size page per request, so no single
+    read grows with the list; the first refusal as answered."""
+    items: list[Any] = []
+    while True:
+        status, document = get(base, f"{path}?{urllib.parse.urlencode({**query, 'offset': len(items)})}")
+        if status != 200 or not isinstance(document, dict) or "items" not in document:
+            return status, document
+        items += document["items"]
+        if not document["items"] or len(items) >= document.get("total", 0):
+            return status, {**document, "items": items}
+
+
+def get_policies(base: str) -> list[dict[str, Any]]:
+    """Every policy the server at `base` holds that is not archived."""
+    found, token = [], ""
+    while True:
+        page = read_json(base, f"/api/v1/policies?{urllib.parse.urlencode({'pageToken': token})}")
+        found += page["policies"]
+        if not (token := page["nextPageToken"]):
+            return found
+
+
+def get_runs(base: str) -> dict[str, Any]:
+    """The workflow names, cues and adapter report the server at `base` answers beside its jobs, one job read with them."""
+    status, document = get(base, "/api/v1/jobs?pageSize=1")
+    if status != 200 or not isinstance(document, dict) or not document.keys() >= {"workflows", "error"}:
+        raise CliError("unavailable", f"{base} answered {status} for /api/v1/jobs: is it a StarPulse server?")
+    return document
+
+
+def post(
+    base: str, path: str, body: dict[str, Any], timeout: float = 10.0, *, link: Link | None = None
+) -> tuple[int, dict[str, Any]]:
+    if link is None:
+        return _send("POST", base, path, body, timeout)
+    return _send("POST", base, path, body, timeout, link=link)
+
+
+def patch(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
+    return _send("PATCH", base, path, body, timeout)
+
+
+def delete(base: str, path: str, body: dict[str, Any] | None = None, *, writer: str = "") -> tuple[int, dict[str, Any]]:
+    """`writer` names who makes the delete when the environment names no session."""
+    return _send("DELETE", base, path, body, writer=writer)
+
+
+class Link:
+    """One connection to a server, kept open across the requests sent over it inside its `with`: a walk of pages pays the
+    TLS handshake once, not per page, which is a fifth of a cold archive page's time."""
+
+    def __init__(self, base: str) -> None:
+        self._base = str(base)
+        self._client = httpx2.Client(follow_redirects=True)
+        self._answered = False
+
+    def __enter__(self) -> Link:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._client.close()
+
+    def exchange(
+        self, method: str, path: str, data: bytes | None, headers: Mapping[str, str], timeout: float
+    ) -> tuple[int, httpx2.Headers, dict[str, Any]]:
+        """The status, headers and JSON object of the answer; a connection the server closed since the last request is
+        opened again once, which resends the request: carry reads only."""
+        for reused in (self._answered, False):
+            try:
+                answer = self._client.request(
+                    method, f"{self._base}{path}", content=data, headers=headers, timeout=timeout
+                )
+            except httpx2.RemoteProtocolError, httpx2.ReadError, httpx2.WriteError:
+                if not reused:
+                    raise
+                continue
+            self._answered = True
+            return answer.status_code, answer.headers, _json_or_empty(answer)
+        raise AssertionError("unreachable")
+
+
+def _send(
+    method: str,
+    base: str,
+    path: str,
+    body: dict[str, Any] | None,
+    timeout: float = 10.0,
+    *,
+    link: Link | None = None,
+    writer: str = "",
+) -> tuple[int, dict[str, Any]]:
+    """The status and JSON object the server at `base` answers `method` of `body` to `path` with; {} for any other body.
+    A `link` carries the request, else it opens its own connection.
+
+    A 503 that carries `Retry-After` is the server asking the caller to send the write again, and raises `CliError`
+    `unavailable` whose document names `retry_after`, the seconds to wait.
+    """
+    data = None if body is None else json.dumps(body).encode()
+    headers = {"Content-Type": "application/json", **({HEADER: writer} if writer else {}), **auth(base)}
+    try:
+        if link is not None:
+            code, answered, reply = link.exchange(method, path, data, headers, timeout)
+            if code >= 400 and (refusal := _refusal(base, code, reply, answered)):
+                raise refusal
+            return code, reply
+        resp = httpx2.request(
+            method,
+            f"{base}{path}",
+            content=data,
+            headers=headers,
+            timeout=timeout,  # seconds the board writer or the runs adapter may take to answer
+            follow_redirects=True,
+        )
+        reply = _json_or_empty(resp)
+        if not resp.is_success and (refusal := _refusal(base, resp.status_code, reply, resp.headers)):
+            raise refusal
+        return resp.status_code, reply
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
+        named = _migrating(base) if isinstance(exc, httpx2.TimeoutException) and method != "GET" else ""
+        raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}{named}") from exc
+
+
+def _refusal(base: str, code: int, reply: dict[str, Any], headers: Any) -> CliError | None:
+    if isinstance(base, Server) and (refusal := base.refusal(code, reply)):
+        return refusal
+    wait = headers.get("Retry-After", "")
+    # A health read's `NOT_READY` is the report its caller asked for, so it is handed back whatever header it carries.
+    if code == 503 and wait.isdigit() and refusal_of(reply).cause != "NOT_READY":
+        return CliError("unavailable", said(reply) or f"{base} answered 503", retry_after=int(wait))
+    return None
+
+
+def _migrating(base: str) -> str:
+    try:
+        _, health = _send("GET", base, "/api/v1/health", None, timeout=2.0)
+    except CliError:
+        return ""
+    named = health.get("migration") or refusal_of(health).fields.get("migration")
+    return f" ({named})" if named else ""
+
+
+def send_keyed(
+    base: str,
+    path: str,
+    body: dict[str, Any],
+    key: str | None = None,
+    send_once: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """`send_once` (`post` by default, `patch` for a task edit or archive) of `body` under `key`, else a fresh
+    `requestId`, sent again with it while the server is unavailable.
+
+    A send that timed out may have applied, so only a repeat under its key is safe: the server answers it with the
+    first send's answer. The last send's `CliError` is raised after `KEYED_SENDS` sends. It carries `outcome: unknown`
+    when any send failed without showing the write never arrived (a busy refusal and a refused connection do), because
+    that send's write may have landed.
+    """
+    keyed = {**body, "requestId": key or uuid.uuid4().hex}
+    landed_maybe = False
+    for send in range(1, KEYED_SENDS + 1):
+        try:
+            return (send_once or post)(base, path, keyed)
+        except CliError as unavailable:
+            if unavailable.code != "unavailable":
+                raise
+            refused = isinstance(unavailable.__cause__, httpx2.ConnectError)  # no connection, so nothing was sent
+            landed_maybe |= "retry_after" not in unavailable.extra and not refused
+            if send == KEYED_SENDS:
+                if landed_maybe:
+                    unavailable.extra["outcome"] = "unknown"
+                    unavailable.args = (
+                        f"{unavailable}; the write may have landed, so read what it wrote before sending it again",
+                    )
+                raise
+            pause = min(unavailable.extra.get("retry_after", KEYED_PAUSE_S), BUSY_PAUSE_MAX_S)
+        # adr-exempt: retry
+        time.sleep(pause)
+    raise AssertionError("unreachable")
+
+
+def _json_or_empty(resp: httpx2.Response) -> dict[str, Any]:
+    try:
+        document = resp.json()
+    except ValueError:
+        return {}
+    return epochs(document) if isinstance(document, dict) else {}

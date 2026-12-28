@@ -14,10 +14,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from starpulse.agent_tools.client import api_client
+from starpulse.agent_tools.serving.openapi_tools import writer_of
 from starpulse.board.adapters.native import board_folder
 from starpulse.board.model.view import AGENT
-from starpulse.cli import agent_wire
-from starpulse.cli.lane_api import writer_of
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config import load
 from starpulse.runtime.config_file import settings_path
@@ -51,16 +51,16 @@ class WriteInstance:
 
     def create(self, title: str, **fields: Any) -> tuple[int, dict[str, Any]]:
         """Create a task as an agent (`POST /api/v1/tasks`): the status, and the reply naming the `task` or the `error`."""
-        return self._write(agent_wire.post, "/api/v1/tasks", {"title": title, **fields})
+        return self._write(api_client.post, "/api/v1/tasks", {"title": title, **fields})
 
     def edit(self, task: str, changes: Mapping[str, Any], etag: str) -> tuple[int, dict[str, Any]]:
         """Change `task`'s fields as an agent (`PATCH /api/v1/tasks/{id}`) over the `etag` it was read at: the status and
         the reply."""
-        return self._write(agent_wire.patch, f"/api/v1/tasks/{task}", {"changes": dict(changes), "etag": etag})
+        return self._write(api_client.patch, f"/api/v1/tasks/{task}", {"changes": dict(changes), "etag": etag})
 
     def read(self, task: str) -> dict[str, Any] | None:
         """The task as the Board holds it, or None when it holds none; `settle` first to see a write just made."""
-        found = agent_wire.get_task(self.url, task)
+        found = api_client.get_task(self.url, task)
         if found is None:
             return None
         return {
@@ -73,9 +73,9 @@ class WriteInstance:
         self, send: Callable[..., tuple[int, dict[str, Any]]], path: str, fields: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         body = {**fields, "actor": AGENT, **writer_of(os.environ)}
-        status, reply = agent_wire.send_keyed(self.url, path, body, send_once=send)
+        status, reply = api_client.send_keyed(self.url, path, body, send_once=send)
         self._fold()  # the write is History the feed reads once folded
-        return status, {**reply, "task": reply["key"]} if status < 300 else {"error": agent_wire.said(reply)}
+        return status, {**reply, "task": reply["key"]} if status < 300 else {"error": api_client.said(reply)}
 
 
 @contextmanager

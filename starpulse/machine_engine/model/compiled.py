@@ -30,8 +30,8 @@ A definition the compiler refuses names its fault: not exactly one initial state
 state, a state no route from the initial state reaches, a transition out of a final state, a non-final state with no
 outgoing transition, or a non-final state with no path to a final state.
 
-The crate in `machine_engine/rules` compiles and refuses a definition; this wraps its tables as a `runner.Machine`, so
-`machine_engine`'s paths, replay and guard replay run on it.
+The crate in `machine_engine/write_rules` compiles and refuses a definition; this wraps its tables as a
+`runner.Machine`, so `machine_engine`'s paths, replay and guard replay run on it.
 """
 
 import json

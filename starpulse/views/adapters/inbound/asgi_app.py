@@ -37,7 +37,7 @@ from starlette.responses import Response as Reply
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
-from starpulse.cli.stopping import STOPPING
+from starpulse.agent_tools.serving.stopping import STOPPING
 from starpulse.contracts.api.dto.errors import (
     DeadlineExceeded,
     NotFound,

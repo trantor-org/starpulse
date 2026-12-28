@@ -57,6 +57,7 @@ from starpulse.board.model.writes import (
     checked_request,
     lane_request,
     noted,
+    park_request,
     wait_refusal,
 )
 from starpulse.event_log.readmodel.fold import Row
@@ -204,6 +205,10 @@ def _made(
     `audit` that appends nothing, the Board crate makes and judges it here. A task past `row` raises `StaleVersion`."""
     task, actor = str(row["id"]), edit["actor"]
     write = history.edit_write(task, row, edit, enters)
+    parked = None
+    if write.park is not None:
+        write, parked = history.parked(write, _held_record(shelf, row), _held_state(row))
+        edit = {**edit, "ruleless": False}
 
     def draw() -> dict[str, Any]:
         held = _held_state(row)
@@ -238,7 +243,7 @@ def _made(
             lane=(shelf.final or "") if archived and enters else "",
         )
         write_steps.step("land")
-    return Written(True, f"Updated task {task}", warnings=warnings, changed=tuple(made["changed"]))
+    return Written(True, f"Updated task {task}", warnings=warnings, changed=tuple(made["changed"]), parked=parked)
 
 
 def _ruled(guard: Judge, made: Mapping[str, Any], edit: Mapping[str, Any], audit: bool) -> Written | None:
@@ -379,8 +384,9 @@ def _editor(
     ) -> Written:
         try:
             edit_of = drawer(task, changes, comment, actor)
-            # the writer reads the task itself, so a `checking` edit of a lane the task keeps reads none of it here
-            if checked_request() is not None and not audit and not changes.get("status") and history.routed():
+            # the writer reads the task itself, so a `checking` edit of a lane the task keeps, or a park, reads none here
+            judged_there = checked_request() is not None or park_request() is not None
+            if judged_there and not audit and not changes.get("status") and history.routed():
                 write = history.edit_write(task, None, edit_of({}))
                 if (written := history.edit_by_writer(write)) is not None:
                     write_steps.step("land")

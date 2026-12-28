@@ -97,7 +97,8 @@ and so needs Docker Compose. It needs `git`, `pnpm`, `uv`, a Rust toolchain, a D
 build downloads the image's parts). Each run tags its image for itself and removes it. A pull request's `build` check needs no Docker: it builds the page and the package
 (`ci/run.sh wheel DIR`). `ci/run.sh build` runs after a merge that changes what the image takes, and in the nightly full
 run.
-`uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`),
+`uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`), the
+agent tool server (`agent_tools`), the task actor (`actor`),
 the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
 the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,
 and siblings on one line never import each other. `runtime` and `cli` are the only composition roots: no context
@@ -113,6 +114,7 @@ A file goes where its subject is. A subject's code, scripts, pipelines and host 
 named for its subject or its job. No folder is named `common`, `utils` or `helpers`. A vendor's name is a folder only
 inside a subject, for the code that talks to that vendor.
 The top level holds the context packages and the command line; no module is public to import ([Public surface](public-surface.md#public-surface)).
+`cli` holds commands only, and `agent_tools` the server of the MCP tools agent sessions call; each is grouped by job.
 `contracts` has a folder for each thing its shapes describe: `tasks`, `documents`, `pulls`, `policies`, `events`,
 `sessions`, `requests` (what a caller sends and how it is refused) and `values` (the closed sets and base record other
 shapes share), with `api` for the wire bodies and `schemas` for the checked-in JSON Schemas.

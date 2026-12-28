@@ -21,8 +21,6 @@ from starpulse.event_log.tasks.incident_scope import wait_key
 #: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`, `job.<job>`), so the latest one is
 #: a lookup, and the pull requests (`pr.<n>`), which the pull store's rows answer.
 LAST_READABLE = frozenset({"alert", "deploy", "job", "pr"})
-_JOB_ENDS = ("succeeded", "failed")
-_PULL_EVENTS = ("merged", *(f"checks.{state}" for state in ("passed", "failing", "pending")))
 
 
 def readable(subject: str) -> bool:
@@ -100,31 +98,6 @@ def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str |
     if last is None or last[2] < since or token(last[0].removeprefix("PR_").lower()) != event:
         return None, None
     return last[0], last[1]
-
-
-def never_fires(engine: Engine, subject: str) -> str | None:
-    """Why a wait on the readable `subject` may never release: its alert, deploy or job has posted no event, no job run
-    ends with its event, or its pull request is not in the pull store or publishes no such event."""
-    entity, run, event = _parts(subject)
-    if entity == "pr":
-        if event not in _PULL_EVENTS:
-            return f"pull request {run} publishes merged and checks.<passed|failing|pending>, so {subject} never fires"
-        if _pull(engine, run) is None:
-            return f"pull request {run} is not in the pull store, or two repositories hold one, so {subject} may never fire"
-        return None
-    if entity != "job":
-        if _stored(engine, entity, _stored_run(engine, entity, run)):
-            return None
-        return (
-            f"{entity} {run} has recorded no event, so {subject} may never fire; wait on a subject that has fired, "
-            "or on a task with `--until-task TASK-N`"
-        )
-    if event not in _JOB_ENDS:
-        return f"job {run} ends {' or '.join(_JOB_ENDS)}, so {subject} never fires"
-    reported = (run, token(f"{run}:declared"))
-    if any(_stored(engine, entity, _stored_run(engine, entity, each)) for each in reported):
-        return None
-    return f"job {run} has announced nothing, so {subject} never fires; a job reports its runs once it declares it does"
 
 
 def last_event_is(engine: Engine, subject: str, since: float = 0.0) -> bool:

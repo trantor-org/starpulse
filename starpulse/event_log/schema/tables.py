@@ -48,6 +48,7 @@ metadata = MetaData()
 #: The closed sets of the settings tables, as plain values so the tables import no model: `tests/unit/contracts/
 #: test_settings_model.py` holds each equal to its model's `Literal` or enum.
 _HARNESSES = ("claude-code", "cursor")
+_ACCOUNT_RULES = ("closestRefresh", "highWater", "roundRobin", "manualTarget")
 _OPENS_ON = ("star-map", "kanban")
 _DENSITY = ("comfortable", "compact")
 _CLOCK = ("24", "12")
@@ -197,6 +198,10 @@ scheduler_settings = Table(
     Column("enabled", Boolean, nullable=False, server_default=text("0")),
     Column("enabled_on", UtcDateTime),
     Column("full_accounts", Boolean, nullable=False, server_default=text("0")),
+    Column("account_rule", String, nullable=False, server_default=text("'closestRefresh'")),
+    Column("account_high_water_percent", Integer, nullable=False, server_default=text("95")),
+    Column("account_target", String, nullable=False, server_default=text("''")),
+    Column("account_turn", String, nullable=False, server_default=text("''")),
     Column("harness", String, nullable=False, server_default=text("'claude-code'")),
     Column("session_cap_claude_code", Integer),
     Column("session_cap_cursor", Integer),
@@ -207,6 +212,11 @@ scheduler_settings = Table(
     Column("memory_limit", Float),
     CheckConstraint("slot = 1", name="ck_scheduler_settings_one_row"),
     one_of("scheduler_settings", "harness", _HARNESSES),
+    one_of("scheduler_settings", "account_rule", _ACCOUNT_RULES),
+    CheckConstraint(
+        "account_high_water_percent >= 1 AND account_high_water_percent <= 100",
+        name="ck_scheduler_settings_account_high_water",
+    ),
     CheckConstraint("session_cap_claude_code > 0 AND session_cap_cursor > 0", name="ck_scheduler_settings_caps"),
     CheckConstraint(
         "cpu_limit > 0 AND cpu_limit <= 100 AND memory_limit > 0 AND memory_limit <= 100",

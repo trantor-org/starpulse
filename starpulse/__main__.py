@@ -1,8 +1,8 @@
 """`starpulse serve|<verb> ...` (or `python -m starpulse`): the package's command line.
 
 `serve` runs the view (`starpulse.runtime.server`), `api` serves the API alone (`starpulse.runtime.worker`),
-`init` scaffolds a first install (`starpulse.cli.init`), `event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.event`), `session-hook` reports the turn
-end a Claude Code `Stop` hook hears (`starpulse.cli.session`), `prune` runs one pass of the retention prune
+`init` scaffolds a first install (`starpulse.cli.setup.init`), `event emit` publishes one CloudEvent to the JetStream ingest (`starpulse.cli.report.event`), `session-hook` reports the turn
+end a Claude Code `Stop` hook hears (`starpulse.cli.report.session`), `prune` runs one pass of the retention prune
 (`starpulse.runtime.prune`), `migrate` brings the store to its
 schema (`starpulse.runtime.store_migrate`), `revisions` prints the migration chain the release ships as JSON
 (`starpulse.runtime.store_revisions`), `import-history` adds a
@@ -11,14 +11,14 @@ board's earlier lane changes to the store (`starpulse.runtime.history_import`), 
 (`starpulse.event_log.schema.schema_document`), `restart-needed` says whether a config change needs `serve` restarted
 (`starpulse.runtime.closure`), `wait-ready` waits for a restarted server (`starpulse.runtime.serve_events`); each
 reads the rest of the line with its own flags, so `starpulse serve --help` lists the server's. Any other word is a process verb (`config check`, `doctor`, `skills`, `help`) that
-prints JSON (`starpulse.cli.agent_cli`); `starpulse help --agent` lists them, and the board is reached through the MCP tools.
+prints JSON (`starpulse.cli.ops.verbs`); `starpulse help --agent` lists them, and the board is reached through the MCP tools.
 """
 
 import importlib
 import sys
 from collections.abc import Callable
 
-lazy from starpulse.cli import agent_cli
+lazy from starpulse.cli.ops import verbs
 lazy from starpulse.runtime import hold
 lazy from starpulse.runtime.config_file import SettingsMovedError
 
@@ -36,8 +36,8 @@ def _lazy(module: str, entry: str = "main") -> Callable[[list[str]], int | None]
 COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "serve": _lazy("starpulse.runtime.server"),
     "init": _lazy("starpulse.runtime.account_route", "init"),
-    "event": _lazy("starpulse.cli.event"),
-    "session-hook": _lazy("starpulse.cli.session", "hook"),
+    "event": _lazy("starpulse.cli.report.event"),
+    "session-hook": _lazy("starpulse.cli.report.session", "hook"),
     "api": _lazy("starpulse.runtime.worker", "api"),
     "worker": _lazy("starpulse.runtime.worker"),
     "migrate": _lazy("starpulse.runtime.store_migrate"),
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int | None:
                 hold.watch_supervisor()
             return COMMANDS[argv[0]](argv[1:])
 
-        return agent_cli.main(argv)
+        return verbs.main(argv)
     except SettingsMovedError as exc:
         print(f"starpulse: {exc}", file=sys.stderr)
         return 1

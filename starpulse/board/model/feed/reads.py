@@ -47,6 +47,7 @@ def _memory_digest(memory: Mapping[str, Any]) -> str:
 
 class ReadMethods:
     _read_model: ReadModel
+    _aliases: dict[str, str]  # each alias beside the Task listing it, filled by the feed
     _rows: Any  # the thread's held rows (`threading.local`), set by the feed
     _machine_index: MachineIndex
     _default_profiles: Mapping[str, Any]
@@ -485,7 +486,20 @@ class ReadMethods:
 
     def locate(self, token: str) -> tuple[str, bool, bool, float | None]:
         """The key the task a key, UUID or alias names answers to now, then what `placement` gives, from one lookup of its row."""
-        key, row = self._found(token, self._lean)
+        return self._located(token, self._lean)
+
+    def locate_many(self, tokens: Collection[str]) -> dict[str, tuple[str, bool, bool, float | None]]:
+        """`locate` of each of `tokens`, their rows read together: as many statements however many."""
+        if not tokens:
+            return {}
+        names = {*tokens, *(alias for token in tokens if (alias := self._aliases.get(token)))}
+        places = self._read_model.places(names)
+        return {token: self._located(token, places.get) for token in tokens}
+
+    def _located(
+        self, token: str, load: Callable[[str], Mapping[str, Any] | None]
+    ) -> tuple[str, bool, bool, float | None]:
+        key, row = self._found(token, load)
         if row is None:
             return key, False, False, None
         return key, not row["archived"], bool(row["archived"]), row["updated_on"]

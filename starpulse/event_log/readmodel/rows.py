@@ -28,7 +28,7 @@ from starpulse.event_log.readmodel.queries import (
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, task_waits, tasks
 from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.schema import fixed_sql
-from starpulse.event_log.schema.tables import documents, from_stored, milestones
+from starpulse.event_log.schema.tables import documents, from_stored, milestones, session_tasks
 from starpulse.event_log.schema.tables import stored as stored_time
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
@@ -150,16 +150,22 @@ _MILESTONE_OF = (
     f" 'adrs', json(m.adrs), 'specs', json({_DOCS_OF} \"milestone_id\" = m.id)))"
     f' FROM "{milestones.name}" AS m WHERE m.id = "{tasks.name}"."milestone_id")'
 )
-#: What one open of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement stepping
-#: one row. Only the columns the record reply holds are read.
-_OPENED = (
-    "SELECT json_object('description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
-    " 'impact', impact, 'urgency', urgency, 'kind', kind, 'planRevisions', plan_revisions,"
+#: The `json_object` pairs of what a Task's `FULL` view takes of its row, its criteria and the docs it owns.
+_VIEWED = (
+    "'description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
+    " 'impact', impact, 'urgency', urgency, 'kind', kind, 'causedBy', caused_by, 'planRevisions', plan_revisions,"
     " 'stateTimes', json(state_times), 'references', json(\"references\"), 'documentation', json(documentation),"
     f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
-    f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}")),'
-    f" 'milestone', json({_MILESTONE_OF})){_ONE}"
+    f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )
+#: What one open of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement stepping
+#: one row. Only the columns the record reply holds are read.
+_OPENED = f"SELECT json_object({_VIEWED}, 'milestone', json({_MILESTONE_OF})){_ONE}"
+_SESSIONS_OF = _listing(
+    session_tasks, ("session", "harness", "at", "replaces", "model", "effort", "reason"), '"at", "id"'
+)
+#: `_OPENED` for the single `FULL` read: the Task's session bindings in the milestone's place.
+_FULL = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF})){_ONE}"
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
@@ -201,6 +207,15 @@ _SPELLINGS = (
     f'SELECT "key" FROM "{tasks.name}" WHERE "id" = :name',
     f'SELECT "{tasks.name}"."key" FROM "{tasks.name}", json_each("{tasks.name}"."aliases") AS alias '
     f'WHERE "{tasks.name}"."aliases" != \'[]\' AND alias.value IN (:name, :lowered)',
+)
+#: `_SPELLINGS` for many names at once, each bound as a `[name, lowered]` pair; the lowest `tried` of a name wins.
+_SPELLINGS_OF = (
+    "WITH wanted AS (SELECT value ->> 0 AS name, value ->> 1 AS lowered FROM json_each(?)) "
+    f'SELECT w.name, t."key", 0 AS tried FROM wanted AS w CROSS JOIN "{tasks.name}" AS t ON lower(t."key") = w.lowered '
+    f'UNION ALL SELECT w.name, t."key", 1 FROM wanted AS w CROSS JOIN "{tasks.name}" AS t ON t."id" = w.name '
+    f'UNION ALL SELECT w.name, t."key", 2 FROM "{tasks.name}" AS t, json_each(t."aliases") AS alias '
+    "JOIN wanted AS w ON alias.value IN (w.name, w.lowered) WHERE t.\"aliases\" != '[]' "
+    "ORDER BY tried DESC"
 )
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
 _HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
@@ -351,6 +366,12 @@ def spelled(db: Connection, name: str) -> str | None:
     return None
 
 
+def spelled_many(db: Connection, names: Collection[str]) -> dict[str, str]:
+    """`spelled` of each of `names` some Task answers to, in one statement however many."""
+    bound = json.dumps([(name, name.lower()) for name in names])
+    return {name: key for name, key, _ in db.exec_driver_sql(_SPELLINGS_OF, (bound,))}
+
+
 def uuids(db: Connection, keys: Collection[str]) -> dict[str, str]:
     """The UUID of each Task stored under one of `keys`, by that key, in one statement however many."""
     return dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps(list(keys))}).all())
@@ -401,9 +422,19 @@ def comments_of(db: Connection, ids: Collection[str]) -> dict[str, list[dict[str
 def opened(db: Connection, task_id: str) -> dict[str, Any] | None:
     """What one open of the Task draws that its card lacks, its criteria decoded as `load` gives them; None when it has
     no row."""
-    if (text := db.exec_driver_sql(_OPENED, {"id": task_id}).scalar()) is None:
+    return _read_one(db, _OPENED, task_id)
+
+
+def full(db: Connection, task_id: str) -> dict[str, Any] | None:
+    """What the Task's `FULL` view adds to its card, its criteria decoded as `load` gives them and its session bindings
+    as stored; None when it has no row."""
+    return _read_one(db, _FULL, task_id)
+
+
+def _read_one(db: Connection, statement: str, task_id: str) -> dict[str, Any] | None:
+    if (text := db.exec_driver_sql(statement, {"id": task_id}).scalar()) is None:
         return None
-    found = json.loads(text)
+    found = from_json(text)
     return found | {"criteria": [fixed_sql.decode(criteria, item) for item in found["criteria"]]}
 
 

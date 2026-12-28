@@ -357,24 +357,30 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
         ]
 
 
+def link_of(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The `{session, harness, boundOn, replaces, model, effort, reason}` of a stored binding `row`; None for a holder
+    recorded by name, which is no session."""
+    if not holder_id(row["session"]):
+        return None
+    return {
+        "session": row["session"],
+        "harness": row["harness"],
+        "boundOn": from_stored(row["at"]),
+        "replaces": holder_id(row["replaces"]),
+        "model": row["model"],
+        "effort": row["effort"],
+        "reason": row["reason"],
+    }
+
+
 def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-    """`{session, harness, boundOn, replaces, model, effort, reason}` of each session bound to each Task UUID in `tasks`,
-    oldest binding first, read in one statement; a Task with none is absent."""
+    """`link_of` each session bound to each Task UUID in `tasks`, oldest binding first, read in one statement; a Task
+    with none is absent."""
     held: dict[str, list[dict[str, Any]]] = {}
     with connected(engine) as db:
-        for row in db.exec_driver_sql(_LINKS_OF, {"tasks": json.dumps(list(tasks))}):
-            if not holder_id(row.session):  # a holder recorded by name is no session
-                continue
-            link = {
-                "session": row.session,
-                "harness": row.harness,
-                "boundOn": from_stored(row.at),
-                "replaces": holder_id(row.replaces),
-                "model": row.model,
-                "effort": row.effort,
-                "reason": row.reason,
-            }
-            held.setdefault(row.task_id, []).append(link)
+        for row in db.exec_driver_sql(_LINKS_OF, {"tasks": json.dumps(list(tasks))}).mappings():
+            if link := link_of(row):
+                held.setdefault(row["task_id"], []).append(link)
     return held
 
 

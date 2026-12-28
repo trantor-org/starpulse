@@ -21,11 +21,13 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
+from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
 from starpulse.scheduler.model.config import served
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
@@ -159,6 +161,7 @@ class Remote:
         self._session_caps = SessionCapSetting(log)
         self._capacity_limits = CapacityLimitSetting(log)
         self._full_accounts = FullAccountsSetting(log)
+        self.account_pick = AccountPickSetting(log)
 
     def set_enabled(self, value: bool) -> None:
         self._toggle.set(value)
@@ -177,6 +180,13 @@ class Remote:
     def set_session_cap(self, raw: object) -> None:
         """Keep the selected harness's session cap (None clears it); a value `SessionCapSetting` refuses raises ValueError."""
         self._session_caps.set(self._harness.get(), raw)
+        self._wake()
+
+    def set_account_pick(
+        self, rule: AccountRule | None = None, high_water_percent: int | None = None, target: str | None = None
+    ) -> None:
+        """Keep which account takes the next session."""
+        self.account_pick.set(rule, high_water_percent, target)
         self._wake()
 
     def set_full_accounts(self, value: bool) -> None:

@@ -123,7 +123,7 @@ agent may fire from the lane: `board_review`, `board_park(reason, until, checkpo
 `board_<event>` for any other; `DEFER` is no exit, `board_ask` serves it. Each carries the JSON schema generated from the lane's exits; `until` is a task id
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
 Start Criteria). Every argument is text. Each tool is one `PATCH /api/v1/tasks/{id}` with `actor: agent` and the session and
-harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
+harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`mcp_server.exit_body`), and only
 the tool's existence, route target and schema come from the machine. `board_resume` sends `moveTo`: the task actor makes
 that move, so the task stays in its lane when the call answers.
 
@@ -155,7 +155,7 @@ Beside the exit tools it serves the lane's API tools, one per operation the lane
 `/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
-`starpulse.cli.lane_api.OPERATIONS` names them). The description of each, and of each verb tool below, ends on its own
+`starpulse.agent_tools.serving.openapi_tools.OPERATIONS` names them). The description of each, and of each verb tool below, ends on its own
 line `HTTP: <METHOD> <path>`, the route the tool calls (`HTTP: GET /api/v1/tasks/{id}`), for a reader to parse from the
 tool list. A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
@@ -239,7 +239,7 @@ so after it pass `session` on `board_create`, `board_edit`, `board_start` and ea
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
 
 The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field
-(`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
+(`starpulse.agent_tools.serving.task_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
 `board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own

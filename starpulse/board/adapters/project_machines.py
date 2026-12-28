@@ -41,7 +41,8 @@ def directory(base: Path) -> Path:
 
 
 def _files(base: Path, board_file: Path | None) -> list[Path]:
-    return [path for path in sorted(directory(base).glob("*.yaml")) if not (board_file and board_file.samefile(path))]
+    board = board_file if board_file and board_file.exists() else None  # removed, it is read from the store
+    return [path for path in sorted(directory(base).glob("*.yaml")) if not (board and board.samefile(path))]
 
 
 def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[str]) -> dict[str, dict]:

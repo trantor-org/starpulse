@@ -559,8 +559,8 @@ function takeEarlyRead(): EarlyRead | undefined {
  * Task changes from the position the read answered and on the Kanban the sessions, beside the job runs' stream of GET /api/v1/jobs. The health
  * says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
- * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,
- * or that the server is restarting, only when it is not back to the server's whole Board within GRACE_MS.
+ * a position the server no longer holds (a 410) is read again at once. A dropped page whose network returns, or that is shown again,
+ * gives up its attempt and reads at once. A page holds what it drew through the drop; its link says so, or that the server is restarting, only when it is not back to the server's whole Board within GRACE_MS.
  */
 export function openStream(
   handlers: StreamHandlers,
@@ -727,7 +727,10 @@ export function openStream(
       else if (why === "outdated") retire(served);
       else drop();
     };
-    open = { close: () => ((over = true), streams.forEach((s) => s.close())) };
+    /** Aborted when the page gives this connection up, its board reads with it; the jobs read takes no signal. */
+    const givenUp = new AbortController();
+    const ended = AbortSignal.any([stop.signal, givenUp.signal]);
+    open = { close: () => ((over = true), givenUp.abort(), streams.forEach((s) => s.close())) };
     [reading, connected, fresh] = [true, false, false];
     const health = watch({ health: onHealth, end });
     streams.push(health);
@@ -746,12 +749,12 @@ export function openStream(
     /** The machines read on this connection. */
     let machines: ReturnType<typeof kanbanReads>;
     const early = takeEarlyRead();
-    const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+    const limit = AbortSignal.any([ended, AbortSignal.timeout(READ_TIMEOUT_MS)]);
     const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
     late.catch(() => {});
     /** A read asked after the first, under a limit of its own. */
     const own: Ask = async <T>(url: string) => {
-      const resp = await post(url, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) });
+      const resp = await post(url, { signal: AbortSignal.any([ended, AbortSignal.timeout(READ_TIMEOUT_MS)]) });
       return resp.ok ? ((await resp.json()) as T) : undefined;
     };
     /** A read's JSON body, given up on at `limit`. */
@@ -1035,6 +1038,21 @@ export function openStream(
     for (const want of tracesWanted.splice(0)) readTraceNow(...want);
   }
 
+  /** Give up the open connection and whatever retry is due, and connect now. */
+  const reconnect = () => {
+    open?.close();
+    clearTimeout(timer);
+    void connect();
+  };
+  /** A dropped page, one whose followed stream has not answered since, tries again at once: what it started before this may never answer. */
+  const retryDropped = () => void (attempts && reconnect());
+  globalThis.addEventListener?.("online", retryDropped, { signal: stop.signal });
+  globalThis.document?.addEventListener?.(
+    "visibilitychange",
+    () => void (document.visibilityState === "visible" && retryDropped()),
+    { signal: stop.signal },
+  );
+
   void connect();
   return {
     wantProgress() {
@@ -1067,11 +1085,7 @@ export function openStream(
     view(next) {
       if (next === view) return;
       view = next;
-      if (!open || stop.signal.aborted) return;
-      open.close();
-      open = null;
-      clearTimeout(timer);
-      void connect();
+      if (open && !stop.signal.aborted) reconnect();
     },
   };
 }
