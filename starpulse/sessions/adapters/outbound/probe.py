@@ -8,6 +8,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
+from itertools import pairwise
 from pathlib import Path
 
 import psutil
@@ -72,15 +73,19 @@ class LocalProbe:
             self._marks = deque([mark])
             self._sleep(SAMPLE)
             mark = self._mark()
-        now, busy, total, groups = mark
+        now, busy, total, _ = mark
         self._marks.append(mark)
         while (
             len(self._marks) > 2 and self._marks[1][0] <= now - WINDOW
         ):  # keep the newest mark at or before the window's start
             self._marks.popleft()
-        _, base_busy, base_total, base_groups = self._marks[0]
-        # a group made again counts from zero, so its use never goes below none
-        excluded = sum(max(0.0, used - base) for used, base in zip(groups, base_groups, strict=True))
+        _, base_busy, base_total, _ = self._marks[0]
+        # mark by mark: a group that ends or is made again counts from zero, which takes back no use an earlier mark saw
+        excluded = sum(
+            max(0.0, used - base)
+            for (*_, before), (*_, after) in pairwise(self._marks)
+            for base, used in zip(before, after, strict=True)
+        )
         if total > base_total:
             self._cpu = min(
                 100.0, max(0.0, 100.0 * (busy - base_busy - excluded) / (total - base_total))
