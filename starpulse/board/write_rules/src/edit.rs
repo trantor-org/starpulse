@@ -12,6 +12,7 @@ use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
 
 use crate::board;
+use crate::card;
 use crate::create::{
     DOCUMENTS, add_comment, child_rows, document, mark_done, newest, raise, save_entry_waits,
 };
@@ -166,6 +167,9 @@ pub struct EditTask {
     /// A reopen the write judges and plans over the task as it stands.
     #[serde(default)]
     reopening: Option<Reopening>,
+    /// The key of the lane whose card draws its ask, of an edit that answers the task's card as it leaves it.
+    #[serde(default)]
+    card: Option<String>,
 }
 
 /// What the store holds of the task beyond the record the rules read.
@@ -346,8 +350,8 @@ fn continued(old: &[Value], new: &[Value], given: &[i64]) -> Vec<Option<i64>> {
 }
 
 impl EditTask {
-    /// Make the edit, answering `{version, warnings, declared}` (whether a move declared a state), or `{refused, ...}`
-    /// for a wait the store refuses.
+    /// Make the edit, answering `{version, warnings, declared}` (whether a move declared a state) and the `card` asked
+    /// for, or `{refused, ...}` for a wait the store refuses.
     pub fn apply(
         &self,
         db: &Transaction,
@@ -405,6 +409,9 @@ impl EditTask {
         let mut answer = json!({ "version": version, "warnings": warnings, "declared": declared });
         if self.request.is_some() {
             answer["changed"] = json!(Self::changed(&record, &made));
+        }
+        if let Some(attention) = &self.card {
+            answer["card"] = card::drawn(db, &self.task, attention)?;
         }
         Ok(answer)
     }
@@ -870,16 +877,13 @@ impl EditTask {
             .extend(now.map(|freeze| ("TaskFrozen".to_owned(), freeze)));
     }
 
-    /// An archived task comes off the archive: by a restore, out of the final lane into the one it left, or by a move
-    /// out of Done. One that lands in Done keeps its archive time.
+    /// An archived task comes off the archive: by a restore, out of the final lane into the one it left, or by a move.
     fn come_back(&self, held: &Held, made: &mut Made) {
-        let target = self.target();
-        let into_done = target.is_some() && target == self.board.done;
         let asked = match self.archived {
             Some(archived) => !archived,
-            None => target.is_some(),
+            None => self.target().is_some(),
         };
-        if !asked || !held.archived || into_done {
+        if !asked || !held.archived {
             return;
         }
         made.columns.insert("archived_on".to_owned(), Value::Null);

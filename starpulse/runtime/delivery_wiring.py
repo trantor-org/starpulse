@@ -58,11 +58,11 @@ from starpulse.runtime.capacity import account_sessions, follow_room, session_ca
 from starpulse.runtime.config import Config
 from starpulse.runtime.incident_owner import owner_creator
 from starpulse.runtime.session_delivery import session_gone
-from starpulse.runtime.session_reopen import TERMINALS, account_routes, reopener, served
+from starpulse.runtime.session_reopen import TERMINALS, account_routes, opens_sessions, reopener, served
 from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
-from starpulse.sessions.adapters.outbound.account_routes import AccountStates
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
 from starpulse.sessions.adapters.outbound.builtin_start import Rules, builtin_starter, scheduler_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
@@ -397,15 +397,49 @@ def _resumer(
     log: EventLog,
     rules: Rules | None = None,
 ) -> Callable[..., None]:
-    """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
-    on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
-    stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/v1/tasks/{id}:start`
-    handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
-    start = starter(config.session_start_url) or _builtin(config, harness, base, feed, log, rules)
+    """The task actor's `Resume` of a task's session: the session-start service, or this for the built-in starter, reuses
+    the live session, else one starts on the task's model, which the actor pins in place of a holder that is not running
+    (a task in the operator's lanes stays there). No `by` marker: the board resumes it, no scheduler pick. The start
+    `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
+    `verb`."""
+    service = starter(config.session_start_url)
+    start = service or _builtin(config, harness, base, feed, log, rules)
     if not config.start_sessions:
         start = _no_session
+    # only a session StarPulse's own starter opens is looked for: a service finds its own, and other configs open none
+    own = service is None and config.start_sessions and opens_sessions(config)
+    routes = account_routes(config) if own else None
+
+    def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
+        if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
+            raise StartFailedError(f"{task} is running at {session} but was not pinned: the log did not answer")
+
+    def reused(routes: AccountRoutes, task: str, text: str | None) -> bool:
+        """Whether a session bound to `task` runs, and so took `text` in its inbox and the pin the board may lack. One
+        stopped on its account's usage limit is none: its resume moves the task to another account."""
+        open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != "ended"]
+        if not open_rows:
+            return False
+        bound = open_rows[-1]
+        ids = (bound.session, bound.runs)
+        if (usage_limits.stopped(buckets.state(config)).get(task) or {}).get("session") in ids:
+            return False
+        runs = routes.running(log.engine, bound.session)
+        if not (identity.current().live(bound.runs) if runs is None else runs):
+            return False
+        agent = feed.task(task, lean=True) or {}
+        holder = str(agent.get("assignee") or "")
+        if holder not in ids:
+            pin(task, bound.session, holder, agent.get("state"), bound.harness)
+        if text and not session_lines.publish(log, bound.session, text):
+            raise StartFailedError(f"the log did not answer, so {bound.session} was not sent {task}'s lines")
+        return True
 
     def resume(task: str, text: str | None = None, *, typed: bool = False, **asked: str) -> None:
+        # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
+        # its user's own prompt, which no inbox line is
+        if routes is not None and "answer" not in asked and reused(routes, task, text):
+            return
         query = {"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})}
         session = start(task, **query)
         if typed and isinstance(session, DeferredSession):  # a resume that must reach the pane left it its own turn
@@ -421,8 +455,7 @@ def _resumer(
             raise StartFailedError(
                 f"{task} is held by running session {holder}, so the session {session} started for it is unpinned"
             )
-        if not dispatch(task, session, holder, feed.roles.rebinds(agent.get("state")), query["harness"]):
-            raise StartFailedError(f"{task} is running at {session} but was not pinned")
+        pin(task, session, holder, agent.get("state"), query["harness"])
 
     return resume
 

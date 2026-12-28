@@ -312,8 +312,8 @@ class EditTask(Write):
     refuses it (`stale_version`) when the task moved past `head`, reads the task once, sets each of `changes` (a record
     field, its value as the column holds it), runs the entry effects, judges the board rules (none for a `ruleless`
     edit) over the result, saves what differs and queues the events that raise, `events` among them. `edit_refused`
-    names a change the task does not take. The answer is `{version, warnings, declared}`, or `{refused, ...}` for a wait
-    the store refuses."""
+    names a change the task does not take. The answer is `{version, warnings, declared}`, with `card` when `card` is set, or
+    `{refused, ...}` for a wait the store refuses."""
 
     name: ClassVar[str] = "edit_task"
     held: ClassVar[Any] = {"warnings": []}
@@ -362,6 +362,9 @@ class EditTask(Write):
     #: A reopen the writer judges and plans over the task, answering the status it lands in in `parked`, its refusals
     #: `{refused, ...}`. Sent only when set.
     reopening: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    #: Asks for the task's card as the edit leaves it, answered in `card`: the key of the lane whose card draws its ask,
+    #: empty on a board with none. Sent only when set.
+    card: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class WriteTogether(Write):
@@ -378,7 +381,8 @@ class WriteTogether(Write):
 
 class CommentTask(Write):
     """Add each of `texts` to the comments of `task` as `actor`, reading nothing else of it. The answer is whether it
-    did: an archived task or one with no row takes none. Never sent again, as a second send would add a second comment."""
+    did, or `{card}` when `card` asks for it: an archived task or one with no row takes none. Never sent again, as a second
+    send would add a second comment."""
 
     name: ClassVar[str] = "comment_task"
     held: ClassVar[Any] = True
@@ -387,6 +391,8 @@ class CommentTask(Write):
     actor: str
     by: str
     depth: str
+    #: As `EditTask.card`.
+    card: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class RememberTask(Write):

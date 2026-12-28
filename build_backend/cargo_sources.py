@@ -2,8 +2,9 @@
 
 A release build records a hash of every input beside its artifacts. Every install dates an input whose content differs
 from that record so cargo compiles it, whatever time it carried. A new checkout, whose target is a fresh copy of a
-kept build, also dates each matching input before that build (`reuse`), so cargo keeps what it built. Only that copy is
-dated back: a target in use may hold what a hand-run cargo built since the record."""
+kept build, also dates each matching input before that build (`reuse`), so cargo keeps what it built. A target in use
+may hold what a hand-run cargo built since the record, so it dates none back, unless `KEPT_CARGO_TARGET` says only
+recorded builds write it: then every build of a new checkout does."""
 
 import hashlib
 import json
@@ -89,7 +90,7 @@ def _forget(record: Path, hashes: dict[str, str]) -> None:
 @contextmanager
 def recording(package: Path) -> Generator[None]:
     """Wrap one build of `package`: date its inputs, and record them only if they held through a successful build."""
-    hashes = _date(package, reuse=False)
+    hashes = _date(package, reuse=bool(os.environ.get("KEPT_CARGO_TARGET")))
     record = _record(package)
     # a failed build leaves some artifacts of the changed sources, so no record of those holds
     _forget(record, hashes)

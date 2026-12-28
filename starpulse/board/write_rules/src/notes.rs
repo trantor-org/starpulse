@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::board;
+use crate::card;
 use crate::create::{add_comment, raise, touched};
 use crate::task_write::now;
 use starpulse_engine::time::stored;
@@ -22,6 +23,9 @@ pub struct CommentTask {
     by: String,
     /// The policy actions that led to the write, "" for a person's.
     depth: String,
+    /// The key of the lane whose card draws its ask, of a comment that answers the task's card as it leaves it.
+    #[serde(default)]
+    card: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -48,7 +52,7 @@ fn standing(db: &Transaction, task: &str) -> rusqlite::Result<Option<(String, St
 }
 
 impl CommentTask {
-    /// Add the comments to a task that is not archived.
+    /// Add the comments to a task that is not archived, answering true, or `{card}` when it is asked for.
     pub fn apply(&self, db: &Transaction) -> Result<Value, Stop> {
         let Some((key, uuid, false)) = standing(db, &self.task)? else {
             return Ok(Value::Bool(false));
@@ -68,7 +72,10 @@ impl CommentTask {
             &["CommentAdded".to_owned()],
             events.collect(),
         )?;
-        Ok(Value::Bool(true))
+        match &self.card {
+            Some(attention) => Ok(json!({ "card": card::drawn(db, &key, attention)? })),
+            None => Ok(Value::Bool(true)),
+        }
     }
 }
 

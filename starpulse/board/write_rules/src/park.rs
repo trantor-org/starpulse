@@ -340,6 +340,10 @@ impl Park {
                     json!({ "refused": "never_fires", "reason": reason }),
                 ));
             }
+            // a declared rule publishes its first firing with no event before it
+            if self.alerts.is_some() && waits::is_firing(subject) {
+                continue;
+            }
             let one = Waits::of_park(Vec::new(), Vec::new(), vec![subject.clone()]);
             if let Some(refusal) = one.refusal(parking.db, parking.key)? {
                 return Err(refused(refusal));

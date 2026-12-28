@@ -106,6 +106,7 @@ _PARKING: ContextVar[Mapping[str, Any] | None] = ContextVar("park", default=None
 _SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
 _NOTING: ContextVar[tuple[str, str] | None] = ContextVar("park_note", default=None)
 _HANDING: ContextVar[list[LaneRequest] | None] = ContextVar("handed", default=None)
+_ANSWERING: ContextVar[tuple[str, list[dict[str, Any]]] | None] = ContextVar("answered_task", default=None)
 
 
 @contextmanager
@@ -154,6 +155,29 @@ def handing() -> Generator[list[LaneRequest]]:
         yield made
     finally:
         _HANDING.reset(token)
+
+
+@contextmanager
+def answering(attention: str) -> Generator[list[dict[str, Any]]]:
+    """Have the store's writer answer each write inside with its Task as the write leaves it, `attention` the lane that
+    draws an ask. Yields what it answered, for `BoardFeed.answered_task` to read: nothing where no writer serves."""
+    answers: list[dict[str, Any]] = []
+    token = _ANSWERING.set((attention, answers))
+    try:
+        yield answers
+    finally:
+        _ANSWERING.reset(token)
+
+
+def task_asked() -> str | None:
+    """The lane `answering` names, None outside one."""
+    return None if (asked := _ANSWERING.get()) is None else asked[0]
+
+
+def answer_task(answered: dict[str, Any] | None) -> None:
+    """Gather the Task the writer answered, if any, for the enclosing `answering`."""
+    if answered and (asked := _ANSWERING.get()) is not None:
+        asked[1].append(answered)
 
 
 @contextmanager

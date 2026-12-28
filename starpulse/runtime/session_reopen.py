@@ -55,7 +55,7 @@ def gone_ender(
     return account_routes(config).ender(log.engine, command, idle_only=False)
 
 
-def _reopens(config: Config) -> bool:
+def opens_sessions(config: Config) -> bool:
     """Whether StarPulse opens a session by itself: in the terminal, or through an account's adapter."""
     return TERMINALS[config.terminal].automatic or any(account.adapter for account in config.accounts)
 
@@ -64,7 +64,7 @@ def reopener(
     config: Config, harness: SessionHarness, log: EventLog, base: Path
 ) -> Callable[[Registration, str], bool] | None:
     """The resume a config with no `[bridge] resume` uses; None when it opens no session by itself."""
-    if not (config.start_sessions and _reopens(config)):
+    if not (config.start_sessions and opens_sessions(config)):
         return None
     terminal = TERMINALS[config.terminal]()
     lines = directory(base, config.bridge.sessions_dir)
@@ -80,7 +80,7 @@ def stale_restart(
     `POST /api/v1/tasks/{id}:restart` makes. None when nothing could reopen the session it stops."""
     if configured := harness.end_with(config.bridge.restart):
         return configured
-    reopens = config.bridge.resume or _reopens(config)
+    reopens = config.bridge.resume or opens_sessions(config)
     if not (config.task_actor and config.start_sessions and reopens):
         return None
 

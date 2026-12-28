@@ -106,7 +106,8 @@ def placed_events(
         if held["archived_on"] is not None and task.settled != "archived":
             events.append(("Rehydrated", {}))
     events += _criteria(task, [] if held is None else held["criteria"])
-    if task.settled == "archived" and not (held and held["archived_on"] is not None):
+    unarchived = held is None or held["archived_on"] is None
+    if task.settled == "archived" and roles.keyed(task.lane) != roles.done and unarchived:  # Done takes no archive time
         events.append(("Archived", {}))
     return events
 
