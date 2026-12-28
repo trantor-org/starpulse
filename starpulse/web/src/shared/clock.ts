@@ -41,6 +41,12 @@ export function fmtAt(sec: number, mode: ClockMode = "24"): string {
   return `${p.month} ${p.day}, ${time(p.hour, p.minute, mode)}`;
 }
 
+/** The date of a moment in epoch seconds: `Oct 1`. */
+export function fmtDay(sec: number): string {
+  const p = parts(sec * 1000);
+  return `${p.month} ${p.day}`;
+}
+
 /** Whether two moments in epoch seconds fall on one Arizona date. */
 export const sameDay = (a: number, b: number) =>
   Math.floor((a * 1000 + MST_MS) / 86_400_000) === Math.floor((b * 1000 + MST_MS) / 86_400_000);

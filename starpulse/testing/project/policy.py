@@ -12,6 +12,7 @@ from unittest import mock
 
 from starpulse.board.adapters import native_record, native_writes
 from starpulse.board.model import cells
+from starpulse.board.model.acceptance import struck
 from starpulse.board.model.bindings import Policy, guards_of, policy_of
 from starpulse.board.model.judge import Judge, compiled, compiled_guards
 from starpulse.board.model.markdown import attention_ask
@@ -119,6 +120,7 @@ def _within(body: str, marker: str) -> str:
 def _typed_from(body: str) -> dict[str, Any]:
     """The typed keys the write path derives from a task's rendered text, read from a test's hand-written body."""
     items = re.findall(r"^- \[([ xX])\] #\d+ (.*)$", _within(body, "AC"), re.MULTILINE)
+    unchecked = [text for box, text in items if box == " " and not struck({"text": text})]
     ask = re.search(r"^## Needs attention\s*\n(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
     return {
         Lane.NEEDS_ATTENTION: ask.group(1).strip() if ask else "",
@@ -126,8 +128,8 @@ def _typed_from(body: str) -> dict[str, Any]:
         "notes": _within(body, "SECTION:NOTES").strip(),
         "acceptance_criteria": [text for _box, text in items],
         "checked_criteria": [text for box, text in items if box != " "],
-        "unchecked_criteria": [text for box, text in items if box == " "],
-        "unchecked_word_criteria": [text for box, text in items if box == " "],  # a checklist line names no proof
+        "unchecked_criteria": unchecked,
+        "unchecked_word_criteria": unchecked,  # a checklist line names no proof
         "comments": re.findall(
             r"^author:[^\n]*\n---\n(.*?)\n---$", _within(body, "COMMENTS"), re.MULTILINE | re.DOTALL
         ),

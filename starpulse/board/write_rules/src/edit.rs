@@ -1507,11 +1507,13 @@ impl EditTask {
         let was = Some(&held.state);
         let left_done = was == board.done.as_ref() || was == board.final_lane.as_ref();
         let entered = entering(db, &held.uuid, (lane, status), left_done, at)?;
+        if entered.state_id == held.state_id {
+            return Ok(entered.declared); // the lane held, spelled otherwise: as the fold reads it, no move
+        }
         columns.extend(entered.columns);
         let previous = held.state_id.clone().map_or(Sql::Null, Sql::Text);
         columns.push(("previous_id", previous));
-        // a move to the lane held, spelled otherwise, leaves no stay
-        if !held.state.is_empty() && entered.state_id != held.state_id {
+        if !held.state.is_empty() {
             let stay = held
                 .state_times
                 .get(&held.state)
@@ -1536,12 +1538,10 @@ impl EditTask {
             columns.push(("ask", Sql::Text(to_text(&Value::Null))));
             columns.push(("stuck", Sql::Text(to_text(&Value::Null))));
         }
-        if entered.state_id != held.state_id {
-            lane.clone_into(&mut held.state);
-            status.clone_into(&mut held.label);
-            held.state_id = entered.state_id;
-            held.entered = time;
-        }
+        lane.clone_into(&mut held.state);
+        status.clone_into(&mut held.label);
+        held.state_id = entered.state_id;
+        held.entered = time;
         Ok(entered.declared)
     }
 

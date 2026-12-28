@@ -60,6 +60,13 @@ class TaskCriterion(_Api):
     checked: bool
 
 
+class CriterionPlace(_Api):
+    """The criterion a struck one went to."""
+
+    task: str | None = Field(None, description="The key of the task that holds it; null for the struck one's own task.")
+    n: int = Field(description="Its number on that task.")
+
+
 class CriterionEvidence(_Api):
     """Who or what met or struck a criterion, and when."""
 
@@ -71,6 +78,10 @@ class CriterionEvidence(_Api):
     citation: str | None = Field(None, description="Where the operator wrote an approval given in words.")
     words: str | None = Field(
         None, description="The operator's own words of that approval, or what a word criterion was checked with."
+    )
+    to: CriterionPlace | None = Field(
+        None,
+        description="Where a struck criterion went: the one that rewrites it on its task or holds it on another. Null for one dropped.",
     )
 
 

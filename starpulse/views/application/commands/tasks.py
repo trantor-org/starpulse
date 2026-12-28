@@ -53,6 +53,7 @@ from starpulse.contracts.api.dto.errors import (
     SkillConflict,
     StaleEdit,
     StartedNotReady,
+    StrikeLost,
     UnclaimableLane,
     UnfreezeRefused,
     WorkShipped,
@@ -252,6 +253,18 @@ def _unaccepted(
     for proof in new:
         if not _accepts(known, proof):
             return ProofUnaccepted(machine=proof["machine"], event=proof["event"]).refused()
+    return None
+
+
+def _lost_strike(board: NativeBoard, task: str, changes: Mapping[str, Any]) -> Refusal | None:
+    """The refusal of the first criterion `changes` strikes as moved to a criterion that another task than `task` lacks."""
+    for item in changes.get("acceptanceCriteria") or []:
+        to = (item.get("evidence") or {}).get("to") or {}
+        if not (other := to.get("task")) or other.casefold() == task.casefold():
+            continue
+        numbers = [held["n"] for held in (board.read_archived(other) or {}).get("acceptanceCriteria") or []]
+        if to["n"] not in numbers:
+            return StrikeLost(task=other, number=to["n"], numbers=numbers).refused()
     return None
 
 
@@ -492,6 +505,8 @@ def writer_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusa
             return StaleEdit(opened=task, stale=["acceptanceCriteria"], current=held).refused()
         case "proof":
             return ProofRefused(**{key: answer[key] for key in ("task", "deed", "number", "proof")}).refused()
+        case "strike_lost":
+            return StrikeLost(**{key: answer[key] for key in ("task", "number", "numbers")}).refused()
         case "proof_unaccepted":
             return ProofUnaccepted(machine=answer["machine"], event=answer["event"]).refused()
         case "final_summary":
@@ -583,6 +598,8 @@ def _edited(
             todo[_ANSWER] = {**todo[_ANSWER], "writer": who.session}
         if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
             raise refused
+        if refused := _lost_strike(board, task, todo):
+            raise refused
         checks = _checks(request, feed, who, accepted)
         with (
             checking(checks),
@@ -621,6 +638,8 @@ def _kept(
     todo = dict(fields)
     # with no writer, nothing else checks `depends`, and the edit would store a name nothing answers to
     if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
+        raise refused
+    if refused := _lost_strike(board, task, todo):
         raise refused
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]

@@ -891,11 +891,29 @@ class ProofRefused(Unprocessable):
             return f"{criterion} is struck with no reason: say why after the closing ~~"
         if self.deed == "approval":
             return f"{criterion} takes no approval from this writer: a session records the operator's words as their answer"
+        if self.proof != "sign-off" and self.deed in ("removal", "rewording"):
+            return (
+                f"{criterion} stays on its task as it is worded, so this {self.deed} is refused: strike it with a reason, "
+                "`~~<its text>~~ <reason>`, and add any new wording as a new criterion, which the strike names in `evidence.to`"
+            )
         if self.proof == ProofKind.SIGN_OFF:
             met = "only the operator approves, strikes or removes it"
         else:
             met = "only that event meets it: with nothing to deliver, strike it with a reason"
         return f"{criterion} is proven by {self.proof}, so this {self.deed} is refused: {met}"
+
+
+class StrikeLost(Unprocessable):
+    """A strike that went to criterion `number` of `task`, which is the struck one or none of the task's."""
+
+    code: Literal["strike_lost"] = "strike_lost"
+    task: str
+    number: int
+    numbers: list[int]
+
+    def _message(self) -> str:
+        has = ", ".join(map(str, self.numbers)) or "none"
+        return f"a strike cannot go to {self.task} criterion #{self.number}: `evidence.to` names one of {has}"
 
 
 class BindingUnknownState(Unprocessable):
@@ -1679,6 +1697,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingUnknownEvent,
         ProofUnaccepted,
         ProofRefused,
+        StrikeLost,
         BindingUnknownState,
         BindingUnknownFact,
         BindingUnknownField,

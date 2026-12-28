@@ -42,6 +42,8 @@ def _weights(n: int) -> list[tuple[float, float, float]]:
 
 _ALONG = _weights(48)
 _CROSSED = _weights(30)
+#: A few steps along a path: the whole path costs at least what these run over, which is enough to beat most paths.
+_GLANCE = _ALONG[4::8]
 
 
 def bezier(p0: Pt, c: Pt, p1: Pt, t: float) -> Pt:
@@ -54,27 +56,35 @@ def sample(curve: Curve, n: int) -> list[Pt]:
 
 
 class Drawn:
-    """The points of the paths drawn so far, bucketed in 10-unit cells so a point checks only the nine round it."""
+    """The points of the paths drawn so far, each held in the nine 10-unit cells round it so a point checks only its own."""
 
     def __init__(self) -> None:
-        self._cells: dict[int, list[Pt]] = {}
-
-    @staticmethod
-    def _key(x: float, y: float) -> int:
-        return math.floor(x / 10) * 65536 + math.floor(y / 10)
+        self._cells: dict[float, list[Pt]] = {}
 
     def add(self, points: list[Pt]) -> None:
         for x, y in points:
-            self._cells.setdefault(self._key(x, y), []).append((x, y))
+            for i in (-1, 0, 1):
+                for j in (-1, 0, 1):
+                    self._cells.setdefault((x // 10 + i) * 65536 + y // 10 + j, []).append((x, y))
 
     def near(self, x: float, y: float) -> bool:
-        cells = self._cells
-        for i in (-1, 0, 1):
-            for j in (-1, 0, 1):
-                for dx, dy in cells.get(self._key(x + i * 10, y + j * 10), ()):
-                    if math.hypot(dx - x, dy - y) < 10:
-                        return True
-        return False
+        return any(math.hypot(dx - x, dy - y) < 10 for dx, dy in self._cells.get(x // 10 * 65536 + y // 10, ()))
+
+
+class Footprints:
+    """The states of one level, each held in every cell a path near it may pass, so a point on a path checks only the few round it."""
+
+    def __init__(self, bodies: list[Body]) -> None:
+        # a cell grows with the states, so a level of large suns holds no more of them
+        self.cell = cell = max([1.0, *(g.R / 6 for g in bodies)])
+        self.cells: dict[float, list[tuple[Body, float, float, float, float, float, float, float]]] = {}
+        for g in bodies:
+            reach, skim = g.edge + NEAR, g.R + CLEAR
+            held = (g, g.x, g.y, g.R - RING, reach, reach**2, skim**2, (g.edge - 2) ** 2)
+            far = max(reach, skim)
+            for i in range(math.floor((g.x - far) / cell), math.floor((g.x + far) / cell) + 1):
+                for j in range(math.floor((g.y - far) / cell), math.floor((g.y + far) / cell) + 1):
+                    self.cells.setdefault(i * 65536 + j, []).append(held)
 
 
 def rim(body: Body, through: Pt) -> Pt:
@@ -90,51 +100,48 @@ def _span(u0: float, uc: float, u1: float) -> tuple[float, float]:
     return min(u0, u1, mid), max(u0, u1, mid)
 
 
-def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -> Curve:
+def route(a: Body, b: Body, c0: Pt, states: Footprints, drawn: Drawn, sky: Pt) -> Curve:
     """The Board path from `a` to `b` that starts bending through `c0` and moves its bend to the cheapest spot on a 40-unit lattice
     of `sky`: clear of every other state's orbit ring and what its own two draw, with room to spare where it can, crossing the fewest paths
     already `drawn`. When the cheapest still costs `WIDEN_COST`, the bend may leave the sky while the path stays on it: a 20-unit lattice,
     then a 10- and a 3-unit one round the best spot."""
-    others = [g for g in bodies if g is not a and g is not b]
+    cells, cell = states.cells, states.cell
 
     def shape(c: Pt) -> Curve:
         return (rim(a, c), c, rim(b, c))
 
-    ends = ((a.x, a.y, (a.edge - 2) ** 2), (b.x, b.y, (b.edge - 2) ** 2))
-    bodies_near = [(g.x, g.y, g.R, g.R - RING, g.edge + NEAR, (g.edge + NEAR) ** 2) for g in others]
-
-    def over(curve: Curve, by: float = CLEAR, cap: float = math.inf) -> float:
-        """What a path runs over, with `by` the room it leaves a footprint: counted only up to `cap`, past which the path is already beaten."""
+    def over(curve: Curve, cap: float = math.inf, along: list[tuple[float, float, float]] = _ALONG) -> float:
+        """What a path runs over at its steps `along`: counted only up to `cap`, past which the path is already beaten."""
         (p0x, p0y), (cx, cy), (p1x, p1y) = curve
-        x0, x1 = min(p0x, cx, p1x), max(p0x, cx, p1x)
-        y0, y1 = min(p0y, cy, p1y), max(p0y, cy, p1y)
-        near = [
-            (g, (g[2] + by) ** 2)
-            for g in bodies_near
-            if g[0] + g[2] + by > x0 and g[0] - g[2] - by < x1 and g[1] + g[2] + by > y0 and g[1] - g[2] - by < y1
-        ]
-        deep = [0.0] * len(near)
+        deep: dict[str, float] = {}
         n = 0.0
         own = False
-        for w0, w1, w2 in _ALONG:
+        for w0, w1, w2 in along:
             x = w0 * p0x + w1 * cx + w2 * p1x
             y = w0 * p0y + w1 * cy + w2 * p1y
-            for j, ((gx, gy, _, ring, reach, reach2), skim2) in enumerate(near):
+            held = cells.get(x // cell * 65536 + y // cell)
+            if not held:
+                continue
+            through = False
+            for g, gx, gy, ring, reach, reach2, skim2, edge2 in held:
                 d = (x - gx) ** 2 + (y - gy) ** 2
+                if g is a or g is b:
+                    through = through or d < edge2
+                    continue
                 if d < reach2:
                     d = math.sqrt(d)
                     into = SKIM + CLOSE * (reach - d) / (reach - ring) + DEEP * max(0, ring - d)
+                elif d < skim2:
+                    into = SKIM
                 else:
-                    into = SKIM if d < skim2 else 0
-                if into > deep[j]:
-                    n += into - deep[j]
-                    deep[j] = into
-            if not own:
-                for ex, ey, edge2 in ends:
-                    if (x - ex) ** 2 + (y - ey) ** 2 < edge2:
-                        own = True
-                        n += THROUGH
-                        break
+                    continue
+                was = deep.get(g.id, 0.0)
+                if into > was:
+                    n += into - was
+                    deep[g.id] = into
+            if through and not own:
+                own = True
+                n += THROUGH
             if n >= cap:
                 return n
         return n
@@ -166,7 +173,7 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
         )
 
     straight = shape(c0)
-    if not over(straight, CLEAR):
+    if not over(straight):
         return straight
     best = straight
     cost = over(straight) + CROSS * crossings(straight, math.inf)
@@ -178,7 +185,7 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
         reach = math.hypot(max(c0[0] - lo[0], hi[0] - c0[0]), max(c0[1] - lo[1], hi[1] - c0[1])) / 200
         near, far = 0.0, 0.5
         while near < cost and near <= reach:
-            r = far * 200
+            r = min(far, cost) * 200
             kx = (
                 max(cols[0], math.ceil((c0[0] - r - 10) / step) - 1),
                 min(cols[1], math.floor((c0[0] + r - 10) / step) + 1),
@@ -192,7 +199,7 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
                 for j in range(ky[0], ky[1] + 1):
                     c = (10.0 + step * i, 10.0 + step * j)
                     bend = math.hypot(c[0] - c0[0], c[1] - c0[1]) / 200
-                    if near <= bend < far and take(c):
+                    if near <= bend < far and bend < cost and take(c):
                         band.append((bend, c))
             band.sort(key=lambda spot: spot[0])
             for bend, c in band:
@@ -201,7 +208,10 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
                 e = shape(c)
                 if not fit(c) and not on_sky(e):
                     continue
-                base = bend + over(e, CLEAR, cost - bend)
+                # the same sum over fewer steps may round a hair higher
+                if over(e, cost - bend + 1e-6, _GLANCE) >= cost - bend + 1e-6:
+                    continue
+                base = bend + over(e, cost - bend)
                 if base >= cost:
                     continue
                 total = base + CROSS * crossings(e, (cost - base) / CROSS)
@@ -211,7 +221,12 @@ def route(a: Body, b: Body, c0: Pt, bodies: list[Body], drawn: Drawn, sky: Pt) -
 
     search((10, 10), (sky[0] - 10, sky[1] - 10), fit)
     if cost >= WIDEN_COST:
-        search((-sky[0], -sky[1]), (sky[0] * 2, sky[1] * 2), lambda c: not fit(c), 20)
+        # halfway along, a path stands at half its bend and a quarter of each end, so a bend past these takes it off the sky
+        most = a.edge + b.edge
+        axes = ((a.x, b.x, sky[0]), (a.y, b.y, sky[1]))
+        lo = [max(-size, 2 * min(0, p - a.edge, q - b.edge) - (p + q + most) / 2 - 1) for p, q, size in axes]
+        hi = [min(size * 2, 2 * max(size, p + a.edge, q + b.edge) - (p + q - most) / 2 + 1) for p, q, size in axes]
+        search((lo[0], lo[1]), (hi[0], hi[1]), lambda c: not fit(c), 20)
         for step in (10, 3):
             x, y = best[1]
             search((x - 4 * step, y - 4 * step), (x + 4 * step, y + 4 * step), lambda c: True, step)

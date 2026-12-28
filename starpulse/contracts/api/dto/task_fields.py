@@ -75,22 +75,35 @@ def check_proof(item: Mapping[str, Any]) -> None:
 
 
 @with_config(ConfigDict(extra="forbid"))
+class SentPlace(TypedDict):
+    """The criterion a struck one went to: number `n` of `task`, or of the same task when that is left out. A criterion
+    the same write adds takes the number after the highest it sends."""
+
+    n: Annotated[int, Field(ge=1)]
+    task: NotRequired[str | None]
+
+
+@with_config(ConfigDict(extra="forbid"))
 class SentEvidence(TypedDict):
-    """A met or struck criterion's evidence as a read answers it, for a write that sends the item back; a write that
-    checks a word criterion gives only its `words`."""
+    """A met or struck criterion's evidence as a read answers it, for a write that sends the item back. A write that
+    checks a word criterion gives only its `words`. One that strikes a criterion gives `to`, where it went (left out for
+    one dropped), and the `citation` and `words` of the operator's approval."""
 
     by: NotRequired[str]
     at: NotRequired[str]
     refs: NotRequired[list[str]]
     citation: NotRequired[str | None]
     words: NotRequired[str | None]
+    to: NotRequired[SentPlace | None]
 
 
 class ChecklistItem(TypedDict):
     """One acceptance criterion or definition-of-done item; an item without `n` is numbered after the highest given. An
     acceptance criterion that names no `proof` keeps the one it has, and a new one is proven by the agent's word.
     `evidence` is what a read answers of a met or struck criterion: a write sends it back or leaves it out. It sets only
-    the `words` of a word criterion the write checks; the board stamps who and when."""
+    the `words` of a word criterion the write checks, and the `to`, `citation` and `words` of one it strikes; the board
+    stamps who and when. No write deletes a criterion or rewords an open one: strike it, `~~<its text>~~ <reason>`, and
+    add any new wording as a new item. Only a sign-off is reworded, or deleted by the operator."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
     text: str

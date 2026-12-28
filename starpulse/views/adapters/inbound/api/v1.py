@@ -681,6 +681,7 @@ def routes(api: Api) -> list[ApiRoute]:
         return _harnesses_body(written.model_dump(exclude_unset=True))
 
     event_stream = ("200", "text/event-stream")
+    asked = ("202", "application/json")
     return [
         WriteRoute(
             "/v1/tasks/{id:path}:link",
@@ -832,7 +833,13 @@ def routes(api: Api) -> list[ApiRoute]:
             "/v1/tasks",
             ("POST",),
             encoded(create, keyed=False),
-            op=Op("Create task", BODIES["v1_task_written"], CreateRequestV1, status=("201", "202")),
+            op=Op(
+                "Create task",
+                BODIES["v1_task_written"],
+                CreateRequestV1,
+                status=("201",),
+                extra=((*asked, "The task is created, and the task actor still has to act on its claim"),),
+            ),
         ),
         WriteRoute(
             "/v1/tasks:judge",
@@ -853,7 +860,10 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Batch create tasks",
                 BODIES["v1_tasks_written"],
                 BatchCreateRequestV1,
-                status=("201", "202"),
+                status=("201",),
+                extra=(
+                    (*asked, "The tasks are created, and the task actor still has to act on the claim of one or more"),
+                ),
                 description="Create many tasks, all or none",
             ),
         ),
@@ -865,7 +875,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Batch update tasks",
                 BODIES["v1_tasks_written"],
                 BatchUpdateRequestV1,
-                status=("200", "202"),
+                extra=(
+                    (*asked, "The edits are taken, and the task actor still has to act on one or more of the tasks"),
+                ),
                 description="Edit many tasks, all or none",
             ),
         ),
@@ -877,7 +889,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Update task",
                 BODIES["v1_task_written"],
                 TaskPatchRequestV1,
-                status=("200", "202"),
+                extra=((*asked, "The edit is taken, and the task actor still has to act on the task"),),
                 description="Change the fields named of a task, over the etag read: edit, reopen, park, or ask for a freeze or "
                 "unfreeze",
             ),

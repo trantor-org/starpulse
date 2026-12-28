@@ -122,8 +122,9 @@ impl Request {
         if let Some(sent) = &self.criteria {
             let new = proven(&old, sent);
             self.proofs(held, &old, sent, &new)?;
+            Self::places(held, sent)?;
             self.summary(held, &old, &new)?;
-            met = self.words_and_strikes(held.actor, &old, sent, &new);
+            met = self.words_and_strikes(held, &old, sent, &new);
         }
         self.approval(held, &old, &mut met)?;
         Ok(Allowed {
@@ -187,24 +188,40 @@ impl Request {
         Ok(())
     }
 
-    /// What met each word criterion the edit checks with words, and each event or sign-off one it strikes.
+    /// What met each word criterion the edit checks with words, and what struck each one it strikes.
     fn words_and_strikes(
         &self,
-        actor: &str,
+        held: &Standing,
         old: &[Value],
         sent: &[Value],
         new: &[Value],
     ) -> Map<String, Value> {
         let was = |item: &Value| old.iter().find(|was| was["n"] == item["n"]);
-        let writer = json!({ "by": actor, "at": self.at });
+        let writer = json!({ "by": held.actor, "at": self.at });
         let mut met = Map::new();
         for item in new {
-            if let Some(old) = was(item)
-                && struck(item)
-                && !proof_of(item).0.is_empty()
-                && item["text"] != old["text"]
-            {
-                met.insert(item["n"].to_string(), writer.clone());
+            let Some(old) = was(item).filter(|_| struck(item)) else {
+                continue;
+            };
+            let before = evidence(old);
+            // what checked a criterion says nothing of its strike
+            let kept = if struck(old) { &before } else { &Value::Null };
+            let mut stamped = writer.clone();
+            let mut told = false;
+            for key in ["to", "citation", "words"] {
+                let sent = match key {
+                    "to" => &place(held.task, &item["evidence"]["to"]),
+                    _ => &item["evidence"][key],
+                };
+                let new = !sent.is_null() && *sent != before[key];
+                told |= new;
+                let said = if new { sent } else { &kept[key] };
+                if !said.is_null() {
+                    stamped[key] = said.clone();
+                }
+            }
+            if told || item["text"] != old["text"] {
+                met.insert(item["n"].to_string(), stamped);
             }
         }
         for item in sent {
@@ -223,6 +240,31 @@ impl Request {
             }
         }
         met
+    }
+
+    /// Refuse a strike that went to no other criterion of its own task. The caller has read those of another task, whose
+    /// numbers stay once given.
+    fn places(held: &Standing, sent: &[Value]) -> Result<(), Value> {
+        let mut numbers: Vec<i64> = sent.iter().filter_map(|item| item["n"].as_i64()).collect();
+        let last = numbers.iter().copied().max().unwrap_or(0);
+        numbers.extend((last + 1..).take(sent.len() - numbers.len()));
+        for item in sent.iter().filter(|item| struck(item)) {
+            let to = place(held.task, &item["evidence"]["to"]);
+            let Some(number) = to["n"].as_i64().filter(|_| to["task"].is_null()) else {
+                continue;
+            };
+            let others: Vec<i64> = numbers
+                .iter()
+                .copied()
+                .filter(|n| item["n"] != *n)
+                .collect();
+            if !others.contains(&number) {
+                return Err(
+                    json!({ "refused": "strike_lost", "task": held.task, "number": number, "numbers": others }),
+                );
+            }
+        }
+        Ok(())
     }
 
     fn approval(
@@ -306,11 +348,37 @@ fn evidence(item: &Value) -> Value {
     serde_json::from_str(item["evidence"].as_str().unwrap_or_default()).unwrap_or_default()
 }
 
-/// The note after the struck span `item`'s text opens with, none for a text that opens with none.
-fn strike_note(item: &Value) -> Option<&str> {
+/// Where a strike on the task keyed `key` went, naming no task for one of its own.
+fn place(key: &str, to: &Value) -> Value {
+    let mut place = to.clone();
+    if let Some(named) = place.as_object_mut() {
+        named.retain(|_, held| {
+            !held.is_null()
+                && held
+                    .as_str()
+                    .is_none_or(|task| !task.eq_ignore_ascii_case(key))
+        });
+    }
+    place
+}
+
+/// The struck span `item`'s text opens with and the note after it, none for a text that opens with none.
+fn strike(item: &Value) -> Option<(&str, &str)> {
     let text = item["text"].as_str().unwrap_or_default().trim();
     let (head, note) = text.strip_prefix("~~")?.split_once("~~")?;
-    (!head.trim().is_empty() && !note.contains("~~")).then(|| note.trim())
+    (!head.trim().is_empty() && !note.contains("~~")).then(|| (head.trim(), note.trim()))
+}
+
+fn strike_note(item: &Value) -> Option<&str> {
+    strike(item).map(|(_, note)| note)
+}
+
+/// Whether `now` words the open criterion `was` as it is, struck through or not.
+fn worded_as(was: &Value, now: &Value) -> bool {
+    let held = was["text"].as_str().unwrap_or_default();
+    // a strike marks no second span, so one of a text that holds marks leaves them out
+    was["text"] == now["text"]
+        || strike(now).is_some_and(|(span, _)| span == held.replace("~~", "").trim())
 }
 
 pub(crate) fn struck(item: &Value) -> bool {
@@ -351,7 +419,7 @@ pub(crate) fn unchanged(old: &[Value], new: &[Value]) -> bool {
 
 /// Why the writer of the `new` criteria over the `old` ones meets one it may not, as the deed, number and proof. Only
 /// the operator checks a criterion the agent's word does not prove, or strikes or removes a sign-off; no one strikes
-/// with no reason.
+/// with no reason, removes any other criterion or rewords an open one.
 fn unmet_by(old: &[Value], new: &[Value], operator: bool) -> Option<(&'static str, Value, String)> {
     if !operator {
         for was in old
@@ -369,6 +437,20 @@ fn unmet_by(old: &[Value], new: &[Value], operator: bool) -> Option<(&'static st
                 return Some(("strike", was["n"].clone(), proof_kind::SIGN_OFF.to_owned()));
             }
         }
+    }
+    // a write that misnumbers a criterion is told so, not that it removes the one it means
+    let misnumbered = new
+        .iter()
+        .any(|item| !item["n"].is_null() && !old.iter().any(|was| was["n"] == item["n"]));
+    for was in old.iter().filter(|was| proof_of(was).0 != "sign-off") {
+        let deed = match new.iter().find(|now| now["n"] == was["n"]) {
+            None if misnumbered => continue,
+            None => "removal",
+            Some(now) if !resolved(was) && !worded_as(was, now) => "rewording",
+            Some(_) => continue,
+        };
+        let proof = Some(proof_of(was).0).filter(|proof| !proof.is_empty());
+        return Some((deed, was["n"].clone(), proof.unwrap_or("word").to_owned()));
     }
     for item in new {
         let was = old.iter().find(|was| was["n"] == item["n"]);

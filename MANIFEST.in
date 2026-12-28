@@ -3,6 +3,8 @@ graft build_backend
 # The Rust crates, which a wheel built from the sdist compiles: the workspace root and each crate.
 include Cargo.toml Cargo.lock
 recursive-include starpulse Cargo.toml *.rs
+# The page build installs npm packages here before the wheel is built, and some hold Rust sources of their own.
+prune starpulse/web/node_modules
 include starpulse/machine_engine/machine.schema.json
 # The source commit a Release stamps into the package (`sp-publish release`).
 include starpulse/release-commit

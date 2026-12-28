@@ -221,7 +221,8 @@ describe("the task view's body", () => {
     const [struck, plain] = html.split('<div class="ritem').slice(1);
 
     expect(struck).toMatch(/^ done"/);
-    expect(struck).toContain("<del><strong>Moved</strong>: the check</del> moved to <a");
+    expect(struck).toContain("<del><strong>Moved</strong>: the check</del>");
+    expect(struck).toContain("moved to <a");
     expect(struck).not.toContain("~~");
     expect(plain).not.toMatch(/^ done"/);
     expect(
