@@ -24,6 +24,9 @@ from starpulse.event_log.schema.tables import (
     scheduler_settings,
     scheduler_status,
     spend_norms,
+    spend_record_phases,
+    spend_records,
+    spend_step_medians,
     spend_weights,
     ui_preferences,
 )
@@ -38,6 +41,9 @@ __all__ = [
     "EndWorkspace",
     "KeepWorkspace",
     "SpendMedian",
+    "SpendRecord",
+    "SpendRecordPhases",
+    "SpendStepMedian",
     "SpendWeight",
     "CommentTask",
     "CreateMilestone",
@@ -855,9 +861,62 @@ class SpendMedian(_Finished):
     median: float
 
 
+class SpendRecord(BaseModel):
+    """A `spend_records` row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: str
+    finished_on: float
+    kind: str
+    size: int
+    profile: str
+    steps: int
+    wte: float
+    norm: float | None
+    steps_median: float | None
+    wte_per_step_median: float | None
+
+    @field_serializer("finished_on", when_used="json")
+    def _moment(self, finished_on: float) -> str:
+        return _stored(finished_on)
+
+    def row(self) -> dict[str, Any]:
+        return self.model_dump() | {"finished_on": datetime.fromtimestamp(self.finished_on, UTC)}
+
+
+class SpendRecordPhases(BaseModel):
+    """A `spend_record_phases` row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: str
+    phases: str
+
+    def row(self) -> dict[str, Any]:
+        return self.model_dump()
+
+
+class SpendStepMedian(BaseModel):
+    """A `spend_step_medians` row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str
+    size: int
+    profile: str
+    steps: float | None
+    wte_per_step: float | None
+
+    def row(self) -> dict[str, Any]:
+        return self.model_dump()
+
+
 class KeepSpendNorm(Write):
-    """Make `weights` the whole `spend_weights` rows of the tasks with the UUIDs `tasks`, and `norms` the whole
-    `spend_norms` rows of the (kind, size) `cells`."""
+    """Make `weights` the whole `spend_weights` rows of the tasks with the UUIDs `tasks`, `norms` the whole `spend_norms`
+    rows of the (kind, size) `cells`, `records` the whole `spend_records` rows of the tasks `recorded`, `phases` the
+    whole `spend_record_phases` rows of the tasks `phased`, and `medians` the whole `spend_step_medians` rows of the cells
+    `stepped`."""
 
     name: ClassVar[str] = "keep_spend_norm"
     repeatable: ClassVar[bool] = True
@@ -865,11 +924,27 @@ class KeepSpendNorm(Write):
     cells: list[tuple[str, int]]
     weights: list[SpendWeight]
     norms: list[SpendMedian]
+    recorded: list[str] = []
+    records: list[SpendRecord] = []
+    phased: list[str] = []
+    phases: list[SpendRecordPhases] = []
+    stepped: list[tuple[str, int]] = []
+    medians: list[SpendStepMedian] = []
 
     def apply(self, db: Connection) -> None:
         db.execute(delete(spend_weights).where(spend_weights.c.task_id.in_(self.tasks)))
-        for kind, size in self.cells:
-            db.execute(delete(spend_norms).where(spend_norms.c.kind == kind, spend_norms.c.size == size))
-        for table, rows in ((spend_weights, self.weights), (spend_norms, self.norms)):
+        db.execute(delete(spend_records).where(spend_records.c.task_id.in_(self.recorded)))
+        db.execute(delete(spend_record_phases).where(spend_record_phases.c.task_id.in_(self.phased)))
+        for table, cells in ((spend_norms, self.cells), (spend_step_medians, self.stepped)):
+            for kind, size in cells:
+                db.execute(delete(table).where(table.c.kind == kind, table.c.size == size))
+        written = (
+            (spend_weights, self.weights),
+            (spend_norms, self.norms),
+            (spend_records, self.records),
+            (spend_record_phases, self.phases),
+            (spend_step_medians, self.medians),
+        )
+        for table, rows in written:
             if rows:
                 db.execute(insert(table), [row.row() for row in rows])

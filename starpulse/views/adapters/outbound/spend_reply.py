@@ -1,6 +1,7 @@
 """One task's spend reply, assembled by one statement: `spend.phases` and `spend.task_spend` over that task, in SQL.
 
-The norm is looked up from `spend_norms`, which `SpendNorm` keeps. `spend.phases` states the rules of each phase; a
+The norm is looked up from `spend_norms`, and the step medians from the task's `spend_records` row, else
+`spend_step_medians`, which `SpendNorm` keeps. `spend.phases` states the rules of each phase; a
 change to one is made there and here.
 
 A Stay is at a place `i` in the order its task entered them. Each phase is a signed sum of Stays, each read as it holds its
@@ -20,12 +21,14 @@ from starpulse.event_log.schema.tables import (
     micros_sql,
     session_tasks,
     spend_norms,
+    spend_records,
+    spend_step_medians,
     stored,
     task_spend,
 )
 from starpulse.history.model import spend
 
-__all__ = ["reply"]
+__all__ = ["SESSIONS_OF", "real", "reply"]
 
 _UUID = task_uuid.stored_sql(":task")
 _TOKENS = ("steps", *spend.CLASSES)
@@ -38,7 +41,7 @@ def _listed(names: tuple[str, ...]) -> str:
     return ", ".join(f"'{name}'" for name in names)
 
 
-def _real(value: str) -> str:
+def real(value: str) -> str:
     """`value` as a JSON number that keeps every bit of it, which `json_object` alone would round."""
     return f"json(CASE WHEN {value} IS NULL THEN 'null' ELSE quote({value}) END)"
 
@@ -197,6 +200,7 @@ _SIGNED = ", ".join(
     + [f"sum((raw + known) * {name}) AS {name}" for name in ("compactions", "background")]
 )
 _ORDERS = ", ".join(f"('{name}', {order})" for order, name in enumerate(spend.PHASES))
+PHASE_ORDER = f"phase_order(phase, ord) AS (VALUES {_ORDERS})"
 #: Each phase's totals: no step or token count below zero, `wte` signed, so the reported phases still net.
 _TOTAL = ", ".join(
     [f"max(sum({name}), 0) AS {name}" for name in _TOKENS]
@@ -205,7 +209,7 @@ _TOTAL = ", ".join(
 
 #: `report`: each phase with a step or a compaction, with the profile that spent the most `wte` in it.
 _REPORT = f"""
-phase_order(phase, ord) AS (VALUES {_ORDERS}),
+{PHASE_ORDER},
 opened AS (
     SELECT noted.*, held.*,
         noted.ready_i IS NOT NULL OR max(noted.machine = 'board' AND held.opening_steps <> 0) OVER () AS setup_on
@@ -261,13 +265,14 @@ totalled AS (
         max(phase IN ({_listed(spend.REVIEWED)})) OVER () AS reviewed,
         sum(phase_norm) OVER every AS norm_sum, count(phase_norm) OVER every AS normed, count(*) OVER every AS phases
     FROM weighed WINDOW every AS (ORDER BY ord ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)),
-judged AS (
+judged AS MATERIALIZED (
     SELECT *, CASE WHEN reviewed THEN iif(normed = phases, norm_sum, NULL)
         ELSE (SELECT median {_CELL} AND phase = '{spend.WHOLE}' AND profile IN (main, '') ORDER BY profile = '' LIMIT 1)
         END AS task_norm
     FROM totalled)"""
 
-_SESSIONS = f"SELECT count(*) FROM {session_tasks.name} WHERE task_id = {_UUID}"
+#: The sessions bound to the task the SQL `{task}` names by UUID.
+SESSIONS_OF = f"SELECT count(*) FROM {session_tasks.name} WHERE task_id = {{task}}"
 #: Two events from before `:cutoff`, when a call was stored once per machine, that hold spend (`stays.overcounted`).
 _OVERCOUNTED = (
     f"(SELECT count(*) FROM {machine_events.name} AS event WHERE event.task_id = {_UUID} AND event.occurred_on < :cutoff "
@@ -276,19 +281,46 @@ _OVERCOUNTED = (
 _OVER = f"> {spend.FLAG_RATIO} *"
 
 _ROW = f"""json_object(
-    'task', :task, 'phase', phase, 'sessions', CASE WHEN phase = 'setup' THEN ({_SESSIONS}) END,
+    'task', :task, 'phase', phase, 'sessions', CASE WHEN phase = 'setup' THEN ({SESSIONS_OF.format(task=_UUID)}) END,
     'kind', :kind, 'size', :size, 'steps', steps, 'input', input, 'output', output,
-    'cacheRead', cache_read, 'cacheWrite', cache_write, 'wte', {_real("wte")}, 'compactions', compactions,
+    'cacheRead', cache_read, 'cacheWrite', cache_write, 'wte', {real("wte")}, 'compactions', compactions,
     'models', json(models), 'backgroundModels', json(background_models),
-    'taskWte', {_real("task_wte")}, 'overcounted', {_flag(_OVERCOUNTED)}, 'normWte', {_real("task_norm")},
+    'taskWte', {real("task_wte")}, 'overcounted', {_flag(_OVERCOUNTED)}, 'normWte', {real("task_norm")},
     'aboveNorm', {_flag(f"task_wte {_OVER} task_norm")},
-    'phaseNormWte', {_real("phase_norm")}, 'normProfile', norm_profile,
+    'phaseNormWte', {real("phase_norm")}, 'normProfile', norm_profile,
     'noNormReason', CASE WHEN phase_norm IS NULL THEN :why END,
     'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm")})"""
 
+_PHASE = f"""json_object(
+    'phase', phase, 'steps', steps, 'input', input, 'output', output, 'cacheRead', cache_read,
+    'cacheWrite', cache_write, 'wte', {real("wte")}, 'compactions', compactions, 'models', json(models),
+    'backgroundModels', json(background_models), 'overcounted', {_flag(_OVERCOUNTED)},
+    'phaseNormWte', {real("phase_norm")}, 'normProfile', norm_profile,
+    'noNormReason', CASE WHEN phase_norm IS NULL THEN :why END,
+    'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm")})"""
+
+#: The medians its steps are weighed against, while its cell has a norm: those its record was weighed against, which
+#: leave it out, else the cell's for its main profile, else the cell's for every one.
+_MEDIANS = f"""
+medians AS (
+    SELECT steps, wte_per_step FROM (
+        SELECT steps_median AS steps, wte_per_step_median AS wte_per_step, 0 AS place
+        FROM {spend_records.name} WHERE task_id = {_UUID}
+        UNION ALL
+        SELECT steps, wte_per_step, 1 + (profile = '') FROM {spend_step_medians.name}
+        WHERE kind = +:kind AND size = :size AND profile IN ((SELECT max(main) FROM judged), ''))
+    WHERE EXISTS (SELECT 1 {_CELL} AND phase = '{spend.WHOLE}' AND profile = '')
+    ORDER BY place LIMIT 1)"""
+
+#: `task`: the task's own row. `totals`: what its record counts and weighs (`spend_records`), and `medians`.
 _REPLY = (
-    f"WITH {_STAYS},{_BOUNDS},{_FIXES},{_NOTED},{_REPORT},{_WEIGHED} "
-    f"SELECT json_object('items', json_group_array({_ROW} ORDER BY ord)) FROM judged"
+    f"WITH {_STAYS},{_BOUNDS},{_FIXES},{_NOTED},{_REPORT},{_WEIGHED},{_MEDIANS} "
+    f"SELECT json_object('items', json_group_array({_ROW} ORDER BY ord), "
+    f"'phases', json_group_array({_PHASE} ORDER BY ord), "
+    "'task', json((SELECT json_array(id, key, title, nullif(kind, ''), size, completed_on) FROM tasks WHERE key = :task)), "
+    f"'medians', json((SELECT json_array(steps, wte_per_step) FROM medians)), "
+    f"'totals', json_array(({SESSIONS_OF.format(task=_UUID)}), coalesce(sum(steps), 0), "
+    f"{real('round(coalesce(max(task_wte), 0), 6)')}, {real('round(max(task_norm), 6)')}, max(main))) FROM judged"
 )
 
 
@@ -301,9 +333,9 @@ def reply(
     cell: tuple[str, int] | None,
     since: float,
 ) -> str:
-    """The JSON of `GET /api/v1/tasks/{id}/spend` for `task`, a row per phase, weighed against the medians of `cell` where
-    its newest task finished at or after `since`. `phase_machine` is the machine whose states are phases, and two events
-    from before `cutoff` that hold spend mark the task's figures as reading high."""
+    """The phase rows of `task` (`items`, `phases`), weighed against the medians of `cell` where its newest task finished
+    at or after `since`, with its `task` row and `totals`, as JSON. `phase_machine` is the machine whose states are phases,
+    and two events from before `cutoff` that hold spend mark the task's figures as reading high."""
     kind, size = cell or (None, None)
     params = {"task": task, "machine": phase_machine, "kind": kind, "size": size, "since": stored(since)}
     params |= {"cutoff": None if cutoff is None else stored(cutoff), "why": spend.why_no_norm(cell)}

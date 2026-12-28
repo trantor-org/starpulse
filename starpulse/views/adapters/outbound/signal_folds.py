@@ -11,13 +11,18 @@ The ledger holds what it counted, so an export folds into the series once whatev
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
+from pydantic_core import from_json, to_json
+
+from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.tables import machine_events
+from starpulse.event_log.schema.tables import spend_records as spend_records_table
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
@@ -29,15 +34,22 @@ from starpulse.history.adapters.outbound.session_ledger import SPENT, Counting
 from starpulse.history.model import cells, spend
 from starpulse.history.model.spend import Weight
 from starpulse.history.model.steps import session_increase
-from starpulse.views.adapters.outbound import skill_cost, spend_norms, spend_reply
+from starpulse.views.adapters.outbound import skill_cost, spend_norms, spend_records, spend_reply
 from starpulse.views.ports.signal_folds import Spend
 
 __all__ = ["SignalFolds", "SpendNorm", "counting"]
 
 logger = logging.getLogger(__name__)
 
-#: Moves when a machine event is recorded: what the follower's pass reads; a fold's spend wakes it through the bucket.
-_CHANGED = f"SELECT max(seq) FROM {machine_events.name}"
+#: The most tasks already weighed whose records and phases one write fills in.
+_BATCH = 1000
+
+#: Moves when a machine event is recorded, which the follower's pass reads, and when an edit drops a task's record
+#: (`spend_records`); a fold's spend wakes it through the bucket.
+_CHANGED = (
+    f"SELECT coalesce(max(seq), 0) * 1000000 + (SELECT count(*) FROM {spend_records_table.name}) "
+    f"FROM {machine_events.name}"
+)
 
 
 def counting(titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]]) -> Counting:
@@ -93,42 +105,57 @@ class SpendNorm:
             else:
                 named = spend_norms.appended(engine, self._seq)
             named |= {task for task, at in spent.items() if self._spent.get(task) != at}  # at first, every one
-            if named:
-                self._keep(named)
+            lacking = sorted(spend_norms.unrecorded(engine))
+            # in batches: the first pass over a large store has more records to write than the writer takes at once
+            for first in range(0, max(len(lacking), 1), _BATCH):
+                self._keep(named if not first else set(), lacking[first : first + _BATCH])
             self._seq, self._spent = newest, spent
 
-    def _keep(self, named: set[str]) -> None:
-        """Weigh each of `named` that is finished and in a cell, and where its rows differ from those stored, store them
-        with the medians of each cell it left or joined, in one write."""
+    def _keep(self, named: set[str], lacking: Sequence[str]) -> None:
+        """Weigh each of `named` that is finished, and where its rows differ from those stored, store them with the
+        medians of each cell it left or joined, and the records those move (`spend_records.recomputed`), in one write, with
+        the records and phases `lacking` of tasks already weighed. A task first weighed after it left every norm's window
+        (`spend_norms.read_since`) moves no median."""
         engine = self._events.engine
-        found = ReadModel(engine).spend_tasks(named)
-        if not found:
-            return
+        found = ReadModel(engine).spend_tasks(named) if named else {}
         finished = {
-            key: (task.uuid, task.finished_on.timestamp(), cell)
+            key: (task.uuid, task.finished_on.timestamp(), cells.cell_of({key: task._asdict()}, key) or spend.NO_CELL)
             for key, task in found.items()
-            if task.finished_on and (cell := cells.cell_of({key: task._asdict()}, key))
+            if task.finished_on
         }
-        taken = stays.of_tasks(engine, list(finished), live=True) if finished else {}
+        # a task already weighed is read again for its phases alone, so filling them in moves no weight or norm
+        unfilled = ReadModel(engine).spend_tasks_of(set(lacking) - {uuid for uuid, _, _ in finished.values()})
+        keys = {key: uuid for key, (uuid, _, _) in finished.items()} | {
+            key: task.uuid for key, task in unfilled.items()
+        }
+        taken = stays.of_tasks(engine, list(keys), live=True) if keys else {}
+        spent = {uuid: spend.phases(taken[key], self._phase_machine) for key, uuid in keys.items()}
         rows: list[dict[str, Any]] = [
             {"task_id": uuid, "phase": phase, "kind": kind, "size": size, "profile": row["profile"]}
             | {"finished_on": finished_on, "wte": row["wte"], "steps": row["steps"]}
             for key, (uuid, finished_on, (kind, size)) in finished.items()
-            for phase, row in spend.phases(taken[key], self._phase_machine).items()
+            for phase, row in spent[uuid].items()
         ]
         held = spend_norms.weights_of(engine, [task.uuid for task in found.values()])
         differing = {frozenset(row.items()) for row in held} ^ {frozenset(row.items()) for row in rows}
         changed = {dict(row)["task_id"] for row in differing}
-        if not changed:
-            return
-        touched = {(row["kind"], row["size"]) for row in (*held, *rows) if row["task_id"] in changed}
+        read = spend_norms.read_since(time.time())
+        unread = {uuid for uuid, finished_on, _ in finished.values() if finished_on < read}
+        unread -= {row["task_id"] for row in held}
+        touched = {(row["kind"], row["size"]) for row in (*held, *rows) if row["task_id"] in changed - unread}
+        touched.discard(spend.NO_CELL)
         rows = [row for row in rows if row["task_id"] in changed]
         others = [row for row in spend_norms.weights_of(engine, cells=touched) if row["task_id"] not in changed]
+        norms = _medians(touched, [*others, *rows])
+        moved = spend_records.recomputed(engine, changed, rows, touched, norms, spent)
+        if not (changed or moved.recorded or moved.phased or moved.stepped):
+            return
         write = KeepSpendNorm(
             tasks=sorted(changed),
             cells=sorted(touched),
             weights=[SpendWeight(**row) for row in rows],
-            norms=_medians(touched, [*others, *rows]),
+            norms=norms,
+            **moved._asdict(),
         )
         writer_client.write(engine, write)
 
@@ -199,13 +226,36 @@ class SignalFolds:
         return weights
 
     def spend_reply(self, task: str, since: float, named: Mapping[str, Any]) -> str:
-        """`task`'s spend as `GET /api/v1/tasks/{id}/spend` answers it, assembled by one statement (`spend_reply`);
-        `named` is its kind, size and labels."""
+        """`task`'s spend as `GET /api/v1/tasks/{id}/spend` answers it: its record (`spend_records`) and its phase rows,
+        assembled by one statement (`spend_reply`); `named` is its kind, size and labels."""
         cell = cells.cell_of({task: named}, task)
         cutoff = self._counted_once_since
-        return spend_reply.reply(
-            self._engine, task, phase_machine=self._phase_machine, cutoff=cutoff, cell=cell, since=since
+        read = from_json(
+            spend_reply.reply(
+                self._engine, task, phase_machine=self._phase_machine, cutoff=cutoff, cell=cell, since=since
+            )
         )
+        row = [*read.pop("task"), *read.pop("totals"), *(read.pop("medians") or (None, None))]
+        (record,) = spend_records.records([row])
+        return to_json(record | read).decode()
+
+    def spend_records(
+        self,
+        groups: Sequence[Sequence[Term]],
+        after: tuple[datetime, str] | None,
+        limit: int,
+        now: float,
+        *,
+        phases: bool = False,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """`spend_records.listed` over this log, against the norms read at `now`; with `phases`, each with its own."""
+        since = now - spend.PEER_HOURS * 3600
+        records, total = spend_records.listed(self._engine, groups, after, limit, since)
+        if not phases:
+            return records, total
+        cutoff, keys = self._counted_once_since, [record["key"] for record in records]
+        early = stays.overcounted(self._engine, keys, cutoff) if cutoff is not None else set()
+        return spend_records.detailed(self._engine, records, since, early), total
 
     def tasks_spend(
         self,

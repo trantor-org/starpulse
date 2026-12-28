@@ -473,10 +473,15 @@ class ReadModel:
         with self._reading() as db:
             return {row.key: SpendTask._make(row[1:]) for row in db.execute(queries.spend_tasks(keys))}
 
-    def unweighed(self, recent: datetime, older: datetime) -> set[str]:
+    def spend_tasks_of(self, uuids: Collection[str]) -> dict[str, SpendTask]:
+        """`spend_tasks` of the tasks with `uuids`, by key."""
+        with self._reading() as db:
+            return {row.key: SpendTask._make(row[1:]) for row in db.execute(queries.spend_tasks_of(uuids))}
+
+    def unweighed(self, recent: datetime) -> set[str]:
         """The ids of the Tasks `queries.unweighed` names."""
         with self._reading() as db:
-            return set(db.scalars(queries.unweighed(recent, older)))
+            return set(db.scalars(queries.unweighed(recent)))
 
     def done_with_source(self, source: str, done: str) -> list[str]:
         """The ids of the Tasks in a done lane, archived or not, filed under `source`, in id order."""

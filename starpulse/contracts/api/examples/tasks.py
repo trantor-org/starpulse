@@ -138,6 +138,39 @@ _PATCH: dict[str, Any] = {
 
 OWN: dict[tuple[str, str], Any] = {("delete_api_v1_tasks_id", "200"): _ARCHIVED}
 
+_SPEND_RECORD = {
+    "taskId": s.TASK_ID,
+    "key": s.TASK,
+    "title": s.TASK_TITLE,
+    "kind": "execute",
+    "size": 3,
+    "profile": "sonnet-5-6-high",
+    "completedOn": s.UPDATED,
+    "sessions": 1,
+    "steps": 42,
+    "wte": 184000,
+    "normWte": 190000,
+    "normRatio": 0.97,
+    "stepsRatio": 1.05,
+    "wtePerStepRatio": 0.92,
+}
+_SPEND_PHASE = {
+    "phase": "implement",
+    "steps": 42,
+    "input": 18400,
+    "output": 9100,
+    "cacheRead": 640000,
+    "cacheWrite": 52000,
+    "wte": 184000,
+    "compactions": 0,
+    "models": ["claude-sonnet-5-6"],
+    "backgroundModels": [],
+    "overcounted": False,
+    "phaseNormWte": 160000,
+    "normProfile": "claude-sonnet-5-6-high",
+    "noNormReason": None,
+    "phaseAboveNorm": False,
+}
 BODIES: dict[str, Any] = {
     "TaskDetailV1": _DETAIL,
     "TaskSummaryV1": _SUMMARY,
@@ -207,7 +240,9 @@ BODIES: dict[str, Any] = {
         "docs": [{"key": s.DOC, "title": s.DOC_TITLE, "type": "specification"}],
         "faults": [],
     },
-    "TaskSpendV1": {
+    "TaskSpendV1": _SPEND_RECORD
+    | {
+        "phases": [_SPEND_PHASE],
         "items": [
             {
                 "task": s.TASK,
@@ -233,8 +268,9 @@ BODIES: dict[str, Any] = {
                 "noNormReason": None,
                 "phaseAboveNorm": False,
             }
-        ]
+        ],
     },
+    "TaskSpendRecordListV1": {"spend": [_SPEND_RECORD], "nextPageToken": "", "totalSize": 1},
     "SpendListV1": {
         "spend": [
             {

@@ -1,5 +1,6 @@
-"""The reads of the stored spend norms: each finished task's weights per phase (`spend_weights`) and each cell's medians
-(`spend_norms`), which `SpendNorm` keeps (`KeepSpendNorm`), and what it takes to keep them. Each is one statement,
+"""The reads of the stored spend norms: each finished task's weights per phase (`spend_weights`), each cell's medians
+(`spend_norms`, `spend_step_medians`) and each task's record (`spend_records`, `spend_record_phases`), which `SpendNorm` keeps
+(`KeepSpendNorm`), and what it takes to keep them. Each is one statement,
 whatever it asks for, and answers one packed row where it may hold many."""
 
 import json
@@ -7,14 +8,34 @@ from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime
 
-from sqlalchemy import Engine, func, literal_column, select
+from sqlalchemy import Engine, func, literal_column, or_, select
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.schema.tables import machine_events, spend_weights, stored
+from starpulse.event_log.schema.tables import (
+    machine_events,
+    spend_record_phases,
+    spend_records,
+    spend_step_medians,
+    spend_weights,
+    stored,
+)
 from starpulse.history.model import spend
 
-__all__ = ["appended", "newest_event", "norms_of", "peers_of", "to_start_from", "weights_of"]
+__all__ = [
+    "appended",
+    "newest_event",
+    "norms_of",
+    "peers_of",
+    "phases_of",
+    "read_since",
+    "recorded_phases_of",
+    "records_of",
+    "step_medians_of",
+    "to_start_from",
+    "unrecorded",
+    "weights_of",
+]
 
 Cell = tuple[str, int]
 
@@ -25,13 +46,23 @@ _ASKED = (
     "AND norm.size = json_extract(asked.value, '$[1]') AND norm.finished_on >= :since"
 )
 _NORMS = f"SELECT json_group_array(json_array(norm.kind, norm.size, phase, profile, median)) FROM {_ASKED}"
-#: Each task in an asked cell's norm, by phase: the cell's tasks finished in the window before its newest.
+#: Each task in an asked cell's norm, by profile: the cell's tasks finished in the window before its newest.
 _PEERS = (
-    "SELECT json_group_array(json_array(peer.kind, peer.size, task.key, peer.profile, peer.wte, peer.steps)) "
+    "SELECT json_group_array(json_array(held.kind, held.size, task.key, held.profile, held.wte, held.steps)) "
+    "FROM (SELECT peer.kind, peer.size, peer.task_id, peer.profile, total(peer.wte) AS wte, sum(peer.steps) AS steps "
     f"FROM {_ASKED} AND norm.phase = '{spend.WHOLE}' AND norm.profile = '' "
     "CROSS JOIN spend_weights AS peer ON peer.kind = norm.kind AND peer.size = norm.size AND peer.finished_on >= "
     f"strftime('%Y-%m-%d %H:%M:%f', norm.finished_on, '-{int(spend.PEER_HOURS)} hours') "
-    "CROSS JOIN tasks AS task ON task.id = peer.task_id"
+    "GROUP BY peer.task_id, peer.profile) AS held CROSS JOIN tasks AS task ON task.id = held.task_id"
+)
+
+
+#: The finished tasks with stored weights and no record, or no phases of one.
+_UNRECORDED = (
+    "SELECT task.id FROM tasks AS task WHERE task.completed_on IS NOT NULL "
+    f"AND (NOT EXISTS (SELECT 1 FROM {spend_records.name} AS record WHERE record.task_id = task.id) "
+    f"OR NOT EXISTS (SELECT 1 FROM {spend_record_phases.name} AS held WHERE held.task_id = task.id)) "
+    f"AND EXISTS (SELECT 1 FROM {spend_weights.name} AS weight WHERE weight.task_id = task.id)"
 )
 
 
@@ -54,7 +85,8 @@ def norms_of(engine: Engine, cells: Collection[Cell], since: float) -> dict[Cell
 def peers_of(
     engine: Engine, cells: Collection[Cell], since: float
 ) -> dict[Cell, dict[str, list[tuple[str, int, float]]]]:
-    """Each task in the norm of each of `cells` `norms_of` answers for, as the (profile, steps, wte) of each phase."""
+    """Each task in the norm of each of `cells` `norms_of` answers for, as the (profile, steps, wte) of each profile it
+    ran a phase on."""
     if not cells:
         return {}
     with engine.connect() as db:
@@ -81,11 +113,15 @@ def appended(engine: Engine, seq: int) -> set[str]:
 
 
 def to_start_from(engine: Engine, now: float) -> set[str]:
-    """The key of each task a start weighs (`ReadModel.unweighed`). A norm is read for a window after its newest finish
-    and counts the tasks of the window before that, and a task with rows from then is weighed again only when an event or
-    spend names it."""
-    recent, older = (datetime.fromtimestamp(now - windows * spend.PEER_HOURS * 3600, UTC) for windows in (1, 2))
-    return ReadModel(engine).unweighed(recent, older)
+    """The key of each task a start weighs (`ReadModel.unweighed`): the ones a norm read now may count, and every
+    finished one with spend and no stored weights, which the list of what tasks spent reads."""
+    return ReadModel(engine).unweighed(datetime.fromtimestamp(now - spend.PEER_HOURS * 3600, UTC))
+
+
+def read_since(now: float) -> float:
+    """The earliest finish a stored weight needs to be in a norm read from `now` on: a norm is read for a window after
+    its newest finish and counts the tasks of the window before that."""
+    return now - 2 * spend.PEER_HOURS * 3600
 
 
 def weights_of(engine: Engine, uuids: Collection[str] = (), cells: Collection[Cell] = ()) -> list[dict]:
@@ -97,3 +133,50 @@ def weights_of(engine: Engine, uuids: Collection[str] = (), cells: Collection[Ce
     with engine.connect() as db:
         rows = db.execute(select(*columns).where(held)).mappings().all()
     return [dict(row) | {"finished_on": row["finished_on"].timestamp()} for row in rows]
+
+
+def unrecorded(engine: Engine) -> set[str]:
+    """The UUID of each finished task with stored weights and no record or phases: new, edited, or weighed before them."""
+    with engine.connect() as db:
+        return set(db.exec_driver_sql(_UNRECORDED).scalars())
+
+
+def records_of(engine: Engine, uuids: Collection[str], cells: Collection[Cell]) -> list[dict]:
+    """The `spend_records` rows of the tasks with `uuids`, or of the tasks of `cells`."""
+    columns = [column for column in spend_records.c if column.name != "id"]
+    held = spend_records.c.task_id.in_(uuids)
+    for kind, size in cells:
+        held |= (spend_records.c.kind == kind) & (spend_records.c.size == size)
+    with engine.connect() as db:
+        rows = db.execute(select(*columns).where(held)).mappings().all()
+    return [dict(row) | {"finished_on": row["finished_on"].timestamp()} for row in rows]
+
+
+def step_medians_of(engine: Engine, cells: Collection[Cell]) -> dict[tuple[str, int, str], tuple]:
+    """The (steps, `wte` per step) medians stored for each of `cells`, by (kind, size, profile)."""
+    asked = spend_step_medians
+    held = [(asked.c.kind == kind) & (asked.c.size == size) for kind, size in cells]
+    if not held:
+        return {}
+    with engine.connect() as db:
+        rows = db.execute(select(asked).where(or_(*held))).mappings().all()
+    return {(row["kind"], row["size"], row["profile"]): (row["steps"], row["wte_per_step"]) for row in rows}
+
+
+def phases_of(engine: Engine, uuids: Collection[str]) -> dict[str, str]:
+    """The stored phases of each of `uuids` that has them, as their JSON."""
+    held = spend_record_phases.c
+    with engine.connect() as db:
+        rows = db.execute(select(held.task_id, held.phases).where(held.task_id.in_(uuids))).all()
+    return {task: phases for task, phases in rows}
+
+
+def recorded_phases_of(engine: Engine, uuids: Collection[str]) -> dict[str, tuple[str, int, str]]:
+    """The cell (kind, size) and stored phases of the record of each of `uuids`."""
+    record, held = spend_records.c, spend_record_phases.c
+    query = select(record.task_id, record.kind, record.size, held.phases).join_from(
+        spend_records, spend_record_phases, held.task_id == record.task_id
+    )
+    with engine.connect() as db:
+        rows = db.execute(query.where(record.task_id.in_(uuids))).all()
+    return {task: (kind, size, phases) for task, kind, size, phases in rows}

@@ -33,7 +33,14 @@ from sqlalchemy import (
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
-from starpulse.event_log.schema.tables import milestones, session_tasks, spend_weights, task_links
+from starpulse.event_log.schema.tables import (
+    machine_events,
+    milestones,
+    session_tasks,
+    spend_weights,
+    task_links,
+    task_spend,
+)
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.state_rows import END_STATE_IDS
 
@@ -302,12 +309,22 @@ def spend_tasks(keys: Collection[str]) -> Select:
     ).where(tasks.c.id.in_(keys))
 
 
-def unweighed(recent: datetime, older: datetime) -> CompoundSelect:
-    """The id of each Task that finished at or after `recent`, of one that finished at or after `older` with no stored
+def spend_tasks_of(uuids: Collection[str]) -> Select:
+    """`spend_tasks` of the tasks with `uuids`."""
+    return select(
+        tasks.c.id.label("key"), tasks.c.uuid, tasks.c.kind, tasks.c.size, tasks.c.labels, tasks.c.completed_on
+    ).where(tasks.c.uuid.in_(uuids))
+
+
+def unweighed(recent: datetime) -> CompoundSelect:
+    """The id of each Task that finished at or after `recent`, of one that finished at any time with spend and no stored
     spend weights, and of one whose weights count another finish than its row holds."""
     unstored = ~exists().where(spend_weights.c.task_id == tasks.c.uuid)
+    spent = exists().where(
+        machine_events.c.task_id == tasks.c.uuid, task_spend.c.machine_event_id == machine_events.c.id
+    )
     lately = select(tasks.c.id).where(
-        or_(tasks.c.completed_on >= recent, and_(tasks.c.completed_on >= older, unstored))
+        or_(tasks.c.completed_on >= recent, and_(tasks.c.completed_on.is_not(None), unstored, spent))
     )
     moved = select(tasks.c.id).join(spend_weights, spend_weights.c.task_id == tasks.c.uuid)
     return lately.union(moved.where(tasks.c.completed_on.is_distinct_from(spend_weights.c.finished_on)))
