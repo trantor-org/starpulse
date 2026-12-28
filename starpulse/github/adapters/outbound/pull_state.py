@@ -1,9 +1,11 @@
 """What a stored record holds of GitHub's checks and mergeability, which the task actor's waits read and write only
 through here (`ForgeState`)."""
 
+import logging
 from collections.abc import Callable
 
 from starpulse.event_log.schema.stamps import epoch_of
+from starpulse.github.adapters.outbound.pull_reads import PullReads, read_files
 from starpulse.github.model.events import Fact, event_id
 from starpulse.github.model.records import new_head
 from starpulse.github.model.verdict import as_read, current, opened, told
@@ -13,6 +15,8 @@ from starpulse.pulls.ports.forge import Record, Version
 
 __all__ = ["GitHubState"]
 
+logger = logging.getLogger(__name__)
+
 #: The `mergeable` answers that settle a pull request; any other value is GitHub still computing.
 _JUDGED = ("MERGEABLE", "CONFLICTING")
 
@@ -20,15 +24,20 @@ _JUDGED = ("MERGEABLE", "CONFLICTING")
 class GitHubState:
     """GitHub's `ForgeState`. A version's base tip is `mergeBase`, which a push that changed none of the pull request's
     files leaves behind `baseOid`; `mergeableAt` is the version the stored answer judged, and `judgingAt` the one a base
-    push's read is about to."""
+    push's read is about to. With `reads`, a file listing the record does not hold is read when it is asked for."""
 
-    def __init__(self, pulls: PullStore | None = None) -> None:
-        self._pulls = pulls
+    def __init__(self, pulls: PullStore | None = None, reads: PullReads | None = None) -> None:
+        self._pulls, self._reads = pulls, reads
 
     def _kept(self, repo: str, number: int) -> Record:
         """The stored record with its `detail`, empty with none."""
         kept = self._pulls.find(repo=repo, number=number, detailed=True) if self._pulls else []
         return kept[0] if kept else {}
+
+    @staticmethod
+    def _listed(kept: Record, head: str) -> bool:
+        """Whether the record holds the forge's listing for `head` against its base, one cut short too."""
+        return (kept.get("detail") or {}).get("filesAt") == [head, kept.get("baseRefName")]
 
     def head_pushed_at(self, record: Record, time_of: Callable[[str], float | None]) -> float:
         """The time of the head's `PUSHED`. A head none reports (GitHub's opening of or push to a pull request no task
@@ -73,10 +82,17 @@ class GitHubState:
         return record | {"mergeable": answer} | judged
 
     def changed_paths(self, record: Record) -> list[str] | None:
-        kept = self._kept(record["repo"], record["number"])
-        detail, head = kept.get("detail") or {}, record["verdict"]["head"]
+        repo, number, head = record["repo"], record["number"], record["verdict"]["head"]
+        kept = self._kept(repo, number)
+        if not self._listed(kept, head) and self._pulls and self._reads and kept.get("headRefOid") == head:
+            try:
+                read_files(self._pulls, self._reads, repo, number)
+            except Exception:  # unread paths match no rule, so the pull request waits for the operator
+                logger.exception("cannot read the files %s#%s changes", repo, number)
+            kept = self._kept(repo, number)
+        detail = kept.get("detail") or {}
         files = detail.get("files")
-        if files is None or detail.get("filesAt") != [head, kept.get("baseRefName")]:
+        if files is None or not self._listed(kept, head):
             return None
         return [*files, *detail.get("renamedFrom", ())]
 

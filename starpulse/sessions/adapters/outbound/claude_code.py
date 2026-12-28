@@ -88,9 +88,11 @@ class ClaudeCodeSessions:
         server: str,
         hold: Callable[[str], None] | None = None,
         worktree: str = "",
+        text: str = "",
     ) -> list[str]:
         # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
+        line = f"{line}\n{text}" if text else line
         if hold:
             hold(line)
         own = ["--worktree", worktree] if worktree else []

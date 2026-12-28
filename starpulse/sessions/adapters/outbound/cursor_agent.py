@@ -21,6 +21,13 @@ from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, Sess
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
+#: `status` knows only the stored sign-in and calls a machine that signs in by one of these variables signed out, so it
+#: is not asked there.
+_STATUS = (
+    '[ -n "$CURSOR_API_KEY$CURSOR_API_KEY_FILE$CURSOR_AUTH_TOKEN$CURSOR_AUTH_TOKEN_FILE" ] || '
+    "exec cursor-agent status --format json"
+)
+
 
 class CursorAgentSessions:
     name = "cursor"
@@ -57,12 +64,12 @@ class CursorAgentSessions:
         self._created[chat] = time.time()
         return chat
 
-    def login(self, run: Callable[..., Any], cwd: Path) -> str:
-        command = ["cursor-agent", "status", "--format", "json"]
+    def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
+        command = ["sh", "-c", _STATUS]
         done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
         try:
-            user = json.loads(done.stdout)["userInfo"]
-            return str(user["userId"])
+            said = json.loads(done.stdout)
+            return None if said["status"] == "unauthenticated" else str(said["userInfo"]["userId"])
         except ValueError, KeyError, TypeError:
             return ""
 
@@ -78,12 +85,14 @@ class CursorAgentSessions:
         server: str,
         hold: Callable[[str], None] | None = None,  # Cursor takes no message: its line is its prompt
         worktree: str = "",
+        text: str = "",
     ) -> list[str]:
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
         # effort, so only the model of `agent` is passed.
         model = ["--model", agent[0]] if agent else []
         own = ["--worktree", worktree] if worktree else []
-        return ["cursor-agent", "--resume", session, *model, *own, "--force", f"{verb} {task}"]
+        line = f"{verb} {task}\n{text}" if text else f"{verb} {task}"
+        return ["cursor-agent", "--resume", session, *model, *own, "--force", line]
 
     def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:
         return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen

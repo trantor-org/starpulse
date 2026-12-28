@@ -129,8 +129,8 @@ class ForgeState(Protocol):
         ...
 
     def changed_paths(self, record: Record) -> list[str] | None:
-        """The paths the record's head changes against its base, a rename's old path among them; None when the forge's
-        listing is unread, cut short or of another head or base."""
+        """The paths the record's head changes against its base, a rename's old path among them, read from the
+        forge when the record holds no listing for them; None when that read fails or the listing is cut short."""
         ...
 
     def moved_head(self, record: Record, head: str, at: float) -> Record:
