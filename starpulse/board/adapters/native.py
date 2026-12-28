@@ -18,7 +18,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
 import yaml
-from sqlalchemy import select
+from sqlalchemy import and_, case, select
 from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import native_docs, stored_milestones
@@ -74,6 +74,7 @@ from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
 from starpulse.contracts.values import spelling
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.database.location import project_folder
+from starpulse.event_log.readmodel.queries import delivered_by_open
 from starpulse.event_log.schema.tables import pull_requests, task_links
 from starpulse.event_log.store.task_lists import TaskLists
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, StateRoles
@@ -241,9 +242,11 @@ def _linked(store: _Store) -> Callable[[str], list[tuple[str, str, int]]]:
             return [("delivers", "", 0)]
         if (read_once := _LINKS.get()) is not None and uuid in read_once:
             return read_once[uuid]
+        cited_elsewhere = and_(task_links.c.role == "cites", delivered_by_open(task_links.c.ref))
+        role = case((cited_elsewhere, "reference"), else_=task_links.c.role)
         with store.engine.connect() as db:
             rows = db.execute(
-                select(task_links.c.role, task_links.c.ref)
+                select(role, task_links.c.ref)
                 .where(task_links.c.task_id == uuid, task_links.c.role.in_(("delivers", "cites")))
                 .order_by(task_links.c.at)
             ).all()

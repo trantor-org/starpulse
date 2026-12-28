@@ -42,7 +42,8 @@ pub trait Board {
 }
 
 const WAITS: [&str; 2] = ["event", "milestone"];
-const ROLES: &[&str] = &["delivers", "cites"];
+/// The roles a linked pull request is read under: `reference` is a `cites` link to one another open task delivers.
+const ROLES: &[&str] = &["delivers", "cites", "reference"];
 
 /// How a block reads `field` in each record of its subject.
 type Read = for<'f, 'r> fn(&Facts<'f, 'r>, &str) -> Result<Vec<Value>, String>;
@@ -67,7 +68,7 @@ pub(crate) const BLOCKS: [(&str, Read); 9] = [
         facts.pulls(&facts.added_pulls()?, field)
     }),
     ("pull_request", |facts, field| {
-        facts.pulls(&facts.linked(&["delivers"]), field)
+        facts.pulls(&facts.work_pulls(), field)
     }),
     ("trail", |facts, field| {
         let task = facts.record.held("id");
@@ -338,6 +339,17 @@ impl Facts<'_, '_> {
             .filter(|(role, _, _)| roles.contains(&role.as_str()))
             .map(|(_, repo, number)| (repo, number))
             .collect()
+    }
+
+    /// The pull requests that are the task's work, as `work_pulls` of the board feed counts them: each it `delivers`,
+    /// else, with a merge criterion, each it `cites` that no other open task delivers. An open word criterion is the
+    /// lane rules' to refuse.
+    fn work_pulls(&self) -> Vec<(String, i64)> {
+        let own = self.linked(&["delivers"]);
+        if !own.is_empty() || self.record.values("merge_criteria").is_empty() {
+            return own;
+        }
+        self.linked(&["cites"])
     }
 
     /// The pull requests this write adds to `references`.
