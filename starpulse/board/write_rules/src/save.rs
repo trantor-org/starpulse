@@ -13,7 +13,8 @@ use crate::create::state_of;
 use crate::guard::{Config, Rules, Task};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::Invalid;
-use starpulse_engine::Stop;
+use starpulse_engine::{Stop, machine_id};
+use starpulse_machine::form;
 
 pub(crate) fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
     let shown = stored.map_or_else(|| "none".to_owned(), |version| version.to_string());
@@ -103,6 +104,30 @@ pub(crate) fn entering(
         state_id: state,
         declared,
     })
+}
+
+/// `name` as the board machine declares it: a key, label or alias that differs only in case or punctuation, else itself.
+/// The read model's fold spells a lane by the same rule (`StateIndex.spelling_of`).
+pub(crate) fn spelling_of(db: &Connection, name: &str) -> rusqlite::Result<String> {
+    let mut declared = db.prepare_cached(
+        "SELECT name FROM ( \
+           SELECT 0 AS kind, \"key\" AS place, \"key\" AS name FROM machine_states WHERE machine_id = ?1 \
+           UNION ALL SELECT 1, \"key\", label FROM machine_states WHERE machine_id = ?1 \
+           UNION ALL SELECT 2, a.id, a.value FROM machine_active m \
+             JOIN machine_versions v ON v.id = m.machine_version_id, \
+             json_each(v.document, '$.states') s, json_each(s.value, '$.aliases') a WHERE m.machine_id = ?1 \
+         ) ORDER BY kind, place",
+    )?;
+    let declared = declared
+        .query_map([machine_id(db, "board")?], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let (cased, formed) = (name.to_lowercase(), form(name));
+    let found = declared
+        .iter()
+        .find(|each| *each == name)
+        .or_else(|| declared.iter().find(|each| each.to_lowercase() == cased))
+        .or_else(|| declared.iter().find(|each| form(each) == formed));
+    Ok(found.map_or(name, String::as_str).to_owned())
 }
 
 /// The role the board state of `id` plays, none for a state with none.

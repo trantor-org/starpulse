@@ -21,7 +21,7 @@ _LOCK_PAUSE_S = 0.1
 
 def _settings(env: Mapping[str, str]) -> Path:
     config = env.get("CLAUDE_CONFIG_DIR")
-    return (Path(config) if config else Path.home()) / ".claude.json"
+    return Path(config or env.get("HOME") or Path.home()) / ".claude.json"
 
 
 def _trusted(settings: Mapping[str, Any], folder: Path) -> bool:

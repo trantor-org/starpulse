@@ -57,6 +57,7 @@ export const KANBAN_READS = {
   machine: "/api/v1/machines/{name}",
   rows: "/api/v1/machines/{name}/rows",
   sessions: "/api/v1/sessions",
+  accounts: "/api/v1/accounts",
   stream: "/api/v1/stream",
   kinds: "/api/v1/taskKinds",
 } as const;

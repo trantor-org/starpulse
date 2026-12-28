@@ -3,7 +3,7 @@
 import re
 import types
 import typing
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
 from pydantic import BaseModel
@@ -79,6 +79,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskWrittenV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
+from starpulse.contracts.requests.filters import Takes, described
 from starpulse.contracts.requests.writer import HEADER
 
 #: Where a document keeps the schema of the model named.
@@ -161,7 +162,8 @@ class Op(NamedTuple):
     `description` what the route's document shows beyond its summary, `bare` the refusal a request naming nothing
     is answered on a board with no optional service, `writer` whether it takes the optional header naming who
     writes, `deprecated` whether a later change may remove the operation, and `optional_headers` the request headers
-    the route takes without requiring."""
+    the route takes without requiring. A list names what its `filter` `takes` by field, the `rule` its filter keeps
+    beyond them, and `most`, the records a page holds at most, of each view where the views differ."""
 
     summary: str
     body: Any = None
@@ -177,6 +179,23 @@ class Op(NamedTuple):
     writer: bool = False
     deprecated: bool = False
     optional_headers: tuple[str, ...] = ()
+    takes: Mapping[str, Takes] | None = None
+    rule: str = ""
+    most: int | Mapping[str, int] = 0
+
+
+#: How many records a page of a list holds when `pageSize` names none.
+PAGE_SIZE = 50
+
+
+def _page_size(most: int | Mapping[str, int]) -> str:
+    """What `pageSize` takes on a list whose page holds at most `most` records."""
+    sizes = {most} if isinstance(most, int) else set(most.values())
+    if isinstance(most, int) or len(sizes) == 1:
+        limit = f"at most {sizes.pop()}"
+    else:
+        limit = " and ".join(f"at most {size} in `{view}`" for view, size in most.items())
+    return f"How many records a page holds: {PAGE_SIZE} when left out, {limit}. A larger number is cut to that."
 
 
 #: Pydantic leaves a bound on a number union under its own name; JSON Schema names it like this.
@@ -305,6 +324,15 @@ def _query_parameter(name: str, op: Op) -> dict[str, Any]:
     if name == "requestId":
         parameter["schema"] = {"type": "string", "minLength": 1, "maxLength": REQUEST_ID_MAX}
         parameter["description"] = REQUEST_ID_MEANING
+    if name == "filter" and op.takes is not None:
+        parameter["description"] = described(op.takes, op.rule)
+    if name == "pageSize" and op.most:
+        parameter["description"] = _page_size(op.most)
+    if name == "pageToken" and op.most:
+        same = ", sent with the same `filter`" if "filter" in op.query else ""
+        parameter["description"] = (
+            f"Where the page starts: the `nextPageToken` of the page before{same}. Leave it out for the first page."
+        )
     return parameter
 
 

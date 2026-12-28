@@ -20,3 +20,4 @@ pub use machine::{Machine, Refused, State, Transition, Writer};
 pub use machines::{Drawn, Link, Machines};
 pub use overlap::{Overlap, overlap};
 pub use runner::{Guard, enabled_events, send};
+pub use spelling::form;

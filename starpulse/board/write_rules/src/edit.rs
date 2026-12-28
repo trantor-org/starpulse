@@ -27,7 +27,7 @@ use crate::refusal::{Invalid, truthy};
 use crate::reopening::{self, Reopening};
 use crate::request::{self, Allowed, Request, Standing, omitted_waits, struck};
 use crate::rules::strip;
-use crate::save::{entering, judged, milestone_id, stale, update_row};
+use crate::save::{entering, judged, milestone_id, spelling_of, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
 use crate::waits::Waits;
 
@@ -1577,6 +1577,9 @@ impl EditTask {
                 }
                 "LaneRequested" => {
                     let mut request = payload.clone();
+                    if let Some(lane) = payload["lane"].as_str() {
+                        request["lane"] = json!(spelling_of(db, lane)?);
+                    }
                     request["version"] = json!(at);
                     request["at"] = json!(time);
                     columns.push(("lane_request", Sql::Text(to_text(&request))));

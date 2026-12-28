@@ -14,8 +14,8 @@ _OPS: dict[str, Callable[[Any, Any], bool]] = {"=": eq, "!=": ne, "<": lt, ">": 
 
 
 class Term(NamedTuple):
-    """One comparison of a filter; `value` is a datetime where the field holds a time and a float where it holds a
-    number."""
+    """One comparison of a filter; `value` is a datetime where the field holds a time, a float where it holds a
+    number and a bool where it holds a flag."""
 
     field: str
     op: str
@@ -24,6 +24,55 @@ class Term(NamedTuple):
 
 #: What a filter's field holds: a type, or the values of a fixed set, which a term names in any spelling.
 Holds = type | tuple[str, ...]
+
+EQUALS = ("=", "!=")
+ORDERS = ("<", "<=", ">", ">=")
+#: Every comparison `parse_filter` reads, in the order the document lists them.
+COMPARISONS = (*EQUALS, *ORDERS, ":")
+
+
+class Takes(NamedTuple):
+    """What a list's filter takes for one field: the comparisons, which records a term keeps, as the document's table
+    says it, and what the field holds."""
+
+    ops: tuple[str, ...]
+    keeps: str
+    holds: Holds = str
+
+
+def read_filter(text: str, takes: Mapping[str, Takes]) -> list[list[Term]]:
+    """`parse_filter` over the fields of `takes`, which also raises `ValueError` for a comparison a field does not take."""
+    if text.strip() and not takes:
+        raise ValueError("this list has no filter field")
+    groups = parse_filter(text, {field: each.holds for field, each in takes.items()})
+    for field, op, _ in (term for group in groups for term in group):
+        if op not in takes[field].ops:
+            raise ValueError(f"{field} takes {' or '.join(takes[field].ops)}")
+    return groups
+
+
+def described(takes: Mapping[str, Takes], rule: str = "") -> str:
+    """What a list's `filter` takes, as the Markdown its parameter shows: a row per field of `takes`, then `rule` and how
+    terms join."""
+    if not takes:
+        return "This list has no field to filter by: leave `filter` out."
+    rows = [f"| {name} | {' '.join(f'`{op}`' for op in each.ops)} | {_kept(each)} |" for name, each in takes.items()]
+    table = "\n".join(["| Field | Use | Keeps |", "|---|---|---|", *rows])
+    flags = [f"`{name}`" for name, each in takes.items() if each.holds is bool]
+    values = [f"{' and '.join(flags)} take{'' if flags[1:] else 's'} `true` or `false`."] if flags else []
+    if any(each.holds is datetime for each in takes.values()):
+        values.append("A time names its offset, such as `2026-01-02T03:04:05Z`.")
+    joins = (
+        "Join comparisons with `AND` or `OR`; `OR` binds tighter, and there are no parentheses. Quote a value that holds "
+        'a space, such as `"two words"`.'
+    )
+    return "\n\n".join(filter(None, ("Which records to list.", table, " ".join(values), rule, joins)))
+
+
+def _kept(takes: Takes) -> str:
+    if isinstance(takes.holds, tuple):
+        return f"{takes.keeps}: {', '.join(f'`{value}`' for value in takes.holds)}"
+    return takes.keeps
 
 
 def parse_filter(text: str, fields: Mapping[str, Holds]) -> list[list[Term]]:
@@ -56,6 +105,10 @@ def _term(field: str, op: str, value: str, fields: Mapping[str, Holds]) -> Term:
         return Term(field, op, spelled(value, held))
     if held is str:
         return Term(field, op, value)
+    if held is bool:
+        if value.lower() not in ("true", "false"):
+            raise ValueError(f"{field} takes true or false, not {value!r}")
+        return Term(field, op, value.lower() == "true")
     if op == ":":
         raise ValueError(f"{field} is {'a number' if fields[field] is float else 'a time'}, which `:` does not compare")
     if fields[field] is float:

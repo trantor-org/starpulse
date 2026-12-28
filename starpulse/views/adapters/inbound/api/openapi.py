@@ -92,6 +92,7 @@ _SCALAR = {
     "showDeveloperTools": "never",
     "proxyUrl": "",
     "operationsSorter": "method",
+    "customCss": ".markdown td:first-child { white-space: nowrap; }",  # a table's field names stay whole
 }
 
 #: The web build puts Scalar's bundle at `/scalar.js`. The style is Scalar's dark background, drawn while that bundle loads.

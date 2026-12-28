@@ -209,8 +209,8 @@ def _quieted(
 
 
 def _scripted(event: Event, quiet_checks: Collection[str]) -> bool:
-    """Whether `event` is a failing checks verdict whose every failed check is in `quiet_checks`."""
-    if _subscribed(event):
+    """Whether `event` is a failing checks verdict whose every failed check is in `quiet_checks`, and the session did not ask for it."""
+    if EXPLICIT in event.origins:
         return False
     try:
         fields = json.loads(event.body)["fields"]
@@ -557,8 +557,10 @@ def route(
             received = seen[key] = seen.pop(key, {})
             sent = [
                 event
-                # a stale incident goes first, or it records the key a fresh one of this batch is known by
-                for event in _new([event for event in events if not _stale(event)], received)
+                # a stale incident and a quiet verdict go first, or each records the key a later one to send is known by
+                for event in _new(
+                    [event for event in events if not _stale(event) and not _scripted(event, quiet_checks)], received
+                )
                 if not _unasked(event)
                 and not _closed(event, closed)
                 and not _passed(event, head)
@@ -566,7 +568,6 @@ def route(
                 and not _idle_conflict(event, lane_of, stated.working)
                 and not _unblocking(event, lane_of, stated.working, open_pull)
                 and not _quieted(event, quiet or {}, own, harness, stated)
-                and not _scripted(event, quiet_checks)
             ]
             if waiting and any(event.subject.startswith(INCIDENT) for event in sent) and waiting(session):
                 sent = [event for event in sent if not event.subject.startswith(INCIDENT)]

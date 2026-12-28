@@ -90,6 +90,7 @@ from starpulse.views.application.commands.policies import (
 from starpulse.views.application.commands.task_lists import apply_kinds, apply_types, read_kinds, read_types
 from starpulse.views.application.queries import record_reads_v1 as records
 from starpulse.views.application.queries import runtime_reads_v1 as runtime
+from starpulse.views.application.queries.list_filter import RULES, TAKES
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
@@ -575,7 +576,17 @@ def _record_writes(board: NativeBoard, one: str, kind: str, writes: _Writes) -> 
 
 def _list(path: str, endpoint, kind: str, summary: str, description: str, extra: tuple = ()) -> ReadRoute:
     params = frozenset(RecordsRequestV1.model_fields) | ({"from"} if extra else frozenset())
-    return ReadRoute(path, endpoint, params, op=Op(summary, BODIES[kind], extra=extra, description=description))
+    resource = path.rsplit("/", 1)[-1]
+    op = Op(
+        summary,
+        BODIES[kind],
+        extra=extra,
+        description=description,
+        takes=TAKES[resource],
+        rule=RULES.get(resource, ""),
+        most=runtime.MAX_JOBS if resource == "jobs" else records.MAX_SIZE[resource],
+    )
+    return ReadRoute(path, endpoint, params, op=op)
 
 
 def _record(path: str, endpoint, kind: str, summary: str, description: str) -> ReadRoute:
@@ -607,7 +618,7 @@ def routes(api: Api) -> list[ApiRoute]:
             doc_list,
             "v1_docs",
             "List docs",
-            "A page of the docs a filter keeps. `filter` takes id, type and archived",
+            "A page of the docs a filter keeps",
         ),
         _record("/v1/docs/{id:path}", doc_read, "v1_doc", "Get doc", "A doc by its id or key, an archived one's too"),
         _list(
@@ -615,7 +626,7 @@ def routes(api: Api) -> list[ApiRoute]:
             milestone_list,
             "v1_milestones",
             "List milestones",
-            "A page of the milestones a filter keeps. `filter` takes id, archived and closed",
+            "A page of the milestones a filter keeps",
         ),
         _record("/v1/milestones/{id}", milestone_read, "v1_milestone", "Get milestone", "A milestone by its id or key"),
         _list(
@@ -623,7 +634,7 @@ def routes(api: Api) -> list[ApiRoute]:
             machine_list,
             "v1_machines",
             "List machines",
-            "A page of the machines a filter keeps. `filter` takes name and archived",
+            "A page of the machines a filter keeps",
         ),
         _record(
             "/v1/machines/{name}",
@@ -640,6 +651,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 "List machine rows",
                 BODIES["v1_machine_rows"],
                 description="A page of the rows one machine holds, or with `-` every one but the Board's, none with a trail",
+                takes=TAKES["rows"],
+                rule=RULES["rows"],
+                most=runtime.MAX_ROWS,
             ),
         ),
         ReadRoute(
@@ -650,6 +664,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "List machine row counts",
                 BODIES["v1_machine_row_counts"],
                 description="A page of how many rows sit in each state of each machine but the Board's",
+                most=runtime.MAX_ROWS,
             ),
         ),
         _list("/v1/policies", policy_list, "v1_policies", "List policies", "A page of the policies a filter keeps"),

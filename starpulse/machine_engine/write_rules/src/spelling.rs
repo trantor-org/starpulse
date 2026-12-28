@@ -34,7 +34,8 @@ pub(crate) fn fixed((subject, field): &Field) -> bool {
 }
 
 /// The form two spellings of one value share.
-pub(crate) fn form(text: &str) -> String {
+#[must_use]
+pub fn form(text: &str) -> String {
     text.replace(|letter: char| !letter.is_alphanumeric(), "_")
         .to_lowercase()
 }

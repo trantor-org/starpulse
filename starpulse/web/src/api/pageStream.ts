@@ -465,9 +465,11 @@ function holdSession(held: Held, row: SessionV1): boolean {
   return !!rows;
 }
 
+const sameAccount = (a: AccountV1, b: AccountV1) => a.harness === b.harness && a.name === b.name;
+
 /** `held` with one account as the stream sends it; whether it differs. */
 function holdAccount(held: Held, account: AccountV1): boolean {
-  const rows = upsert(held.accounts ?? [], account, (a) => a.harness === account.harness && a.name === account.name);
+  const rows = upsert(held.accounts ?? [], account, (a) => sameAccount(a, account));
   if (rows) held.accounts = rows;
   return !!rows;
 }
@@ -853,6 +855,7 @@ export function openStream(
       }
       if (over) return;
     }
+    const carried = !!kanban && !!held?.accounts?.length;
     // a screen that is open keeps its places and accounts until this connection has read them again
     if (held) {
       next.suns = held.suns;
@@ -891,6 +894,17 @@ export function openStream(
       hand();
     });
     const fold = (changed: boolean) => void (changed && hand());
+    // the stream says nothing of an account that left settings, so one carried over is dropped once the list lacks it
+    if (carried)
+      void own<{ items: AccountV1[] }>(KANBAN_READS.accounts).then(
+        (list) => {
+          if (over || !list) return;
+          const before = held!.accounts ?? [];
+          held!.accounts = before.filter((a) => list.items.some((b) => sameAccount(a, b)));
+          fold(held!.accounts.length < before.length);
+        },
+        () => {},
+      );
     const followJobsFrom = (position: number) =>
       streams.push(
         followJobs(

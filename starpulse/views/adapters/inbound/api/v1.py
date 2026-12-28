@@ -60,7 +60,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.board.model import declared_views
-from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.declared import BODIES, PAGE_SIZE, Op
 from starpulse.contracts.api.dto.errors import NoRecord, NoScheduler, NotHere, Unimplemented
 from starpulse.contracts.api.dto.policy_definition import ACTION_KINDS
 from starpulse.contracts.api.dto.report import ReadyReport
@@ -113,7 +113,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskTakeRequestV1,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
-from starpulse.contracts.requests.filters import Holds, Term, holds, parse_filter
+from starpulse.contracts.requests.filters import COMPARISONS, EQUALS, ORDERS, Takes, Term, holds, read_filter
 from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.contracts.sessions.harness import Harness
@@ -181,12 +181,13 @@ from starpulse.views.application.commands.tasks_v1 import (
     edit_task_v1,
     restore_task_v1,
 )
+from starpulse.views.application.queries import task_filter
+from starpulse.views.application.queries.list_filter import RULES, TAKES
 from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
 from starpulse.views.application.queries.page_tokens import NAMED, page_place, page_token
-from starpulse.views.application.queries.record_reads_v1 import list_comments
-from starpulse.views.application.queries.task_filter import operators
-from starpulse.views.application.queries.task_list_v1 import TaskChangesV1, TaskViews
-from starpulse.views.application.queries.task_relations import task_relations
+from starpulse.views.application.queries.record_reads_v1 import MAX_COMMENTS, list_comments
+from starpulse.views.application.queries.task_list_v1 import MAX_TASKS, TaskChangesV1, TaskViews
+from starpulse.views.application.queries.task_relations import MAX_RELATIONS, task_relations
 from starpulse.views.application.queries.task_spend_list import task_spend_rows
 from starpulse.views.model.encoding import encode
 from starpulse.views.model.machine_shape import BOARD
@@ -197,33 +198,50 @@ if TYPE_CHECKING:  # annotation only
 _tracer = trace.get_tracer("starpulse")
 #: A `pageToken`'s parts: the session and harness the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[str, str, str])
-#: The most sessions or machine rows a page holds, and how many when `pageSize` names none.
-_MAX_PAGE, _PAGE = 250, 50
+#: The most sessions, machine rows, action runs or settled tasks one answer holds.
+_MAX_SIZE = 250
+_TIMED = (*EQUALS, *ORDERS)
+#: What the filter of each list below takes, by field.
 _SESSION_FIELDS = {
-    "session": str,
-    "harness": (*Harness, CLOUD),
-    "taskId": str,
-    "state": get_args(SessionV1.model_fields["state"].annotation),
-    "lastTurnOn": datetime,
+    "session": Takes(COMPARISONS, "with this id"),
+    "harness": Takes(COMPARISONS, "of this harness", (*Harness, CLOUD)),
+    "taskId": Takes((*EQUALS, ":"), "holding this task"),
+    "state": Takes(COMPARISONS, "in this state", get_args(SessionV1.model_fields["state"].annotation)),
+    "lastTurnOn": Takes(_TIMED, "whose last turn was then", datetime),
 }
-#: What a filter of a Task's rows names.
-_ROW_FIELDS = dict.fromkeys(("machine", "key", "taskId", "state"), str) | {"activeOn": datetime}
+_ROW_FIELDS = {
+    "machine": Takes(COMPARISONS, "on this machine"),
+    "key": Takes(COMPARISONS, "with this key"),
+    "taskId": Takes(COMPARISONS, "of the task with this id"),
+    "state": Takes(COMPARISONS, "in this state of their machine"),
+    "activeOn": Takes(_TIMED, "last active then", datetime),
+}
+#: What the document says of a filter whose text fields take every comparison.
+_TEXT_RULE = (
+    "On a text field, `:` keeps a value that contains the text, and `<`, `<=`, `>` and `>=` compare alphabetically."
+)
 #: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
 _ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
-_SPEND_FIELDS = {"completedOn": datetime}
+_SPEND_FIELDS = {"completedOn": Takes(_TIMED, "of tasks finished then", datetime)}
 #: A spend `pageToken`'s parts: the completion time, task, model and effort the page ended on, and its filter.
 _SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str, str, str])
 #: The most spend rows an answer holds: each is ten short fields, so a few answers hold a month of them.
 _MAX_SPEND_ROWS = 5000
-_TASK_SPEND_FIELDS = {"completedOn": datetime, "normRatio": float}
+_TASK_SPEND_FIELDS = {
+    **_SPEND_FIELDS,
+    "normRatio": Takes(_TIMED, "at this multiple of the norm", float),
+}
 #: A task spend `pageToken`'s parts: the completion time and task the page ended on, and its filter.
 _TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
 
 
-_ACTION_RUN_FIELDS = dict.fromkeys(("taskId", "policy", "rule"), str) | {
-    "kind": (*ACTION_KINDS, ACTOR_FAULT),
-    "outcome": get_args(ActionOutcome),
-    "startedOn": datetime,
+_ACTION_RUN_FIELDS = {
+    "taskId": Takes(COMPARISONS, "on this task"),
+    "policy": Takes(COMPARISONS, "of this policy"),
+    "rule": Takes(COMPARISONS, "of this rule"),
+    "kind": Takes(COMPARISONS, "of this kind of action", (*ACTION_KINDS, ACTOR_FAULT)),
+    "outcome": Takes(COMPARISONS, "with this outcome", get_args(ActionOutcome)),
+    "startedOn": Takes(_TIMED, "started then", datetime),
 }
 
 
@@ -340,7 +358,7 @@ def _row_order(row: dict[str, Any]) -> tuple[bool, str, str]:
 
 
 def _row_meets(row: dict[str, Any], term: Term) -> bool:
-    timed = _ROW_FIELDS[term.field] is datetime
+    timed = _ROW_FIELDS[term.field].holds is datetime
     held = datetime.fromisoformat(row[term.field]) if timed else row.get(term.field)
     if term.field == "state" and isinstance(held, str):  # a state its machine declares, named in any spelling
         term = term._replace(value=spelled(term.value, (held,)))
@@ -360,7 +378,7 @@ def spend_read(request: Request) -> SpendListV1:
     asked = checked_query(SpendListRequestV1, query(request))
     groups = _parsed(asked.filter, _SPEND_FIELDS)
     after = page_place(asked.pageToken, asked.filter, _SPEND_TOKEN)[:4] if asked.pageToken else None
-    size = min(asked.pageSize or _PAGE, _MAX_SPEND_ROWS)
+    size = min(asked.pageSize or PAGE_SIZE, _MAX_SPEND_ROWS)
     rows, total = api.history.completed_spend(groups, after, size + 1)  # one past the page: whether another follows
     token = ""
     if len(rows) > size:
@@ -378,7 +396,7 @@ def task_spend_list(request: Request) -> TaskSpendListV1:
     if api.services.telemetry is None:
         raise Unimplemented(error="this server collects no harness telemetry").refused()
     after = page_place(asked.pageToken, asked.filter, _TASK_SPEND_TOKEN)[:2] if asked.pageToken else None
-    size = min(asked.pageSize or _PAGE, _MAX_PAGE)
+    size = min(asked.pageSize or PAGE_SIZE, _MAX_SIZE)
     rows, total, more = task_spend_rows(api.history.finished_spend, groups, after, size)
     token = page_token((rows[-1]["completedOn"], rows[-1]["taskId"]), asked.filter) if more else ""
     return TaskSpendListV1.model_validate({"items": rows, "nextPageToken": token, "totalSize": total})
@@ -390,7 +408,7 @@ def action_run_list(request: Request) -> ActionRunListV1:
     asked = checked_query(ActionRunListRequestV1, query(request))
     groups = _parsed(asked.filter, _ACTION_RUN_FIELDS)
     after = page_place(asked.pageToken, asked.filter, NAMED)[0] if asked.pageToken else None
-    size = min(asked.pageSize or _PAGE, _MAX_PAGE)
+    size = min(asked.pageSize or PAGE_SIZE, _MAX_SIZE)
     rows, total = ActionRuns(api.history.engine).page(groups, after, size + 1)  # one past: whether another follows
     token = page_token((rows[size - 1]["id"],), asked.filter) if len(rows) > size else ""
     items = [
@@ -522,10 +540,10 @@ async def session_read(request: Request) -> Response:
     return await session_page(request)
 
 
-def _parsed(text: str, fields: Mapping[str, Holds]) -> list[list[Term]]:
-    """The terms of `text` over `fields`; raises its 400."""
+def _parsed(text: str, takes: Mapping[str, Takes]) -> list[list[Term]]:
+    """The terms of `text` over the fields of `takes`; raises its 400."""
     try:
-        return parse_filter(text, fields)
+        return read_filter(text, takes)
     except ValueError as fault:
         raise InvalidFilter(filter=text, fault=str(fault)).refused() from fault
 
@@ -535,16 +553,13 @@ def _paged[Row](
 ) -> tuple[list[Row], str]:
     """The page of `rows`, sorted by `order`, that follows `after`, and the token of the next, empty on the last."""
     rest = [row for row in rows if after is None or order(row) > after]
-    page = rest[: min(size or _PAGE, _MAX_PAGE)]
+    page = rest[: min(size or PAGE_SIZE, _MAX_SIZE)]
     return page, page_token(order(page[-1]), text) if len(rest) > len(page) else ""
 
 
 def _filtered(api: Api, text: str) -> list[list[Term]]:
     """The terms of `text`, a task named by its key; raises its 400."""
-    groups = _parsed(text, _SESSION_FIELDS)
-    if any(term.field == "taskId" and term.op in ("<", ">", "<=", ">=") for group in groups for term in group):
-        raise InvalidFilter(filter=text, fault="taskId takes =, != or :").refused()
-    return [[_keyed(api, term) for term in group] for group in groups]
+    return [[_keyed(api, term) for term in group] for group in _parsed(text, _SESSION_FIELDS)]
 
 
 def _keyed(api: Api, term: Term) -> Term:
@@ -811,7 +826,10 @@ def routes(api: Api) -> list[ApiRoute]:
                         TaskChangeV1,
                     ),
                 ),
-                description=f"A page of the tasks a filter keeps, in the BASIC or FULL view. `filter` takes {operators()}",
+                description="A page of the tasks a filter keeps, in the BASIC or FULL view",
+                takes=task_filter.TAKES,
+                rule=task_filter.RULE,
+                most=MAX_TASKS,
             ),
         ),
         ReadRoute(
@@ -821,8 +839,10 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List task relations",
                 BODIES["v1_task_relations"],
-                description="A page of how tasks wait on and follow each other, one row for each pair and type. `filter` "
-                "takes taskId, relatedTaskId and done with =; left out, every relation is answered",
+                description="A page of how tasks wait on and follow each other, one row for each pair and type",
+                takes=TAKES["taskRelations"],
+                rule=RULES["taskRelations"],
+                most=MAX_RELATIONS,
             ),
         ),
         ReadRoute(
@@ -908,6 +928,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 "List task rows",
                 BODIES["v1_task_rows"],
                 description="A page of a task's machine rows, each with every step the event log holds of it",
+                takes=_ROW_FIELDS,
+                rule=f"`taskId` takes an id, never a key. {_TEXT_RULE}",
+                most=_MAX_SIZE,
             ),
         ),
         ReadRoute(
@@ -917,7 +940,9 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List task comments",
                 BODIES["v1_task_comments"],
-                description="A page of a task's comments, oldest first. `filter` takes actor",
+                description="A page of a task's comments, oldest first",
+                takes=TAKES["comments"],
+                most=MAX_COMMENTS,
             ),
         ),
         ReadRoute(
@@ -979,7 +1004,9 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List spend",
                 BODIES["v1_spend"],
-                description="A page of what completed tasks spent, a row per task, model and effort. `filter` takes completedOn",
+                description="A page of what completed tasks spent, a row per task, model and effort",
+                takes=_SPEND_FIELDS,
+                most=_MAX_SPEND_ROWS,
             ),
         ),
         ReadRoute(
@@ -991,7 +1018,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_task_spend_list"],
                 bare=Unimplemented,
                 description="A page of the spend against the norm that completed tasks settled with in the last 30 days, a row per "
-                "task with a norm. `filter` takes completedOn and normRatio",
+                "task with a norm",
+                takes=_TASK_SPEND_FIELDS,
+                most=_MAX_SIZE,
             ),
         ),
         ReadRoute(
@@ -1001,8 +1030,10 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List action runs",
                 BODIES["v1_action_runs"],
-                description="A page of the runs of policy actions, newest first. `filter` takes taskId, policy, rule, kind, outcome "
-                "and startedOn",
+                description="A page of the runs of policy actions, newest first",
+                takes=_ACTION_RUN_FIELDS,
+                rule=f"`taskId` takes a key or an id. {_TEXT_RULE}",
+                most=_MAX_SIZE,
             ),
         ),
         ReadRoute(
@@ -1013,6 +1044,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "List alert owner tasks",
                 BODIES["v1_alert_owner_tasks"],
                 description="The open tasks that answer an alert, a row per alert and task",
+                most=alert_owners.MAX_SIZE,
             ),
         ),
         ReadRoute(
@@ -1108,6 +1140,9 @@ def routes(api: Api) -> list[ApiRoute]:
                     ),
                 ),
                 description="Harness sessions",
+                takes=_SESSION_FIELDS,
+                rule=f"`taskId` takes a key or an id, and `:` reads as `=` on it. {_TEXT_RULE}",
+                most=_MAX_SIZE,
             ),
         ),
         WriteRoute(

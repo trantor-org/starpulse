@@ -569,13 +569,16 @@ describe("openStream", () => {
   it("reads the Kanban's first cards again when it reconnects, and shows what changed while it was away", async () => {
     const items = [task("TASK-1", "ready")];
     const s = server({ ...READ, tasks: { ...READ.tasks, items } });
+    const account = { name: "second", harness: "claude-code", liveSessions: 0, state: "down" };
+    const post: typeof s.post = async (url, init) =>
+      url === "/api/v1/accounts" ? Response.json(spelled({ items: [account] })) : s.post(url, init);
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
-    const account = { name: "second", harness: "claude-code", liveSessions: 0, state: "down" };
     s.push("account", account);
+    s.push("account", { ...account, name: "removed" });
     await vi.advanceTimersByTimeAsync(0);
 
     items.push(task("TASK-2", "ready"));
@@ -588,7 +591,7 @@ describe("openStream", () => {
       ["/api/v1/board", "/api/v1/board"],
       ["TASK-1:ready", "TASK-2:ready"],
     ]);
-    // the accounts the page held stay drawn until the new stream sends them
+    // an account the page held stays drawn until the new stream sends it, unless it left settings
     expect(skies.at(-1)!.accounts).toEqual([spelled(account)]);
     stream.close();
   });
