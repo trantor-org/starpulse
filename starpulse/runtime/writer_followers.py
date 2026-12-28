@@ -5,10 +5,10 @@ from collections.abc import Mapping
 
 from starpulse.board.bin.board_worker import Followers
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store import run_errors
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.pulls.adapters.inbound.delivery import Projected as PullsProjected
 from starpulse.runs.application.queries.run_deltas import RunDeltas
 from starpulse.scheduler.adapters.remote import follow_status

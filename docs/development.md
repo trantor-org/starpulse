@@ -115,6 +115,9 @@ The top level holds the context packages and the command line; no module is publ
 `sessions`, `requests` (what a caller sends and how it is refused) and `values` (the closed sets and base record other
 shapes share), with `api` for the wire bodies and `schemas` for the checked-in JSON Schemas.
 `python -m starpulse.contracts.schemas` regenerates every schema.
+`event_log` has a folder for each job and no module of its own beside `__init__.py`: `log` (the event log and its
+streams), `outbox`, `readers`, `wakes`, `asks`, `sessions`, `machines`, `tasks`, `state`, `schema`, `database` and
+`metrics`, beside `store`, `readmodel`, `writer` and `migrations`.
 `pnpm --dir starpulse/web run check` typechecks, lints, checks the format, tests and builds the page.
 Prettier formats the page's TypeScript at 120 columns (`starpulse/web/.prettierrc.json`), and
 `pnpm --dir starpulse/web exec prettier --write src/<file>` formats a file.

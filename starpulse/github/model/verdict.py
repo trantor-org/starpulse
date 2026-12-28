@@ -10,7 +10,7 @@ from typing import Any
 
 import _starpulse_pulls
 
-from starpulse.event_log.stamps import iso_utc
+from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.pulls.model.verdict import verdict_said
 from starpulse.pulls.model.verdicts import Verdicts
 

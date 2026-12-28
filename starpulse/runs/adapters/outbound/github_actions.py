@@ -22,8 +22,8 @@ lazy import yaml
 
 from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
 from starpulse.runs.model import run_events
-lazy from starpulse.event_log.event_log import EventLog
-lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.event_log.log.event_log import EventLog
+lazy from starpulse.event_log.wakes.wake import StopEvent
 lazy from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
 lazy from starpulse.runs.adapters.outbound import Emitted
 lazy from starpulse.runs.adapters.outbound.resync import follow_resync

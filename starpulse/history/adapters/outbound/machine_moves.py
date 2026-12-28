@@ -1,12 +1,12 @@
 """`starpulse_machine_moves_total` and `starpulse_machine_move_seconds_total` of the machines that keep only their latest
 event, counted as each move is recorded, by machine, state left (empty for a machine's first move) and state entered.
 
-Each process that records a move counts it here, and serves its own counts (`event_log.series`).
+Each process that records a move counts it here, and serves its own counts (`event_log.metrics.series`).
 """
 
 from prometheus_client import Counter
 
-from starpulse.event_log import series
+from starpulse.event_log.metrics import series
 
 __all__ = ["add", "registry"]
 

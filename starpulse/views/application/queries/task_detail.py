@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.contracts.policies.guards import Move
-from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
+from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, finders
 
 #: What an agent reads on the archived move: the move is the task actor's, and an agent asks for it through an edit.
 ARCHIVE_REQUEST = (

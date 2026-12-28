@@ -29,9 +29,7 @@ from starpulse.event_log.readmodel.queries import (
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_waits, tasks, wait_criteria
-from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
-from starpulse.event_log.store.state_rows import END_STATE_IDS
-from starpulse.event_log.tables import (
+from starpulse.event_log.schema.tables import (
     RUN_TRAIL_MACHINES,
     SESSION_LINKED,
     Harness,
@@ -44,6 +42,8 @@ from starpulse.event_log.tables import (
     stored,
     task_links,
 )
+from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
+from starpulse.event_log.store.state_rows import END_STATE_IDS
 
 #: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
 Shape = tuple[tuple[str, str, "Shape | None"], ...]

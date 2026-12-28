@@ -2,7 +2,7 @@
 
 `liveness` is a pure function of the stays tasks made in the working lane (`working_stays` over
 `HistoryStore.lane_rows`) and each task's machine events (`HistoryStore.task_events`) and the times its session sent an OTel record (`activity`, as
-`event_log.session_activity` notes them), so a fixture history gives numbers that can be worked out by hand. A task's
+`event_log.sessions.activity` notes them), so a fixture history gives numbers that can be worked out by hand. A task's
 state changes when it changes lane or a work machine (the working lane's machine and the machines it links) takes an event
 for it; its session is active when it sends any OTel record, a model request as much as a tool result. A task is stalled
 once both are older than the threshold, and the events say why:

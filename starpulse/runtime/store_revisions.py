@@ -8,7 +8,7 @@ a rollback downgrades. It reads no store and no config.
 import json
 from collections.abc import Sequence
 
-lazy from starpulse.event_log.migrate import chain, marked
+lazy from starpulse.event_log.database.migrate import chain, marked
 
 __all__ = ["main"]
 

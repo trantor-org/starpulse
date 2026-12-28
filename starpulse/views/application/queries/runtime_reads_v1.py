@@ -20,7 +20,7 @@ from starpulse.contracts.api.dto.v1_records import (
     RowCountsRequestV1,
     RowsRequestV1,
 )
-from starpulse.event_log.pinned import connected
+from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.runs.adapters.outbound.run_history import stored_bodies
 from starpulse.views.application.queries.jobs_read import changed_jobs, read_job, read_job_list

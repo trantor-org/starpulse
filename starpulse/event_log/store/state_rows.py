@@ -11,9 +11,9 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select, update
 
-from starpulse.event_log.held import forget
-from starpulse.event_log.held import held as held_read
-from starpulse.event_log.machine_refs import declare, machine_id
+from starpulse.event_log.machines.held import forget
+from starpulse.event_log.machines.held import held as held_read
+from starpulse.event_log.machines.machine_refs import declare, machine_id
 from starpulse.event_log.store.policy_registry import GOVERNING
 from starpulse.event_log.store.tables import (
     TASK_MACHINE,
@@ -24,7 +24,7 @@ from starpulse.event_log.store.tables import (
     policies,
 )
 from starpulse.machine_engine.model.state_roles import spoken
-lazy from starpulse.event_log.store_rows import MachineStateRow
+lazy from starpulse.event_log.schema.store_rows import MachineStateRow
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, declared_role
 
 #: Folds rows into one: a row's step releases the GIL, so 28 rows took 123 ms beside 4 busy threads and one takes 9 ms.

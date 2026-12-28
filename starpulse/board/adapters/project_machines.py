@@ -10,7 +10,7 @@ from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from starpulse.event_log.location import project_folder
+from starpulse.event_log.database.location import project_folder
 
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.compiled import Compiled

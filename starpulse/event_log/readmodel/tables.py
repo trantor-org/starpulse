@@ -22,7 +22,7 @@ from sqlalchemy import (
 
 from starpulse.contracts.tasks.classification import ALLOWED, CHECKED
 from starpulse.contracts.values.store_values import CriterionKind, Proof
-from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
+from starpulse.event_log.schema.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     UtcDateTime,
     machine_constraints,
     metadata,

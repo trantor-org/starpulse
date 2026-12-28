@@ -1,4 +1,4 @@
-"""The port the reads keep their cursors through; the bucket they live in is `event_log.bucket.Bucket`."""
+"""The port the reads keep their cursors through; the bucket they live in is `event_log.state.bucket.Bucket`."""
 
 from typing import Protocol
 

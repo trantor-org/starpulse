@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import start_criteria
-from starpulse.event_log.incident_scope import alert_subject, wait_key
+from starpulse.event_log.tasks.incident_scope import alert_subject, wait_key
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.model.pins import Pins
 

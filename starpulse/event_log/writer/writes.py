@@ -16,8 +16,7 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.task_keys import TaskKeys
-from starpulse.event_log.settings import HarnessConfig, SchedulerSettings, UiPreferences
-from starpulse.event_log.tables import (
+from starpulse.event_log.schema.tables import (
     UtcDateTime,
     adapter_config,
     harness_config,
@@ -28,6 +27,7 @@ from starpulse.event_log.tables import (
     spend_weights,
     ui_preferences,
 )
+from starpulse.event_log.state.settings import HarnessConfig, SchedulerSettings, UiPreferences
 
 __all__ = [
     "ActivateMachine",
@@ -425,7 +425,7 @@ class AppendEvent(Write):
         return [answer[0], True]
 
     def apply(self, db: Connection) -> None:
-        from starpulse.event_log.event_log import IN_APPEND, _savepoint, insert_event  # noqa: PLC0415 - imports this
+        from starpulse.event_log.log.event_log import IN_APPEND, _savepoint, insert_event  # noqa: PLC0415 - imports this
 
         _, inserted = insert_event(db, self.stream, self.fields, self.event_id)
         if inserted and (build := IN_APPEND.get(self.stream)):

@@ -12,15 +12,15 @@ from sqlalchemy import Connection, Engine, select
 
 from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.values.store_values import PolicyEnd
-from starpulse.event_log.held import drop, forget
-from starpulse.event_log.held import held as held_read
+from starpulse.event_log.machines.held import drop, forget
+from starpulse.event_log.machines.held import held as held_read
+from starpulse.event_log.schema.tables import adapter_config
 from starpulse.event_log.store.tables import policies, policy_versions
 from starpulse.event_log.store.task_lists import TaskLists
-from starpulse.event_log.tables import adapter_config
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
-    from starpulse.event_log.wake import StopEvent
+    from starpulse.event_log.log.event_log import EventLog
+    from starpulse.event_log.wakes.wake import StopEvent
 
 #: What every write and archive moves, in its own transaction: each policy's governing version, which a running board
 #: follows, the versions ever written, and the adapters enabled, which a policy's `requires` reads. The commit watch reads

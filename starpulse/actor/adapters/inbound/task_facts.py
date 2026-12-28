@@ -10,7 +10,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _STARTED, note_un
 from starpulse.actor.model.derivation import SessionEvent, StartFailure
 from starpulse.board.model.bindings import said_by
 from starpulse.board.model.writes import HELD, LaneRequest
-from starpulse.event_log import session_tasks
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed
 from starpulse.sessions.checkpoint import refusal_of

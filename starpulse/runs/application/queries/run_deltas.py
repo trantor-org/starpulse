@@ -8,11 +8,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runs.model import run_events
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.log.event_log import Entry, EventLog
 
 
 class RunDeltas:

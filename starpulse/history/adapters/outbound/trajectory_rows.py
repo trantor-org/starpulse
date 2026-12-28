@@ -5,9 +5,9 @@ The board machine's rows are its lane moves, which `HistoryStore` reads as lanes
 
 from sqlalchemy import Connection, Row, bindparam, select
 
-from starpulse.event_log import machine_refs
+from starpulse.event_log.machines import machine_refs
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events
+from starpulse.event_log.schema.tables import BOARD_MACHINE, epoch, machine_events
 
 __all__ = ["of_task"]
 

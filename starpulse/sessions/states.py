@@ -9,12 +9,12 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from starpulse.event_log import session_tasks
-from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.events import STREAM
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.log.events import STREAM
 from starpulse.event_log.readmodel.machine_fold import event_of
-from starpulse.event_log.stamps import iso
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.schema.stamps import iso
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.sessions.ports.harness import SessionHarness
 

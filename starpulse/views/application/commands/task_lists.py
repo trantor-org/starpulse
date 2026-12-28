@@ -8,7 +8,7 @@ from starpulse.contracts.api.dto.errors import ListNameInUse, NoPolicyStore, Und
 from starpulse.contracts.api.dto.policy_definition import Binding, CreateTaskAction, SetTaskFieldAction
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1
-from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.store.task_lists import NameInUse, TaskLists
 from starpulse.views.application.commands.machines import known_machines

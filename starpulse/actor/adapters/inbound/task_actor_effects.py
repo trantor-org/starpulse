@@ -8,9 +8,9 @@ from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, _lint_reco
 from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import CLOSE_MILESTONE, PIN_ASSIGNEE, RELEASE_HOLDER, REQUEST_START, TELL_HOLDER
 from starpulse.board.adapters.milestone_machine import CLOSED, MILESTONE
-from starpulse.event_log import events as machine_events
-from starpulse.event_log import start_requests
-from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only

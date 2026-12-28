@@ -35,11 +35,12 @@ from typing import Any
 from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.events.adapter_records import StartFailedError
-from starpulse.event_log import session_activity, start_requests
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.kept import keep, load
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import activity as session_activity
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.state.kept import keep, load
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.machine_engine.model.phase import phase_machine, waits
 from starpulse.scheduler.adapters.run_metrics import RunMetrics

@@ -17,10 +17,17 @@ from typing import Any
 import _starpulse_sessions
 from sqlalchemy import Connection, Engine
 
-from starpulse.event_log.pinned import connected
+from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import epoch_sql, machine_events, machine_states, machines, micros_sql, task_spend
-from starpulse.event_log.tables import stored as stored_time
+from starpulse.event_log.schema.tables import (
+    epoch_sql,
+    machine_events,
+    machine_states,
+    machines,
+    micros_sql,
+    task_spend,
+)
+from starpulse.event_log.schema.tables import stored as stored_time
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import AddSpend
 from starpulse.history.model.spend import CLASSES, OPENED, wte

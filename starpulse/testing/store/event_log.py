@@ -5,9 +5,9 @@
 from pathlib import Path
 from typing import Any
 
-from starpulse.event_log import events
-from starpulse.event_log.event_log import Entry, EventLog, store_engine
-from starpulse.event_log.migrate import migrate
+from starpulse.event_log.database.migrate import migrate
+from starpulse.event_log.log import events
+from starpulse.event_log.log.event_log import Entry, EventLog, store_engine
 from starpulse.testing.bridge.memory_stream import appended
 
 __all__ = ["migrated", "publish_machine_event", "retire", "scratch_log"]

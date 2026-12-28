@@ -6,7 +6,7 @@ import select
 import threading
 from collections.abc import Sequence
 
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 
 logger = logging.getLogger(__name__)
 

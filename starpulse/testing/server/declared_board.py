@@ -20,7 +20,7 @@ from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine import load_machine
 from starpulse.machine_engine.model.snapshot import describe
 from starpulse.machine_engine.model.state_roles import StateRoles

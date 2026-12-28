@@ -36,7 +36,7 @@ from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts.tasks.classification import ALLOWED
-from starpulse.event_log.location import DEFAULT_FILE, database_url, project_folder
+from starpulse.event_log.database.location import DEFAULT_FILE, database_url, project_folder
 from starpulse.github.model.settings import GitHub, parse_github
 from starpulse.harness.model.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode

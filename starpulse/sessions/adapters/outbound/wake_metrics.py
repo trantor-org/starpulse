@@ -6,7 +6,7 @@ no task names, `unknown` when the board's read side is not up yet). A move the s
 `board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
 (its text without the event id) this session already received, except a checks verdict it has since heard another verdict
 of that pull request after: checks that fail and pass again on one commit are news. Session and task ids are in the log line, never a label.
-The counters are prometheus_client's, served by the process that counts them (`event_log.series`). What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
+The counters are prometheus_client's, served by the process that counts them (`event_log.metrics.series`). What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
 line sent again after a restart still counts as a repeat.
 """
 
@@ -17,8 +17,9 @@ from collections.abc import Callable, Sequence
 
 from prometheus_client import Counter, generate_latest
 
-from starpulse.event_log import kept, series
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.metrics import series
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.sessions.ports.notify import Line
 
 logger = logging.getLogger(__name__)

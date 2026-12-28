@@ -15,10 +15,10 @@ from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.writes import Written
 from starpulse.contracts.pulls.pull_urls import pull_url
-from starpulse.event_log.event_log import EventLog, store_engine
-from starpulse.event_log.migrate import migrate
-from starpulse.event_log.opening import database_url
-from starpulse.event_log.tables import pull_requests
+from starpulse.event_log.database.migrate import migrate
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog, store_engine
+from starpulse.event_log.schema.tables import pull_requests
 from starpulse.runtime.config import load
 from starpulse.runtime.forge_changes import FORGE_CHANGES
 from starpulse.runtime.placed import Placed

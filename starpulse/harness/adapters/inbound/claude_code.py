@@ -23,8 +23,8 @@ directory), the store `starpulse serve` reads.
 
 The export marks no turn end, and a reply is exported as each text answer lands, mid-turn included,
 so every reply stops the session until its next prompt or skill. A tool result moves nothing: a session at work
-is read from its last OTel record (`event_log.session_activity`), never from its tool calls. An event is keyed by the task the board bound its
-session to when it dispatched it (`event_log.session_tasks`), else by the session as a run: no branch or command text
+is read from its last OTel record (`event_log.sessions.activity`), never from its tool calls. An event is keyed by the task the board bound its
+session to when it dispatched it (`event_log.sessions.tasks`), else by the session as a run: no branch or command text
 names a task.
 
 The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.md` or its branch names.
@@ -45,10 +45,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.contracts.tasks.task_keys import native_keys
-from starpulse.event_log import claude_sessions, session_tasks, usage_limits
-from starpulse.event_log import events as machine_events
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.asks import usage_limits
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import claude_sessions
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.harness.adapters.inbound.otlp import (
     SETTLED,
     LogEvent,

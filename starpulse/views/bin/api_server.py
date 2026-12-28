@@ -31,19 +31,13 @@ from typing import Any
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.model import declared_views
-from starpulse.event_log import (
-    child_cpu,
-    incident_requests,
-    link_events,
-    served_tools,
-    start_intents,
-    start_requests,
-    usage_limits,
-)
-from starpulse.event_log import events as machine_events
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.metrics import child_cpu
+from starpulse.event_log.state import served_tools
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.policy_registry import PolicyRegistry
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.intake.declaration.configured import Adapters
@@ -70,10 +64,10 @@ lazy from starpulse.bridge.following import inbox
 lazy from starpulse.bridge.publishing.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
 lazy from starpulse.cli.lane_mcp import mcp_app, served_fingerprint
-lazy from starpulse.event_log.event_log import EventLog, bound_wal, warm_in_append
-lazy from starpulse.event_log.machine_store import MachineStore
-lazy from starpulse.event_log.migrate import StoreNotMigrated
-lazy from starpulse.event_log.opening import database_url
+lazy from starpulse.event_log.database.migrate import StoreNotMigrated
+lazy from starpulse.event_log.database.opening import database_url
+lazy from starpulse.event_log.log.event_log import EventLog, bound_wal, warm_in_append
+lazy from starpulse.event_log.machines.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls

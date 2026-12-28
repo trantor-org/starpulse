@@ -5,9 +5,10 @@ the same counts the loop kept there. The ended runs' series (`run_metrics`) reac
 """
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import kept, start_requests
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
 from starpulse.scheduler.model.admission import GATES, holding
 from starpulse.scheduler.model.state import SchedulerState

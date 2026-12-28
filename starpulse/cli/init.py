@@ -27,10 +27,10 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, get_args
 
-import starpulse.event_log.migrate as migrations
+import starpulse.event_log.database.migrate as migrations
 from starpulse.cli import harness_setup, init_accounts
-from starpulse.event_log.event_log import store_engine
-from starpulse.event_log.location import DEFAULT_FILE, PROJECT_DIRECTORY, database_url, sqlite_file
+from starpulse.event_log.database.location import DEFAULT_FILE, PROJECT_DIRECTORY, database_url, sqlite_file
+from starpulse.event_log.log.event_log import store_engine
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT

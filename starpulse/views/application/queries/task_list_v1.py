@@ -18,10 +18,10 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskStreamRequestV1,
     View,
 )
-from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.changes import TASK_CHANGES, Outdated, outdated
 from starpulse.event_log.readmodel.hot_sql import Selection
-from starpulse.event_log.stamps import iso
+from starpulse.event_log.schema.stamps import iso
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task_detail import incident_row, owned_fields

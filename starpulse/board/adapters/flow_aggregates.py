@@ -23,7 +23,7 @@ with no budget.
 `starpulse_harness_active_no_event_seconds` is the seconds
 since the last lane move, work event or OTel record of the longest silent working task whose harness reads `active` or
 whose holder a running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
-at scrape. The `contexts` worker runs `start` and serves the counters (`event_log.series`); it keeps the
+at scrape. The `contexts` worker runs `start` and serves the counters (`event_log.metrics.series`); it keeps the
 last activity in the `state` bucket, and `metrics_of` draws that gauge from it. A replacement worker's counts start
 at 0, and its durable readers take the entries appended while none ran.
 """
@@ -42,12 +42,17 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.holder_idle import waiting
 from starpulse.contracts.tasks.classification import TIMED_PHASES, Size
-from starpulse.event_log import events, kept, lane_events, readers, series, session_activity, session_tasks
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.log import events, lane_events
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.metrics import series
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.readers import readers
+from starpulse.event_log.sessions import activity as session_activity
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.task_lists import TaskLists
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine.model.state_roles import ATTENTION, REVIEW, WORKING
 from starpulse.machine_engine.model.transitions import Table, tables
 

@@ -15,7 +15,7 @@ import threading
 from _thread import interrupt_main
 from pathlib import Path
 
-from starpulse.event_log.location import database_url, sqlite_file, writer_socket_path
+from starpulse.event_log.database.location import database_url, sqlite_file, writer_socket_path
 from starpulse.runtime import github_listen, mcp_listen, remote_listen, serve_events, wiring
 from starpulse.runtime.config import Config, discover
 from starpulse.runtime.control import state_file

@@ -11,9 +11,9 @@ from typing import Any
 from prometheus_client import CollectorRegistry, Gauge, generate_latest
 from sqlalchemy import Engine, select
 
-from starpulse.event_log import kept
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.tables import settled_spend, stored
+from starpulse.event_log.schema.tables import settled_spend, stored
+from starpulse.event_log.state import kept
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.writer import client
 from starpulse.event_log.writer.writes import KeepSettledSpend
 from starpulse.history.model.spend import Weight

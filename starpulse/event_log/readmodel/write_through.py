@@ -38,7 +38,7 @@ class RowWriter:
             if children is not None and folded is not None and _children(folded) == children
         }
         rows.save_all(db, held, replaced=listed, unchanged=unchanged)
-        from starpulse.event_log import session_tasks  # noqa: PLC0415 -- loading a native board loads no pydantic
+        from starpulse.event_log.sessions import tasks as session_tasks  # noqa: PLC0415 -- loading a native board loads no pydantic
 
         session_tasks.recorded(db, appended)
         saved = [folded["id"] for folded, _ in held.values() if folded is not None and self.restates(row, folded)]

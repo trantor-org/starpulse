@@ -11,8 +11,8 @@ from contextlib import AbstractContextManager, nullcontext
 from functools import cache
 from typing import Any, NamedTuple
 
-from starpulse.event_log import start_requests
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.state.bucket import Bucket
 
 HEADROOM = ("cpu", "memory")
 

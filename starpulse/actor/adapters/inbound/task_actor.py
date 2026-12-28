@@ -84,9 +84,9 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.deadlines import Deadlines
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.pulls.adapters.inbound.pull_reader import PullReader
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory
 from starpulse.pulls.adapters.inbound.unblock import PinGate
@@ -94,7 +94,7 @@ from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
 from starpulse.pulls.ports.forge import ForgeReads, ForgeState
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
@@ -394,7 +394,7 @@ class TaskActor(
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         if self._policy is not None and self._log is not None:
-            from starpulse.event_log import moments  # the server imports no database stack until a store opens
+            from starpulse.event_log.readers import moments  # the server imports no database stack until a store opens
 
             moments.follow(self.policy_moment, self._log, stop)  # a moment raised from here on touches the actor
         if self._timed_lanes or self._idle is not None or self._end is not None or isinstance(self._watches, Watches):

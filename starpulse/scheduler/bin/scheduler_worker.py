@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.opening import database_url
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.scheduler.adapters.remote import follow_wakes, publisher
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.bin.blocks import SchedulerConfig, scheduler_fixed_blocks, scheduler_live_blocks

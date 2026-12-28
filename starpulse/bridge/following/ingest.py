@@ -26,9 +26,9 @@ from prometheus_client import Counter
 
 from starpulse.bridge.following.durable import MAX_AGE_S
 from starpulse.bridge.publishing.publisher import Publisher, Unavailable
-from starpulse.event_log import series
-from starpulse.event_log.incident_scope import token
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.metrics import series
+from starpulse.event_log.tasks.incident_scope import token
+from starpulse.event_log.wakes.wake import RETRY_DELAY, StopEvent
 
 __all__ = ["Producer"]
 

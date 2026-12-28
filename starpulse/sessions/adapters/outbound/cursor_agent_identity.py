@@ -2,14 +2,14 @@
 
 Cursor Agent keeps no per-process registry (unlike Claude Code's ``<sessions>/<pid>.json``), so identity here never
 reads a process's ``/proc/<pid>/environ``: a conversation (``CURSOR_CONVERSATION_ID``) is live
-while its own transcript is still being written (`starpulse.event_log.cursor_sessions.live`).
+while its own transcript is still being written (`starpulse.event_log.sessions.cursor_sessions.live`).
 """
 
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-from starpulse.event_log import cursor_sessions
+from starpulse.event_log.sessions import cursor_sessions
 
 
 class CursorAgentIdentity:

@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 import _starpulse_scheduler
 
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 

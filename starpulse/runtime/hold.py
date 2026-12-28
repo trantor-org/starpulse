@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping, MutableMapping
 
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 
 #: Set in a supervised child's environment: its stdin is a pipe from `serve`.
 SUPERVISED_ENV = "STARPULSE_SUPERVISED"

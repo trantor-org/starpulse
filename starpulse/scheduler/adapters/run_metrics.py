@@ -1,12 +1,12 @@
 """What each finished scheduler run drew, as the `starpulse_autopilot_run*` series on the server's `/metrics`.
 
 The loop counts a run and observes its duration and its peak CPU and memory, by tier, points and outcome, and its
-process serves them (`event_log.series`). A task id is never a label.
+process serves them (`event_log.metrics.series`). A task id is never a label.
 """
 
 from prometheus_client import Counter, Histogram
 
-from starpulse.event_log import series
+from starpulse.event_log.metrics import series
 
 __all__ = ["RunMetrics"]
 

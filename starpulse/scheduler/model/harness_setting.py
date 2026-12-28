@@ -8,7 +8,7 @@ from typing import Any
 import _starpulse_scheduler
 
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 

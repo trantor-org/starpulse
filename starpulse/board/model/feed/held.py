@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.feed.keep import Keep
 from starpulse.event_log.readmodel.changes import Changes
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine.model.machine_ties import derive
 
 if TYPE_CHECKING:

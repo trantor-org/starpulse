@@ -19,7 +19,7 @@ from starpulse.contracts.api.dto.errors import RoleInUse as RoleInUseRefusal
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired
 from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1, MachinePatchV1
-from starpulse.event_log.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
+from starpulse.event_log.machines.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of_machines, with_ids

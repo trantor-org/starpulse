@@ -17,8 +17,8 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
-from starpulse.event_log.location import sqlite_file
-from starpulse.event_log.opening import database_url
+from starpulse.event_log.database.location import sqlite_file
+from starpulse.event_log.database.opening import database_url
 from starpulse.runtime.config import discover, load
 
 PREFIX = "starpulse-"

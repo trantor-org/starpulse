@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from starpulse.event_log.stamps import iso_utc
+from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.adapters.outbound.rest import RateLimited
 from starpulse.github.model.checks import HeadRequired, Report, dict_of, no_head_checks, report_of, rollup
 from starpulse.github.model.events import SOURCE

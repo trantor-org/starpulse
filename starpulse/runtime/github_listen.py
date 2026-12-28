@@ -21,9 +21,9 @@ from starpulse.runtime import launch
 from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, hold, watch_supervisor
 from starpulse.runtime.listen import handed_socket
 lazy from starpulse.bridge.following.intake import Intake
-lazy from starpulse.event_log import series
-lazy from starpulse.event_log.stream import Unavailable
-lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.event_log.metrics import series
+lazy from starpulse.event_log.outbox.stream import Unavailable
+lazy from starpulse.event_log.wakes.wake import StopEvent
 lazy from starpulse.github.adapters.inbound.github_route import GitHubRoute
 lazy from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_client
 lazy from starpulse.intake.receiving.receiver import Limits, Receiver, bind
@@ -36,7 +36,7 @@ _SOURCES = (
     "bridge/following/durable.py",
     "bridge/following/intake.py",
     "bridge/publishing/publisher.py",
-    "event_log/series.py",
+    "event_log/metrics/series.py",
     "github/adapters/inbound/github_route.py",
     "github/adapters/inbound/redeliver.py",
     "github/adapters/outbound/app_jwt.py",

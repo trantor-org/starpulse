@@ -20,16 +20,17 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.engine import make_url
 
-from starpulse.event_log import kept, lock_holders
-from starpulse.event_log.migrate import StoreNotMigrated
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import RETRY_DELAY
+from starpulse.event_log.database import lock_holders
+from starpulse.event_log.database.migrate import StoreNotMigrated
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.state import kept
+from starpulse.event_log.wakes.wake import RETRY_DELAY
 from starpulse.runtime.hold import RESTARTED_ENV
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.event_log.bucket import Bucket
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
+    from starpulse.event_log.state.bucket import Bucket
 
 logger = logging.getLogger(__name__)
 

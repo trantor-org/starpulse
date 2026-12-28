@@ -4,7 +4,7 @@ from functools import cache
 from typing import Any
 
 from starpulse.bridge.publishing.bucket import JetStreamBucket, drop
-from starpulse.event_log.bucket import (
+from starpulse.event_log.state.bucket import (
     GITHUB,
     GITHUB_READS,
     LEDGERS,

@@ -1,7 +1,7 @@
 """What the task actor does for a moment a policy binds to: the bindings of the policies that are on that it matches, and
 the actions they name, each counted on `/metrics` as `starpulse_policy_actions_total`.
 
-A moment arrives as an entry the engine raised (`event_log.moments`): a task Event or a machine's move. The task's facts
+A moment arrives as an entry the engine raised (`event_log.readers.moments`): a task Event or a machine's move. The task's facts
 are read from its row as it stands when the action runs, so no History is read. Each action is kept as a run
 (`event_log.store.action_runs`): a failed one raises the task's `failed_action` moment and is never taken again. The
 moment is acked after its actions, so one cut short by a crash is handed again, and only an action with no ended run is
@@ -32,11 +32,14 @@ from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.pulls.pull_urls import pull_url
-from starpulse.event_log import changes, events, moments, series, session_tasks
-from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.log import changes, events
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.metrics import series
+from starpulse.event_log.readers import moments
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.store.action_runs import SETTLE_KINDS, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords

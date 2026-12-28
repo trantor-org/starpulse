@@ -20,9 +20,9 @@ from sqlalchemy import Engine, Integer, bindparam, case, cast, column, func, or_
 from starpulse.board.adapters.sql_filter import conditions
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.requests.writer import writer
-from starpulse.event_log import events
-from starpulse.event_log.pinned import connected, writing
-from starpulse.event_log.tables import documents, milestones
+from starpulse.event_log.database.pinned import connected, writing
+from starpulse.event_log.log import events
+from starpulse.event_log.schema.tables import documents, milestones
 
 ARCHIVE = "archive/docs/"
 #: A task's docs, and a milestone's: built once, as a task's record reads them on every Detail read.

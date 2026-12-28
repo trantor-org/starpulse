@@ -4,12 +4,12 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from starpulse.event_log import readers
-from starpulse.event_log.events import STREAM as MACHINE_STREAM
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.events import STREAM as MACHINE_STREAM
+from starpulse.event_log.readers import readers
+from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.log.event_log import Entry, EventLog
 
 
 def follow_until_events(

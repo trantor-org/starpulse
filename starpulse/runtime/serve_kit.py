@@ -14,8 +14,8 @@ from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.github.adapters.outbound.pull_store import check_standings
 from starpulse.history.adapters.outbound.history import HistoryStore

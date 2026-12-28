@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.events.adapter_records import StartFailedError
-from starpulse.event_log import cursor_sessions
+from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
 from starpulse.sessions.ports.harness import Ability, Account, RunningSession, Windows

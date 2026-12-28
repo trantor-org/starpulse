@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model import derivation
-from starpulse.event_log import start_requests
+from starpulse.event_log.asks import start_requests
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

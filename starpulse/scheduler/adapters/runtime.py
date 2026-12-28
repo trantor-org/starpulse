@@ -13,8 +13,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.harness.model.harness import HARNESS
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.adapters.run_metrics import RunMetrics

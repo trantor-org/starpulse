@@ -30,12 +30,12 @@ from datetime import UTC, datetime
 from typing import BinaryIO
 
 from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
-from starpulse.event_log.stamps import epoch_of
+from starpulse.event_log.schema.stamps import epoch_of
 from starpulse.runs.model import run_events
 from starpulse.runs.model.rows import UNSETTLED
 from starpulse.ssh import SshConnection, SshError, SshRoute
-lazy from starpulse.event_log.event_log import EventLog
-lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.event_log.log.event_log import EventLog
+lazy from starpulse.event_log.wakes.wake import StopEvent
 lazy from starpulse.runs.adapters.outbound.resync import follow_resync
 
 #: `systemctl`'s arguments (`--user` first for the user manager) to its standard output; a failing call raises `OSError`.

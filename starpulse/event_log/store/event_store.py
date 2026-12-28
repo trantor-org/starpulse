@@ -13,8 +13,9 @@ from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.contracts.requests.writer import writer
-from starpulse.event_log import changes, moments
-from starpulse.event_log.pinned import connected
+from starpulse.event_log.database.pinned import connected
+from starpulse.event_log.log import changes
+from starpulse.event_log.readers import moments
 lazy from starpulse.event_log.readmodel import rows
 lazy from starpulse.event_log.readmodel.fold_appended import fold_appended
 

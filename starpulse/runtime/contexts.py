@@ -24,10 +24,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
-from starpulse.event_log import child_cpu, series, served_tools
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.opening import database_url
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.metrics import child_cpu, series
+from starpulse.event_log.state import served_tools
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config import Config
 from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
@@ -290,7 +291,7 @@ def default_starters(
 
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.publishing import worker
-        from starpulse.event_log import session_tasks
+        from starpulse.event_log.sessions import tasks as session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime import buckets
         from starpulse.runtime.session_delivery import (

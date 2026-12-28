@@ -13,7 +13,7 @@ from uuid import uuid4
 lazy import psutil
 
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.event_log import claude_sessions
+from starpulse.event_log.sessions import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import cgroup_freeze, claude_code_notify, claude_code_usage

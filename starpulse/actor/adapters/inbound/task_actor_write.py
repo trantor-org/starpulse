@@ -18,7 +18,7 @@ from starpulse.actor.model.effects import refusal_is_told
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Raced, Written, locked, moved_by
-from starpulse.event_log import lane_events
+from starpulse.event_log.log import lane_events
 from starpulse.event_log.store.action_runs import ACTOR_FAULT
 from starpulse.machine_engine.model.runner import bars
 

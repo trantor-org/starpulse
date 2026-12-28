@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import workspaces
+from starpulse.event_log.schema.tables import workspaces
 
 __all__ = ["WorkspaceRecords"]
 

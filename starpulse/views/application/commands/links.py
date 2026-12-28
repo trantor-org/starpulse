@@ -13,7 +13,7 @@ from starpulse.contracts.api.dto.errors import InvalidBody, LinkUnconfirmed, NoT
 from starpulse.contracts.api.dto.requests import LinkAsk, LinkRole
 from starpulse.contracts.api.dto.v1_tasks import TaskLinkAnswerV1, TaskLinkRequestV1
 from starpulse.contracts.events.adapter_records import ChangeRef
-from starpulse.event_log import link_events
+from starpulse.event_log.asks import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
 from starpulse.views.application.commands.guard import EDIT_LOCK, held_fields, held_task, not_held, with_request

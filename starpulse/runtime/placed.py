@@ -28,21 +28,22 @@ from starpulse.contracts.events.adapter_records import BoardTask
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, from_labels, settled
 from starpulse.contracts.tasks.task_keys import TaskKeys
-from starpulse.event_log import machine_refs, outbox
-from starpulse.event_log.event_log import EventLog, store_engine
-from starpulse.event_log.held import forget
-from starpulse.event_log.migrate import migrate
+from starpulse.event_log.database.migrate import migrate
+from starpulse.event_log.log.event_log import EventLog, store_engine
+from starpulse.event_log.machines import machine_refs
+from starpulse.event_log.machines.held import forget
+from starpulse.event_log.outbox import outbox
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.signals import FOLDED_ROWS
-from starpulse.event_log.stamps import utc
-from starpulse.event_log.start_criteria_block import block_criteria
+from starpulse.event_log.schema.stamps import utc
+from starpulse.event_log.schema.tables import milestones
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions
 from starpulse.event_log.store.state_rows import index as index_states
 from starpulse.event_log.store.task_lists import TaskLists
-from starpulse.event_log.tables import milestones
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.tasks.start_criteria_block import block_criteria
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared

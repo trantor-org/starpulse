@@ -27,7 +27,7 @@ from nats.errors import TimeoutError as FetchTimeout
 from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy
 
 from starpulse.bridge.following.durable import events_stream_name
-from starpulse.event_log.stream import SUBJECT_PREFIX
+from starpulse.event_log.outbox.stream import SUBJECT_PREFIX
 from starpulse.runtime.config import load
 
 __all__ = ["Entry", "Outcome", "follow"]

@@ -7,10 +7,10 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.feed.keep import Keep
-from starpulse.event_log.settings import UiPreferences
+from starpulse.event_log.state.settings import UiPreferences
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 

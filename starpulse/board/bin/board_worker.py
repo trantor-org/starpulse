@@ -22,11 +22,11 @@ from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.bin.blocks import BoardConfig, board_built_blocks
 from starpulse.board.model.board_feed import BoardFeed, LaneRecorder
 from starpulse.board.model.feed.held import HeldSnapshot
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.opening import database_url
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel.changes import Changes
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 
 logger = logging.getLogger(__name__)
 

@@ -21,7 +21,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
-from starpulse.event_log.settings import PreferencesRefused, UiPreferences
+from starpulse.event_log.state.settings import PreferencesRefused, UiPreferences
 from starpulse.event_log.writer.client import WriteInvalid
 from starpulse.harness.adapters.outbound.harness_settings import CannotStart, HarnessSettings
 from starpulse.harness.model.harnesses import HarnessError

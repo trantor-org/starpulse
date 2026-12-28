@@ -69,9 +69,9 @@ from starpulse.board.model.writes import (
 )
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
-from starpulse.event_log.location import project_folder
+from starpulse.event_log.database.location import project_folder
+from starpulse.event_log.schema.tables import pull_requests, task_links
 from starpulse.event_log.store.task_lists import TaskLists
-from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, StateRoles
 lazy from starpulse.board.adapters import (
     native_together,  # it imports the writer's client, and with it pydantic
@@ -83,7 +83,7 @@ lazy from starpulse.machine_engine.adapters.machine_files import read_document
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
     from starpulse.machine_engine.model.workflow_names import Qualify
 
 logger = logging.getLogger(__name__)

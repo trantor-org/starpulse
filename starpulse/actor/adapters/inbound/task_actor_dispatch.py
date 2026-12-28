@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, logger
 from starpulse.actor.model import derivation
-from starpulse.event_log import events as machine_events
-from starpulse.event_log import link_events, session_end_requests, start_intents
+from starpulse.event_log.asks import link_events, session_end_requests, start_intents
+from starpulse.event_log.log import events as machine_events
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

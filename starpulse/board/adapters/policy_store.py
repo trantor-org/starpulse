@@ -15,7 +15,7 @@ from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
-from starpulse.event_log.event_log import EventLog, store_engine
+from starpulse.event_log.log.event_log import EventLog, store_engine
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, active_documents, holds_machine_rows
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.task_lists import TaskLists

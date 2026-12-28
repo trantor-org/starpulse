@@ -4,8 +4,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.machine_engine import describe, load_machine
 from starpulse.machine_engine.adapters.machine_files import read_document, read_shared
 from starpulse.machine_engine.model.machine_namespace import definition_of

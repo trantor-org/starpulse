@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import PASS, logger
+from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
-from starpulse.event_log.stream import Unavailable
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

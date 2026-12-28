@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from functools import partial
 
-from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.rest import Client, GitHubError, connect_client
 from starpulse.github.model.reconcile import epoch, redeliveries

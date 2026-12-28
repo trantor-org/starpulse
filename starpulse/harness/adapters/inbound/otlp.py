@@ -42,7 +42,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 
-from starpulse.event_log.stream import Rejected, Unavailable
+from starpulse.event_log.outbox.stream import Rejected, Unavailable
 
 __all__ = [
     "ASSISTANT_RESPONSE",

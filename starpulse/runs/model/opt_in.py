@@ -7,12 +7,12 @@ from collections.abc import Callable, Sequence
 from types import ModuleType
 from typing import TYPE_CHECKING
 
-from starpulse.event_log import kept
-from starpulse.event_log.process_exit import ExitWatch, exited
+from starpulse.event_log.state import kept
+from starpulse.event_log.wakes.process_exit import ExitWatch, exited
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.event_log.bucket import Bucket
-    from starpulse.event_log.wake import StopEvent
+    from starpulse.event_log.state.bucket import Bucket
+    from starpulse.event_log.wakes.wake import StopEvent
     from starpulse.runs.model.config import RunsInstance
 
 

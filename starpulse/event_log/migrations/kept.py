@@ -9,7 +9,7 @@ from typing import Any
 from alembic.operations import Operations, ops, toimpl
 from sqlalchemy import inspect
 
-from starpulse.event_log.tables import VERSION_TABLE
+from starpulse.event_log.schema.tables import VERSION_TABLE
 
 
 def _held(operations: Operations, table: str, column: str | None = None) -> bool:

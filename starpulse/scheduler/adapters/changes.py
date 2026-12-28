@@ -5,10 +5,10 @@ from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from starpulse.event_log.readmodel.signals import FOLDED_ROWS
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.log.event_log import EventLog
 
 
 class _Feed(Protocol):

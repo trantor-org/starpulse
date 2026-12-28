@@ -32,22 +32,22 @@ from sqlalchemy import (
 from sqlalchemy import event as sa_event
 
 from starpulse.contracts.requests.filters import Term
-from starpulse.event_log import events as machine_events
-from starpulse.event_log import held as held_reads
-from starpulse.event_log import machine_refs
-from starpulse.event_log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
-from starpulse.event_log.lane_import import Change
-from starpulse.event_log.migrate import require_migrated
+from starpulse.event_log.database.migrate import require_migrated
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
+from starpulse.event_log.log.lane_import import Change
+from starpulse.event_log.machines import held as held_reads
+from starpulse.event_log.machines import machine_refs
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store.machine_registry import TASK_MACHINE
-from starpulse.event_log.store.state_rows import state_index
-from starpulse.event_log.tables import (
+from starpulse.event_log.schema.tables import (
     BOARD_MACHINE,
     STATE_ONLY_MACHINES,
     epoch,
 )
-from starpulse.event_log.tables import machine_events as _machine_events
+from starpulse.event_log.schema.tables import machine_events as _machine_events
+from starpulse.event_log.store.machine_registry import TASK_MACHINE
+from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.upkeep import DeclareMachines
 from starpulse.event_log.writer.writes import RecordLane

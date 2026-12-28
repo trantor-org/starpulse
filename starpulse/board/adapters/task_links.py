@@ -14,8 +14,8 @@ from typing import Any
 import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
-from starpulse.event_log.pinned import writing
-from starpulse.event_log.tables import from_stored, task_links
+from starpulse.event_log.database.pinned import writing
+from starpulse.event_log.schema.tables import from_stored, task_links
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import PutTaskLink, RemoveTaskLink
 

@@ -18,9 +18,9 @@ from sqlalchemy import Engine, Table
 
 from starpulse.bridge.following.intake import Intake, subject
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.stream import Rejected, Unavailable
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.outbox.stream import Rejected, Unavailable
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.adapters.inbound.telemetry import TelemetryLog, redactor, signals
 from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.harness.model.analytics import Analytics

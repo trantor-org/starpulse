@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 
 from starpulse.bridge.following.consumers import all_consumers
 from starpulse.bridge.following.durable import JetStreamStream, consumer_config
-from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.outbox.stream import Unavailable
 
 STREAM = "intake"
 SUBJECTS = "intake.>"

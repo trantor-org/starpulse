@@ -11,7 +11,7 @@ Stays is a lookup in the materialized `stay`, not a layer of window functions, w
 from sqlalchemy import Engine
 
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import (
+from starpulse.event_log.schema.tables import (
     epoch_sql,
     machine_events,
     machine_states,

@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-lazy from starpulse.event_log.opening import open_event_log
+lazy from starpulse.event_log.database.opening import open_event_log
 lazy from starpulse.event_log.writer import client
 lazy from starpulse.runtime.assembly import prune_done
 lazy from starpulse.runtime.config import discover, load

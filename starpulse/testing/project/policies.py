@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.api.dto.policy_definition import PolicyDocument
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.runtime import machine_files
 from starpulse.runtime.assembly import GITHUB_MACHINES, documents

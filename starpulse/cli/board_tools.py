@@ -26,8 +26,8 @@ from starpulse.contracts.requests.tool_arguments import Text
 lazy from starpulse.board.adapters.native import task_keys
 lazy from starpulse.cli import agent_incident, agent_subscribe
 lazy from starpulse.cli.lane_mcp import LocalTool
-lazy from starpulse.event_log.event_log import read_only_engine
-lazy from starpulse.event_log.location import database_url
+lazy from starpulse.event_log.database.location import database_url
+lazy from starpulse.event_log.log.event_log import read_only_engine
 lazy from starpulse.event_log.readmodel.machine_fold import TRAIL, TRAIL_SOURCED
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store import state_rows

@@ -13,13 +13,13 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log.events import STREAM
+from starpulse.event_log.log.events import STREAM
 from starpulse.event_log.readmodel.machine_fold import event_of
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.log.event_log import Entry, EventLog
 
 SESSION_MACHINE = "harness"
 """The machine a harness session's turns move (`harness.model.harness`): a row of it redraws its task's activity."""

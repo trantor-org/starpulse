@@ -12,11 +12,11 @@ from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregat
 from starpulse.board.adapters.native import board_folder
 from starpulse.bridge.following import down_incidents
 from starpulse.bridge.following.requests import metrics_of as bridge_metrics_of
-from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
-from starpulse.event_log.opening import database_url
-from starpulse.event_log.outbox_metrics import depth as outbox_depth
+from starpulse.event_log.database.opening import database_url
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.metrics.child_cpu import metrics_of as child_cpu_metrics_of
+from starpulse.event_log.metrics.follower_lag import metrics_of as follower_lag_metrics_of
+from starpulse.event_log.metrics.outbox_metrics import depth as outbox_depth
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 from starpulse.runtime import buckets

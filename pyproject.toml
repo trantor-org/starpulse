@@ -426,7 +426,7 @@ ignored_imports = [
     "starpulse.cli.board_tools -> starpulse.sessions.adapters.outbound.transcript_records",
     "starpulse.cli.skill_install -> starpulse.machine_engine.adapters.machine_files",
     # event_log
-    "starpulse.event_log.machine_store -> starpulse.machine_engine.adapters.machine_files",
+    "starpulse.event_log.machines.machine_store -> starpulse.machine_engine.adapters.machine_files",
     # github
     "starpulse.github.adapters.inbound.github_intake -> starpulse.pulls.adapters.outbound.pulls",
     "starpulse.github.adapters.inbound.pull_deliveries -> starpulse.pulls.adapters.outbound.pulls",

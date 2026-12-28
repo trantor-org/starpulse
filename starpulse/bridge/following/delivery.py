@@ -21,9 +21,9 @@ from starpulse.bridge.following.durable import lag as backlog
 from starpulse.bridge.publishing.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects.naming import INCIDENT
 from starpulse.bridge.subjects.subscriptions import covers
-from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.stream import Lag
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.outbox.stream import Lag
+from starpulse.event_log.wakes.deadlines import Deadlines
+from starpulse.event_log.wakes.wake import RETRY_DELAY, StopEvent
 from starpulse.harness.model.harness import SESSION_EVENTS
 
 __all__ = ["Event"]

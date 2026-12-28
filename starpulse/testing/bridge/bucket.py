@@ -4,7 +4,7 @@ import threading
 import weakref
 from collections.abc import Callable
 
-from starpulse.event_log.bucket import Changes, Stop
+from starpulse.event_log.state.bucket import Changes, Stop
 
 
 def matches(keys: str, key: str) -> bool:

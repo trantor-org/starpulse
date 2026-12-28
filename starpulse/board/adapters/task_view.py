@@ -10,7 +10,7 @@ from sqlalchemy import Engine
 
 from starpulse.board.adapters.sql_filter import conditions
 from starpulse.contracts.requests.filters import Term
-from starpulse.event_log.pinned import connected, writing
+from starpulse.event_log.database.pinned import connected, writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row
 

@@ -2,7 +2,7 @@
 
 import logging
 
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
 

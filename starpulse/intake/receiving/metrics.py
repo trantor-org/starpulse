@@ -6,7 +6,7 @@ Prometheus reads as a counter reset. Consumer lag is `bridge.publishing.metrics.
 
 from prometheus_client import Counter, generate_latest
 
-from starpulse.event_log import series
+from starpulse.event_log.metrics import series
 
 __all__ = ["Metrics"]
 

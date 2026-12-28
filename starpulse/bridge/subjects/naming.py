@@ -14,7 +14,7 @@ The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.
 The `job` machine's `SUCCEEDED` and `FAILED`, keyed by the job as its run, are `job.<job>.succeeded` and `.failed`.
 The `machine-definition` machine's `ACTIVATED`, keyed by the activated machine as its run, is `machine-definition.<machine>.activated`.
 The `doc` machine's `ARCHIVED`, keyed by the archived board doc's `doc-N` as its run, is `doc.<doc-N>.archived`.
-A `session-line` entry, keyed by the session as its run, is `session.<session>.policy_line` (`event_log.session_lines`).
+A `session-line` entry, keyed by the session as its run, is `session.<session>.policy_line` (`event_log.sessions.lines`).
 """
 
 import re
@@ -22,12 +22,13 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse import contracts
-from starpulse.event_log import events, session_lines
-from starpulse.event_log.incident_scope import GLOBAL, alert_subject, token
-from starpulse.event_log.readers import BRIDGE_STREAMS
+from starpulse.event_log.log import events
+from starpulse.event_log.readers.readers import BRIDGE_STREAMS
+from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.tasks.incident_scope import GLOBAL, alert_subject, token
 
 if TYPE_CHECKING:
-    from starpulse.event_log.event_log import Entry
+    from starpulse.event_log.log.event_log import Entry
 
 __all__ = ["line_subject", "subject_for"]
 

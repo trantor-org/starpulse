@@ -6,9 +6,9 @@ from pathlib import Path
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.cli.harness_setup import telemetry
-from starpulse.event_log import start_requests
-from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.runtime import buckets
 from starpulse.runtime.config import Config
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates

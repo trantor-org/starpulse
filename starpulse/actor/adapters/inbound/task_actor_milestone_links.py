@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.board.model import start_criteria
-from starpulse.event_log.incident_scope import dependency_closure
+from starpulse.event_log.tasks.incident_scope import dependency_closure
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

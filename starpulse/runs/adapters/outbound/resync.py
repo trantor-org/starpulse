@@ -5,8 +5,8 @@ import logging
 import threading
 from collections.abc import Callable
 
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runs.model.run_events import resync_topic
 
 logger = logging.getLogger(__name__)

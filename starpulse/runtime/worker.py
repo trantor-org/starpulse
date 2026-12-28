@@ -21,8 +21,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from starpulse.event_log.event_log import use_pool_role
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.log.event_log import use_pool_role
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,
             follow_board=follow_board, followers=followers, hold=hold, attach=event_stream.attach,
         )  # fmt: skip
-    from starpulse.event_log.child_cpu import keep_process
+    from starpulse.event_log.metrics.child_cpu import keep_process
     from starpulse.github.adapters.inbound.pull_projection import GitHubFields
     from starpulse.github.adapters.outbound.pin_reader import GitHub
     from starpulse.github.adapters.outbound.pull_store import GitHubPulls

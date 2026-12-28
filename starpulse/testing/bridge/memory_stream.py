@@ -13,14 +13,14 @@ from unittest import mock
 
 from sqlalchemy import delete, select
 
-from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.outbox import NEWEST
-from starpulse.event_log.pinned import writing
-from starpulse.event_log.reader import entry_of
-from starpulse.event_log.readers import DURABLE
-from starpulse.event_log.stream import SUBJECT_PREFIX, Lag, Received, Rejected, Unavailable, subject_of
-from starpulse.event_log.tables import event_outbox
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.database.pinned import writing
+from starpulse.event_log.log.event_log import Entry, EventLog
+from starpulse.event_log.outbox.outbox import NEWEST
+from starpulse.event_log.outbox.stream import SUBJECT_PREFIX, Lag, Received, Rejected, Unavailable, subject_of
+from starpulse.event_log.readers.reader import entry_of
+from starpulse.event_log.readers.readers import DURABLE
+from starpulse.event_log.schema.tables import event_outbox
+from starpulse.event_log.wakes.wake import StopEvent
 
 __all__ = ["appended", "streamed"]
 

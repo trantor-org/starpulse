@@ -11,7 +11,7 @@ from typing import Any
 
 from prometheus_client import Counter, Histogram, generate_latest
 
-from starpulse.event_log import series
+from starpulse.event_log.metrics import series
 
 __all__ = ["exposition", "observe"]
 

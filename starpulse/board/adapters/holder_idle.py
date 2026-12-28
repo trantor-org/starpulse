@@ -12,17 +12,18 @@ import psutil
 from sqlalchemy import Engine
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.event_log import events, session_tasks
-from starpulse.event_log.events import STREAM as MACHINE_STREAM
-from starpulse.event_log.lane_events import STREAM as LANE_STREAM
+from starpulse.event_log.log import events
+from starpulse.event_log.log.events import STREAM as MACHINE_STREAM
+from starpulse.event_log.log.lane_events import STREAM as LANE_STREAM
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.tables import BOARD_MACHINE
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.schema.tables import BOARD_MACHINE
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.event_log.bucket import Bucket
-    from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.log.event_log import Entry, EventLog
+    from starpulse.event_log.state.bucket import Bucket
 
 HARNESS_MACHINE = "harness"
 SETTLED = "SESSION_SETTLED"
@@ -238,7 +239,7 @@ def follow_holder_idle(
     A task of `working` or `reviewing` that lost its session to the host boot `booted` names gets `HOST_BOOTED` first, with
     that time: its newest event is older than the boot and its holder is gone, or it is an end heard within `_SHUTDOWN_S` of
     the log's last entry before the boot, as the host went down. Nothing is called before `ready`."""
-    from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
+    from starpulse.event_log.metrics.follower_lag import HOLDER_IDLE, Behind
 
     started = time.time()  # the lookup stops here; the live tail reads what follows
     tail = log.read("holder-idle", [MACHINE_STREAM, LANE_STREAM], live=True)

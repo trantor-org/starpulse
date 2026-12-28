@@ -21,8 +21,8 @@ from sqlalchemy import Engine
 from starpulse.bridge.following.durable import JetStreamStream
 from starpulse.bridge.following.intake import STREAM
 from starpulse.bridge.publishing.publisher import Publisher
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.wakes.wake import RETRY_DELAY, StopEvent
 from starpulse.intake.receiving import envelope
 from starpulse.intake.receiving.metrics import Metrics
 from starpulse.intake.receiving.port import Adapter, Halted, PermanentError

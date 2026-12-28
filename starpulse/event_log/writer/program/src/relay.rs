@@ -271,7 +271,7 @@ async fn publish(client: &Client, row: &Row) -> Result<Sent, String> {
     let mut headers = HeaderMap::new();
     headers.insert("Nats-Msg-Id", row.event_id.as_str());
     let request = Request::new().payload(body.into()).headers(headers);
-    // `event_log.stream.subject_of`
+    // `event_log.outbox.stream.subject_of`
     let reply = match client
         .send_request(format!("events.{}", row.stream), request)
         .await

@@ -25,8 +25,8 @@ from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
 from starpulse.contracts.tasks.task_keys import TaskKeys
 from starpulse.runs.model import job_rows, run_events
 from starpulse.runs.model.rows import UNSETTLED
-lazy from starpulse.event_log.event_log import EventLog
-lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.event_log.log.event_log import EventLog
+lazy from starpulse.event_log.wakes.wake import StopEvent
 lazy from starpulse.runs.adapters.outbound import keys_of, node, run_history
 lazy from starpulse.runs.adapters.outbound.resync import follow_resync
 
