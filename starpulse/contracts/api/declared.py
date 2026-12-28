@@ -78,6 +78,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TasksV1,
     TasksWrittenV1,
     TaskWrittenV1,
+    View,
 )
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
 from starpulse.contracts.requests.filters import Takes, described
@@ -335,6 +336,9 @@ def _query_parameter(name: str, op: Op) -> dict[str, Any]:
         parameter["description"] = (
             f"Where the page starts: the `nextPageToken` of the page before{same}. Leave it out for the first page."
         )
+    if name == "view":
+        default = "BASIC" if "pageSize" in op.query else "FULL"  # a list's default, then a single read's
+        parameter["schema"] = {"type": "string", "enum": list(typing.get_args(View)), "default": default}
     return parameter
 
 

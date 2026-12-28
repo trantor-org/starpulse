@@ -162,7 +162,7 @@ add the segment there. An operation's summary is its AIP method name (`List task
 explanation goes in `description`, which the MCP tools read; the same test fails a summary that opens otherwise.
 
 Each JSON body and each path or query parameter shows an example, written by hand in `starpulse/contracts/api/examples/`:
-a body's is named by its schema, and `samples.py` holds the task, milestone and doc they share.
+a body's is named by its schema, a read whose `BASIC` and `FULL` replies differ shows one of each (`VIEWS`), and `samples.py` holds the task, milestone and doc they share.
 `tests/unit/contracts/test_openapi_examples.py` fails on a body or parameter with none, or one its schema does not take.
 
 [`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demo: the page
