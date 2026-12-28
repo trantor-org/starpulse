@@ -104,9 +104,21 @@ class RestartMixin:
         except SessionRefused as refused:
             self._not_restarted(name, holder, f"session {running.session} did not stop: {refused}")
             return True
-        if not sessions.resume(running, resume_prompt(name, checkpoint)):
+        resumed = sessions.resume(running, resume_prompt(name, checkpoint))
+        if resumed is None:
+            self._await_report(name, running.session)
+        elif not resumed:
             self._not_resumed(name, holder, running.session)
         return True
+
+    def _await_report(self: TaskActor, name: str, session: str) -> None:
+        """The resume of `session` was still under way at its command's limit: the restart's start bound, not this limit,
+        parks the task unless the session reports in first."""
+        with self._lock:
+            if self._restart_checkpoint(name) is not None:  # its stop is not heard yet: the restart begins here
+                self._restart_began(name, session)
+            if self._memory.has(name, "restarting"):
+                self._memory.keep(name, resume_unanswered=True)
 
     def _not_restarted(self: TaskActor, name: str, holder: str, why: str) -> None:
         self._withdraw_restart_checkpoint(name)  # no stop of this restart is left to hear
@@ -314,18 +326,23 @@ class RestartMixin:
     def _restart_began(self: TaskActor, name: str, session: str) -> None:
         """Keep the restart of `session`: it has its one resume anew, and one not started within the start bound is
         lost."""
-        self._memory.keep(name, resumes=None, resumed=True, restarting=session)
+        self._memory.keep(name, resumes=None, resumed=True, restarting=session, resume_unanswered=None)
         self._deadlines.arm(_RESTARTED + name, self._wall() + self._limits.attach_s)
         self._withdraw_restart_checkpoint(name)
 
     def _restart_unstarted(self: TaskActor, name: str) -> None:
-        """The start bound on a restart fell with no `SESSION_STARTED` heard: its session, unless seen live, is lost."""
+        """The start bound on a restart fell with no `SESSION_STARTED` heard: its session, unless seen live, is lost, and
+        one whose resume never answered did not resume."""
         with self._lock:
-            session = self._memory.of(name).get("restarting")
+            memory = self._memory.of(name)
+            session, unanswered = memory.get("restarting"), memory.get("resume_unanswered")
             if not session:
                 return
-            self._memory.keep(name, restarting=None, resumed=None)
+            self._memory.keep(name, restarting=None, resumed=None, resume_unanswered=None)
             if self._session_live(name):
+                return
+            if unanswered:
+                self._not_resumed(name, self._holder(name), str(session))
                 return
             # resumed with no open work too: no nudge is left to do it
             self._memory.keep(name, lost=True, unreachable=True)

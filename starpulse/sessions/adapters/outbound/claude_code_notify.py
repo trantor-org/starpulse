@@ -92,17 +92,18 @@ def resume_with(
     why: str = "event",
     env_of: Callable[[str], Mapping[str, str]] = lambda session: {},
     reopen: Callable[[Registration, str], bool] | None = None,
-) -> Callable[[Registration, str], bool]:
+) -> Callable[[Registration, str], bool | None]:
     """Resume by running `command` with the session id and the prompt appended, in the session's directory.
 
     `{session}` and `{cwd}` in an element of `command` are replaced by the session's id and directory, and `{why}` by
     `why`; a session whose directory is gone is not resumed. The command takes what `env_of` names for the session on
-    top of this process's environment. An empty `command` resumes through `reopen`, and with none resumes nothing.
+    top of this process's environment. An empty `command` resumes through `reopen`, and with none resumes nothing. The
+    call answers None for a command still running at its time limit: what it started may still come up.
     """
     if not command:
         return reopen or (lambda registration, prompt: False)
 
-    def resume(registration: Registration, prompt: str) -> bool:
+    def resume(registration: Registration, prompt: str) -> bool | None:
         if not Path(registration.cwd).is_dir():
             return False
         session, cwd = registration.session, registration.cwd
@@ -116,7 +117,9 @@ def resume_with(
                 timeout=_RESUME_TIMEOUT_S,
                 check=False,
             )
-        except OSError, subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired:
+            return None
+        except OSError:
             return False
         return done.returncode == 0
 
@@ -171,7 +174,7 @@ class ClaudeCodeNotifier:
         self,
         *,
         post: Callable[[str, str, str], None],
-        resume: Callable[[Registration, str], bool],
+        resume: Callable[[Registration, str], bool | None],
         alive: Callable[[str], str | None],
         now: Callable[[], float],
         delivered: Callable[[str, Sequence[Line]], None] = lambda session, lines: None,

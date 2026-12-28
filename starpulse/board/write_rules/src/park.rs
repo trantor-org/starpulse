@@ -167,7 +167,7 @@ fn named_waits(ids: &Value) -> Result<(Vec<String>, Vec<String>), Halt> {
 }
 
 impl Park {
-    /// What the park of the task `key` writes over `record` as it stands, held in the lane `state` by `assignee`.
+    /// What the park of the task `key` writes over `record` as it stands, held in the lane `state` by `holder`.
     ///
     /// # Errors
     ///
@@ -178,7 +178,7 @@ impl Park {
         key: &str,
         record: &Map<String, Value>,
         state: &str,
-        assignee: &str,
+        holder: &str,
     ) -> Result<Planned, Halt> {
         let id = board::found(db, key)?.ok_or_else(|| refused(json!({ "refused": "not_held" })))?;
         let parking = Parking {
@@ -190,18 +190,18 @@ impl Park {
         };
         let lanes = &self.lanes;
         let (working, attention) = (lanes.working.as_deref(), lanes.attention.as_deref());
-        let holds = self.agent && !self.session.is_empty() && assignee == self.session;
+        let holds = self.agent && !self.session.is_empty() && holder == self.session;
         if self.agent
             && !self.session.is_empty()
-            && !assignee.is_empty()
+            && !holder.is_empty()
             && Some(state) == working
-            && assignee != self.session
+            && holder != self.session
         {
             return Err(refused(
-                json!({ "refused": "held_by_another", "task": key, "holder": assignee, "session": self.session }),
+                json!({ "refused": "held_by_another", "task": key, "holder": holder, "session": self.session }),
             ));
         }
-        let before = json!({ "state": state, "assignee": assignee, "dependencies": record.get("dependencies") });
+        let before = json!({ "state": state, "assignee": holder, "dependencies": record.get("dependencies") });
         let mut planned = Planned {
             phase: Some(state) == working,
             before,
@@ -211,7 +211,7 @@ impl Park {
             && self.value.is_null()
             && Some(state) == attention
         {
-            self.withdraw(&parking, holds, assignee, &mut planned)?;
+            self.withdraw(&parking, holds, holder, &mut planned)?;
             return Ok(planned);
         }
         self.reaches(key, state, holds)?;
@@ -426,7 +426,7 @@ impl Park {
         &self,
         parking: &Parking,
         holds: bool,
-        assignee: &str,
+        holder: &str,
         planned: &mut Planned,
     ) -> Result<(), Halt> {
         let key = parking.key;
@@ -434,10 +434,10 @@ impl Park {
             refused(json!({ "refused": "ask_not_withdrawn", "task": key, "why": why }))
         };
         if !holds {
-            let holder = if assignee.is_empty() {
+            let holder = if holder.is_empty() {
                 "no session"
             } else {
-                assignee
+                holder
             };
             let writer = if self.session.is_empty() {
                 "this writer"

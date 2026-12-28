@@ -90,7 +90,7 @@ pub(crate) struct Moved<'a> {
     pub(crate) task: &'a str,
     pub(crate) actor: &'a str,
     pub(crate) state: &'a str,
-    pub(crate) assignee: &'a str,
+    pub(crate) holder: &'a str,
     pub(crate) record: &'a Map<String, Value>,
     /// The status each lane key is spelled as.
     pub(crate) statuses: &'a dyn Fn(&str) -> String,
@@ -314,14 +314,14 @@ impl Moving {
 
     /// The bar on an agent session writing a task another session holds in the working lane.
     fn holder(&self, held: &Moved) -> Result<(), Value> {
-        let other = !held.assignee.is_empty() && held.assignee != self.session;
+        let other = !held.holder.is_empty() && held.holder != self.session;
         if self.agent
             && !self.session.is_empty()
             && other
             && self.lanes.working.as_deref() == Some(held.state)
         {
             return Err(
-                json!({ "refused": "held_by_another", "task": held.task, "holder": held.assignee, "session": self.session }),
+                json!({ "refused": "held_by_another", "task": held.task, "holder": held.holder, "session": self.session }),
             );
         }
         Ok(())
@@ -338,7 +338,7 @@ impl Moving {
             OPERATOR => "operator",
             actor if actor.contains('/') => "actor",
             _ if !self.agent || self.session.is_empty() => "",
-            _ if held.assignee == self.session => "holder",
+            _ if held.holder == self.session => "holder",
             _ => "non_holder",
         };
         if self

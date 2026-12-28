@@ -94,8 +94,9 @@ class SessionRestarts(Protocol):
         """End `session`'s process; `SessionRefused` when it stays."""
         ...
 
-    def resume(self, session: RunningSession, prompt: str) -> bool:
-        """Resume `session` under its own id with `prompt`; False when it did not resume."""
+    def resume(self, session: RunningSession, prompt: str) -> bool | None:
+        """Resume `session` under its own id with `prompt`; False when it did not resume, None when the resume was still
+        under way at its time limit, so the session may yet come up."""
         ...
 
 

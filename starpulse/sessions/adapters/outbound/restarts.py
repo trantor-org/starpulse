@@ -109,6 +109,6 @@ class HarnessRestarts:
             raise SessionRefused("no [bridge] resume is set and the terminal opens nothing by itself")
         self.harness.stop(session)
 
-    def resume(self, session: RunningSession, prompt: str) -> bool:
+    def resume(self, session: RunningSession, prompt: str) -> bool | None:
         resume = resume_with(self.command, why="restart", env_of=self.env_of, reopen=self.reopen)
         return resume(Registration(session.session, "", "", session.cwd), prompt)

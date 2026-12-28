@@ -329,9 +329,8 @@ class StartMixin:
                 return written.ok
             stuck: dict[str, Any] = {}
             # a start that never came is moot once the holder works; no other failure's mark lifts without an answer
-            unstarted = failed in derivation.START_FAULTS and failed != derivation.RESTART_FAULT
             if comment and target == self._feed.roles.attention:
-                lifted_by = ["work"] if unstarted else []
+                lifted_by = ["work"] if failed in derivation.START_FAULTS else []
                 stuck = {"stuck": {"ask": ask or unasked(comment), "lifted_by": lifted_by}}
             # a failure's park sends nothing back to the holder
             parked = bool(failed) and target == self._feed.roles.attention
@@ -360,7 +359,7 @@ class StartMixin:
                 if reviewed and not moved:
                     self._memory.keep(name, sent_back=None)
             if moved and failed in derivation.START_FAULTS:
-                self._started_failed(name, comment, unstarted)
+                self._started_failed(name, comment)
             return moved
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:

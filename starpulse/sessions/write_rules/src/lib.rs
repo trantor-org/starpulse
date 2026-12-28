@@ -233,10 +233,6 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
     Ok(())
 }
 
-/// The SQL of the session holding the task of the `tasks` row `t`: its live session row's, empty with none.
-pub const HOLDER: &str = "coalesce((SELECT h.session FROM session_tasks h \
-     WHERE h.task_id = t.id AND h.state <> 'ended'), '')";
-
 /// What the task actor alone knows of a task's sessions: the live one was nudged at `nudged`, the task let go of the
 /// holder `released`, or accepted `taken` as its holder. With none, it let go of the holder whose session had stopped.
 /// `claimed` is `hold`, for a claim an Event records.

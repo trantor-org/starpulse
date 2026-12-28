@@ -43,6 +43,11 @@ impl SessionStore for Transaction<'_> {
 pub const CLAIMED: &str = "coalesce((SELECT c.session FROM session_tasks c \
      WHERE c.task_id = t.id AND c.claimed_on IS NOT NULL), '')";
 
+/// The SQL of the session holding the task of the `tasks` row `t`: its live session row's, empty with none. Every read
+/// shows it, and an agent session's write is judged against it.
+pub const HOLDER: &str = "coalesce((SELECT h.session FROM session_tasks h \
+     WHERE h.task_id = t.id AND h.state <> 'ended'), '')";
+
 /// The SQL of the key of another task whose row names the session `?2`, when no row of the task `?1` does.
 pub const HELD_ELSEWHERE: &str = "SELECT coalesce((SELECT key FROM tasks WHERE id = s.task_id), s.task_id) FROM session_tasks s \
      WHERE (s.session = ?2 OR (s.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(s.harness_ids) \

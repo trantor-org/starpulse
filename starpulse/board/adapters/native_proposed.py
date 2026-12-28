@@ -68,6 +68,7 @@ class Proposals:
             "state_key": self.spelled.key_of(record["status"]),
             "state": record["status"],
             "assignee": record["assignee"],
+            "holder": record["assignee"],
             "plan_revisions": 0,
             "criteria": [
                 item | {"kind": kind}
