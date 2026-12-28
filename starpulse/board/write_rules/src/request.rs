@@ -245,19 +245,13 @@ impl Request {
     /// Refuse a strike that went to no other criterion of its own task. The caller has read those of another task, whose
     /// numbers stay once given.
     fn places(held: &Standing, sent: &[Value]) -> Result<(), Value> {
-        let mut numbers: Vec<i64> = sent.iter().filter_map(|item| item["n"].as_i64()).collect();
-        let last = numbers.iter().copied().max().unwrap_or(0);
-        numbers.extend((last + 1..).take(sent.len() - numbers.len()));
-        for item in sent.iter().filter(|item| struck(item)) {
+        let numbers = numbered(sent);
+        for (own, item) in numbers.iter().zip(sent).filter(|(_, item)| struck(item)) {
             let to = place(held.task, &item["evidence"]["to"]);
             let Some(number) = to["n"].as_i64().filter(|_| to["task"].is_null()) else {
                 continue;
             };
-            let others: Vec<i64> = numbers
-                .iter()
-                .copied()
-                .filter(|n| item["n"] != *n)
-                .collect();
+            let others: Vec<i64> = numbers.iter().copied().filter(|n| n != own).collect();
             if !others.contains(&number) {
                 return Err(
                     json!({ "refused": "strike_lost", "task": held.task, "number": number, "numbers": others }),
@@ -379,6 +373,20 @@ fn worded_as(was: &Value, now: &Value) -> bool {
     // a strike marks no second span, so one of a text that holds marks leaves them out
     was["text"] == now["text"]
         || strike(now).is_some_and(|(span, _)| span == held.replace("~~", "").trim())
+}
+
+/// The number each of the `sent` items of a checklist holds once stored: its own, else the next after the highest sent.
+pub(crate) fn numbered(sent: &[Value]) -> Vec<i64> {
+    let number = |item: &Value| item["n"].as_i64();
+    let mut following = sent.iter().filter_map(number).max().unwrap_or(0);
+    sent.iter()
+        .map(|item| {
+            number(item).unwrap_or_else(|| {
+                following += 1;
+                following
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn struck(item: &Value) -> bool {

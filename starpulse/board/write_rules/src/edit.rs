@@ -25,7 +25,9 @@ use crate::moving::{self, Moved, Moving};
 use crate::park::{Halt, Park};
 use crate::refusal::{Invalid, truthy};
 use crate::reopening::{self, Reopening};
-use crate::request::{self, Allowed, Request, Standing, counts_merge, omitted_waits, struck};
+use crate::request::{
+    self, Allowed, Request, Standing, counts_merge, numbered, omitted_waits, struck,
+};
 use crate::rules::strip;
 use crate::save::{entering, judged, milestone_id, spelling_of, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
@@ -297,14 +299,11 @@ fn opened(new: &mut [Value]) -> Option<String> {
 /// keeps that of the `old` one of its number.
 fn rows_of(kind: &str, sent: &[Value], old: &[Value]) -> (Vec<Value>, Vec<i64>) {
     let number = |item: &Value| item["n"].as_i64();
-    let mut following = sent.iter().filter_map(number).max().unwrap_or(0);
     let (mut new, mut given) = (Vec::new(), Vec::new());
-    for item in sent {
-        let n = number(item).unwrap_or_else(|| {
-            following += 1;
-            given.push(following);
-            following
-        });
+    for (item, n) in sent.iter().zip(numbered(sent)) {
+        if number(item).is_none() {
+            given.push(n);
+        }
         let named = if truthy(&item["proof"]) {
             Some(item)
         } else {
