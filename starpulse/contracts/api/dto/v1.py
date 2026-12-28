@@ -6,7 +6,7 @@
 from typing import Any, ClassVar, Literal, get_args
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request
@@ -24,8 +24,9 @@ from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.report import ReadyComponent
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.api.dto.snapshot import Roles
-from starpulse.contracts.api.dto.task import Frozen
-from starpulse.contracts.api.dto.task_graph import SchedulerChange
+from starpulse.contracts.api.dto.task import Awaiting, Frozen
+from starpulse.contracts.api.dto.task_graph import SchedulerChange, StateTime
+from starpulse.contracts.api.dto.v1_tasks import TaskSummaryRelV1
 from starpulse.contracts.requests.refusals import ApiError
 
 
@@ -349,6 +350,77 @@ class StarMapRowV1(_Api):
     state: str
     steps: int
     activeOn: AwareDatetime
+
+
+class KanbanDependencyV1(_Api):
+    """A thing a card's task waits on whose task has not ended."""
+
+    kind: Literal["TASK", "INCIDENT", "OPERATOR"]
+    source: str | None
+    criterion: int | None = Field(description="The one acceptance criterion waited on; null for the whole task.")
+    taskKey: str | None
+    done: bool
+
+
+class KanbanTaskV1(_Api):
+    """What a Kanban card shows of a task, each field as `TaskListedV1` answers it."""
+
+    id: UUID
+    key: str
+    title: str
+    state: str
+    assignee: str
+    milestoneId: UUID | None
+    kind: str | None
+    timeBudget: float | None
+    model: str | None
+    effort: str | None
+    labels: list[str]
+    dependencies: list[KanbanDependencyV1] = Field(description="Those whose task has not ended.")
+    createdOn: AwareDatetime
+    enteredOn: AwareDatetime
+    updatedOn: AwareDatetime
+    workable: bool
+    awaiting: Awaiting | None
+    frozen: Frozen | None
+    startCriteria: list[JsonValue] = Field(description="The open event waits alone.")
+    pauseReason: str
+    rel: TaskSummaryRelV1
+    stateTime: StateTime
+
+
+class KanbanArchivedTaskV1(_Api):
+    """What the Kanban counts a task off the board by, one finished in the last 24 hours."""
+
+    key: str
+    state: str
+    milestoneId: UUID | None
+    createdOn: AwareDatetime
+    enteredOn: AwareDatetime
+    archivedOn: AwareDatetime | None
+
+
+class KanbanMilestoneV1(_Api):
+    """A milestone a task of the answer names."""
+
+    id: UUID
+    key: str
+
+
+class KanbanV1(_Api):
+    """What the Kanban's first cards show and nothing else."""
+
+    position: int = Field(description="The stream position all of it was read at.")
+    taskPrefix: str
+    roles: Roles
+    view: TemplateReadsV1 | None = Field(description="The Board's `kanban` View; null when it declares none.")
+    machine: MachineRecord | None = Field(
+        description="The Board's machine, with no layout levels; null when the server holds no definition of it."
+    )
+    tasks: list[KanbanTaskV1] = Field(description="The tasks the View keeps that have not ended.")
+    finishedTasks: list[KanbanTaskV1] = Field(description="Those done in the last 24 hours and still on the board.")
+    archivedTasks: list[KanbanArchivedTaskV1] = Field(description="Those done in the last 24 hours and off the board.")
+    milestones: list[KanbanMilestoneV1]
 
 
 class StarMapV1(_Api):

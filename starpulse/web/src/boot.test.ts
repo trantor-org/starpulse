@@ -225,8 +225,11 @@ describe("the page's boot", () => {
 
     (await hud()).set({ tree: { states: ["ready"], subs: {}, children: {} } });
     frame();
+    expect(marked(), "a Board with no cards in it yet is not the Kanban's first draw").toBe(false);
 
-    expect(marked()).toBe(true);
+    // the Kanban marks its own frame, once its cards are in it
+    (await import("./shared/boardMark")).markDrawn();
+
     expect(document.getElementById("root")!.style.visibility).toBe("");
     expect(mount).toHaveBeenCalledTimes(1);
   });

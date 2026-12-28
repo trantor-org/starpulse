@@ -143,9 +143,17 @@ fn one_value(tests: &[(&Test, bool)]) -> Overlap {
             (Test::Is(_) | Test::In(_), false) | (Test::IsNot(_), true)
         )
     });
-    let pattern = tests
-        .iter()
-        .any(|(test, _)| matches!(test, Test::AllMatch(_)));
+    let pattern = tests.iter().any(|(test, _)| {
+        test.compares()
+            || matches!(
+                test,
+                Test::AllMatch(_)
+                    | Test::Matches(_)
+                    | Test::NoMatch(_)
+                    | Test::AtLeast(..)
+                    | Test::LastAfter { .. }
+            )
+    });
     match (found, pattern && !named) {
         (true, _) => Overlap::Surely,
         (false, true) => Overlap::Possibly,
@@ -169,7 +177,7 @@ fn candidates(tests: &[(&Test, bool)]) -> Vec<Value> {
             Test::Is(value) | Test::IsNot(value) => found.push(value.clone()),
             Test::In(values) => found.extend(values.as_array().into_iter().flatten().cloned()),
             Test::Has(value) if !failing => held.push(value.clone()),
-            Test::Has(_) | Test::AllMatch(_) | Test::Set | Test::Unset => {}
+            _ => {}
         }
     }
     found.push(Value::Array(held.clone()));

@@ -1,10 +1,11 @@
 """What the server asks of the accounts sessions run on: each one's state, and the route a session was opened through."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
 from sqlalchemy import Engine
 
+from starpulse.event_log.wake import StopEvent
 from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer
 
@@ -18,6 +19,10 @@ class AccountDirectory(Protocol):
 
     def names(self) -> list[str]:
         """Each account's name."""
+        ...
+
+    def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:
+        """Call `changed` once now and each time an account goes down or comes back, until `stop`."""
         ...
 
     def reconnect(self, name: str) -> dict[str, Any] | None:

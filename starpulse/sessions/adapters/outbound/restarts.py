@@ -59,7 +59,7 @@ def terminal_reopen(
     """A resume that reopens the session's conversation through its account's adapter, else in `terminal`, in its folder
     and on the account its row records, and has `line`, kept in `lines` until then, handed to its inbox; False when
     nothing opened, as on an account `routes` does not launch. The session reaches StarPulse at its account's
-    `starpulse_url`, else at `server`."""
+    `starpulse_url`, else at `server` as its account's machine does."""
     account_of = _account_of(engine, harness.name, accounts)
     listed = any(account.harness == harness.name for account in accounts)  # a harness with none runs in the terminal
 
@@ -70,12 +70,11 @@ def terminal_reopen(
         # an adapter's folder is on the agents' machine, where this one cannot look
         if not route and not (terminal.automatic and (not listed or routes.launches(account)) and folder.is_dir()):
             return False
-        reached = (account.starpulse_url if account else "") or server
         name = f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
         try:
-            if not (command := harness.reopen(session, _kept(lines, session, line), reached.rstrip("/"))):
+            if not (command := harness.reopen(session, _kept(lines, session, line), routes.reached(account, server))):
                 return False
-            issued = hook_rules.issued(session, command, account.env if account else {})
+            issued = hook_rules.issued(session, command, routes.env(account))
             if route:
                 route.start(name, issued, PurePosixPath(folder))
             else:

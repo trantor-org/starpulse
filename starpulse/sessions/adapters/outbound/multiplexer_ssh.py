@@ -15,6 +15,7 @@ import shlex
 import stat
 import tempfile
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path, PurePosixPath
@@ -58,16 +59,18 @@ def _own_folder(path: Path) -> None:
         raise MultiplexerError(f"{path} is not a folder of this user's alone")
 
 
-def _ways_back(way_back: Mapping[str, str], *account: str) -> tuple[list[str], list[str], list[int]]:
-    """The `ssh` arguments that open each way back, the variables that tell a session its address, and the far ports."""
-    forwards, addresses, ports = [], [], []
-    for name, own in way_back.items():
+def _ways_back(way_back: Mapping[str, str], *account: str) -> tuple[list[str], dict[str, str], list[int]]:
+    """The `ssh` arguments that open each way back, each address of StarPulse's as the far machine reaches it, and the
+    far ports."""
+    forwards, reached, ports = [], {}, []
+    for own in way_back.values():
         parts = urlsplit(own)
         port = _far_port(*account, own)
-        forwards += ["-R", f"127.0.0.1:{port}:{parts.netloc}"]
-        addresses.append(f"{name}={parts._replace(netloc=f'127.0.0.1:{port}').geturl()}")
+        near = parts.netloc if parts.port else f"{parts.netloc}:{443 if parts.scheme == 'https' else 80}"
+        forwards += ["-R", f"127.0.0.1:{port}:{near}"]
+        reached[own] = parts._replace(netloc=f"127.0.0.1:{port}").geturl()
         ports.append(port)
-    return forwards, addresses, ports
+    return forwards, reached, ports
 
 
 class SshMultiplexer:
@@ -92,8 +95,9 @@ class SshMultiplexer:
         way_back: Mapping[str, str] | None = None,
     ) -> None:
         account = [f"{name}={value}" for name, value in (env or {}).items()]
-        forwards, addresses, self._far_ports = _ways_back(way_back or {}, user, harness, *account)
-        self._env = account + addresses
+        forwards, self._reached, self._far_ports = _ways_back(way_back or {}, user, harness, *account)
+        self.exports = frozenset(way_back or {})
+        self._env = account + [f"{name}={self._reached[own]}" for name, own in (way_back or {}).items()]
         self._sockets = None
         options = {}
         if forwards:
@@ -104,6 +108,9 @@ class SshMultiplexer:
         route = SshRoute(host, user=user, port=port, key=key, known_hosts=known_hosts)
         self._ssh = SshConnection(route, options, forwards=forwards, sockets=self._sockets)
         self._background = harness == _BACKGROUND_HARNESS
+
+    def reached(self, address: str) -> str:
+        return self._reached.get(address, address)
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         if self.running(name):
@@ -183,11 +190,16 @@ class SshMultiplexer:
             missing = shlex.quote(f"{program}: command not found")
             script.append(f"command -v -- {shlex.quote(program)} >/dev/null || {{ echo {missing} >&2; exit 127; }}")
         script.append(f"{shlex.join(command)}{' 2>&1' if merged else ''}")
+        ends = None if wait is None else time.monotonic() + wait
         if self._sockets:
             self._connect(self._sockets, wait)
         try:
             # a folder or program not found ends the script early, as a refused key or a lost connection does
-            done = self._ssh.run("\n".join(script), stdin=(stdin or "").encode(), timeout=wait)
+            done = self._ssh.run(
+                "\n".join(script),
+                stdin=(stdin or "").encode(),
+                timeout=None if ends is None else round(max(ends - time.monotonic(), 0), 1),
+            )
         except SshError as error:
             raise MultiplexerError(self._reason(str(error))) from error
         if not merged and done.returncode:

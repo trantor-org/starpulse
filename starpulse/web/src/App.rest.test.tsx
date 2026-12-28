@@ -25,8 +25,20 @@ const STATUS = {
 };
 /** The Kanban's list and detail reads of an empty board, which the feed reads whatever view the page shows. */
 const EMPTY: Record<string, unknown> = {
+  "/api/v1/kanban": {
+    position: 7,
+    taskPrefix: "PROJ",
+    roles: LIFECYCLE_ROLES,
+    view: null,
+    machine: { name: "board", states: [], transitions: [], children: [], parents: [] },
+    tasks: [],
+    finishedTasks: [],
+    archivedTasks: [],
+    milestones: [],
+  },
   "/api/v1/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
   "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse": { milestones: [], nextPageToken: "" },
+  "/api/v1/tasks?pageSize=250": { position: 7, tasks: [], nextPageToken: "" },
   "/api/v1/tasks?pageSize=250&filter=": { position: 7, tasks: [], nextPageToken: "" },
   "/api/v1/machines?view=FULL&pageSize=25": {
     machines: [{ name: "board", states: [], transitions: [], children: [], parents: [] }],
@@ -115,14 +127,17 @@ describe("the Admin page's scheduler and health", () => {
     root = createRoot(document.getElementById("root")!);
     await act(async () => root.render(<App />));
 
-    await vi.waitFor(() =>
-      expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe(
-        "true",
-      ),
+    // the Admin page's code is loaded on the way: a hang guard
+    await vi.waitFor(
+      () =>
+        expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe(
+          "true",
+        ),
+      10_000,
     );
     await vi.waitFor(() => expect(asked).toContain("/api/v1/scheduler?from=1"));
-    // the health stream until the Board is drawn, then the page's one stream
-    await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/v1/stream?"))).toBe(true));
+    // the health stream until the Board is drawn, then the page's one stream, opened once every read is in: a hang guard
+    await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/v1/stream?"))).toBe(true), 10_000);
     one.send({ health: HEALTH });
     one.send({ health: { ...HEALTH, build: "b2" } });
     await vi.waitFor(() => expect(pageBuild.outdated()).toBe(true));

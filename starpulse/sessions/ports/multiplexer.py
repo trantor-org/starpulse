@@ -28,6 +28,8 @@ class Multiplexer(Protocol):
 
     #: Whether `run` accepts `stdin`.
     takes_input: bool
+    #: The variables a session on this machine is given by the machine, naming its way back to StarPulse.
+    exports: frozenset[str]
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         """Start `command` in `cwd` as `name`; a name still running is refused."""
@@ -39,6 +41,10 @@ class Multiplexer(Protocol):
 
     def close(self, name: str) -> None:
         """End `name`'s command; one that is not running is left as it is."""
+        ...
+
+    def reached(self, address: str) -> str:
+        """The address a session on this machine reaches StarPulse's `address` at."""
         ...
 
     def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:

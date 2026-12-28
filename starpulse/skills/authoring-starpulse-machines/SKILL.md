@@ -26,7 +26,7 @@ a task is overdue `grace_days` after its latest Start Criteria `expect_by`, and 
      done: {final: true}
    events:
      START: [{from: ready, to: in_progress}]
-     SUBMIT: [{from: in_progress, to: review, if: {when: {pr: {exists: true}}}}]
+     SUBMIT: [{from: in_progress, to: review, if: {all: [{subject: event, field: pr, op: set}]}}]
      SEND_BACK: [{from: review, to: in_progress}]
      MERGE: [{from: review, to: done}]
    bindings: {claim: START}
@@ -38,9 +38,10 @@ a task is overdue `grace_days` after its latest Start Criteria `expect_by`, and 
    A state may declare a `role`, a key on the owner's role list (`GET /api/v1/roles`): it is optional, the engine acts only on the roles a policy's `roles` section names, and a role no state declares is off for that machine.
 3. Each `events` entry is a list of transitions: `from` is one state or a list, `to` is one state, and both must be
    declared. A transition may carry `if` or `unless`. Also give every non-final state an outgoing transition, and a path to a final state.
-4. A guard is `{when: {field: {equals: v}}}`, `{in: [..]}` or `{exists: true|false}` against the triggering event's
-   fields (every listed field must match). A guard has no other form: a named guard or an action is refused. A `when` field may
-   not be `event`, `event_data`, `machine`, `model`, `source`, `state`, `target` or `transition`.
+4. A guard is a group, `all`, `any` or `none` over a list of further groups and clauses
+   `{subject: event, field: f, op: o, value: v}`, read against the triggering event's fields; `o` is `is`, `is_not`,
+   `in`, `has`, `all_match`, `set` or `unset` (the last two take no `value`). A guard has no other form: a named guard or an action is refused. A
+   `field` may not be `event`, `event_data`, `machine`, `model`, `source`, `state`, `target` or `transition`.
 5. `bindings` maps an adapter's own event name to the machine event it moves.
 6. `writers` names, per event, who fires it: `actor` is a bare name (`agent`, `operator`) or `<instance>/<workflow>` for
    a workflow a configured runs adapter lists, and `trigger` is how it fires. A move to an actor outside the event's

@@ -117,15 +117,17 @@ def domains_of(config: Config) -> dict[str, tuple[str, ...]]:
 
 
 def declared(
-    config: Config, base: Path
+    config: Config, base: Path, *, stored: bool = True
 ) -> tuple[NativeBoard, dict[str, dict], Mapping[str, Sequence[str]], Policy | None]:
     """The board the config's `[board]` adapter builds, the machines it and the harness adapters draw, the config's
     domains and the stored policy: all a reader of the declarations, with no feed, needs. Raises ValueError as
-    `assemble` does."""
+    `assemble` does. With `stored` false the store's policy and Board machine are left unread, as a store not yet
+    migrated may spell them in a way this release refuses."""
     url = database_url(config.database_url, base)
     refuse_unlisted_kinds(config.board, policy_store.listed_kinds(url))
-    rows = policy_store.held(url)
-    board = native.NativeBoard({**config.board, "policy_rows": rows}, base, policy_store.active_board(url))
+    rows = policy_store.held(url) if stored else None
+    active = policy_store.active_board(url) if stored else None
+    board = native.NativeBoard({**config.board, "policy_rows": rows}, base, active)
     domains = domains_of(config)
     qualify = qualifier(domains)
     # `[board.actor]` makes the task actor a writer the machine may name beside the adapters' workflows; the scheduler is always one.

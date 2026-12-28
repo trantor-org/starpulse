@@ -43,14 +43,13 @@ fn writes(store: &str, writes: &[Judging]) -> Result<Value, String> {
             let found = rules.standing(write.config(), &board, &judged.after, lane)?;
             standing.insert(lane.clone(), found.unwrap_or_default());
         }
-        let readable = rules.readable(&judged.after)?;
         if let Some(error) = board.failed.into_inner() {
             return Err(failed(error));
         }
         answered.push(json!({
             "verdict": judged.verdict,
             "created": judged.earlier.is_none(),
-            "readable": readable,
+            "readable": "",
             "model": judged.after.front.get("model"),
             "effort": judged.after.front.get("effort"),
             "standing": standing,

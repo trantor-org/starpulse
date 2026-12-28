@@ -6,13 +6,14 @@ mod described;
 mod machine;
 mod machines;
 mod overlap;
+pub mod pattern;
 mod runner;
 mod schema;
 mod yaml;
 
-pub use condition::{Conditions, Field};
+pub use condition::{Conditions, Field, Group, Subjects, same, strip, text, texts};
 pub use described::{checked, compiled, read};
 pub use machine::{Machine, Refused, State, Transition, Writer};
 pub use machines::{Drawn, Link, Machines};
 pub use overlap::{Overlap, overlap};
-pub use runner::{enabled_events, field_matches, send};
+pub use runner::{Guard, enabled_events, send};

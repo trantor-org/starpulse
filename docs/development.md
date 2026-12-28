@@ -84,11 +84,16 @@ every test whose pytest run loads a `conftest.py` whose parsed code changed (com
 and test files that name a changed data file. A change to dependency files alone runs every unit test. CI leaves every file in an `integration` directory under `tests` to the nightly run, save one the pull request adds or edits and, when a migration changes, the importers of the migration runner. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
 away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
 behind each such failure.
-`ci/run.sh build` proves a clean install: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`), installs
-the wheel and its locked dependencies in a new virtualenv, and in an empty git repository holding only harness settings
-runs `init`, `serve`, a task create and a dispatch, until the dispatched session is linked to the task. It needs `git`,
-`pnpm`, `uv`, a Rust toolchain and the network (`serve` downloads `nats-server`). It runs on every change to the package
-before merge, and in the nightly full run.
+`ci/run.sh image TAG` makes the image: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`) and runs
+`Dockerfile` over that wheel and `uv.lock`. The image holds the server with its page, `nats-server`, an SSH client and
+herdr's `hc` at a pinned version, so a start downloads nothing, and its command serves on every interface of the
+container.
+`ci/run.sh build` proves a clean install of it: on a Docker network with no way out, in an empty folder holding only
+harness settings, it runs `init`, `serve`, a task create and a dispatch through a published port, until the dispatched
+session is linked to the task. It needs `git`, `pnpm`, `uv`, a Rust toolchain, a Docker daemon and the network (the
+build downloads the image's parts). Each run tags its image for itself and removes it. A pull request's `build` check needs no Docker: it builds the page and the package
+(`ci/run.sh wheel DIR`). `ci/run.sh build` runs after a merge that changes what the image takes, and in the nightly full
+run.
 `uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`),
 the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
 the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,

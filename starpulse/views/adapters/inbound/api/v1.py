@@ -27,8 +27,9 @@
 - `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, milestone, linked docs and actor faults at
   once, as a task's open draws.
 - `GET /api/v1/starMap?shape=<width over height>`: what the Star Map's first draw shows, in one answer.
-- `GET /api/v1/stream?from=<position>`: the health, each Task change past `from` and, with `sessions=true`, each session,
-  on one connection.
+- `GET /api/v1/kanban`: what the Kanban's first cards show, in one answer.
+- `GET /api/v1/stream?from=<position>`: the health, each Task change past `from`, with `sessions=true`, each session
+  and, with `accounts=true`, each account, on one connection.
 - `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
   and effort, oldest completion first.
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the spend against the norm that completed tasks
@@ -117,6 +118,7 @@ from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
     alert_owners,
     board,
+    kanban,
     page_stream,
     scheduler,
     sessions,
@@ -242,7 +244,7 @@ def task_changes(request: Request) -> Response:
 def task_read(request: Request) -> Encoded:
     api = seams(request)
     asked = checked_query(TaskReadRequestV1, viewed(request))
-    with api.feed.pinned_rows():
+    with api.feed.pinned():
         key = located(api.feed, request.path_params["id"])[0]
         return Encoded(_views(api).one(key, asked.view), None)
 
@@ -468,12 +470,17 @@ def _sent(row: dict[str, Any]) -> str:
     return encode("v1_session_change", _named(row)).decode()
 
 
+def _sent_account(record: dict[str, Any]) -> str:
+    """One account as a stream sends it."""
+    return encode("v1_account", record).decode()
+
+
 def _changes_from(api: Api, position: int) -> Callable[[int, str, dict], bytes | None]:
     return TaskChangesV1(TaskStreamRequestV1.model_validate({"from": position}), api.feed).change
 
 
 async def followed_stream(request: Request) -> Response:
-    return await on_worker(request, lambda: page_stream.followed(request, _changes_from, _sent))
+    return await on_worker(request, lambda: page_stream.followed(request, _changes_from, _sent, _sent_account))
 
 
 async def session_read(request: Request) -> Response:
@@ -831,14 +838,15 @@ def routes(api: Api) -> list[ApiRoute]:
             followed_stream,
             frozenset(StreamRequest.model_fields) - {"from_"} | {"from"},
             op=Op(
-                "The health, Task changes and sessions a page follows, on one connection",
+                "The health, Task changes, sessions and accounts a page follows, on one connection",
                 BODIES["error"],
                 required=("from",),
                 extra=(
                     (
                         *event_stream,
-                        "One `next` event for each health, `TaskChangeV1` past `from` and, with `sessions=true`, session "
-                        "state; 410 `REREAD` when the position is no longer held",
+                        "One `next` event for each health, `TaskChangeV1` past `from`, with `sessions=true`, session "
+                        "state and, with `accounts=true`, `account` (each as it stands, then each whose `state`, "
+                        "`downReason` or `downSince` changes); 410 `REREAD` when the position is no longer held",
                         StreamEventV1,
                     ),
                 ),
@@ -886,6 +894,7 @@ def routes(api: Api) -> list[ApiRoute]:
             frozenset(StarMapRequestV1.model_fields),
             op=Op("What the Star Map's first draw shows", BODIES["v1_star_map"], required=("shape",)),
         ),
+        ReadRoute("/v1/kanban", kanban.read, op=Op("What the Kanban's first cards show", BODIES["v1_kanban"])),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix, state roles and views", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),
         ReadRoute(

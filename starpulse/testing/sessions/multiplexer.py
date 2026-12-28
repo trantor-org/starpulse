@@ -14,6 +14,7 @@ class StubMultiplexer:
 
     def __init__(self, *, takes_input: bool = True) -> None:
         self.takes_input = takes_input
+        self.exports: frozenset[str] = frozenset()
         self._started: dict[str, subprocess.Popen[bytes]] = {}
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
@@ -40,6 +41,9 @@ class StubMultiplexer:
             process = self._started[name]
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+
+    def reached(self, address: str) -> str:
+        return address
 
     def run(self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> Completed:
         if stdin is not None and not self.takes_input:

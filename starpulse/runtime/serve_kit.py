@@ -131,6 +131,7 @@ def serve(
             board,
             Services(display=DisplaySettings(log), **services),
             clock,
+            stop=stop,
         )
         accepting = threading.Event()
         server = PageServer(

@@ -153,73 +153,65 @@ reports carries its `type` (empty when it has none).
 
 ## Board guards
 
-`[[board.guards]]` in the config file (the native board's `guards` setting) declares record-level rules every task write
-must satisfy, whichever writer makes it: `board_edit` and the other board tools, the page, and a workflow.
-They are enforced where the native board lands a task write, so a move from a tool and the same move from the page
-meet the same rule and are refused with the same `reason` and `skill`, and nothing is written. The `warn_actors` setting
-(a list of actors, empty by default) is the one exception: a move by an actor it lists that breaks a lane rule (`on` with
-`to` or `from`) lands, and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write`
-or `create` rule still refuses that actor. `GET /api/v1/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task, that
-actor's with the same rules as `warnings` (`reason`, `skill` each); the stream's snapshot leaves its `moves` unguarded
-(judging every card each cycle costs seconds), and the task's Detail carries none. The kanban calls the route when a
-card is dragged, dropped or opened, and lists the warnings in a confirm box before it posts the move; Cancel writes
-nothing.
-`[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the front matter
-fields the task holds none of, with `{ matrix = true }` (`model` and `effort` from `[board.default_profiles]` by the
-task's `kind-*` and `size-*` labels), before the lane's rules judge the write. A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high`; an edit adding it in a lane with an entry effect re-fills a task still on its plain cell. A board with no rules accepts every write it accepted
-before, and a rule it cannot read (an unknown key or primitive, a missing `reason`, a bad pattern) is a startup error
-naming `guards[N]`.
+The `board-rules` policy declares the record-level rules every task write must pass, whichever writer makes it: the
+board tools, the page or a workflow. A tool's move and the same move from the page meet the same rule and are refused
+with the same `reason` and `skill`, and nothing is written. The `warn_actors` setting (a list of actors, empty by
+default) is the one exception: a move by an actor it lists that breaks a lane rule (a hook with `to` or `from`) lands,
+and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write` or `create` rule still
+refuses that actor. `GET /api/v1/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task.
 
-Release note: guards were `[[board.rules]]`. A config that still has that table is refused at startup with an error naming
-`[[board.guards]]`; rename the table, nothing else changes. Every entry path is judged by the same enforcement point: the
-config file's table, the task write verbs, the page, and `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate` and `PATCH /api/v1/tasks/{id}`.
+`[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the fields the
+task holds none of, with `{ matrix = true }` (`model` and `effort` from `[board.default_profiles]` by the task's kind and
+size), before the lane's rules judge the write. A criterion opening `Operator approved the render:` lifts a `standard`
+cell to `deep`, `high`; an edit adding it in a lane with an entry effect re-fills a task still on its plain cell. A config file that still has `[[board.guards]]` or `[[board.rules]]` is
+refused at startup.
 
-A rule is a table of:
+A rule is a binding of:
 
 | Key | Holds |
 |---|---|
-| `on` | which writes it judges: `{ to, from }` (a write that enters `to`, from one of `from` when given; either is a state name or a list), `{ to, from, while = true }` (also a write that leaves the task in a `to` state), `{ write = true }` (every write, create and archive included) or `{ create = true }` (a create only; an edit, move or archive is never judged) |
-| `require` | one primitive the task as it will be after the write must satisfy |
-| `reason` | the refusal text the CLI and the page show (required) |
-| `skill` | the skill that satisfies the rule, carried with the refusal (optional) |
-| `unless_actor` | actors the rule does not judge: `operator`, `agent` or `<instance>/<workflow>` as a machine's `writers` spell them (optional) |
+| `hook` | `{ point = "write" }` with `to` and/or `from` (a write that enters `to`, from one of `from`), `to` with `while = true` (also a write that leaves the task there), `write = true` (every write) or `create = true` (a create only) |
+| `condition` | a group of blocks; the write is refused when it holds |
+| `refuse` | `reason` (required, the text the CLI and the page show), `skill`, and `unless_actor`, the actors the rule does not judge |
 
-A primitive is a one-key table naming its kind (`require = { label = { contains = "adr-needed" } }`); the table gives
-the value under that key:
+A group is one of `all`, `any` or `none` over a list of blocks. A block is a further group or a clause
+`{ subject, field, op, value }`. A clause holds when any record of its subject passes it; a subject with no record reads
+as one whose fields are empty. A rule with an unknown subject, operator or key, or a bad pattern, is refused when saved.
 
-| Primitive | Value under the key | Holds when |
-|---|---|---|
-| `field` | `{ field = "references", matches = "/pull/\\d+$", in = [...], min = 1 }` | a scalar or list front matter field has at least `min` (default 1) items that match the pattern and are in the set; one of `matches`, `in` or `min` is required |
-| `label` | `{ contains = "adr-needed" }`, `{ starts_with = "board-lint-" }` or `{ prefix = "size-", in = [1, 2, 3, 5, 8] }` | the task has the label, has a label that starts with the text, or has a label with the prefix and every such label is the prefix and a value of `in` |
-| `section` | `{ heading = "Needs attention", nonempty = true }` or `{ heading = "Needs attention", not_matching = "\\bTASK-\\d+\\b", except_self = true }` | the body has a `## <heading>` section (up to the next `##`); with `nonempty` it is not blank; with `not_matching` its text, an absent section's counting as empty, does not match, `except_self` first dropping the task's own id and `except_in = ["Done"]` passing a match that names a task in one of those states |
-| `dependencies` | `{ all_in = ["Done"] }` | every task in `dependencies` is archived or in one of the named states; a dependency with no task file is neither, and no dependencies holds |
-| `checklist` | `{ sections = ["acceptance_criteria", "definition_of_done"], all_checked = true }` or `{ sections = ["acceptance_criteria"], min_items = 3 }` | every item of the named lists is checked (an empty or absent list holds), and/or the named lists hold at least `min_items` items between them; `all_checked` and `min_items` combine |
-| `unique` | `{ field = "source" }` | no other open task (under `tasks/`, not in the Done state) holds a value the task's scalar or list front matter `field` holds; a task with no value holds. A task's own id is not another task |
-| `names_ids` | `{ from = "dependencies", matches = "TASK-\\d+", in = "source" }` | every match of the pattern in the values of front matter field `from` is also a match in the values of field `in` of `named` (optional, default the `matches` pattern), compared without regard to case; a `from` with no match holds, and a refusal names the IDs left out |
-| `retained` | `{ region = "acceptance_criteria", matches = "^- \\[[xX]\\] " }` | every line of the region that matches the pattern before the write (a checked criterion) is still there, unedited, after it; a create holds |
-| `no_implied_dependency` | `{}` | no dependency the write adds is already reached through another entry of `dependencies` (through the dependencies of the tasks it names, `TASK-N#K` counting as `TASK-N`); an edge recorded earlier is not judged |
-| `no_added_dependency` | `{labelled}` | no dependency the write adds names an open task carrying the label `labelled`, or, for a label that names a typed field (`kind-decide`), holding that value in the field (`TASK-N#K` counting as `TASK-N`); an edge recorded earlier is not judged |
-| `pull_proof` | `{ region = "comments", matches = "^Merge proof" }` | each pull request URL in `references` is named by a line of the region (`region` defaults to `comments`) that the pattern selects: by its URL, by `owner/repo#N` or `repo#N`, or by a bare `#N` when no other cited pull request has that number; a task citing none holds |
-| `matrix_profile` | `{}` | the task's `model` and `effort` are the ones the board's `default_profiles` give its `kind` and `size` fields; a task lacking either field, or a cell, holds. A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high` (see `[[board.entry]]`); no other lift is expressed |
-| `before` | `{ section = { heading = "Needs attention", not_matching = "\\?" } }`, any primitive | the task as it was before the write satisfies the nested primitive; a create had no earlier task, so it holds |
-| `body` | `{ region = "description", matches = "AGENTS\\.md\\b" }` | the regular expression is found in the body, or in one region of it (`description`, `plan`, `acceptance_criteria`, `definition_of_done`, `final_summary`, each between its `<!-- ...:BEGIN -->` and `:END -->` markers); an absent region holds nothing |
-| `block` | `{ heading = "Start Criteria", key = "start_criteria" }` | the section under the `## ` heading holds a fenced `yaml` block that parses to a mapping whose `key` is a non-empty list; an absent section, fence or list fails |
-| `readable` | `{ headings = [{ name = "Outcome", max_sentences = 1 }, { name = "Terms", optional = true }, { name = "Scope", no_paths = true }], commands = ["uv run", "git"], max_paths_per_sentence = 2, blast_radius = { heading = "Blast Radius", stops = "Stop Conditions", rollback = "Rollback" } }` | the description (the `DESCRIPTION` region, else the body) opens with its first `## ` heading and holds the `headings` in order, each required unless `optional`; in a section, a line starting with a `commands` prefix sits in a fenced block, the sentences number at most `max_sentences`, a `no_paths` section names no path, a path in prose sits in backticks, and no sentence names more than `max_paths_per_sentence` paths; the `blast_radius` section opens with `reach N · data N · undo N · detect N. <sentence>`, N 0 to 3, an axis at `stop_at` (default 3) or more is named in a `stops` section line, and `undo` at `rollback_at` (default 2) or more needs the `rollback` section. `board_written` lists `## ` headings the board writes (`Needs attention`, `Start Criteria`), which are stripped before the older-description comparison and the judging, in any position. The refusal is the rule's `reason`, a colon and the first broken rule with its line in the description |
-| `pulls_linked` | `{}` | the task has a `delivers` link to a pull request, whatever its `references` say; a task with none, or only `cites` links, fails. It reads the links, never GitHub or the PR store |
-| `pulls_ready` | `{}` or `{added: true}` | `added: true` judges only the pull request URLs the write adds to `references` over the task's earlier ones, so an earlier red one never refuses a ready addition; otherwise every pull request URL in `references` is in the PR store and is either merged, whatever its `checks`, or open and not a draft with a `passed` checks verdict (a pull request closed without merging is skipped while another cited one is not closed, and fails only when every cited one is closed); a task citing none holds. A pull request the store lacks, or a board not yet started, fails the rule; `starpulse pull show OWNER/NAME#N` tells which cause refused it. Only a URL of the form `https://github.com/OWNER/NAME/pull/N` counts as a citation: one with a suffix such as `/files` or `#fragment` is not read. It reads the pull request's verdict record, never GitHub, so the standing verdict leaves it out; a pull request no event has judged reads as pending checks |
-| `pulls_failing` | `{}` or `{delivered: true}` | some pull request URL in `references` has a verdict record that is `open` with a `failed` checks verdict, settled or not; a task citing none, or only pending, passing or merged ones, fails. `delivered: true` judges only the pull requests the task delivers, never one it only cites |
-| `pulls_merged` | `{}` | some pull request the task links with the `delivers` role has a verdict record whose state is `merged`; a task delivering none, or only open, closed or unstored ones, fails, and a pull request it only `cites` never counts. It reads the store, never GitHub |
-| `pulls_clear` | `{}` | every pull request URL in `references` is in the PR store and either `merged` or has no unresolved review thread and a `mergeable` conflict verdict (an open `conflicted` or `unknown` one fails: a new head's conflict verdict is unknown until the forge adapter answers for it); a closed unmerged one is skipped while another cited one is not closed, as in `pulls_ready`; a task citing none holds. It reads the verdict record, never GitHub; the standing verdict leaves it out. Paired with `pulls_ready` on `to = "Review"`, a ready pull request with a finding is refused and the task actor hands the holder the refusal through the `REVIEW_REFUSED` machine event |
-| `lens_verdict` | `{ machine = "qa", state = "ui", started = "UI_STARTED", passed = "LENS_PASSED", matches = "Operator approved the render:" }` | a qa lens ran on the task and gave no pass, with no checked criterion carrying the evidence: the rule holds when a checked `- [x]` line of the task body matches `matches` (a regular expression), when the task's row on `machine` records no `started` event (the lens was never launched, so nothing it judges changed), or when its last `passed` event, recorded while the round stood at `state` (or its `_dirty` wait), or its last `repassed` event (a pass recorded after the round closed, at any state), follows the last `started` one. A task with no row on `machine` holds. `repassed` is optional and the other five keys are required; it reads the qa machine's row, never GitHub or a pull request. The standing verdict a task's Detail and moves carry judges it too, reading that row again on each read, so a lens step shows on the next one |
-| `archive_cited` | `{ prefixes = ["Archive requested:", "Archived:"], exempt = ["done"] }` | the task's last comment is not an archive comment (one starting with a `prefixes` entry), the task's state is in `exempt`, or it cites no pull request that is open or merged; otherwise no cited pull request is merged and text follows the prefix. Both keys are required, and the retired `superseded` and `obsolete` keys are ignored; it reads the store, never GitHub |
-| `all_of`, `any_of`, `exactly_one`, `none_of` | a non-empty list of primitives | all, at least one, exactly one or none of them hold |
+| `op` | Holds when |
+|---|---|
+| `is`, `is_not` | the field equals `value`, or does not |
+| `in`, `has` | the field is one of the list `value`, or the list field holds `value` |
+| `all_match` | the list has items and each finds the pattern |
+| `set`, `unset` | the field holds something, or nothing |
+| `matches`, `no_match` | the text, or an item of the list, finds the pattern, or none does |
+| `at_least` | the list has `value` items, or `{ count, matches }` items that find the pattern |
+| `unchanged` | the field equals the one before the write; false on a create |
+| `no_more` | no more items, or finds of the pattern in `value`, than before; false on a create |
+| `retained` | every earlier item is still there; true on a create |
+| `last_after` | in a machine's trail, the last of the events `last` (each with an optional `from` list of states) comes after the last `after` event, or `after` never happened |
 
-`readable` counts and prefix-matches; it judges no meaning. Its blind spots: a command outside the `commands` prefix list
-passes; a path is a token with two or more slashes, a leading `/`, `.` or `~`, or a file extension, so `docs/specs` and
-`and/or` pass; a sentence count cannot tell a summary from a second sentence; a well-formed `Blast Radius` with a wrong
-score passes. Each board task also carries the rules' standing verdict as `readable` on its snapshot, feed and
-`task show` record: empty when its description reads well (or the task is settled), else the first broken rule with
-its line, so a page can badge a description written before the rules without refusing it until its next edit.
+`unchanged`, `no_more` and `retained` compare a field of `task`.
+
+| `subject` | Records |
+|---|---|
+| `task` | the task as the write leaves it |
+| `task_before` | the task before the write; none on a create |
+| `dependency_link` | each dependency: `done` (Done or archived), `own` (it names this task), `closes_loop` (empty when the write adds none) |
+| `added_dependency` | each dependency the write adds: `kind` (empty once that task has ended), `implied` (already reached through another) |
+| `named_task` | each other task the needs-attention reason names: `done` |
+| `pull_request` | each pull request the task delivers |
+| `linked_pull_request` | each pull request the task delivers or cites |
+| `added_pull_request` | each pull request the write adds to `references` |
+| `trail` | the task's machine trails; the field is the machine's name |
+
+Beside its stored fields, `task` holds `waits` (Start Criteria of kind event or milestone), `last_comment`,
+`same_source_tasks` (other open tasks with its `source`), `profile_model` (the matrix's model for its kind and size) and
+`off_profile` (its model or effort differs from the matrix). A pull request holds `number`, `state` (`OPEN`, `MERGED`,
+`CLOSED`), `failing` (open with failed checks), `ready` (merged, or open, not a draft and with passed checks), `clear`
+(merged, or with no unresolved thread and no conflicted or unknown merge verdict), `ended` (merged or closed) and
+`comment_lines` (the task's comment lines that name it). `ready` and `clear` are empty for a closed one while another is
+not closed, and false for one the store does not hold.
 
 A task is written by `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/{id}`, and at most 25 at once by
 `POST /api/v1/tasks:batchCreate` and `:batchUpdate`, which land whole or not at all ([Tasks endpoints](endpoints/tasks.md)).

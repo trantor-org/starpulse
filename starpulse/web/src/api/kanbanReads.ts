@@ -1,8 +1,8 @@
-// The Kanban's reads: the View the board's config declares, then the list and detail reads the page arranges into its
-// columns, stacks, holds, outline and status lines, and the reads a change of the Tasks stream calls for.
+// The Kanban's reads: the one its first cards draw from, then the list and detail reads the page arranges into its
+// stacks, holds, outline and status lines behind them, and the reads a change of the Tasks stream calls for.
 import type {
-  BoardReadV1,
   GraphMachine,
+  KanbanV1,
   MachineRecord,
   MachinesV1,
   MilestoneV1,
@@ -12,18 +12,16 @@ import type {
   TaskKindListV1,
   TaskListedV1,
 } from ".";
-import type { GqlRow, Read } from "./pageStream";
+import type { GqlRow, GqlTask, Read } from "./pageStream";
 import type { PageChange } from "./taskChange";
 import { keptSince, loadKeeps } from "../shared/boardKeep";
 import {
   PAGE_SIZE,
-  UNFINISHED,
   cardOfV1,
   finishedIn,
+  holdMilestones,
   listed,
   listedRows,
-  milestoneKeys,
-  milestoneList,
   milestonesUrl,
   need,
   one,
@@ -31,11 +29,13 @@ import {
   rowOfV1,
   settledOfV1,
   type Ask,
+  type CardTask,
   type RowV1,
 } from "./v1";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
+  kanban: "/api/v1/kanban",
   board: "/api/v1/board",
   health: "/api/v1/health",
   tasks: "/api/v1/tasks",
@@ -163,7 +163,7 @@ export function kanbanReads(ask: Ask) {
   let built: GraphMachine[] | null = null;
   /** Each Task's key by the UUID a change of the stream names it by. */
   const tasks = new Map<string, string>();
-  const cardOf = (task: TaskListedV1) => (tasks.set(task.id, task.key), cardOfV1(task));
+  const cardOf = (task: CardTask) => (tasks.set(task.id, task.key), cardOfV1(task));
 
   const hold = (found: MachineRecord) => {
     records.set(found.name, found);
@@ -227,20 +227,16 @@ export function kanbanReads(ask: Ask) {
   }
 
   /**
-   * The `done` and `total` of each milestone a Task not Done names, from `held` when that list just read names every one,
-   * else read by key; undefined when the read failed.
+   * The `done` and `total` of each milestone a Task not Done names, read by key; undefined when the read failed.
    */
   async function milestones(
     cards: Iterable<{ state: string; milestone?: string | null }>,
     done: string | null | undefined,
-    held: MilestoneV1[] = [],
   ): Promise<OutlineRow[] | undefined> {
     const ids = [...new Set([...cards].flatMap((c) => (c.state !== done && c.milestone ? [c.milestone] : [])))].sort();
     if (!ids.length) return [];
-    let found: MilestoneV1[] | undefined = held.filter((m) => ids.includes(m.key));
-    // the list leaves out a closed or archived milestone, which a read by key names
-    if (found.length < ids.length)
-      found = (await listed<MilestoneV1>(ask, milestonesUrl(ids), "milestones").catch(() => undefined))?.items;
+    // a read by key names a closed or archived milestone too
+    const found = (await listed<MilestoneV1>(ask, milestonesUrl(ids), "milestones").catch(() => undefined))?.items;
     return found?.map((m) => ({ milestone: m.key, done: m.done ?? 0, total: m.total ?? 0 }));
   }
 
@@ -308,77 +304,99 @@ export function kanbanReads(ask: Ask) {
   }
 
   /**
-   * The Board as the Kanban draws it; throws when a read it cannot draw without is refused. The cards draw from
-   * `read` alone; `later` adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions, the milestones' counts and the task kinds,
+   * The Board as the Kanban draws it, from one read; throws when it is refused. `later`, called once those cards show,
+   * adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions, the
+   * milestones' counts, the task kinds, each card's ended dependencies and the Done cards a view keeps past a day,
    * which fill in behind them.
    */
   async function first(
-    since: string,
-    settings: Promise<unknown> | null = null,
-  ): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions" | "kindPaths"> & { rows: GqlRow[] }> }> {
-    // a task names its milestone by UUID alone, so the cards wait on the milestones' keys
-    const keyed = milestoneList(ask);
-    const board = await need<BoardReadV1>(ask, KANBAN_READS.board);
-    const view = board.views.kanban,
-      path = view?.list.path ?? KANBAN_READS.tasks,
-      done = board.roles.done;
+    now: () => number,
+    settings: () => Promise<unknown> | null = () => null,
+  ): Promise<{
+    read: Read;
+    later: () => Promise<Pick<Read, "milestones" | "sessions" | "kindPaths"> & { rows: GqlRow[]; cards: GqlTask[] }>;
+  }> {
+    const answered = await need<KanbanV1>(ask, KANBAN_READS.kanban);
+    const { view, roles } = answered,
+      done = roles.done;
     status = view?.machines ?? STATUS_MACHINES;
-    const tasksOf = (filter?: string) =>
-      listed<TaskListedV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks");
-    // a view that keeps Done cards past a day draws older ones too, which the day's list does not reach
-    const older = settings?.then((held) => {
-      const from = keptFrom(since, held);
-      return from === since ? null : tasksOf(`completedOn >= "${from}" AND completedOn < "${since}"`);
-    });
-    const [open, finished, earlier] = await Promise.all([
-      tasksOf(UNFINISHED),
-      tasksOf(`completedOn >= "${since}"`),
-      older,
-      everyMachine(),
-    ]);
     // without its machine the page would draw no card and call the Board live
-    if (!drawn.has("board")) throw new Error("no answer: the board's machine");
-    const whole = await milestoneKeys(ask, [...open.items, ...finished.items, ...(earlier?.items ?? [])], keyed);
-    const listedOpen = new Set(open.items.map((t) => t.key)),
-      today = finishedIn(finished.items, listedOpen, done),
-      // a Done Task no one archived is still on the Board, as a card; one archived off it is only counted
-      onBoard = [...today, ...finishedIn(earlier?.items ?? [], listedOpen, done)].filter((t) => !t.archivedOn),
-      cards = [...open.items, ...onBoard].map(cardOf),
-      held = new Set(cards.map((t) => t.id)),
-      gone = today.filter((t) => t.archivedOn);
-    const working = new Set(cards.filter((t) => t.state === board.roles.working).map((t) => t.id));
-    const later = Promise.all([
-      milestones(
-        cards.map((t) => ({ state: t.state, milestone: t.milestone?.key })),
-        done,
-        whole,
-      ),
-      rows(
-        held,
-        working,
-        cards.filter((t) => t.state === done).map((t) => t.id),
-      ),
-      listed<SessionV1>(ask, `${KANBAN_READS.sessions}?pageSize=${PAGE_SIZE}`, "sessions"),
-      ask<TaskKindListV1>(KANBAN_READS.kinds),
-    ]).then(([outline, lines, sessions, kinds]) => ({
-      milestones: outline ?? [],
-      rows: lines,
-      sessions: sessions.items,
-      kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [kind.key, kind.path])),
-    }));
-    later.catch(() => {}); // unheard when the connection ends before it is awaited
+    if (!answered.machine) throw new Error("no answer: the board's machine");
+    hold(answered.machine);
+    holdMilestones(answered.milestones);
+    const cards = [...answered.tasks, ...answered.finishedTasks].map(cardOf);
+
+    /**
+     * The first cards as the lists answer them, with every dependency, an ended task's too, which the one read leaves
+     * out; then the Done cards a view keeps past a day, which that read's day does not reach.
+     */
+    async function listedCards(): Promise<GqlTask[]> {
+      const held = await settings();
+      // taken after the read, so the two overlap rather than leave a gap
+      const since = dayBefore(now());
+      const path = view?.list.path ?? KANBAN_READS.tasks;
+      const [open, finished] = await Promise.all(
+        [undefined, `completedOn >= "${held ? keptFrom(since, held) : since}"`].map((filter) =>
+          listed<TaskListedV1>(ask, tasksUrl(path, [view?.list.filter, filter]), "tasks"),
+        ),
+      );
+      const drawn = new Set(cards.map((t) => t.id));
+      // a Done Task no one archived is still on the Board, as a card
+      const kept = finishedIn(finished.items, drawn, done).filter((t) => !t.archivedOn);
+      const whole = [...open.items, ...finished.items].filter((t) => drawn.has(t.key));
+      await readMilestoneKeys(
+        ask,
+        [...whole, ...kept].map((t) => t.milestoneId),
+      );
+      return [...whole, ...kept].map(cardOf);
+    }
+
+    async function later() {
+      const definitions = everyMachine(),
+        read = listedCards();
+      const drawn = new Set(cards.map((t) => t.id));
+      const all = read.then((found) => [...cards, ...found.filter((t) => !drawn.has(t.id))]);
+      const [outline, lines, sessions, kinds, more] = await Promise.all([
+        all.then((found) =>
+          milestones(
+            found.map((t) => ({ state: t.state, milestone: t.milestone?.key })),
+            done,
+          ),
+        ),
+        Promise.all([all, definitions]).then(([found]) =>
+          rows(
+            new Set(found.map((t) => t.id)),
+            new Set(found.filter((t) => t.state === roles.working).map((t) => t.id)),
+            found.filter((t) => t.state === done).map((t) => t.id),
+          ),
+        ),
+        listed<SessionV1>(ask, `${KANBAN_READS.sessions}?pageSize=${PAGE_SIZE}`, "sessions"),
+        ask<TaskKindListV1>(KANBAN_READS.kinds),
+        read,
+      ]);
+      return {
+        milestones: outline ?? [],
+        rows: lines,
+        sessions: sessions.items,
+        kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [kind.key, kind.path])),
+        cards: more,
+      };
+    }
+
     return {
       read: {
         tasks: {
-          // the stream starts from the earliest read, so a change between two of them is sent again
-          position: Math.min(open.position, finished.position, earlier?.position ?? open.position),
+          position: answered.position,
           items: cards,
           milestoneDone: [],
           archivedToday: 0,
           machineTasks: [],
-          settled: gone.map((t) => settledOfV1(t, t.enteredOn)),
+          // off the board: counted, never drawn, so the read carries no words of theirs
+          settled: answered.archivedTasks.map((t) =>
+            settledOfV1({ ...t, title: "", model: null, effort: null, labels: [] }, t.enteredOn),
+          ),
         },
-        board: { taskPrefix: board.taskPrefix, roles: board.roles, machines: machines(), layout: [], review: null },
+        board: { taskPrefix: answered.taskPrefix, roles, machines: machines(), layout: [], review: null },
         milestones: null,
         sessions: null,
       },

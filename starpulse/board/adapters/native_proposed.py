@@ -113,6 +113,20 @@ class Proposals:
                 and value in _strings(_plain(_front_of(record)).get(field))
             ]
 
+        def kind_of(task: str) -> str | None:
+            wanted = task.lower()
+            return next(
+                (
+                    str(kind)
+                    for other, record in records.items()
+                    if other.lower() == wanted
+                    and not record.get("archived")
+                    and key_of(record["status"]) not in ended
+                    and (kind := _front_of(record).get("kind"))
+                ),
+                None,
+            )
+
         def dependencies_of(ids: Collection[str]) -> dict[str, list[str]]:
             return {task: list(records[task]["dependencies"]) for task in ids if task in records}
 
@@ -127,6 +141,7 @@ class Proposals:
 
         return replace(
             gate,
+            kind_of=kind_of,
             state_of=lambda task: key_of(records[task]["status"]) if task in records else None,
             archived=lambda task: bool(records.get(task, {}).get("archived")),
             holders=sharing,

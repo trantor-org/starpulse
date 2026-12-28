@@ -390,8 +390,7 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads. The Kanban reads `GET /api/v1/board`, the `GET /api/v1/tasks?filter=ended=false` list and the `completedOn` list of the last day (and, while a view keeps Done cards longer, one reaching as far back as it keeps them) and `GET /api/v1/machines/<name>`,
-then `GET /api/v1/milestones?filter=closed=false` (a closed milestone a drawn task names is read by id) and `GET /api/v1/machines/-/rows?filter=open = true`, plus the rows of the Done tasks among those finished that no one archived, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/v1/tasks/<id>/rows`); the Star Map reads the Board, the milestones not closed, the task list of `ended=false` and the `completedOn` and `archivedOn` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows; a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
+The page keeps nothing between loads. The Kanban's first cards draw from `GET /api/v1/kanban`: the open tasks with their unfinished dependencies, the tasks finished in the last day, the keys of the milestones those name, the board's machine, lane roles, view settings, task prefix and the stream position. Once they show it reads every machine's definition (`GET /api/v1/machines?view=FULL`), the sessions, the task kinds, those milestones (`GET /api/v1/milestones`), `GET /api/v1/machines/-/rows?filter=open = true` and the task list of the open tasks and of `completedOn` (the last day, or as far back as a view keeps Done cards), which give each card the dependencies on ended tasks that the first read leaves out, plus the rows of the Done tasks among those finished that no one archived, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/v1/tasks/<id>/rows`); the Star Map reads the Board, the milestones not closed, the task list of `ended=false` and the `completedOn` and `archivedOn` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows; a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
 A view that draws jobs also reads `GET /api/v1/jobs` (`pageSize=250`, every page of it) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/v1/jobs/<name>`. Until its Board is read the page follows `GET /api/v1/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
 build check and the clock. It then closes it and follows `GET /api/v1/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/v1/jobs` event stream from that read's position. A change of that stream carries the job's row as the Board writer built it, which the server sends on without reading its database, and a run event that changes nothing the page draws sends none. A browser opens six HTTP/1.1 connections to an origin and a
 cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/v1/tasks?filter=ended=false` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
@@ -708,27 +707,12 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # [board.time_budgets.execute]
 # 3 = 20
 
-# Rules every task write must satisfy, whoever makes it: the agent CLI, the page or a workflow (see Board guards in
-# docs/public-surface.md for every primitive). Each is judged on the task as it will be after the write, by the actor
-# that makes it, and the first one broken refuses the write with its `reason` (and `skill`), the same text to the CLI
-# and the page; nothing is written. A board with no rules accepts every write it accepted before. A move by an actor
-# the board's `warn_actors = ["operator"]` setting lists that breaks a lane rule (`to`, `from`) lands instead, and the
-# answer's `warnings` lists the rule's reason; a write rule (`write = true`, `create`) still refuses that actor. The
-# page reads the same rules beforehand from `GET /api/v1/tasks/{id}/moves`, as `warnings` (`reason`, `skill`) on that actor's
+# The rules every task write must satisfy are a policy's refuse bindings (see Board guards in docs/public-surface.md).
+# A move by an actor `warn_actors = ["operator"]` lists that breaks a lane rule (`to`, `from`) lands instead, and the
+# answer's `warnings` lists the rule's reason; a write rule (`write`, `create`) still refuses that actor. The page reads
+# the same rules beforehand from `GET /api/v1/tasks/{id}/moves`, as `warnings` (`reason`, `skill`) on that actor's
 # verdict (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
 # the move.
-#   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
-#            | { to = "Done", while = true }   ... and a write that leaves the task in Done
-#            | { write = true }                every write, whatever the task's state
-#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, no_added_dependency, pull_proof, matrix_profile, pulls_linked, pulls_ready, pulls_failing, pulls_merged, pulls_clear, lens_verdict, archive_cited, or all_of, any_of, exactly_one,
-#              none_of over a list of them
-#   unless_actor = ["temporal/reconciler"]         actors the rule does not judge: operator, agent, <instance>/<workflow>
-# [[board.guards]]
-# on = { to = "Done" }
-# require = { field = { field = "references", matches = "/pull/\\d+$", min = 1 } }
-# reason = "Done needs a pull request in references"
-# skill = "completing-tasks"
-# unless_actor = ["temporal/reconciler"]
 
 # Entry effects: what entering a lane does to a task, whoever moves it (the page, the agent CLI, the task actor, a
 # create). Each fills a front matter field the task holds none of; the one value is `{ matrix = true }`, which
@@ -1347,7 +1331,8 @@ which then reports `opened`; Cursor's on the launch command, its opening recorde
 A Claude Code launch also carries, on its command, HTTP hooks that post each prompt, turn end and `board_take` call to
 `POST /api/v1/sessions:hook`, and the `starpulse` tool server; it writes no settings file of the harness. Both name
 StarPulse's address as the session's machine reaches it: the account's `starpulse_url`, else `STARPULSE_URL`, else
-`http://127.0.0.1:<port>` from the `port` key, which a `--port` flag does not change. The hooks send
+`http://127.0.0.1:<port>` from the `port` key, which a `--port` flag does not change. On an SSH account with no
+`starpulse_url`, the last two are replaced by the address of the way back on that machine. The hooks send
 `X-Starpulse-Session`, filled from `STARPULSE_LAUNCH`, so a `board_take` call keeps its input.
 
 At that start, each prompt and each turn end a Claude Code session's hooks also run one `curl` line, which posts the

@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.cli.harness_setup import telemetry
 from starpulse.event_log import start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
@@ -29,10 +30,22 @@ def served(config: Config) -> str:
     return os.environ.get("STARPULSE_URL") or f"http://127.0.0.1:{config.port}"
 
 
+def _ways_back(config: Config) -> tuple[dict[str, str], dict[str, str]]:
+    """StarPulse's addresses that an SSH account's machine reaches through its connection, and what else a session there
+    needs to send its telemetry to the intake among them."""
+    way_back = {"STARPULSE_URL": served(config)}
+    if not (config.claude_code and (receiver := config.receiver_address)):
+        return way_back, {}
+    host, port = receiver
+    exported = telemetry(f"http://[{host}]" if ":" in host else f"http://{host}", port)
+    way_back["OTEL_EXPORTER_OTLP_ENDPOINT"] = exported.pop("OTEL_EXPORTER_OTLP_ENDPOINT")
+    return way_back, exported
+
+
 def account_routes(config: Config) -> AccountRoutes:
     """Each account's multiplexer adapter, as `config` names it."""
     states = AccountStates(buckets.state(config))
-    return routed(config.accounts, config.terminal_written, states)
+    return routed(config.accounts, config.terminal_written, states, *_ways_back(config))
 
 
 def gone_ender(

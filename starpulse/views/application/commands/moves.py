@@ -38,7 +38,7 @@ from starpulse.contracts.api.dto.results import Dispatched, Started
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.harness.model.harnesses import Harnesses
-from starpulse.machine_engine.model.runner import field_matches
+from starpulse.machine_engine.model.runner import bars
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
 from starpulse.views.application.commands.guard import (
     Who,
@@ -90,11 +90,7 @@ def asked_refusal(feed: BoardFeed, task_row: dict, task: str, column: str, who: 
         and (not (writers := machine["writers"].get(move["event"])) or any(w["actor"] == who.actor for w in writers))
     ]
     # only this fact's `unless` clause is judged here: an `if` on another fact is the board rules' own
-    barred = [
-        {key: match for key, match in ((move.get("guard") or {}).get("unless") or {}).items() if key in facts}
-        for move in edges
-    ]
-    if not edges or not all(unless and field_matches(unless, facts) for unless in barred):
+    if not edges or not all(bars((move.get("guard") or {}).get("unless"), facts) for move in edges):
         return None
     return SkillConflict(
         error=f"{task} is parked on a question the operator has not answered: it stays in Needs attention until they do",

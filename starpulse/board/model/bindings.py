@@ -47,11 +47,11 @@ class Watch:
 
 @dataclass(frozen=True)
 class PolicyRule:
-    """A guard: the write described by `on` must meet `require`, else it is refused with `reason`."""
+    """A guard: the write described by `on` is refused with `reason` when `condition` holds."""
 
     position: int
     on: Mapping[str, Any]
-    require: Mapping[str, Any]
+    condition: Mapping[str, Any]
     reason: str
     skill: str
     unless_actor: list[str]
@@ -69,17 +69,17 @@ class Policy:
 
 def rule(
     on: Mapping[str, Any],
-    require: Mapping[str, Any],
+    condition: Mapping[str, Any],
     reason: str,
     skill: str = "",
     unless_actor: Iterable[str] = (),
     name: str | None = None,
 ) -> dict[str, Any]:
-    """The binding that refuses a write `on` describes unless the task meets `require`."""
+    """The binding that refuses a write `on` describes when `condition` holds."""
     return {
         "name": name or "-".join("".join(c if c.isalnum() else " " for c in reason.lower()).split())[:64] or "rule",
         "hook": {"point": "write", **on},
-        "condition": {"none_of": [dict(require)]},
+        "condition": dict(condition),
         "refuse": {"reason": reason, "skill": skill, "unless_actor": list(unless_actor)},
     }
 
@@ -106,7 +106,7 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
                 PolicyRule(
                     len(rules),
                     on,
-                    _required(each["condition"]),
+                    each["condition"],
                     refuse["reason"],
                     refuse.get("skill", ""),
                     list(refuse.get("unless_actor", [])),
@@ -124,16 +124,10 @@ def _watches(fact: str, action: Mapping[str, Any]) -> bool:
     return action.get("kind") == "post_event" and action.get("machine") in machines
 
 
-def _required(refused_when: Mapping[str, Any]) -> Mapping[str, Any]:
-    """What a task must meet for a refusal whose condition is `refused_when` not to hold: `x` for a `none_of: [x]`, else the negation."""
-    inner = refused_when.get("none_of")
-    return inner[0] if isinstance(inner, list) and len(inner) == 1 else {"none_of": [refused_when]}
-
-
 def guards_of(policy: Policy) -> list[dict[str, Any]]:
     """The policy's rules as the tables `judge.compiled_guards` reads, in binding order."""
     return [
-        {"on": r.on, "require": r.require, "reason": r.reason, "skill": r.skill, "unless_actor": r.unless_actor}
+        {"on": r.on, "condition": r.condition, "reason": r.reason, "skill": r.skill, "unless_actor": r.unless_actor}
         for r in sorted(policy.rules, key=lambda rule: rule.position)
     ]
 
@@ -188,7 +182,7 @@ def documents(policy: Policy) -> list[dict[str, Any]]:
 
     rules = named(
         [
-            rule(r.on, r.require, r.reason, r.skill, r.unless_actor)
+            rule(r.on, r.condition, r.reason, r.skill, r.unless_actor)
             for r in sorted(policy.rules, key=lambda r: r.position)
         ]
     )

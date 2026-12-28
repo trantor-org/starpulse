@@ -6,10 +6,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_machine::Group;
 
 use crate::entry::{self, Effect};
 use crate::refusal::{quoted, truthy};
-use crate::rules::{self, Board, Explain, Primitive, Record, strip};
+use crate::rules::{self, Board, Facts, Record, strip};
 
 pub(crate) const TASK_ACTOR: &str = "starpulse/task-actor";
 
@@ -63,16 +64,11 @@ impl Config {
     }
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each is a key of the binding's hook"
-)]
 struct Rule {
     to: Vec<String>,
     origin: Vec<String>,
-    require: Primitive,
-    explain: Option<Explain>,
-    readable: bool,
+    /// The write is refused when this holds.
+    refused: Group,
     reason: String,
     skill: String,
     always: bool,
@@ -132,15 +128,13 @@ impl Rule {
         slug.trim_matches('_').chars().take(64).collect()
     }
 
-    fn explain(&self, record: &Record) -> Result<String, String> {
-        let found = self
-            .explain
-            .as_ref()
-            .map(|explain| explain(record))
-            .transpose()?;
-        Ok(match found.filter(|found| !found.is_empty()) {
-            Some(found) => format!("{}: {found}", self.reason),
-            None => self.reason.clone(),
+    /// Whether the rule refuses the write `record` is.
+    fn breaks(&self, record: &Record, board: &dyn Board, config: &Config) -> Result<bool, String> {
+        let done = config.done.as_deref().unwrap_or_default();
+        self.refused.holds(&Facts {
+            record,
+            board,
+            done,
         })
     }
 }
@@ -199,12 +193,6 @@ fn scope(hook: &Value, scoped: bool, place: &str) -> Result<(), String> {
 fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
     let place = format!("board: guards[{number}]");
     let (hook, refuse) = (&binding["hook"], &binding["refuse"]);
-    let condition = &binding["condition"];
-    // `x` for a condition `none_of: [x]`, else its negation
-    let require = match condition["none_of"].as_array().map(Vec::as_slice) {
-        Some([inner]) => inner.clone(),
-        _ => json!({ "none_of": [condition] }),
-    };
     let reason = refuse["reason"].as_str().map(strip).unwrap_or_default();
     if reason.is_empty() {
         return Err(format!(
@@ -223,13 +211,11 @@ fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
             "{place}.unless_actor: expected a list of actors (`operator`, `agent`, `<instance>/<workflow>`)"
         )
     })?;
-    let at = format!("{place}.require");
+    let refused = rules::condition(&binding["condition"], &format!("{place}.condition"))?;
     Ok(Rule {
         to: states(hook, "to", &place)?,
         origin: states(hook, "from", &place)?,
-        require: rules::primitive(&require, &at)?,
-        explain: rules::explainer(&require, &at)?,
-        readable: require.get("readable").is_some(),
+        refused,
         reason: reason.to_owned(),
         skill: refuse["skill"].as_str().unwrap_or_default().to_owned(),
         always: !scoped || truthy(&hook["write"]),
@@ -307,6 +293,10 @@ impl Board for Unread<'_> {
 
     fn holders(&self, _field: &str, _value: &str) -> Vec<String> {
         Vec::new()
+    }
+
+    fn kind_of(&self, _task: &str) -> Option<String> {
+        None
     }
 
     fn dependencies_of(&self, _ids: &[String]) -> HashMap<String, Vec<String>> {
@@ -429,7 +419,7 @@ impl Rules {
             let record = after.record(before.as_ref());
             let mut broken = Vec::new();
             for rule in self.met(before.as_ref(), &record, actor, board) {
-                if !(config.leaving && rule.staying || (rule.require)(&record, board)?) {
+                if !(config.leaving && rule.staying) && rule.breaks(&record, board, config)? {
                     broken.push(rule);
                 }
             }
@@ -437,7 +427,7 @@ impl Rules {
             if let Some(first) = refusing.first() {
                 let also = if earlier.is_none() { refusing.len() } else { 1 };
                 for rule in &refusing[..also] {
-                    reasons.push(rule.explain(&record)?);
+                    reasons.push(rule.reason.clone());
                 }
                 return Ok(Verdict {
                     message: reasons.join("\n"),
@@ -447,7 +437,7 @@ impl Rules {
                 });
             }
             for rule in warned {
-                warnings.push(rule.explain(&record)?);
+                warnings.push(rule.reason.clone());
             }
         }
         if !reasons.is_empty() {
@@ -464,7 +454,7 @@ impl Rules {
             // the task actor would never release it: a Waiting task nothing can ready is a stuck one
             if let Some(rule) = released.first() {
                 return Ok(Verdict {
-                    message: rule.explain(&after.record(None))?,
+                    message: rule.reason.clone(),
                     skill: rule.skill.clone(),
                     rule: rule.key(),
                     ..Verdict::default()
@@ -512,7 +502,7 @@ impl Rules {
         let mut broken = Vec::new();
         for rule in self.met(Some(&before), &after, actor, &unread) {
             unread.read.set(false);
-            if !(rule.require)(&after, &unread)? && !unread.read.get() {
+            if rule.breaks(&after, &unread, config)? && !unread.read.get() {
                 broken.push(rule);
             }
         }
@@ -528,7 +518,6 @@ impl Rules {
         task: &Task,
         lane: &str,
     ) -> Result<Option<Value>, String> {
-        let record = task.record(None);
         // judged once: an actor's verdict differs only by the rules that exempt or warn it
         let (every, _) = self.standing_verdict(config, board, task, lane, "", true)?;
         let verdict = |actor: &str| -> Result<Map<String, Value>, String> {
@@ -541,17 +530,15 @@ impl Rules {
             let broken = refusing.first();
             let mut found = Map::new();
             found.insert("allowed".to_owned(), Value::from(broken.is_none()));
-            let reason = broken.map(|rule| rule.explain(&record)).transpose()?;
+            let reason = broken.map(|rule| rule.reason.clone());
             found.insert("reason".to_owned(), Value::from(reason.unwrap_or_default()));
             let skill = broken.map_or("", |rule| rule.skill.as_str());
             found.insert("skill".to_owned(), Value::from(skill));
             if !warned.is_empty() {
                 let warnings = warned
                     .iter()
-                    .map(|rule| {
-                        Ok(json!({ "reason": rule.explain(&record)?, "skill": rule.skill }))
-                    })
-                    .collect::<Result<Vec<_>, String>>()?;
+                    .map(|rule| json!({ "reason": rule.reason, "skill": rule.skill }))
+                    .collect::<Vec<_>>();
                 found.insert("warnings".to_owned(), Value::from(warnings));
             }
             Ok(found)
@@ -576,23 +563,6 @@ impl Rules {
         let mut own = own;
         own.insert("actors".to_owned(), Value::Object(apart));
         Ok(Some(Value::Object(own)))
-    }
-
-    /// What the first `readable` rule finds broken in `task`'s description, or "" when each reads well.
-    pub fn readable(&self, task: &Task) -> Result<String, String> {
-        let record = task.record(None);
-        for explain in self
-            .rules
-            .iter()
-            .filter(|rule| rule.readable)
-            .filter_map(|rule| rule.explain.as_ref())
-        {
-            let found = explain(&record)?;
-            if !found.is_empty() {
-                return Ok(found);
-            }
-        }
-        Ok(String::new())
     }
 
     /// The write of `after` over `earlier` by `actor`, once the effects of the lane it enters have run, with the task they leave.

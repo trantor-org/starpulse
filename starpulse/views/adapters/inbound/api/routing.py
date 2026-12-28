@@ -45,6 +45,8 @@ class Api:
     star_map_machines: tuple[object, dict[str, Any], dict[frozenset[float], bytes]] | None = field(
         default=None, init=False
     )
+    #: The Kanban read's machine: the `record_inputs` it was built from and the answer's `machine`.
+    kanban_machine: tuple[object, bytes] | None = field(default=None, init=False)
 
     @cached_property
     def exposition(self) -> Held[Encoded]:

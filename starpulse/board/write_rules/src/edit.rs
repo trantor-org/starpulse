@@ -372,7 +372,7 @@ impl EditTask {
             Vec::new()
         };
         let (version, declared) = self.save(db, &held, &made)?;
-        let working = |request: &Request| held.state == request.working;
+        let working = |request: &Request| request.working.as_deref() == Some(held.state.as_str());
         if self.phase || self.request.as_ref().is_some_and(working) {
             log.restate_phase(db, &self.task)?;
         }

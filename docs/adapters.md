@@ -145,6 +145,10 @@ reads it from, opens each on the far machine's loopback, and gives the session t
 same across reconnections and restarts and differs between accounts, so two share a machine. Whichever command makes the
 connection again opens the way back again; until one does, a session there does not reach StarPulse.
 
+The built-in starter opens the way back to StarPulse (`STARPULSE_URL`) and, with the `claude_code` adapter enabled, to
+its telemetry intake (`OTEL_EXPORTER_OTLP_ENDPOINT`), and sets the variables that turn Claude Code's telemetry on. For an
+account with no `starpulse_url`, those two addresses replace any the account's `env` gives.
+
 That machine needs an SSH server, `tmux` or `claude` on the `PATH` of a non-interactive SSH command, and, for Claude
 Code, the session's folder already trusted. A launched Claude Code session also needs `curl` there: its hooks post the
 session's inbox to StarPulse with it. StarPulse offers only the account's key and refuses a host that the

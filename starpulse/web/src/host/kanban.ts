@@ -91,6 +91,7 @@ export { ChoiceMenu } from "../shared/ChoiceMenu";
 export { ago } from "../shared/clock";
 export { frozenNote } from "../shared/frozen";
 export { useViewActive } from "../shared/Kept";
+export { useMarkDrawn } from "../shared/boardDrawn";
 export { browserStorage, PHONE } from "../shared/nav";
 export { useScrollRest } from "../shared/scrollRest";
 export { SearchClear } from "../shared/SearchClear";

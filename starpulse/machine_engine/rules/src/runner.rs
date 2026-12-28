@@ -1,7 +1,11 @@
 //! A compiled machine's states run through events, one at a time from whichever state the caller holds.
 
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
+use crate::condition::Block;
 use crate::machine::{State, Transition};
 
 /// Equal as Python compares the two: a boolean is the number 1 or 0.
@@ -28,37 +32,46 @@ pub(crate) fn equal(one: &Value, other: &Value) -> bool {
     }
 }
 
-/// Whether every field `when` lists matches `facts`: the grammar a guard's `when:` uses.
-#[must_use]
-pub fn field_matches(when: &Value, facts: &Map<String, Value>) -> bool {
-    let holds = |(name, rule): (&String, &Value)| {
-        let value = facts.get(name);
-        if let Some(exists) = rule.get("exists") {
-            return exists.as_bool() == Some(value.is_some());
-        }
-        let Some(value) = value else {
-            return false;
-        };
-        match rule.get("equals") {
-            Some(wanted) => equal(value, wanted),
-            None => rule["in"]
-                .as_array()
-                .is_some_and(|among| among.iter().any(|each| equal(value, each))),
-        }
-    };
-    when.as_object()
-        .is_some_and(|fields| fields.iter().all(holds))
+/// A guard's group of blocks over the subject `event`, compiled as it is read.
+#[derive(Debug, Deserialize)]
+#[serde(try_from = "Value")]
+pub struct Guard {
+    written: Value,
+    block: Block,
+}
+
+impl TryFrom<Value> for Guard {
+    type Error = String;
+
+    fn try_from(written: Value) -> Result<Self, String> {
+        let block = Block::compile(&written, &mut BTreeSet::new())?;
+        Ok(Self { written, block })
+    }
+}
+
+impl Serialize for Guard {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.written.serialize(serializer)
+    }
+}
+
+impl Guard {
+    /// Whether the group holds on an event that carries `facts`.
+    #[must_use]
+    pub fn holds(&self, facts: &Map<String, Value>) -> bool {
+        let records = Value::Array(vec![Value::Object(facts.clone())]);
+        let subjects = Map::from_iter([("event".to_owned(), records)]);
+        self.block.holds(&subjects).unwrap_or(false)
+    }
 }
 
 impl Transition {
     fn allows(&self, facts: &Map<String, Value>) -> bool {
-        self.when
-            .as_ref()
-            .is_none_or(|when| field_matches(when, facts))
+        self.when.as_ref().is_none_or(|when| when.holds(facts))
             && self
                 .unless
                 .as_ref()
-                .is_none_or(|unless| !field_matches(unless, facts))
+                .is_none_or(|unless| !unless.holds(facts))
     }
 }
 

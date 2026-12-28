@@ -1,7 +1,7 @@
 """A machine as plain data, and the run of one through events.
 
 A `Machine` subclass carries the `states` a definition declares. An instance sits in one state and takes the first
-transition of an event whose `when` field matches (`equals`, `in`, `exists`) hold for the facts sent with it; an
+transition of an event whose `when` group of blocks holds, and `unless` does not, on the facts sent with it; an
 event the state cannot take is ignored. The crate in `machine_engine/rules` judges the guards and picks the
 transition. A taken transition tells the machine's model, when it defines them: `on_transition(event)` and
 `on_<EVENT>()`.
@@ -14,9 +14,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from _starpulse_machines import Runner
-from _starpulse_machines import field_matches as matches
+from _starpulse_machines import field_matches as holds
 
-__all__ = ["Machine", "State", "Transition", "field_matches", "machine_class"]
+__all__ = ["Machine", "State", "Transition", "bars", "block_holds", "fields_read", "machine_class"]
 
 
 class State:
@@ -37,13 +37,31 @@ class Transition:
     source: State
     target: State
     event: str
-    when: Mapping[str, Mapping[str, Any]] | None = None
-    unless: Mapping[str, Mapping[str, Any]] | None = None
+    when: Mapping[str, Any] | None = None
+    unless: Mapping[str, Any] | None = None
 
 
-def field_matches(when: Mapping[str, Mapping[str, Any]], fields: Mapping[str, Any]) -> bool:
-    """Whether every field `when` lists matches `fields`: the grammar a guard's `when:` uses."""
-    return matches(json.dumps(when), _wire(when, fields))
+def block_holds(group: Mapping[str, Any], facts: Mapping[str, Any]) -> bool:
+    """Whether `group`, a guard's blocks over the subject `event`, holds on `facts`."""
+    return holds(json.dumps(group), _wire(fields_read(group), facts))
+
+
+def bars(unless: Mapping[str, Any] | None, facts: Mapping[str, Any]) -> bool:
+    """Whether the clauses of `unless` that read only `facts` hold; a `none` group and a clause on another fact are
+    left to the board rules."""
+    judged = {
+        group: kept
+        for group, blocks in (unless or {}).items()
+        if group != "none" and (kept := [block for block in blocks if block.get("field") in facts])
+    }
+    return bool(judged) and block_holds(judged, facts)
+
+
+def fields_read(block: Mapping[str, Any]) -> frozenset[str]:
+    """The fields the clauses of `block` read."""
+    if "field" in block:
+        return frozenset({block["field"]})
+    return frozenset(field for items in block.values() for item in items for field in fields_read(item))
 
 
 def _wire(named: Collection[str], facts: Mapping[str, Any]) -> str:
@@ -55,7 +73,7 @@ def _spelled(fact: Any) -> Any:
     """`fact`, or an empty object for one the crate cannot read (NaN, an object, a lone surrogate, too large a number
     or too deep a list): present, and equal to nothing."""
     try:
-        matches("{}", json.dumps({"fact": fact}))
+        holds('{"all": []}', json.dumps({"fact": fact}))
     except TypeError, ValueError:
         return {}
     return fact
@@ -126,6 +144,8 @@ def machine_class(name: str, states: Sequence[State]) -> type[Machine]:
         "states": tuple(states),
         "states_map": {state.id: state for state in states},
         "runner": Runner(json.dumps(table)),
-        "guarded": frozenset(field for t in moves for guard in (t.when, t.unless) if guard for field in guard),
+        "guarded": frozenset(
+            field for t in moves for guard in (t.when, t.unless) if guard for field in fields_read(guard)
+        ),
     }
     return type(name, (Machine,), declared)

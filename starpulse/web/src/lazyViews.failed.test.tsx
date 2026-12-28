@@ -6,7 +6,7 @@ import { Clusters, prefetchViews } from "./lazyViews";
 
 const needed = vi.hoisted(() => vi.fn((chunk: Promise<unknown>) => chunk));
 vi.mock("./shared/needed", () => ({ needed }));
-vi.mock("./templates/kanban/Kanban", () => ({}));
+vi.mock("./templates/kanban/Kanban", () => ({ Kanban: () => null }));
 vi.mock("./features/dags/Dags", () => ({}));
 vi.mock("./features/clusters/Clusters", () => ({ Clusters: () => null }));
 vi.mock("./AdminPage", () => ({}));

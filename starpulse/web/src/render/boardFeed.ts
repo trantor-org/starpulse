@@ -8,6 +8,7 @@ import type { BoardKeeps } from "../shared/boardKeep";
 import { beatHud, composeHud, linkHandlers, writeHud, type Linked } from "./hudCompose";
 import type { HudStore } from "./hud";
 import { loadHudViews } from "./hudViews";
+import { whenDrawn } from "../shared/boardMark";
 import { Moves, merge, type Sky } from "./sky";
 import { staged } from "./staged";
 
@@ -63,6 +64,7 @@ export function boardFeed(
   const notes = linkHandlers(hud, linked, () => stopped);
   const connection = {
     snapshot: apply,
+    shown: whenDrawn,
     live: (on: boolean) => on || moves.resync(),
     ...notes,
     clock: (offset: number) => void (skew = offset),

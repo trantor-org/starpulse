@@ -76,6 +76,14 @@ describe("the built page", () => {
     expect(LAZY_BOARD_EXTRAS.filter((v) => holds(sources, v))).toEqual([]);
   });
 
+  it("names the Kanban's code in the page's head, for it to ask for ahead of the entry script", () => {
+    const html = readFileSync(join(served, "index.html"), "utf8");
+    const list = /var kanbanCode = (\[[^\]]*\]);/.exec(html)![1];
+    const named = (JSON.parse(list) as string[]).map((href) => href.replace("/assets/", ""));
+    const sources = chunks(served).flatMap((c) => (named.includes(c.name) ? c.sources : []));
+    expect(holds(sources, "templates/kanban/Kanban.tsx")).toBe(true);
+  });
+
   it("still ships every view, each in a chunk the page loads on demand", () => {
     const all = chunks(served).flatMap((c) => c.sources);
     expect(LAZY_VIEWS.filter((v) => !holds(all, v))).toEqual([]);

@@ -8,7 +8,7 @@ from functools import partial
 
 from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1
 from starpulse.event_log.stamps import iso
-from starpulse.views.adapters.inbound.api import star_map
+from starpulse.views.adapters.inbound.api import kanban, star_map
 from starpulse.views.adapters.inbound.api.routing import Api
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
 from starpulse.views.application.queries.task_list_v1 import TaskViews
@@ -33,3 +33,4 @@ def prime(api: Api) -> None:
         read.result()
     # the one read the map draws from, which holds every machine's record; only a 16:9 canvas's layouts are encoded ahead
     star_map.answer(api, 16 / 9)
+    kanban.answer(api)

@@ -53,10 +53,10 @@
     // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
     // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
     var early = function (url, signal) { return urls[url] || (urls[url] = ask(url, signal)); };
-    var every = "/api/v1/tasks?pageSize=250", milestones = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
-    // the Kanban and the Clusters view list the tasks that have not ended
-    var tasks = every + "&filter=ended%3Dfalse";
-    // The Clusters view's pages of tasks and milestones, the Kanban's own reads of them: each next one is asked as the
+    var milestones = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
+    // the Clusters view lists the tasks that have not ended
+    var tasks = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
+    // The Clusters view's pages of tasks and milestones: each next one is asked as the
     // one before names it, so none waits in the browser's queue behind the Board's later reads. src/api/clusters.ts takes
     // them over (its URLs and time limit).
     if (chosen === "clusters" && !phone) {
@@ -70,16 +70,24 @@
       page(tasks, tasks);
       page(milestones, milestones);
     }
-    var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
-    // the reads that name no task or milestone
-    var board = "/api/v1/board", machines = "/api/v1/machines?view=FULL&pageSize=25";
-    var done = every + "&filter=" + encodeURIComponent('completedOn >= "' + since + '"');
-    // The Star Map's first draw waits on one read: what it shows, for a canvas this shape (`starMapUrl` in
-    // src/api/starReads.ts, the 250px the navigator's `--nav`). Everything else is read once the map is drawn.
-    var reads = name === "kanban"
-      ? [board, milestones, tasks, done, machines]
-      : [(window.__earlyRead.map = "/api/v1/starMap?shape=" + ((window.innerWidth - 250) / window.innerHeight).toFixed(3))];
-    reads.forEach(function (url) { early(url); });
+    window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString();
+    // Each view's first draw waits on one read: the Kanban's cards, or what the Star Map shows for a canvas this shape
+    // (`starMapUrl` in src/api/starReads.ts, the 250px the navigator's `--nav`). Everything else is read once it is drawn.
+    early(name === "kanban"
+      ? "/api/v1/kanban"
+      : (window.__earlyRead.map = "/api/v1/starMap?shape=" + ((window.innerWidth - 250) / window.innerHeight).toFixed(3)));
+    // The Kanban's code is asked for now on its address, not once the entry script comes to it. The build writes its
+    // chunks' names here (vite.config.ts).
+    var kanbanCode = [/*starpulse:kanban-code*/];
+    if (chosen === "kanban" || (phone && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin")) {
+      kanbanCode.forEach(function (href) {
+        var link = document.createElement("link");
+        link.rel = "modulepreload";
+        link.crossOrigin = "";
+        link.href = href;
+        document.head.appendChild(link);
+      });
+    }
   }
   // A task the address names: its Detail and comments are asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over. Each is given up at a Detail read's limit (DETAIL_TIMEOUT_MS in

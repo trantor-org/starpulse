@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+import { type ComponentProps, createElement, Suspense } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { warmMarkdown } from "./features/kanban/Markdown";
-import { prefetchViews } from "./lazyViews";
+import { Kanban, prefetchViews } from "./lazyViews";
 
-vi.mock("./templates/kanban/Kanban", () => ({}));
+vi.mock("./templates/kanban/Kanban", () => ({ Kanban: () => "the cards" }));
 vi.mock("./features/dags/Dags", () => ({}));
 vi.mock("./features/clusters/Clusters", () => ({}));
 vi.mock("./AdminPage", () => ({}));
@@ -28,4 +31,21 @@ it("warms the Markdown parser once the views prefetch, so the first task open do
   vi.stubGlobal("requestIdleCallback", (go: () => void) => (go(), 1));
   prefetchViews();
   await vi.waitFor(() => expect(warmMarkdown).toHaveBeenCalledTimes(1));
+});
+
+it("draws the Kanban in the commit that asks for it when its code is in, with no fallback React would hold", async () => {
+  vi.stubGlobal("requestIdleCallback", (go: () => void) => (go(), 1));
+  prefetchViews();
+  await vi.dynamicImportSettled();
+  const host = document.createElement("div"),
+    root = createRoot(host);
+
+  flushSync(() =>
+    root.render(
+      createElement(Suspense, { fallback: "waiting" }, createElement(Kanban, {} as ComponentProps<typeof Kanban>)),
+    ),
+  );
+
+  expect(host.textContent).toBe("the cards");
+  root.unmount();
 });

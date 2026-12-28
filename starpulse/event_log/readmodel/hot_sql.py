@@ -9,7 +9,7 @@ import hashlib
 from collections import namedtuple
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, partial
 from typing import Any
 
 from pydantic_core import from_json, to_json
@@ -95,6 +95,8 @@ _ENDED = f"({_column('archived_on')} IS NOT NULL OR coalesce({_column('state_id'
 #: Whether the Task is open, `_ENDED` turned over: `queries.is_open`. Its `archived_on IS NULL` term is what lets the
 #: partial indexes serve a read of open Tasks.
 _OPEN = f"{_column('archived_on')} IS NULL AND NOT coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0)"
+#: `_ENDED` of the Task a dependency names, joined as `target`.
+_TARGET_ENDED = f'(target."archived_on" IS NOT NULL OR coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
 
 
 def _named(field: str) -> str:
@@ -377,8 +379,9 @@ def _milestone_key() -> str:
     return f'(SELECT "key" FROM "milestones" WHERE "id" = {_T}."milestone_id")'
 
 
-def _card_dependencies(shape: Shape) -> str:
-    """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task."""
+def _card_dependencies(shape: Shape, *, unfinished: bool = False) -> str:
+    """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task; `unfinished`
+    leaves out each on a Task that has ended."""
     fixed = {
         "kind": "upper(dependency.kind)",
         "criterion": (
@@ -406,6 +409,8 @@ def _card_dependencies(shape: Shape) -> str:
         f'FROM "{task_waits.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
         f'WHERE d."task_id" = {_column("uuid")}'
     )
+    if unfinished:
+        rows += f" AND NOT {_TARGET_ENDED}"
     built = (
         f'json((SELECT json_group_array({item} ORDER BY dependency."n", dependency."value") '
         f"FROM ({rows}) AS dependency))"
@@ -419,7 +424,7 @@ _DEPENDS = f'EXISTS (SELECT 1 FROM "{task_waits.name}" WHERE "task_id" = {_colum
 _FINISHED = (
     f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_waits.name}" AS d '
     f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
-    f'AND (target."archived_on" IS NOT NULL OR coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
+    f"AND {_TARGET_ENDED}"
 )
 #: The columns of the fields a caller can edit; the lane, the holder, the freeze and what the board stamps are none. The
 #: task actor's memory is left out too: its own saves must not make a caller's read stale.
@@ -548,6 +553,7 @@ _PLAIN: dict[str, str] = {
 _OBJECTS: dict[str, Callable[[Shape], str]] = {
     "frozen": _card_frozen,
     "dependencies": _card_dependencies,
+    "openDependencies": partial(_card_dependencies, unfinished=True),
 }
 #: Every card field `page` writes; an object one takes a selection of fields its stored JSON holds.
 CARD_JSON = frozenset({*_PLAIN, *_OBJECTS, "etag"})  # `page` answers `etag` apart from the card
@@ -869,6 +875,14 @@ def every(shape: Shape, selection: Selection) -> tuple[str, dict[str, Any]]:
         f"FROM {_T} WHERE {' AND '.join(where)}",
         params,
     )
+
+
+def milestone_keys(selection: Selection) -> tuple[str, dict[str, Any]]:
+    """The key of each milestone a Task `selection` keeps names, by the milestone's id, as one JSON object: the SQL and
+    the parameters it binds besides `done_params`."""
+    where, params = _selected(selection)
+    named = f"SELECT {_column('milestone_id')} FROM {_T} WHERE {' AND '.join(where)}"
+    return f'SELECT json_group_object("id", "key") FROM "milestones" WHERE "id" IN ({named})', params
 
 
 def count(selection: Selection) -> tuple[str, dict[str, Any]]:

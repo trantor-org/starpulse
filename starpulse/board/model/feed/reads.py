@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -103,6 +103,11 @@ class ReadMethods:
 
     def _lean(self, key: str) -> Mapping[str, Any] | None:
         return self._row(key, lean=True)
+
+    def pinned(self) -> AbstractContextManager[None]:
+        """Within the block this thread's reads share one connection, for a read of one task: it asks for no row again,
+        so none is held and no position is read to tell whether a held one is stale."""
+        return self._read_model.pinned()
 
     @contextmanager
     def pinned_rows(self, ids: Collection[str] = ()) -> Iterator[None]:
