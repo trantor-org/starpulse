@@ -690,6 +690,16 @@ def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
 
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+    """`delivery_ready`, held in the working and attention lanes while `holder_at_work`: Review says the agent has
+    stopped. A turn's end is judged on `delivery_ready`, as its holder is stopping."""
+    ready = delivery_ready(facts, agent)
+    held_lanes = (facts.roles.working, facts.roles.attention)
+    if ready and agent["state"] in held_lanes and holder_at_work(facts, agent["id"]):
+        return None
+    return ready
+
+
+def delivery_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
     closed pull request is no delivery and holds nothing. A task with a criterion it still owes
     (`owed`) stays put until it is checked or struck through. After a pushback needing a commit, an open pull request is ready only on a
@@ -1325,7 +1335,7 @@ def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
         or facts.request(agent) is not None
         or facts.awaiting(agent, bounded=True) is not None
         or bool(unmet(facts, agent))
-        or pr_ready(facts, agent) is not None
+        or delivery_ready(facts, agent) is not None
         or facts.ended_unproved(agent) is False
         or closes(facts, agent)  # the settle this stop brings closes it or parks it on its proof
         or _decided(agent, unresolved(agent.get("criteria", ())))
@@ -1377,7 +1387,7 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         return None  # the answer and the final summary end a decide task whose criteria are all met
     if closes(facts, agent) or facts.ended_unproved(agent) is False:
         return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
-    if pr_ready(facts, agent) is not None and not facts.refusal(name):
+    if delivery_ready(facts, agent) is not None and not facts.refusal(name):
         return None  # its Review move is due: a holder woken now is left with no work
     return Settle(seen, facts.nudge_key(agent), facts.wait_ended(name), returned)
 

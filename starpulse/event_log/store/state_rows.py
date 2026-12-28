@@ -17,6 +17,7 @@ from starpulse.event_log.machines.machine_refs import declare, machine_id
 from starpulse.event_log.store.policy_registry import GOVERNING
 from starpulse.event_log.store.tables import (
     TASK_MACHINE,
+    board_ends,
     machine_active,
     machine_states,
     machine_versions,
@@ -44,19 +45,24 @@ MACHINES = (
 )
 
 
-#: The ids of the Board states that end a Task: each one the active version marks final or names in `rests`, whatever
-#: its role. A state no active version declares ends none. The Board crate's `END_STATE_IDS` is the same statement.
-#: `CROSS JOIN` keeps the document scan outside the state lookup: the planner else parses the document once per state.
+#: The ids of the Board states that end a Task, whatever their role: the Board crate's `END_STATE_IDS`.
+END_STATE_IDS = f'SELECT "id" FROM "{board_ends.name}"'
 _ACTIVE_BOARD = (
     f'FROM "{machines.name}" AS m JOIN "{machine_active.name}" AS a ON a."machine_id" = m."id"'
     f' JOIN "{machine_versions.name}" AS v ON v."id" = a."machine_version_id",'
 )
 _STATE_OF_BOARD = f'CROSS JOIN "{machine_states.name}" AS s ON s."machine_id" = m."id" AND s."key"'
-END_STATE_IDS = (
-    f'SELECT s."id" {_ACTIVE_BOARD} json_each(v."document", \'$.rests\') AS r {_STATE_OF_BOARD} = r."value"'
+#: Fills `board_ends` from the active Board version: each state it names in `rests`, then each it marks final; a state
+#: that is both keeps its first place. `CROSS JOIN` keeps the document scan outside the state lookup: the planner else
+#: parses the document once per state. The Board crate's `STORE_ENDS` is the same statement.
+_STORE_ENDS = (
+    f'INSERT OR IGNORE INTO "{board_ends.name}" ("id", "rests", "position")'
+    f' SELECT s."id", 1, r."key" {_ACTIVE_BOARD} json_each(v."document", \'$.rests\') AS r {_STATE_OF_BOARD} = r."value"'
     f" WHERE m.\"name\" = '{TASK_MACHINE}'"
-    f' UNION ALL SELECT s."id" {_ACTIVE_BOARD} json_each(v."document", \'$.states\') AS j {_STATE_OF_BOARD} = j."key"'
+    f' UNION ALL SELECT s."id", 0, j."id" {_ACTIVE_BOARD} json_each(v."document", \'$.states\') AS j'
+    f' {_STATE_OF_BOARD} = j."key"'
     f" WHERE m.\"name\" = '{TASK_MACHINE}' AND json_extract(j.\"value\", '$.final')"
+    " ORDER BY 2 DESC, 3"
 )
 
 
@@ -138,6 +144,9 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
             )
     if fresh := [row for state, row in wanted.items() if state not in have or state in gone]:
         db.execute(insert(machine_states), fresh)
+    if machine == TASK_MACHINE:
+        db.execute(delete(board_ends))
+        db.exec_driver_sql(_STORE_ENDS)
 
 
 def _named(db: Connection, state: str) -> bool:
@@ -290,13 +299,11 @@ def _table(db: Connection, machine: str) -> StateTable:
     for row in rows:  # a state no version declares is still named by the key and label it was kept with
         names.setdefault(row.key.casefold(), row.key)
         names.setdefault(row.label.casefold(), row.key)
-    rests = (document or {}).get("rests", ())
-    ends = frozenset(  # `END_STATE_IDS` off the document already loaded, so a fold adds no statement
-        ids[key] for key, body in declared.items() if key in ids and (key in rests or (body or {}).get("final"))
-    )
     roles = {row.id: row.role for row in rows}
-    finals = [key for key, body in declared.items() if (body or {}).get("final")]
-    done = next((ids[key] for key in (*rests, *finals) if key in ids and roles[ids[key]] != "final"), None)
+    stored = select(board_ends.c.id).order_by(board_ends.c.rests.desc(), board_ends.c.position)
+    marked = [state for state in db.execute(stored).scalars() if state in roles]  # none of another machine's
+    ends = frozenset(marked)
+    done = next((state for state in marked if roles[state] != "final"), None)
     written = [row.document for row in db.execute(GOVERNING.order_by(policies.c.name))]
     meanings = {
         meaning: key for each in written if each.get("on") for meaning, key in (each.get("roles") or {}).items()

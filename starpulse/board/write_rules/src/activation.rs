@@ -20,6 +20,18 @@ use starpulse_machine::Machine;
 /// The machine that moves tasks: the only one whose change carries tasks across, and one that cannot be retired.
 const BOARD: &str = "board";
 
+/// Fills `board_ends` from the active Board version: each state it names in `rests`, then each it marks final; a state
+/// that is both keeps its first place. `CROSS JOIN` keeps the document scan outside the state lookup: the planner else
+/// parses the document once per state. `state_rows._STORE_ENDS` is the same statement.
+const STORE_ENDS: &str = "INSERT OR IGNORE INTO board_ends (id, rests, position) \
+    SELECT s.id, 1, r.\"key\" FROM machines m JOIN machine_active a ON a.machine_id = m.id \
+    JOIN machine_versions v ON v.id = a.machine_version_id, json_each(v.document, '$.rests') AS r \
+    CROSS JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = r.value WHERE m.name = 'board' \
+    UNION ALL SELECT s.id, 0, j.id FROM machines m JOIN machine_active a ON a.machine_id = m.id \
+    JOIN machine_versions v ON v.id = a.machine_version_id, json_each(v.document, '$.states') AS j \
+    CROSS JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = j.key \
+    WHERE m.name = 'board' AND json_extract(j.value, '$.final') ORDER BY 2 DESC, 3";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActivateMachine {
@@ -579,6 +591,10 @@ fn index(
                 row.role.clone(),
             ],
         )?;
+    }
+    if machine == BOARD {
+        db.execute("DELETE FROM board_ends", bound![])?;
+        db.execute(STORE_ENDS, bound![])?;
     }
     Ok(())
 }

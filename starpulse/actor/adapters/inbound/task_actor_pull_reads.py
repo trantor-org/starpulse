@@ -156,7 +156,7 @@ class PullReadsMixin:
             return False
         return not (
             derivation.closes(self._port, agent)
-            or derivation.pr_ready(self._port, agent)
+            or derivation.delivery_ready(self._port, agent)
             or derivation.pr_closed_unmerged(self._port, agent)
         )
 

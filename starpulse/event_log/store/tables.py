@@ -7,6 +7,7 @@ from sqlalchemy import JSON, Column, ForeignKey, MetaData, String, Table, Text, 
 from starpulse.contracts.values.store_values import PolicyEnd
 from starpulse.event_log.schema.tables import (
     UtcDateTime,
+    board_ends,
     machine_active,
     machine_states,
     machine_versions,
@@ -18,6 +19,7 @@ from starpulse.event_log.schema.tables import (
 
 __all__ = [
     "TASK_MACHINE",
+    "board_ends",
     "machine_active",
     "machine_states",
     "machine_versions",

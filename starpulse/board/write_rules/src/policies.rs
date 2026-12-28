@@ -14,27 +14,27 @@ use crate::task_write::now;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PutPolicy {
-    document: Value,
+    pub(crate) document: Value,
     /// The version's hash, of the document as the caller spells it.
-    digest: String,
-    states: Vec<StateRef>,
-    by: String,
+    pub(crate) digest: String,
+    pub(crate) states: Vec<StateRef>,
+    pub(crate) by: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StateRef {
-    binding: String,
-    end: String,
-    machine_state_id: String,
+pub(crate) struct StateRef {
+    pub(crate) binding: String,
+    pub(crate) end: String,
+    pub(crate) machine_state_id: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetirePolicy {
-    policy: String,
-    by: String,
-    reason: Option<String>,
+    pub(crate) policy: String,
+    pub(crate) by: String,
+    pub(crate) reason: Option<String>,
 }
 
 impl PutPolicy {

@@ -379,7 +379,3 @@ class Policy(_Api):
     bindings: list[Binding]
     roles: EngineRoles | None = None
     version: str
-
-
-class PolicyRetired(_Api):
-    policy: str

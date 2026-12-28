@@ -12,6 +12,7 @@ from sqlalchemy import Connection, Engine, select
 
 from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.values.store_values import PolicyEnd
+from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.machines.held import drop, forget
 from starpulse.event_log.machines.held import held as held_read
 from starpulse.event_log.schema.tables import adapter_config
@@ -77,6 +78,27 @@ class PolicyRegistry:
         write = PutPolicy(document=dict(document), digest=digest, states=refs, by=by)
         return PolicyVersion(self._saved(write, _starpulse_board.put_policy), digest, document)
 
+    def write(
+        self,
+        act: Mapping[str, str | None],
+        document: Mapping[str, Any] | None = None,
+        *,
+        declared: Mapping[str, Any] | None = None,
+        report_overlaps: bool = False,
+    ) -> Mapping[str, Any]:
+        """What the store made of the policy write `act`: the writer judges it over the store and makes it, `document`
+        being what `WritePolicy` takes for that act and `declared` what the caller alone knows."""
+        from starpulse.event_log.writer.writes import WritePolicy  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        write = WritePolicy(
+            act=dict(act),
+            document=dict(document or {}),
+            report_overlaps=report_overlaps,
+            declared=dict(declared or {}),
+            by=writer(),
+        )
+        return self._saved(write, _starpulse_board.write_policy)
+
     def _saved(self, write: Any, rules: Callable[[Connection, str], str]) -> Any:
         """What `write` answered, made by the store's writer, or here by its `rules` when none holds the store."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
@@ -84,8 +106,8 @@ class PolicyRegistry:
         if (answer := client.send(self._engine.url.database, write)) is not None:
             drop(self._engine)
             return answer
-        # the rules' first write takes the write lock, so two cannot both create a name
-        with self._engine.begin() as db:
+        # under the write lock from the rules' first read, so two cannot both create a name
+        with writing(self._engine) as db:
             forget(db)
             return json.loads(rules(db, write.model_dump_json()))
 
@@ -102,13 +124,12 @@ class PolicyRegistry:
             ),
         )
 
-    def governing(self, name: str | None = None) -> list[PolicyVersion]:
-        """The governing version of every policy not archived, by name; only `name`'s when one is given."""
-        query = GOVERNING.order_by(policies.c.name)
-        if name is not None:
-            query = query.where(policies.c.name == name)
+    def governing(self) -> list[PolicyVersion]:
+        """The governing version of every policy not archived, by name."""
         with self._engine.connect() as db:
-            return [PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)]
+            return [
+                PolicyVersion(row.id, row.hash, row.document) for row in db.execute(GOVERNING.order_by(policies.c.name))
+            ]
 
     def retired(self) -> list[PolicyVersion]:
         """The last version written of every archived policy, by name."""

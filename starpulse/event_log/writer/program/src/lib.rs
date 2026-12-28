@@ -5,7 +5,7 @@
 
 use starpulse_board::{
     action_runs, activation, board, create, docs, edit, links, loaded, milestones, notes, pattern,
-    policies, roles, task_lists, task_write, workspaces,
+    policies, policy_writes, roles, task_lists, task_write, workspaces,
 };
 use starpulse_engine::refusal;
 use starpulse_harness::harness;

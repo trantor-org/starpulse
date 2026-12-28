@@ -1571,6 +1571,9 @@ The facts:
   After a `pushback` Start Criterion with `needsCommit`, an open one counts only with a head pushed since.
   A delivery run not yet finished (`DELIVER_STARTED` with no `DELIVER_FINISHED`, for at most four hours) holds the
   fact, and so does a `COMMITTED` with no later `PUSHED` or green run: green checks can be an older head's.
+  In the working lane and Needs attention it also holds while the live holder's turn is open or its last settle waits on
+  background work of its own. The end of that work raises it. A phase exit into Review is not sent while the holder
+  works.
   The edit's comment names the ready and merged pull requests as the evidence. In the working lane a pull request
   merged before the task's latest entry to that lane (a post-merge send back) is the shipped work and does not hold
   the fact. It moves an In Progress or Needs attention task to Review when the board's rules for entering Review pass.
@@ -1862,9 +1865,10 @@ never writes a token.
 The harness defaults to the first account's, else the first on `PATH` of `claude` (`claude-code`) and `cursor-agent`
 (`cursor`), else `claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. With no account that names
 a multiplexer, each missing program is named on stderr, and `init` still finishes. `--workspace commands` writes
-`.starpulse/workspace.sh`, whose `make` adds a git worktree beside the project on branch `task/<id>` and whose `remove`
-keeps one holding uncommitted work or a submodule commit no remote has. The first run writes nothing, saying why on
-stderr and exiting 1, when a file it writes or the store exists.
+`.starpulse/workspace.sh`, whose `make` adds a git worktree beside the project on branch `task/<id>`, started from
+`origin`'s branch of that name (the last fetched one if `origin` is unreachable) when the project has no local one, else
+from `HEAD`, and whose `remove` keeps one holding uncommitted work or a submodule commit no remote has. The first run
+writes nothing, saying why on stderr and exiting 1, when a file it writes or the store exists.
 
 At a terminal `init` asks for each account until a name is left empty. Each question is also a flag, and a flag that
 names none is refused. `--account NAME` opens an account and the flags after it describe it; the fields are those of

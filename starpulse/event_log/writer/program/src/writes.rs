@@ -17,6 +17,7 @@ use crate::milestones::{CreateMilestone, UpdateMilestone};
 use crate::norms::KeepSpendNorm;
 use crate::notes::{CommentTask, RememberTask};
 use crate::policies::{PutPolicy, RetirePolicy};
+use crate::policy_writes::WritePolicy;
 use crate::refusal::Invalid;
 use crate::roles::PutRoles;
 use crate::settled::KeepSettledSpend;
@@ -79,6 +80,7 @@ pub(crate) enum Write {
     EndWorkspace(EndWorkspace),
     PutPolicy(PutPolicy),
     RetirePolicy(RetirePolicy),
+    JudgedPolicy(Box<WritePolicy>),
     PutRoles(PutRoles),
     PutTaskKinds(PutTaskKinds),
     PutTaskTypes(PutTaskTypes),
@@ -191,6 +193,7 @@ impl Write {
             "put_task_kinds" => typed(record).map(Self::PutTaskKinds),
             "put_task_types" => typed(record).map(Self::PutTaskTypes),
             "retire_policy" => typed(record).map(Self::RetirePolicy),
+            "write_policy" => typed(record).map(Self::JudgedPolicy),
             "put_roles" => typed(record).map(Self::PutRoles),
             "declare_machines" => typed(record).map(Self::DeclareMachines),
             "put_geometry" => typed(record).map(Self::PutGeometry),
@@ -336,6 +339,7 @@ impl Write {
             Self::EndWorkspace(record) => return record.apply(transaction),
             Self::PutPolicy(record) => return record.apply(transaction),
             Self::RetirePolicy(record) => return record.apply(transaction),
+            Self::JudgedPolicy(record) => return record.apply(transaction),
             Self::PutRoles(record) => return record.apply(transaction),
             Self::PutTaskKinds(record) => return record.apply(transaction),
             Self::PutTaskTypes(record) => return record.apply(transaction),

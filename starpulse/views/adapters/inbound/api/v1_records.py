@@ -400,7 +400,7 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
 def _policy_writes(api: Api) -> list[ApiRoute]:
     services = api.services
     registry = services.policy_registry
-    reads = (services.documents, services.machines, registry, services.forge_machines, services.report_overlaps)
+    reads = (services.documents, registry, services.forge_machines, services.report_overlaps)
 
     def written(name: str) -> PolicyV1:
         return records.one_policy(name, registry, api.feed)

@@ -59,8 +59,10 @@ class PhasesMixin:
         for parent, links in self._links.items():
             if due := self._exit_due(parent, links, task, exited):
                 phase, event, sent = due
-                exited[parent] = sent
                 target = self._moves.get((phase["state"], event)) if parent == BOARD else None
+                if target == self._feed.roles.review and derivation.holder_at_work(self._port, task):
+                    continue  # unsent: the `pr_ready` fact moves the task once its holder stops
+                exited[parent] = sent
                 if target:  # the Board's lane is the task's status: the exit is that write, not an event beside it
                     self._memory.keep(
                         task, exited=exited
@@ -182,7 +184,7 @@ class PhasesMixin:
             return None
         agent = agent or self._feed.task(task, lean=True)
         lanes = (self._feed.roles.working, self._feed.roles.review)
-        if not agent or agent["state"] not in lanes or not derivation.pr_ready(self._port, agent):
+        if not agent or agent["state"] not in lanes or not derivation.delivery_ready(self._port, agent):
             return None
         unresolved = pulls == "resolved" and any(
             (record := self._record(url)) and record["state"] == "OPEN" and record["verdict"]["unresolved"]

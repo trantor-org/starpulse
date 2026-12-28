@@ -15,7 +15,7 @@ from starpulse.actor.model.derivation import FACTS, FIELDS, Agent, Held, TaskFac
 from starpulse.board.model.bindings import tokens
 from starpulse.board.model.task_fields import RECORD_FIELDS
 
-__all__ = ["holds", "reads_field", "untestable"]
+__all__ = ["holds", "reads_field"]
 
 #: The fields that only test: a move they allow records the words of another field.
 _WORDLESS = frozenset(("question", "dependency_finished", "reviewable"))
@@ -113,13 +113,3 @@ def holds(facts: TaskFacts, agent: Agent, fact: str) -> Held:
 def reads_field(fact: str, *fields: str) -> bool:
     """Whether the watched `fact` is a condition that tests one of `fields` as present, or the name of one."""
     return not tokens(fact).isdisjoint(fields)
-
-
-def untestable(condition: Mapping[str, Any]) -> str:
-    """Why no move rule can test `condition`, empty where one can."""
-    for clause in _clauses(condition):
-        if clause["subject"] != "task":
-            return f"a move rule tests the task alone, not the {clause['subject']}"
-        if clause["field"] == "requests" and clause["op"] == "has" and f"requests:{clause['value']}" not in FIELDS:
-            return f"no request is a {clause['value']}"
-    return ""
