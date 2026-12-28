@@ -15,30 +15,32 @@ from starpulse.contracts.documents.doc_types import DocType
 class TaskRecordMilestone(_Api):
     """The task's milestone: what its row and reader draw, and the specs named among the docs."""
 
-    title: str
-    description: str
-    specs: list[str]
+    title: str = Field(..., description="The milestone's title.")
+    description: str = Field(
+        ..., description="Its own text, then its outcome, specs, decision records and retro as headed sections."
+    )
+    specs: list[str] = Field(..., description="The keys of the docs it owns; empty when it owns none.")
 
 
 class TaskRecordDoc(_Api):
     """A doc the task or its milestone's specs name, without its body."""
 
     key: str = Field(..., description="The key it is filed under, such as `doc-45`.")
-    title: str
-    type: DocType
+    title: str = Field(..., description="The doc's title.")
+    type: DocType = Field(..., description="What sort of doc it is, such as `specification`.")
 
 
 class TaskRecordFault(_Api):
     """A task actor failure that moved no task: what its line under Activity draws."""
 
-    reason: str
-    startedOn: datetime
+    reason: str = Field(..., description="What failed, in words.")
+    startedOn: datetime = Field(..., description="When the action that failed began.")
 
 
 class TaskRecordV1(_Api):
     """A task's `FULL` view with the resources its open draws beside it."""
 
-    task: TaskDetailV1
+    task: TaskDetailV1 = Field(..., description="The task itself, in the `FULL` view.")
     rows: list[TaskRowV1] = Field(
         ..., description="Its row on each machine but the Board's, each with its whole trail."
     )

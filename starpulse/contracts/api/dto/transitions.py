@@ -10,7 +10,7 @@ from starpulse.contracts.api._base import _Api
 class SpendPhase(_Api):
     """One phase of one task: the tokens its steps burned, and the task's total against its cell's norm."""
 
-    task: str
+    task: str = Field(description="The task's key, such as `PROJ-45`.")
     phase: Literal["setup", "discovery", "implement", "qa", "deliver", "review_fix"] = Field(
         description="`setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is what was spent "
         "before the WORKTREE_READY of the task's `build` rows plus each session's opening step, `discovery` its `discovery` Stays, `qa`, `deliver` and `review_fix` "
@@ -25,13 +25,13 @@ class SpendPhase(_Api):
     kind: str | None = Field(description="The task's `kind-*` label, without the prefix; null when it has none.")
     size: int | None = Field(description="The task's `size-*` label; null when it has none.")
     steps: int = Field(description="Model requests, a subagent's included.")
-    input: int
-    output: int
-    cache_read: int
-    cache_write: int
+    input: int = Field(description="Tokens sent to the model that its cache did not hold.")
+    output: int = Field(description="Tokens the model wrote.")
+    cache_read: int = Field(description="Tokens sent to the model that it read from its cache.")
+    cache_write: int = Field(description="Tokens sent to the model that it wrote to its cache.")
     wte: float = Field(description="Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.")
     compactions: int = Field(description="The compactions that fell in the phase.")
-    models: list[str]
+    models: list[str] = Field(description="The ids of the models that made the phase's requests.")
     background_models: list[str] = Field(
         description="The `models` every request of which was a background call: one Claude Code makes beside the work, "
         "with no subagent behind it (a prompt suggestion, a session title). Still counted in `steps`, the tokens and `wte`."

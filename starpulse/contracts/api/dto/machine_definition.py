@@ -122,9 +122,19 @@ class MachineSubmachine(_Request):
 class MachineRound(_Request):
     """What the Star Map reads off a machine: the event opening a lens round, each lens's start event, and event labels."""
 
-    round: EventName | None = None
-    starts: dict[EventName, Identifier] | None = Field(None, min_length=1)
-    labels: dict[EventName, Text] | None = Field(None, min_length=1)
+    round: EventName | None = Field(
+        None,
+        description="The event that opens a round of the machine's lenses, and the only one that begins a finished task "
+        "again; null when it has none.",
+    )
+    starts: dict[EventName, Identifier] | None = Field(
+        None,
+        min_length=1,
+        description="Each event that starts a lens, to that lens, which is a state; null when none does.",
+    )
+    labels: dict[EventName, Text] | None = Field(
+        None, min_length=1, description="The text the Star Map draws for an event, by event; null when it draws none."
+    )
 
 
 class MachineLaunch(_Request):
@@ -141,8 +151,8 @@ class MachineCue(_Request):
 
 
 class MachineNext(_Request):
-    kind: StepKindName
-    name: Text
+    kind: StepKindName = Field(description="What runs next: a `skill` or an `operation`.")
+    name: Text = Field(description="The name of that skill or operation.")
 
 
 class MachinePolicy(_Request):
@@ -205,16 +215,36 @@ class MachineLink(_Request):
     child final state to parent event `exits`, the non-final ones a sequence leaves from as `routes`, and the `when` and
     `skill` the parent's link names."""
 
-    machine: str
-    state: str
-    exits: dict[str, str] = {}
-    routes: dict[str, str] = {}
-    when: str = ""
-    skill: str = ""
+    machine: str = Field(description="The name of the machine at the other end of the link.")
+    state: str = Field(
+        description="The parent's state the child runs in; empty for a parent the child names that holds no link to it."
+    )
+    exits: dict[str, str] = Field(
+        {}, description="Each final state of the child, to the parent's event that leaves `state`; empty for none."
+    )
+    routes: dict[str, str] = Field(
+        {},
+        description="Each phase that may come next, to the parent's event that goes there instead of the exit's own; "
+        "empty for none.",
+    )
+    when: str = Field("", description="What has to hold for the child to run there; empty when it always does.")
+    skill: str = Field(
+        "", description="The skill a session runs while the child does; empty when it has the child's own name."
+    )
 
 
 #: The types a machine declares: the Board, a phase linked from an in-progress state, or any other linked machine.
 MachineType = MachineTypeName
+
+#: What a machine's record and its row in a list both say of a field.
+MACHINE_TYPE = (
+    "What the machine is: a `machine` stands alone, a `phase machine` is a phase that a parent's state opens and whose "
+    "exits move the parent, and a `sub-machine` is a procedure a parent's state opens that moves nothing there."
+)
+MACHINE_PARENTS = "The machines that run it, each with the state it runs under; empty when none does."
+MACHINE_ARCHIVE_REASON = (
+    "Why it was archived, in the words of who did; null while it is not, or when no reason was given."
+)
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -223,10 +253,26 @@ class MachineGeometry(TypedDict, total=False):
     machine's read, never a list's, also holds its `steps` as suns and the phase machine's `skills` screens by
     phase."""
 
-    levels: JsonValue
-    review: JsonValue
-    steps: JsonValue
-    skills: JsonValue
+    levels: Annotated[
+        JsonValue,
+        Field(
+            description="The Board's or the phase machine's layouts, one for each canvas shape: where each state sits "
+            "and how the paths run. Absent on any other machine."
+        ),
+    ]
+    review: Annotated[JsonValue, Field(description="The layout of the Board's review. Absent on any other machine.")]
+    steps: Annotated[
+        JsonValue,
+        Field(
+            description="The machine drawn alone, a sun for each state and a line for each pair it joins. Absent in a list."
+        ),
+    ]
+    skills: Annotated[
+        JsonValue,
+        Field(
+            description="By phase, the skills the phase machine runs, a sun for each. Absent on any other machine and in a list."
+        ),
+    ]
 
 
 class MachineRecord(_Request):
@@ -234,26 +280,80 @@ class MachineRecord(_Request):
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
     Board's `layout`. `skill`, `starMap`, `hash` and `geometry` are read only, `base` is written only."""
 
-    name: Annotated[str, Field(pattern=_NAME)]
-    type: MachineType
-    skill: Annotated[str, Field(json_schema_extra={"readOnly": True})] = ""
-    source: str = ""
-    states: list[dict[str, JsonValue]]
-    transitions: list[dict[str, JsonValue]]
-    writers: list[dict[str, JsonValue]] = []
-    launches: list[dict[str, JsonValue]] = []
-    parents: list[MachineLink]
-    children: list[MachineLink]
-    layout: dict[str, JsonValue] = {}
-    next: MachineNext | SkipJsonSchema[None] = None
-    star_map: MachineRound | SkipJsonSchema[None] = Field(None, alias="starMap", json_schema_extra={"readOnly": True})
-    hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
+    name: Annotated[str, Field(pattern=_NAME, description="The machine's name, which no other machine has.")]
+    type: MachineType = Field(description=MACHINE_TYPE)
+    skill: Annotated[
+        str,
+        Field(
+            description="The skill its first parent link runs it with; empty when no link names one.",
+            json_schema_extra={"readOnly": True},
+        ),
+    ] = ""
+    source: str = Field(
+        "",
+        description="The outside service whose events alone move it, such as GitHub; empty when StarPulse's own actors "
+        "move it.",
+    )
+    states: list[dict[str, JsonValue]] = Field(
+        description="Its states in order, each with its `id` and what the machine declares of it, such as its `label`."
+    )
+    transitions: list[dict[str, JsonValue]] = Field(
+        description="Its moves, each an `event`, the state or states it leaves (`from`), the one it enters (`to`) and "
+        "any condition on it."
+    )
+    writers: list[dict[str, JsonValue]] = Field(
+        [],
+        description="Who sends each event: the `event`, the `actor` and the `trigger` they send it through. An event "
+        "not named here takes any actor.",
+    )
+    launches: list[dict[str, JsonValue]] = Field(
+        [],
+        description="The workflows that start a skill, each its `name`, the `skill` and the `machine` that skill draws, "
+        "if it has one; empty when none does.",
+    )
+    parents: list[MachineLink] = Field(description=MACHINE_PARENTS)
+    children: list[MachineLink] = Field(
+        description="The machines that run under its states, each with that state; empty when none does."
+    )
+    layout: dict[str, JsonValue] = Field(
+        {},
+        description="How the Star Map draws it, as lists of state ids: `main_line` along its axis, `tiers` by stage and "
+        "`rests` where a lifecycle ends. Empty when it declares none.",
+    )
+    next: MachineNext | SkipJsonSchema[None] = Field(
+        None, description="What runs once the machine's skill finishes; absent when it names nothing."
+    )
+    star_map: MachineRound | SkipJsonSchema[None] = Field(
+        None,
+        alias="starMap",
+        description="What the Star Map reads of its rounds and event names; absent when it declares none.",
+        json_schema_extra={"readOnly": True},
+    )
+    hash: Annotated[
+        str | None,
+        Field(
+            description="The hash of the definition, which each change of it replaces; null when the store holds none.",
+            json_schema_extra={"readOnly": True},
+        ),
+    ] = None
     etag: Annotated[
         str | None,
-        Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True}),
+        Field(
+            description="Covers the fields a caller can edit; null where the reply carries none.",
+            json_schema_extra={"readOnly": True},
+        ),
     ] = None
-    archive_reason: Annotated[str | None, Field(alias="archiveReason", json_schema_extra={"readOnly": True})] = None
-    base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
+    archive_reason: Annotated[
+        str | None,
+        Field(alias="archiveReason", description=MACHINE_ARCHIVE_REASON, json_schema_extra={"readOnly": True}),
+    ] = None
+    base: Annotated[
+        str,
+        Field(
+            description="On a write alone, the `hash` of the definition it changes; no read answers it.",
+            json_schema_extra={"writeOnly": True},
+        ),
+    ] = ""
     geometry: Annotated[
         MachineGeometry,
         Field(

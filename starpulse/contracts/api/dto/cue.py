@@ -11,14 +11,14 @@ from starpulse.contracts.values.task_values import Resolution
 class Cue(_Api):
     """A DAG that runs on the same trigger as a Board event's writer but writes no lane itself."""
 
-    dag: str
-    event: str
-    state: str
-    on: str
+    dag: str = Field(description="The job the event sets off, as `<instance>/<workflow>`.")
+    event: str = Field(description="The Board event that sets it off.")
+    state: str = Field(description="The Board state that event moves a task into.")
+    on: str = Field(description="What the page says sets it off, such as a push to main.")
     resolves: Literal[Resolution.FORCED, Resolution.NEXT] | None = Field(
         default=None,
         description="How a failed run of the DAG clears: `forced` only on a green forced rerun, `next` on the DAG's "
-        "next green run.",
+        "next green run; null when the machine does not say.",
     )
     grace: int = Field(
         default=300,

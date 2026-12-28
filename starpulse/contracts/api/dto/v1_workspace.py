@@ -11,8 +11,11 @@ __all__ = ["WorkspaceV1"]
 
 
 class WorkspaceV1(_Api):
-    kind: Literal["harness", "commands"]
+    kind: Literal["harness", "commands"] = Field(
+        description="What makes and removes it: `harness`, the program its sessions run in, or `commands`, the commands "
+        "the config names."
+    )
     folder: str = Field(description="Where the task's sessions work.")
-    madeOn: datetime
-    readyOn: datetime | None
-    removedOn: datetime | None
+    madeOn: datetime = Field(description="When its making began.")
+    readyOn: datetime | None = Field(description="When it was ready to work in; null until it is.")
+    removedOn: datetime | None = Field(description="When it was removed; null while it stands.")

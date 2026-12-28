@@ -77,9 +77,11 @@ class NewCriterion(_Request):
     proof: Proof = Field(
         ProofKind.WORD, description="What proves it: the agent's `word`, an `event` or the operator's `sign-off`."
     )
-    machine: str | None = Field(None, description="The machine of an `event` proof.")
+    machine: str | None = Field(None, description="The machine of an `event` proof; null for any other proof.")
     event: Annotated[str | None, AfterValidator(_proven)] = Field(
-        None, validate_default=True, description="The event of that machine that meets an `event` proof."
+        None,
+        validate_default=True,
+        description="The event of that machine that meets an `event` proof; null for any other proof.",
     )
 
 

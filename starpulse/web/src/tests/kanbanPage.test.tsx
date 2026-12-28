@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 // The Kanban page over its real feed and a faked server: the list and detail reads, then the Tasks stream places the cards.
+// @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
+import { readFileSync } from "node:fs";
+// @ts-expect-error as above
+import { URL as NodeURL } from "node:url";
 import { act, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +16,7 @@ import { BoardKeepStore } from "../features/admin/boardKeep";
 import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
-import { v1Change, v1Kanban, v1Session, v1Tasks } from "./v1Answers";
+import { v1Change, v1Relations, v1Session, v1Tasks } from "./v1Answers";
 import { keepBootRead } from "../shared/bootRead";
 import { detailOf, wholeOf } from "./taskViewFixtures";
 import { said, spelled } from "./spelled";
@@ -185,25 +189,9 @@ const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_prov
 function v1Read(url: string, reads: Record<string, unknown>) {
   const [path, query = ""] = url.split("?");
   const held = (key: string) => (reads[key] as { items: { key?: string; id?: string }[] } | undefined)?.items ?? [];
-  if (path === "/api/v1/kanban") {
-    const { taskPrefix, roles, views } = reads["/api/v1/board"] as {
-      taskPrefix: string;
-      roles: object;
-      views: Record<string, object>;
-    };
-    const cards = held("/api/v1/tasks?limit=250") as { state?: string }[];
-    return v1Kanban({
-      position: 7,
-      taskPrefix,
-      roles,
-      view: views.kanban ?? null,
-      machine: reads["/api/v1/machines/board"],
-      open: v1Tasks(
-        7,
-        cards.filter((t) => t.state !== "done"),
-      ).tasks,
-      finished: v1Tasks(7, held("/api/v1/tasks?completeTime=&limit=250")).tasks,
-    });
+  if (path === "/api/v1/taskRelations") {
+    const every = [...held("/api/v1/tasks?limit=250"), ...held("/api/v1/tasks?completeTime=&limit=250")];
+    return v1Relations(7, v1Tasks(7, every).tasks);
   }
   if (path === "/api/v1/sessions")
     return { position: 7, sessions: held("/api/v1/sessions").map(v1Session), nextPageToken: "" };
@@ -243,8 +231,8 @@ function server(reads: Record<string, unknown>) {
       asked.push(url);
       const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => spelled(body) });
       if (url === "/api/v1/health") return health.response;
-      if (url === "/api/v1/stream?from=7&sessions=true&accounts=true") return one.response;
-      const v1 = v1Read(url, reads);
+      if (/^\/api\/v1\/stream\?from=[67]&sessions=true&accounts=true$/.test(url)) return one.response;
+      const v1 = reads[url] ?? v1Read(url, reads);
       if (v1) return answer(v1);
       // every definition `reads` holds, as the one list answers them
       if (url === "/api/v1/machines?view=FULL&pageSize=25")
@@ -431,6 +419,52 @@ describe("the Kanban page", () => {
     await until(() => expect(greyed()).toEqual([]));
     expect(strips()).toEqual([]);
     expect(asked.slice(before)).toEqual([]);
+  });
+
+  it("never asks for /api/v1/kanban, takes no links from the task list, waits on at most three reads, and draws a task that changed between two answers", async () => {
+    // PROJ-1 took its second wait at 7: the relations were read before it, at 6, and the task list after it
+    const cards = [
+      summary("ready", "pending", 200, "PROJ-1", ["PROJ-2", "PROJ-3"]),
+      summary("ready", "pending", 200, "PROJ-2"),
+      summary("in_progress", "pending", 300, "PROJ-3"),
+    ];
+    const RELATIONS = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
+    const one = v1Relations(6, v1Tasks(6, [summary("ready", "pending", 200, "PROJ-1", ["PROJ-2"])]).tasks);
+    const { tasks, health, asked } = server({ ...served(cards), [RELATIONS]: one });
+    let waiting = 0,
+      most = 0;
+    const answered = fetch as (url: string, init?: RequestInit) => Promise<Response>;
+    const slowed = async (url: string, init?: RequestInit) => {
+      if (new Headers(init?.headers).get("accept") === "text/event-stream") return answered(url, init);
+      most = Math.max(most, ++waiting);
+      await new Promise((go) => setTimeout(go, 2));
+      waiting--;
+      return answered(url, init);
+    };
+    vi.stubGlobal("fetch", slowed);
+    // the page as it loads: index.html's head sends the first reads ahead of the bundle
+    const head = /<script>([\s\S]*?)<\/script>/.exec(
+      readFileSync(new NodeURL("../../index.html", import.meta.url), "utf8"),
+    )![1];
+    const win: { __earlyRead?: unknown } & Record<string, unknown> = {
+      location: { search: "?view=kanban", pathname: "/", hash: "" },
+      __boot: { prefs: { opensOn: "kanban" } },
+      addEventListener: () => {},
+    };
+    new Function("window", "fetch", head)(win, slowed);
+    vi.stubGlobal("__earlyRead", win.__earlyRead);
+    start();
+    health.send(HEALTH);
+    const waits = () => card("ready")?.querySelector('[title*="open depend"]')?.getAttribute("title");
+    await until(() => expect(waits()).toBe("1 open dependency"));
+    await until(() => expect(asked).toContain("/api/v1/stream?from=6&sessions=true&accounts=true"));
+    tasks.send({ position: 7, id: "PROJ-1", event: null, card: cards[0] });
+    await until(() => expect(waits()).toBe("2 open dependencies"));
+
+    expect(host.querySelectorAll(".card")).toHaveLength(3);
+    expect(asked.filter((url) => url.startsWith("/api/v1/kanban"))).toEqual([]);
+    expect(asked.filter((url) => url.startsWith("/api/v1/tasks?") && url.includes("ended"))).toHaveLength(1);
+    expect(most).toBe(3);
   });
 
   it("counts a Done task older than a day while the Done cards are kept longer", async () => {

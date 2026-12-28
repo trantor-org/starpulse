@@ -247,7 +247,7 @@ class Step(Contract):
     depends: tuple[str, ...] = Field(description="Names of the steps that must finish before this one starts.")
     status: RunStatus = Field(description="The step's status in the latest run.")
     raw: str | None = Field(
-        default=None, description="The engine's own status for the step when it differs from `status`, shown as is."
+        default=None, description="The engine's own status for the step when it differs from `status`, else null."
     )
     kind: str | None = Field(description="The phase kind the step declares (`agent`), or None when it declares none.")
     precondition: str | None = Field(
@@ -288,7 +288,7 @@ class Dag(Contract):
     name: str = Field(description="The DAG's name, unique on its scheduler.")
     status: RunStatus = Field(description="The latest run's status (`not_started` before any run).")
     raw: str | None = Field(
-        default=None, description="The engine's own status for the run when it differs from `status`, shown as is."
+        default=None, description="The engine's own status for the run when it differs from `status`, else null."
     )
     run_id: str = Field(alias="runId", description="The latest run's id; empty before any run.")
     started_at: str = Field(
@@ -334,7 +334,7 @@ class RecentRun(Contract):
     url: str = Field(default="", description="A link to the run in the scheduler's own page; empty when it has none.")
     status: RunStatus = Field(description="The run's status.")
     raw: str | None = Field(
-        default=None, description="The engine's own status for the run when it differs from `status`, shown as is."
+        default=None, description="The engine's own status for the run when it differs from `status`, else null."
     )
     started_at: str = Field(
         alias="startedAt", description="When the run started, ISO 8601 UTC (`2026-10-02T17:00:00Z`)."
@@ -369,7 +369,7 @@ class ActiveRun(Contract):
     url: str = Field(default="", description="A link to the run in the scheduler's own page; empty when it has none.")
     status: RunStatus = Field(description="The run's status: `running` or `queued`.")
     raw: str | None = Field(
-        default=None, description="The engine's own status for the run when it differs from `status`, shown as is."
+        default=None, description="The engine's own status for the run when it differs from `status`, else null."
     )
     started_at: str = Field(
         alias="startedAt",

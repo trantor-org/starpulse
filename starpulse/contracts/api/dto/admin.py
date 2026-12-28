@@ -37,8 +37,10 @@ class Prefs(_Request):
         default=True, description="Off stills CSS animation and transitions and slows the Star Map's frame loop."
     )
     opensOn: OpensOn = Field(default="star-map", description="The view an address with no `view` parameter opens.")
-    density: Density = Density.COMFORTABLE
-    clock: Clock = "24"
+    density: Density = Field(
+        default=Density.COMFORTABLE, description="How much space the page leaves around what it draws."
+    )
+    clock: Clock = Field(default="24", description="Whether times read on a 24-hour or a 12-hour clock.")
 
 
 class Theme(_Request):
@@ -55,7 +57,10 @@ class Theme(_Request):
 class DoneKeep(_Request):
     """How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays."""
 
-    keep: KeepMode = KeepMode.HOURS
+    keep: KeepMode = Field(
+        default=KeepMode.HOURS,
+        description="How long a Done card stays: until local midnight (`midnight`), for `hours`, or not at all (`off`).",
+    )
     hours: KeepHours = 24
 
 
@@ -102,9 +107,15 @@ class Admin(_Request):
         description="Each paused harness's name to the time its admission resumes, after a usage or credit limit.",
         json_schema_extra={"readOnly": True},
     )
-    theme: Theme | None = Field(default=None, json_schema_extra=_never_null)
-    prefs: Prefs | None = Field(default=None, json_schema_extra=_never_null)
-    board: BoardKeeps | None = Field(default=None, json_schema_extra=_never_null)
+    theme: Theme | None = Field(
+        default=None, json_schema_extra=_never_null, description="The colors every device draws the page in."
+    )
+    prefs: Prefs | None = Field(
+        default=None, json_schema_extra=_never_null, description="How every device draws the page, its colors aside."
+    )
+    board: BoardKeeps | None = Field(
+        default=None, json_schema_extra=_never_null, description="How long each view keeps a Done card."
+    )
     timezone: str | SkipJsonSchema[None] = Field(
         default=None,
         description="The IANA zone the board's day starts at midnight in, `[board] timezone` of `starpulse.toml`.",

@@ -1,7 +1,7 @@
 """An adapter's configuration: whether it runs and its settings. A secret is held by the name of its environment
 variable, never its value."""
 
-from pydantic import JsonValue, StrictBool
+from pydantic import Field, JsonValue, StrictBool
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request
 
@@ -18,9 +18,12 @@ class AdapterDocument(_Request):
 class AdapterConfig(_Api):
     """One adapter as stored: off with no settings for one never configured."""
 
-    name: str
-    enabled: bool
-    settings: dict[str, JsonValue]
+    name: str = Field(description="The adapter's name.")
+    enabled: bool = Field(description="Whether it is switched on; false for one never configured.")
+    settings: dict[str, JsonValue] = Field(
+        description="Its settings by name, a secret as the name of the environment variable that holds it; empty for one "
+        "never configured."
+    )
 
 
 class AdapterConfigs(_Api):

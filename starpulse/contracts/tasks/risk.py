@@ -15,16 +15,17 @@ RiskState = Literal["UNRECORDED", "NONE", "OPEN", "CLEARED"]
 class Risk(TypedDict):
     """One risk of a task. StarPulse reads only `state`; every other item is the writer's own text."""
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    state: Literal["OPEN", "CLEARED"]
-    #: What clears the risk.
-    proof: NotRequired[str]
-    summary: NotRequired[str]
-    #: The task filed for work left undone.
-    task: NotRequired[str]
-    #: The operator's words, and `citation` where they wrote them.
-    words: NotRequired[str]
-    citation: NotRequired[str]
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1),
+        Field(description="What the risk is called; a task names each once."),
+    ]
+    state: Annotated[Literal["OPEN", "CLEARED"], Field(description="Whether it still stands (`OPEN`) or is `CLEARED`.")]
+    proof: NotRequired[Annotated[str, Field(description="What clears the risk; empty when not said.")]]
+    summary: NotRequired[Annotated[str, Field(description="What could go wrong, in short; empty when not said.")]]
+    task: NotRequired[Annotated[str, Field(description="The task filed for work left undone; empty for none.")]]
+    words: NotRequired[Annotated[str, Field(description="What the operator said of it; empty for nothing.")]]
+    citation: NotRequired[Annotated[str, Field(description="Where the operator wrote `words`; empty for none.")]]
 
 
 def _named_once(risks: list[Risk]) -> list[Risk]:

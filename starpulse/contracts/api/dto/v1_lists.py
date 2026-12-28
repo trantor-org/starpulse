@@ -18,7 +18,7 @@ class TaskKindV1(KeyedItemV1):
 class TaskKindListV1(_Api):
     """The owner's task kinds: the listed ones in their order, then the dropped ones."""
 
-    items: list[TaskKindV1]
+    items: list[TaskKindV1] = Field(description="The kinds; empty when none was ever applied.")
     version: int = Field(description="One more after each apply.")
 
 

@@ -37,7 +37,7 @@ from math import inf, isclose
 from statistics import median
 from typing import Any
 
-from starpulse.contracts.tasks.classification import CI_WAIT, TIMED_PHASES
+from starpulse.contracts.tasks.classification import CI_WAIT, RED_CHECKS, TIMED_PHASES
 from starpulse.contracts.values.state_values import MachineState
 from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 
@@ -109,6 +109,8 @@ _DROPPED_S = 3 * 24 * 3600.0
 _STORED_S = 1e-5
 #: The machine and state a task holds while its pull request's checks have no verdict.
 _AWAITING = ("pull-request", "open")
+#: The machine and state a task holds from a failed check of its pull request.
+_RED = ("ci", "failing")
 
 
 def _dropped(quiet: Iterable[tuple[float, float]], began: float) -> bool:
@@ -130,14 +132,26 @@ def _ci_waits(held: Iterable[Mapping[str, Any]], quiet: Iterable[tuple[float, fl
     return sorted((max(a, c), min(b, d)) for a, b in quiet for c, d in pending if max(a, c) < min(b, d))
 
 
-def _apart(spans: list[tuple[str, float, float]], waits: list[tuple[float, float]]) -> list[tuple[str, float, float]]:
-    """`spans` with each part of one inside the `waits` made a `CI_WAIT` span."""
+def _repairs(held: Iterable[Mapping[str, Any]], since: float) -> list[tuple[float, float]]:
+    """The times, oldest first, from a failed check of the task of `held` after `since` to its next push, or to the
+    re-run, pass or conflict ahead of one."""
+    return [
+        (stay["enteredAt"], inf if stay["seconds"] is None else stay["enteredAt"] + stay["seconds"])
+        for stay in held
+        if (stay["machine"], stay["state"]) == _RED and stay["enteredAt"] > since
+    ]
+
+
+def _apart(
+    spans: list[tuple[str, float, float]], times: list[tuple[float, float]], phase: str
+) -> list[tuple[str, float, float]]:
+    """`spans` with each part of one inside the `times` made a span of `phase`; a `CI_WAIT` one stays whole."""
     found = []
     for name, start, end in spans:
-        for began, ended in waits:
+        for began, ended in times if name != CI_WAIT else ():
             if began < end and start < ended:
                 found += [(name, start, began)] if start < began else []
-                found.append((CI_WAIT, max(start, began), min(end, ended)))
+                found.append((phase, max(start, began), min(end, ended)))
                 start = min(end, ended)
         found += [(name, start, end)] if start < end else []
     return found
@@ -373,7 +387,8 @@ def time_in_phases(
     and the model that did that work ("" for none). The phase is the one `machine`
     holds: its `build` is `implement`, as is the time before its first Stay, and its `qa`, `deliver` and `review_fix`
     each open their own, so a stay in the lane resumes the phase the task left in and the phases sum to the lane's time.
-    The silent time the task's pull request had no verdict on its checks is the phase `CI_WAIT` instead, and no step's.
+    The silent time the task's pull request had no verdict on its checks is the phase `CI_WAIT` instead, and no step's;
+    the rest of the time from a failed check to the next push is the phase `RED_CHECKS`, and no step's either.
     The model weighs most in those lane stays outside `qa`, whose lenses run a cheaper one.
 
     With them, the seconds per (phase, step) of `qa` and `deliver`: each is also a machine and a step one of its states,
@@ -408,7 +423,8 @@ def time_in_phases(
     silences = None if quiet is None else list(quiet)
     if silences and worked and _dropped(silences, worked[0]["enteredAt"]):
         silences = None
-    spans = _apart(spans, _ci_waits(held, silences or ()))
+    spans = _apart(spans, _ci_waits(held, silences or ()), CI_WAIT)
+    spans = _apart(spans, _repairs(held, since), RED_CHECKS)
     seconds: dict[str, float] = defaultdict(float)
     silent: dict[str, float] = defaultdict(float)
     for name, start, end in spans:

@@ -55,13 +55,27 @@ class OperatorAsk(TypedDict):
     is Done or Archived, and `alert`, once the alert rule of that name resolves."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
-    happened: _Line
-    blocker: _Line
-    options: Annotated[list[_Line], Field(min_length=2, max_length=5)]
-    question: _Line
-    signOff: NotRequired[Annotated[int, Field(ge=1)]]
-    fixes: NotRequired[Annotated[list[_Line], Field(min_length=1)]]
-    alert: NotRequired[_Line]
+    happened: Annotated[_Line, Field(description="What happened, on one line.")]
+    blocker: Annotated[_Line, Field(description="What stops the work.")]
+    options: Annotated[
+        list[_Line],
+        Field(min_length=2, max_length=5, description="What the operator can choose, the recommendation first."),
+    ]
+    question: Annotated[_Line, Field(description="The one question only the operator can answer.")]
+    signOff: NotRequired[
+        Annotated[
+            int, Field(ge=1, description="The number of the open sign-off criterion it asks about; absent for none.")
+        ]
+    ]
+    fixes: NotRequired[
+        Annotated[
+            list[_Line],
+            Field(min_length=1, description="The tasks that settle it once all are done or archived; absent for none."),
+        ]
+    ]
+    alert: NotRequired[
+        Annotated[_Line, Field(description="The alert rule that settles it once it resolves; absent for none.")]
+    ]
 
 
 #: The resume prompt of a restart opens with this; words that open with it are no operator answer.

@@ -11,7 +11,7 @@ from pydantic.alias_generators import to_camel
 from pydantic.config import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import REQUEST_ID_MAX, RequestId, _Api, _Request
+from starpulse.contracts.api._base import REQUEST_ID_MAX, RequestId, _Api, _Request, _same
 from starpulse.contracts.api.dto.requests import (
     BATCH_MAX,
     CreateRequest,
@@ -21,6 +21,7 @@ from starpulse.contracts.api.dto.requests import (
     TaskPatchRequest,
     linked_backwards,
 )
+from starpulse.contracts.api.dto.results import Created
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
 from starpulse.contracts.api.dto.task_detail import NumberedCriterion
 from starpulse.contracts.api.dto.task_graph import PullRequestCard, StateTime
@@ -69,15 +70,19 @@ class TaskLinkAnswerV1(_Api):
     """What the task actor did with the ask."""
 
     written: bool = Field(..., description="Whether the link was written or removed.")
-    reason: str | None = Field(None, description="Why the task actor refused, when it did.")
-    error: str | None = Field(None, description="The refusal in words, when it refused.")
+    reason: str | None = Field(None, description="Why the task actor refused; null when it did not.")
+    error: str | None = Field(None, description="The refusal in words; null when it did not refuse.")
 
 
 class DependencyV1(_Api):
     """One thing a task waits on, and whether it has finished."""
 
-    kind: Literal["TASK", "INCIDENT", "OPERATOR"]
-    taskId: UUID | None = None
+    kind: Literal["TASK", "INCIDENT", "OPERATOR"] = Field(
+        ...,
+        description="What it waits on: another task (`TASK`), the task that owns the incident that parked it "
+        "(`INCIDENT`) or an answer from the operator (`OPERATOR`).",
+    )
+    taskId: UUID | None = Field(None, description="The task waited on; null when it waits on the operator.")
     taskKey: str | None = Field(
         None, description="The key of the task `taskId` names; null when it names none.", json_schema_extra=_SET
     )
@@ -90,32 +95,62 @@ class DependencyV1(_Api):
         None, description="The lane of that task, as its own `state`; null when it names none.", json_schema_extra=_SET
     )
     criterion: int | None = Field(None, description="The one acceptance criterion waited on; null for the whole task.")
-    question: str | None = None
-    source: str | None = None
-    done: bool = False
+    question: str | None = Field(
+        None, description="The question asked of the operator; null when it waits on a task or an incident."
+    )
+    source: str | None = Field(
+        None, description="The incident that parked it, such as `incident.ci.wedged`; null when no incident did."
+    )
+    done: bool = Field(False, description="Whether the wait is over: the task waited on is done or archived.")
 
 
 class TaskSummaryRelV1(_Api):
     """What a `BASIC` Task links to."""
 
-    pullRequests: list[PullRequestCard]
+    pullRequests: list[PullRequestCard] = Field(
+        ..., description="The pull requests it delivers or cites; empty when it has none."
+    )
 
 
 class TaskListedV1(_Api):
     """The `BASIC` view of a Task in a list and its change stream."""
 
     id: UUID = Field(..., description="The identity a rename never changes.", json_schema_extra=_SET)
-    key: str = Field(..., json_schema_extra=_SET)
-    title: str
+    key: str = Field(
+        ...,
+        description="The short name people use for it, such as `PROJ-45`. A rename changes it.",
+        json_schema_extra=_SET,
+    )
+    title: str = Field(..., description="Its one-line name, as its writer gave it.")
     state: str = Field(..., description="The lane, lower-cased, spaces as `_`.", json_schema_extra=_SET)
-    previousLane: str | None = Field(..., json_schema_extra=_SET)
+    previousLane: str | None = Field(
+        ...,
+        description="The lane it was in before this one, spelled as `state` is; null before its first move.",
+        json_schema_extra=_SET,
+    )
     assignee: str = Field(..., description="The session holding the Task, empty for none.", json_schema_extra=_SET)
-    milestoneId: UUID | None = Field(..., json_schema_extra=_SET)
-    tier: Tier
-    type: str
-    kind: str | None
-    size: int | None
-    followsId: UUID | None = Field(..., json_schema_extra=_SET)
+    milestoneId: UUID | None = Field(
+        ..., description="The milestone it belongs to; null when it is in none.", json_schema_extra=_SET
+    )
+    tier: Tier = Field(
+        ...,
+        description="Which group the scheduler ranks it in: `regression` when it was marked as one, else `bug` for a "
+        "task of type `bug`, `decide` for one of kind `decide`, and `standard` for the rest.",
+    )
+    type: str = Field(
+        ..., description="What sort of change it is, such as `bug`: a key of the list `GET /api/v1/taskTypes` answers."
+    )
+    kind: str | None = Field(
+        ...,
+        description="What sort of work it takes, such as `execute` or `decide`, which sets the phases it goes through: "
+        "a key of the list `GET /api/v1/taskKinds` answers. Null until one is set.",
+    )
+    size: int | None = Field(..., description="Its estimate in points: 1, 2, 3, 5 or 8. Null until it is sized.")
+    followsId: UUID | None = Field(
+        ...,
+        description="The finished task this one follows up; null when it follows none.",
+        json_schema_extra=_SET,
+    )
     followsKey: str | None = Field(
         ..., description="The key of the task `followsId` names; null for none.", json_schema_extra=_SET
     )
@@ -125,48 +160,97 @@ class TaskListedV1(_Api):
         "none.",
         json_schema_extra=_SET,
     )
-    source: str
-    model: Model | None
-    effort: Effort | None
-    labels: list[str]
-    dependencies: list[DependencyV1]
-    createdOn: AwareDatetime = Field(..., json_schema_extra=_SET)
+    source: str = Field(
+        ...,
+        description="What filed the task, when a program did: a key that program picks for the cause, such as an "
+        "incident's name. The program looks for a task with the same `source` before it files one, so it does not file "
+        "the same task twice. Empty when no program named one, as for a task a person files.",
+    )
+    model: Model | None = Field(
+        ...,
+        description="The class of model its sessions run on, `standard` or `deep`: its own, else the board's default "
+        "for its kind and size. Null when neither names one.",
+    )
+    effort: Effort | None = Field(
+        ...,
+        description="How hard that model works, from `low` to `max`: the task's own when it names a model, else the "
+        "board's default for its kind and size. Null when neither names one.",
+    )
+    labels: list[str] = Field(..., description="The labels on it; empty when it has none.")
+    dependencies: list[DependencyV1] = Field(
+        ..., description="What it waits on, finished waits included; empty when it waits on nothing."
+    )
+    createdOn: AwareDatetime = Field(..., description="When it was filed.", json_schema_extra=_SET)
     enteredOn: AwareDatetime = Field(..., description="When the Task entered its lane.", json_schema_extra=_SET)
-    updatedOn: AwareDatetime = Field(..., json_schema_extra=_SET)
-    workable: bool = Field(..., json_schema_extra=_SET)
-    awaiting: Awaiting | None = Field(..., json_schema_extra=_SET)
+    updatedOn: AwareDatetime = Field(
+        ..., description="When anything on it last changed, a comment or a move included.", json_schema_extra=_SET
+    )
+    workable: bool = Field(
+        ...,
+        description="Whether nothing it depends on holds it back: it has not ended, and every task it waits on is done "
+        "or archived.",
+        json_schema_extra=_SET,
+    )
+    awaiting: Awaiting | None = Field(
+        ...,
+        description="The event the task actor is waiting for before it acts on a task a session is working; null when "
+        "it waits for none, or no session is working the task.",
+        json_schema_extra=_SET,
+    )
     blockedReason: str | None = Field(
         ...,
         description="Why the Task's move is refused, held or flagged; null when nothing is.",
         json_schema_extra=_SET,
     )
-    frozen: Frozen | None = Field(..., json_schema_extra=_SET)
+    frozen: Frozen | None = Field(
+        ...,
+        description="Who froze it, when and why: a frozen task stays in its lane until the freeze is lifted. Null when "
+        "it is not frozen.",
+        json_schema_extra=_SET,
+    )
     startCriteria: list[JsonValue] = Field(
         ..., description="The open event waits alone: kind `event`, gate not `stop`, not met."
     )
-    pauseReason: str = Field(..., json_schema_extra=_SET)
-    stateTime: StateTime = Field(
-        ..., description="The closed stays in the lane the Task is in now.", json_schema_extra=_SET
+    pauseReason: str = Field(
+        ...,
+        description="What it asks the operator, as one paragraph: what happened, the blocker, the options and the "
+        "question. Empty when it asks nothing or has left the lane that waits on the operator.",
+        json_schema_extra=_SET,
     )
-    completedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
-    archivedOn: AwareDatetime | None = Field(..., json_schema_extra=_SET)
-    rel: TaskSummaryRelV1 = Field(..., json_schema_extra=_SET)
+    stateTime: StateTime = Field(
+        ...,
+        description="Its earlier, ended stays in the lane it is in now; both counts are 0 on its first stay there.",
+        json_schema_extra=_SET,
+    )
+    completedOn: AwareDatetime | None = Field(
+        ...,
+        description="When its work was done; null while it is not, after a reopen, and for one archived undone.",
+        json_schema_extra=_SET,
+    )
+    archivedOn: AwareDatetime | None = Field(
+        ..., description="When it was archived; null while it is on the board.", json_schema_extra=_SET
+    )
+    rel: TaskSummaryRelV1 = Field(..., description="The records it links to.", json_schema_extra=_SET)
 
 
 class TaskSummaryV1(TaskListedV1):
     """The `BASIC` view of a Task read alone or answered by a write."""
 
-    startCriteria: list[JsonValue] = Field(..., description="Every entry.")
+    startCriteria: list[JsonValue] = Field(
+        ...,
+        description="What must happen before work on it starts or goes on, met entries included; empty when it waits on "
+        "nothing.",
+    )
     etag: str = Field(..., description="Covers the fields a caller can edit.", json_schema_extra=_SET)
 
 
 class TaskCommentV1(_Api):
     """One comment on a Task."""
 
-    n: int
-    at: AwareDatetime
-    actor: str
-    text: str
+    n: int = Field(..., description="Its place among the task's comments, from 1.")
+    at: AwareDatetime = Field(..., description="When it was written; the epoch for one that kept no time.")
+    actor: str = Field(..., description="Who wrote it; empty for one that names none.")
+    text: str = Field(..., description="What it says, as written.")
     parkNote: bool = Field(..., description="Whether it is where a park left the work and its next step.")
 
 
@@ -181,18 +265,20 @@ class CommentListRequestV1(_Request):
 class CommentsV1(_Api):
     """A page of a Task's comments, oldest first."""
 
-    comments: list[TaskCommentV1]
+    comments: list[TaskCommentV1] = Field(..., description="This page's comments; empty when the filter keeps none.")
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(..., description="How many comments the filter keeps, over every page.")
 
 
 class SessionLinkV1(_Api):
     """A harness session bound to a Task."""
 
-    session: HolderId
-    harness: Harness
+    session: HolderId = Field(..., description="The session's id, as its harness names it.")
+    harness: Harness = Field(..., description="The program the session runs in, such as `claude-code`.")
     boundOn: AwareDatetime | None = Field(..., description="Null for a binding that kept no time.")
-    replaces: HolderId | None
+    replaces: HolderId | None = Field(
+        ..., description="The session it took the task over from; null when it replaced none."
+    )
     model: str | None = Field(
         ..., description="The model that did most of its main-thread work; null before its telemetry named one."
     )
@@ -203,13 +289,19 @@ class SessionLinkV1(_Api):
 class IncidentV1(_Api):
     """The incident a task owns."""
 
-    source: str
-    openedOn: AwareDatetime | None = None
-    finders: list[str]
-    topic: str
-    failingPull: bool
-    fixPulls: list[str]
-    parkedIds: list[UUID]
+    source: str = Field(..., description="The incident's name, `incident.<type>.<key>`, such as `incident.ci.wedged`.")
+    openedOn: AwareDatetime | None = Field(
+        None, description="When it opened; null on a record kept before the time was."
+    )
+    finders: list[str] = Field(..., description="The sessions that opened or joined it.")
+    topic: str = Field(..., description="The topic it was posted to, the second part of `source`, such as `ci`.")
+    failingPull: bool = Field(..., description="Whether it holds only tasks whose pull request checks fail.")
+    fixPulls: list[str] = Field(
+        ..., description="The pages of the pull requests the task delivers the fix through; empty before one is open."
+    )
+    parkedIds: list[UUID] = Field(
+        ..., description="The tasks it parked, released ones included, oldest first; empty when it parked none."
+    )
     parkedKeys: list[str] = Field(
         ..., description="The keys of the tasks `parkedIds` names, in its order.", json_schema_extra=_SET
     )
@@ -218,35 +310,66 @@ class IncidentV1(_Api):
 class TaskOwnedRelV1(_Api):
     """What the `FULL` view links to beside the `BASIC` links."""
 
-    sessions: list[SessionLinkV1]
-    incident: IncidentV1 | None
+    sessions: list[SessionLinkV1] = Field(
+        ..., description="The harness sessions bound to it, oldest first; empty when none ever was."
+    )
+    incident: IncidentV1 | None = Field(..., description="The incident it owns; null when it owns none.")
 
 
 class TaskOwnedV1(_Api):
     """What the `FULL` view adds to the `BASIC` one."""
 
-    impact: Level | Literal[""]
-    urgency: Level | Literal[""]
-    kind: str | None
+    impact: Level | Literal[""] = Field(
+        ..., description="How much it matters, `low`, `medium` or `high`; empty until it is set."
+    )
+    urgency: Level | Literal[""] = Field(
+        ..., description="How soon it is needed, `low`, `medium` or `high`; empty until it is set."
+    )
+    kind: str | None = Field(
+        ...,
+        description="What sort of work it takes, such as `execute` or `decide`, which sets the phases it goes through: "
+        "a key of the list `GET /api/v1/taskKinds` answers. Null until one is set.",
+    )
     causedBy: str = Field(..., description="The task or pull request that caused it; empty when none is named.")
     risks: list[Risk] | None = Field(..., description="The named risks; null while the list was never written.")
     riskState: RiskState = Field(
-        ..., description="One value of `risks` for a policy condition on `risk_state`.", json_schema_extra=_SET
+        ...,
+        description="What `risks` comes to, for a policy to test: `UNRECORDED` when it was never written, `NONE` when it "
+        "is empty, `OPEN` while any risk is open, else `CLEARED`.",
+        json_schema_extra=_SET,
     )
-    lensNotes: list[LensNote] = Field(..., description="Each review lens's short note, one a lens and round.")
-    description: str
-    notes: str
-    plan: str
-    finalSummary: str
-    references: list[str]
-    documentation: list[str]
-    criteria: list[NumberedCriterion] = Field(..., json_schema_extra=_SET)
-    definitionOfDone: list[NumberedCriterion]
+    lensNotes: list[LensNote] = Field(
+        ..., description="Each review lens's short note, one a lens and round; empty before any."
+    )
+    description: str = Field(..., description="Its brief, in Markdown; empty when it has none.")
+    notes: str = Field(..., description="The working notes kept while it is worked, in Markdown; empty when none.")
+    plan: str = Field(..., description="How its holder means to do it, in Markdown; empty until one is written.")
+    finalSummary: str = Field(
+        ..., description="What was done, in Markdown, written as the work ends; empty until then."
+    )
+    references: list[str] = Field(
+        ..., description="The links and paths it names, a pull request's page among them; empty when none."
+    )
+    documentation: list[str] = Field(
+        ..., description="The docs it names, each a doc's key or a file path; empty when none."
+    )
+    criteria: list[NumberedCriterion] = Field(
+        ...,
+        description="Its acceptance criteria, in order: what must be true for it to be done. Empty when it has none.",
+        json_schema_extra=_SET,
+    )
+    definitionOfDone: list[NumberedCriterion] = Field(
+        ..., description="Its definition-of-done checklist, in order; empty when it has none."
+    )
     stateTimes: dict[str, StateTime] = Field(
-        ..., description="By lane, the closed stays the Task made there.", json_schema_extra=_SET
+        ...,
+        description="Its ended stays in each lane, by the lane's key; empty until it first leaves a lane.",
+        json_schema_extra=_SET,
     )
-    planRevisions: int = Field(..., json_schema_extra=_SET)
-    rel: TaskOwnedRelV1
+    planRevisions: int = Field(
+        ..., description="How many times `plan` was rewritten with a reason given; 0 for never.", json_schema_extra=_SET
+    )
+    rel: TaskOwnedRelV1 = Field(..., description="The records it links to.")
 
 
 class TaskOwnedListedV1(TaskOwnedV1):
@@ -262,36 +385,28 @@ class TaskDetailRelV1(TaskSummaryRelV1, TaskOwnedRelV1):
 class TaskDetailV1(TaskSummaryV1, TaskOwnedV1):
     """The `FULL` view of a Task."""
 
-    rel: TaskDetailRelV1
+    rel: TaskDetailRelV1 = Field(..., description="The records it links to.")
 
 
 class TaskListedDetailV1(TaskDetailV1, TaskOwnedListedV1):
     """The `FULL` view of a Task in a list."""
 
-    rel: TaskDetailRelV1
+    rel: TaskDetailRelV1 = Field(..., description="The records it links to.")
 
 
 class TaskWrittenV1(TaskSummaryV1):
     """What a task write answers: the `BASIC` view, the lane rules an operator's move broke, and what a create asked for
     beside the task that could not be done."""
 
-    warnings: list[str] = Field([], json_schema_extra=_SET)
-    lane: str | None = Field(
-        None,
-        description="The lane the task actor moves a task filed Ready on unfinished work to.",
+    warnings: list[str] = Field(
+        [],
+        description="The lane rules an operator's move broke and was still allowed to; empty when it broke none.",
         json_schema_extra=_SET,
     )
-    waitsOn: list[str] | None = Field(
-        None, description="The unfinished dependencies it waits on there.", json_schema_extra=_SET
-    )
-    unblocked: dict[str, str] | None = Field(
-        None, description="Each task `blocks` named that was not made to wait, and why.", json_schema_extra=_SET
-    )
-    unheld: str | None = Field(
-        None,
-        description="Why a `claim` did not reach the task actor: the task is filed and no session holds it.",
-        json_schema_extra=_SET,
-    )
+    lane: str | None = _same(Created, "lane", default=None, json_schema_extra=_SET)
+    waitsOn: list[str] | None = _same(Created, "waitsOn", default=None, json_schema_extra=_SET)
+    unblocked: dict[str, str] | None = _same(Created, "unblocked", default=None, json_schema_extra=_SET)
+    unheld: str | None = _same(Created, "unheld", default=None, json_schema_extra=_SET)
 
 
 def _refuse_unversioned(data: Any) -> Any:
@@ -375,36 +490,44 @@ class BatchUpdateRequestV1(_Request):
 class TasksWrittenV1(_Api):
     """What a batch of task writes answers: each task's `BASIC` view, in the order of the requests."""
 
-    tasks: list[TaskWrittenV1]
+    tasks: list[TaskWrittenV1] = Field(..., description="Each task as its request left it, one for each request.")
 
 
 class TasksV1(_Api):
     """One page of the Tasks a filter keeps and the stream position it was read at."""
 
-    tasks: list[TaskListedV1 | TaskListedDetailV1]
+    tasks: list[TaskListedV1 | TaskListedDetailV1] = Field(
+        ..., description="This page's tasks, each in the `view` asked for; empty when the filter keeps none."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
-    position: int
+    totalSize: int = Field(..., description="How many tasks the filter keeps, over every page.")
+    position: int = Field(
+        ..., description="The stream position the page was read at: a stream opened `from` it misses no change."
+    )
 
 
 class TaskEventV1(_Api):
     """The machine event that moved a Task."""
 
-    taskId: UUID
-    machine: str
-    event: str
-    from_: str = Field(..., alias="from")
-    to: str
-    at: AwareDatetime
-    id: str | None = None
+    taskId: UUID = Field(..., description="The task that moved.")
+    machine: str = Field(..., description="The machine it moved on; `board` for a lane change.")
+    event: str = Field(..., description="The machine's event that moved it.")
+    from_: str = Field(..., alias="from", description="The state it left, by id.")
+    to: str = Field(..., description="The state it entered, by id.")
+    at: AwareDatetime = Field(..., description="When it moved.")
+    id: str | None = Field(
+        None, description="What the step itself is about, such as the pull request it moved; null when it names none."
+    )
 
 
 class TaskChangeV1(_Api):
     """One change to a Task on the Tasks stream."""
 
-    position: int
+    position: int = Field(..., description="The change's stream position: a stream opened `from` it starts after it.")
     id: UUID = Field(..., description="The Task's UUID.")
-    event: TaskEventV1 | None
+    event: TaskEventV1 | None = Field(
+        ..., description="The machine event that moved the Task; null for any other change."
+    )
     card: TaskListedV1 | None = Field(
         ..., description="Null when `event` is set, or when the list does not keep the Task."
     )
@@ -413,28 +536,30 @@ class TaskChangeV1(_Api):
 class RowFieldsV1(_Api):
     """One machine row: its subject by `key`, the Task it is tied to by id."""
 
-    machine: str
+    machine: str = Field(..., description="The name of the machine the row is on.")
     key: str = Field(..., description="The Task's key, or the run's own id where there is no Task.")
     taskId: str | None = Field(..., description="The Task's id, null for a run of no Task.", json_schema_extra=_UUID)
-    state: str
-    steps: int
-    activeOn: AwareDatetime
+    state: str = Field(..., description="The id of the machine's state the row is in now.")
+    steps: int = Field(..., description="How many steps it has taken on the machine.")
+    activeOn: AwareDatetime = Field(..., description="When it last took a step on the machine.")
 
 
 class TaskRowStepV1(_Api):
     """One step of a task's trail on one machine, the Board's lanes included, and who made it."""
 
-    state: str
-    event: str
-    occurredOn: AwareDatetime
-    id: str | None = None
+    state: str = Field(..., description="The id of the state the step entered.")
+    event: str = Field(..., description="The machine's event that made the step.")
+    occurredOn: AwareDatetime = Field(..., description="When the step was made.")
+    id: str | None = Field(
+        None, description="What the step itself is about, such as the pull request it moved; null when it names none."
+    )
     by: str | None = Field(None, description="The actor that made the step, null where none was kept.")
 
 
 class TaskRowV1(RowFieldsV1):
     """One task's row on one machine, the Board's lanes included."""
 
-    trail: list[TaskRowStepV1]
+    trail: list[TaskRowStepV1] = Field(..., description="Every step it took on the machine, oldest first.")
     finishedRounds: int = Field(0, description="The rounds of this machine the task finished; a lane is none.")
 
 
@@ -442,9 +567,9 @@ class MachineTaskPageV1(_Api):
     """One page of a Task's machine rows, the Board's first, and the stream position they were read at."""
 
     position: int = Field(..., description="The stream position the rows were read at.")
-    rows: list[TaskRowV1]
+    rows: list[TaskRowV1] = Field(..., description="This page's rows, one for each machine the task has been on.")
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(..., description="How many rows the filter keeps, over every page.")
 
 
 class TaskRelationV1(_Api):
@@ -452,9 +577,9 @@ class TaskRelationV1(_Api):
 
     type: Literal["WAITS_ON", "FOLLOWS"] = Field(..., description="How the first task relates to the other.")
     taskId: UUID = Field(..., description="The task that waits or follows.")
-    taskKey: str
+    taskKey: str = Field(..., description="The key of the task `taskId` names.")
     relatedTaskId: UUID = Field(..., description="The task it waits on or follows.")
-    relatedTaskKey: str
+    relatedTaskKey: str = Field(..., description="The key of the task `relatedTaskId` names.")
     criterion: int | None = Field(..., description="The one acceptance criterion waited on; null for the whole task.")
     source: str | None = Field(..., description="The incident that parked the task on the other; null for none.")
     done: bool | None = Field(..., description="Whether the wait no longer holds the task back; null for `FOLLOWS`.")
@@ -463,9 +588,12 @@ class TaskRelationV1(_Api):
 class TaskRelationsV1(_Api):
     """One page of the relations between tasks, by the first task's key."""
 
-    taskRelations: list[TaskRelationV1]
+    taskRelations: list[TaskRelationV1] = Field(
+        ...,
+        description="This page's relations, one for each pair of tasks and `type`; empty when the filter keeps none.",
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(..., description="How many relations the filter keeps, over every page.")
     position: int = Field(..., description="The stream position the relations were read at.")
 
 
@@ -494,20 +622,28 @@ class SpendPhaseV1(SpendPhase):
 class TaskSpendV1(_Api):
     """A Task's tokens by phase."""
 
-    items: list[SpendPhaseV1]
+    items: list[SpendPhaseV1] = Field(
+        ..., description="One row for each phase that spent tokens; empty when the task spent none."
+    )
+
+
+#: What a `wte` counts, in the words of `SpendPhase.wte`.
+_WTE = "in weighted tokens: uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output"
 
 
 class CompletedSpendV1(_Api):
     """What one completed task spent on one model at one effort."""
 
-    taskId: UUID
-    kind: str | None
-    size: int | None
-    completedOn: AwareDatetime
-    model: str
-    effort: SpentEffort | None
-    steps: int
-    wte: float
+    taskId: UUID = Field(..., description="The task that was completed.")
+    kind: str | None = Field(..., description="The task's kind, such as `execute`; null when it has none.")
+    size: int | None = Field(..., description="The task's size in points; null when it was never sized.")
+    completedOn: AwareDatetime = Field(..., description="When the task was completed.")
+    model: str = Field(..., description="The id of the model that spent it.")
+    effort: SpentEffort | None = Field(
+        ..., description="The effort the model ran at; null when the harness recorded none."
+    )
+    steps: int = Field(..., description="How many requests were made to the model, a subagent's included.")
+    wte: float = Field(..., description=f"What was spent, {_WTE}.")
     firstSpendOn: AwareDatetime = Field(..., description="When the task's first event holding this spend occurred.")
     sessions: int = Field(..., description="The sessions bound to the task by the time it was completed.")
 
@@ -515,9 +651,11 @@ class CompletedSpendV1(_Api):
 class SpendListV1(_Api):
     """A page of the spend of completed tasks, oldest completion first."""
 
-    spend: list[CompletedSpendV1]
+    spend: list[CompletedSpendV1] = Field(
+        ..., description="This page's rows, one for each task, model and effort; empty when the filter keeps none."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(..., description="How many rows the filter keeps, over every page.")
 
 
 class SpendListRequestV1(_Request):
@@ -531,28 +669,34 @@ class SpendListRequestV1(_Request):
 class TaskSpendV1Row(_Api):
     """A completed Task's spend against the norm of its kind and size, as it stood when the Task settled."""
 
-    taskId: UUID
-    key: str
-    title: str
-    kind: str
-    size: int | None
-    profile: str | None
-    completedOn: AwareDatetime
-    steps: int
-    wte: float
+    taskId: UUID = Field(..., description="The task that was completed.")
+    key: str = Field(..., description="The task's key, such as `PROJ-45`.")
+    title: str = Field(..., description="The task's title.")
+    kind: str = Field(..., description="The task's kind, such as `execute`; `(none)` when it has none.")
+    size: int | None = Field(..., description="The task's size in points; null when it was never sized.")
+    profile: str | None = Field(
+        ..., description="The model and effort the task ran on, as `<model>-<effort>`; null when none was recorded."
+    )
+    completedOn: AwareDatetime = Field(..., description="When the task was completed.")
+    steps: int = Field(..., description="How many requests were made to the model, a subagent's included.")
+    wte: float = Field(..., description=f"What the whole task spent, {_WTE}.")
     normWte: float | None = Field(..., description="The norm of the Task's cell; null for a Task that spent nothing.")
-    normRatio: float | None = Field(..., description="The Task's spend over its cell's norm.")
-    stepsRatio: float | None = Field(..., description="The Task's steps over its cell's median.")
-    wtePerStepRatio: float | None = Field(..., description="The Task's spend per step over its cell's median.")
+    normRatio: float | None = Field(..., description="The Task's spend over its cell's norm; null without one.")
+    stepsRatio: float | None = Field(..., description="The Task's steps over its cell's median; null without one.")
+    wtePerStepRatio: float | None = Field(
+        ..., description="The Task's spend per step over its cell's median; null without one."
+    )
 
 
 class TaskSpendListV1(_Api):
     """A page of the spend completed Tasks settled with against the norm, oldest completion first. It holds the Tasks
     that settled with a norm in the last 30 days."""
 
-    items: list[TaskSpendV1Row]
+    items: list[TaskSpendV1Row] = Field(
+        ..., description="This page's rows, one for each task; empty when the filter keeps none."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(..., description="How many tasks the filter keeps, over every page.")
 
 
 class TaskSpendListRequestV1(_Request):

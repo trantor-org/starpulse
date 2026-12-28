@@ -55,14 +55,19 @@ class Created(_Api):
 
     task: str
     lane: str | None = Field(
-        None, description="The lane the task actor moves a task filed Ready on unfinished work to."
+        None,
+        description="The lane the task actor moves a task filed Ready on unfinished work to; null when it moves none.",
     )
-    waitsOn: list[str] | None = Field(None, description="The unfinished dependencies it waits on there.")
+    waitsOn: list[str] | None = Field(
+        None, description="The unfinished dependencies it waits on there; null when it waits on none."
+    )
     unblocked: dict[str, str] | None = Field(
-        None, description="Each task `blocks` named that was not made to wait, and why."
+        None, description="Each task `blocks` named that was not made to wait, and why; null when there is none."
     )
     unheld: str | None = Field(
-        None, description="Why a `claim` did not reach the task actor: the task is filed and no session holds it."
+        None,
+        description="Why a `claim` did not reach the task actor: the task is filed and no session holds it. Null when "
+        "it did, or none was made.",
     )
 
 
@@ -83,12 +88,14 @@ class Started(_Api):
 
 
 class Accepted(_Api):
-    accepted: bool
+    accepted: bool = Field(description="Always true: a request that is not taken is answered with an error.")
     id: str | None = Field(
-        None, description="The UUID of the item a doc or milestone write took; the key until one is stamped."
+        None,
+        description="The UUID of the item a doc or milestone write took; the key until one is stamped. Null for any "
+        "other write.",
     )
-    key: str | None = Field(None, description="The key that item is filed under.")
-    deprecated: str | None = None
+    key: str | None = Field(None, description="The key that item is filed under; null for any other write.")
+    deprecated: str | None = Field(None, description="Never filled: no answer holds it.")
 
 
 #: What one op of a doc or milestone batch answers: what its single route would.

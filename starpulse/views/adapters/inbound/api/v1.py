@@ -784,7 +784,13 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Delete task",
                 BODIES["v1_task_archive"],
                 query=("reason", "requestId"),
-                status=("200", "202"),
+                extra=(
+                    (
+                        "202",
+                        "application/json",
+                        "The archive was only asked for: the task actor carries it out, and the task is still open",
+                    ),
+                ),
                 writer=True,
                 description="Archive a task that is not Done: an agent's archive only asks the task actor",
             ),

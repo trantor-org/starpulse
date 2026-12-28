@@ -1,16 +1,23 @@
 """Docs, milestones, machines, policies, jobs and machine rows as `/api/v1` answers them: camelCase names, a time ending
 in `On`, and each list's records under the resource's name."""
 
+from functools import partial
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import RequestId, _Api, _Request
+from starpulse.contracts.api._base import RequestId, _Api, _Request, _same
 from starpulse.contracts.api.dto.cue import Cue
-from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobPhase
-from starpulse.contracts.api.dto.machine_definition import MachineLink, MachineNext, MachineRecord, MachineType
+from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobItem, JobPhase
+from starpulse.contracts.api.dto.machine_definition import (
+    MACHINE_ARCHIVE_REASON,
+    MachineLink,
+    MachineNext,
+    MachineRecord,
+    MachineType,
+)
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.policy_definition import (
     AddCriterionAction,
@@ -53,59 +60,100 @@ def _etag() -> Any:
     return Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
 
 
+def _archived_on() -> Any:
+    return Field(
+        None,
+        description="When it was archived; null while it is not, and for one archived before the time was kept.",
+        json_schema_extra={"readOnly": True},
+    )
+
+
+def _archive_reason() -> Any:
+    return Field(
+        None,
+        description=MACHINE_ARCHIVE_REASON,
+        json_schema_extra={"readOnly": True},
+    )
+
+
+def _created_by() -> Any:
+    return Field("", description="Who filed it; empty when nobody was recorded.", json_schema_extra={"readOnly": True})
+
+
+def _updated_by() -> Any:
+    return Field(
+        "", description="Who last wrote it; empty when nobody was recorded.", json_schema_extra={"readOnly": True}
+    )
+
+
 class DocSummaryV1(_Api):
     """The `BASIC` view of a doc."""
 
     id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
-    key: str
-    aliases: list[str] = []
-    title: str
-    type: str
-    createdOn: AwareDatetime | None
-    updatedOn: AwareDatetime | None
-    path: str
+    key: str = Field(description="The key it is filed under, such as `doc-7`. A rename changes it.")
+    aliases: list[str] = Field(
+        [], description="The keys it had before a rename, each of which still finds it; empty when it had none."
+    )
+    title: str = Field(description="Its one-line name.")
+    type: str = Field(description="What sort of doc it is, such as `specification`.")
+    createdOn: AwareDatetime | None = Field(description="When it was filed; null when no time was kept.")
+    updatedOn: AwareDatetime | None = Field(description="When it was last written; null when no time was kept.")
+    path: str = Field(description="Where its file is, relative to the board's folder.")
     taskId: UUID | None = Field(None, description="The id of the task that owns the doc, null for a milestone's doc.")
     milestoneId: UUID | None = Field(None, description="The id of the milestone that owns it, null for a task's doc.")
     etag: str = _etag()
-    archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
-    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
-    createdBy: str = Field("", json_schema_extra={"readOnly": True})
-    updatedBy: str = Field("", json_schema_extra={"readOnly": True})
+    archivedOn: AwareDatetime | None = _archived_on()
+    archiveReason: str | None = _archive_reason()
+    createdBy: str = _created_by()
+    updatedBy: str = _updated_by()
 
 
 class DocRecordV1(DocSummaryV1):
     """The `FULL` view of a doc: the summary and its body."""
 
-    body: str
+    body: str = Field(description="Its text, in Markdown; empty when it has none.")
 
 
 class MilestoneV1(_Api):
     """A milestone; `BASIC` and `FULL` hold the same."""
 
-    id: str
-    key: str
-    aliases: list[str] = []
-    title: str
-    outcome: str
-    specs: list[str]
-    adrs: list[str]
-    retro: str
-    description: str
-    done: int = Field(0, json_schema_extra={"readOnly": True})
-    total: int = Field(0, json_schema_extra={"readOnly": True})
+    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    key: str = Field(description="The key it is filed under, such as `m-3`. A rename changes it.")
+    aliases: list[str] = Field(
+        [], description="The keys it had before a rename, each of which still finds it; empty when it had none."
+    )
+    title: str = Field(description="Its one-line name.")
+    outcome: str = Field(description="What will be true once it is reached; empty until it is written.")
+    specs: list[str] = Field(description="The keys of the docs it owns, by number; empty when it owns none.")
+    adrs: list[str] = Field(description="The decision records it names; empty when it names none.")
+    retro: str = Field(description="What was learned from it; empty until it is written.")
+    description: str = Field(
+        description="Its own text, then its outcome, specs, decision records and retro as headed sections, in Markdown; "
+        "empty when it has none of them."
+    )
+    done: int = Field(
+        0, description="How many of its tasks are done; 0 for none.", json_schema_extra={"readOnly": True}
+    )
+    total: int = Field(
+        0, description="How many tasks it has, open and done; 0 for none.", json_schema_extra={"readOnly": True}
+    )
     etag: str = _etag()
-    createdOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
-    updatedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
-    archivedOn: AwareDatetime | None = Field(None, json_schema_extra={"readOnly": True})
-    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
+    createdOn: AwareDatetime | None = Field(
+        None, description="When it was opened; null when no time was kept.", json_schema_extra={"readOnly": True}
+    )
+    updatedOn: AwareDatetime | None = Field(
+        None, description="When it was last written; null when no time was kept.", json_schema_extra={"readOnly": True}
+    )
+    archivedOn: AwareDatetime | None = _archived_on()
+    archiveReason: str | None = _archive_reason()
     closedOn: AwareDatetime | None = Field(
         None,
         json_schema_extra={"readOnly": True},
         description="When the milestone's last open Task ended; null while a Task in it has not ended, or it never had "
         "one. It stays set after the retention deletion of its Tasks.",
     )
-    createdBy: str = Field("", json_schema_extra={"readOnly": True})
-    updatedBy: str = Field("", json_schema_extra={"readOnly": True})
+    createdBy: str = _created_by()
+    updatedBy: str = _updated_by()
 
 
 class DocCreateRequestV1(DocDetails):
@@ -140,34 +188,52 @@ class MilestonePatchRequestV1(_PatchV1[MilestoneEdits]):
 
 
 class ClosePullRequestsActionV1(ClosePullRequestsAction):
-    drafts_only: bool = Field(False, alias="draftsOnly")
+    drafts_only: bool = Field(
+        False, alias="draftsOnly", description="Whether it closes only the drafts among them, not every open one."
+    )
 
 
 class CreateTaskActionV1(CreateTaskAction):
-    task_kind: str = Field(alias="taskKind")
-    start_criteria: StartCriteria = Field(default_factory=list, alias="startCriteria")
+    task_kind: str = Field(alias="taskKind", description="The new task's `kind`, such as `execute`.")
+    start_criteria: StartCriteria = Field(
+        default_factory=list,
+        alias="startCriteria",
+        description="What the new task waits on before it can start; empty files it ready to start.",
+    )
 
 
 class PostEventActionV1(PostEventAction):
-    wake_holder: bool = Field(True, alias="wakeHolder")
+    wake_holder: bool = Field(
+        True,
+        alias="wakeHolder",
+        description="Whether a move out of review tells the session holding the task; false tells no session.",
+    )
 
 
 class RefusalV1(Refusal):
-    unless_actor: list[Text] = Field(default_factory=list, alias="unlessActor")
+    unless_actor: list[Text] = Field(
+        default_factory=list,
+        alias="unlessActor",
+        description="The writers the rule never refuses; empty when it refuses every writer.",
+    )
 
 
 class StoredFactHook(_Request):
     """A `ConditionHook` as a version stored before the rename holds it: read as history, never written."""
 
-    point: Literal["fact"]
-    lane: Text
-    fact: Text
+    point: Literal["fact"] = Field(description="Always `fact`: which kind of hook this is.")
+    lane: Text = Field(description="The key of the lane the task is in while the fact is watched.")
+    fact: Text = Field(description="The name of the fact the task actor works out about the task.")
 
 
 class _BindingFieldsV1[Point](_Api):
-    name: Text
-    hook: Point
-    condition: Condition | WriteCondition | None = None
+    name: Text = Field(description="The binding's name, used once in its policy.")
+    hook: Point = Field(description="The moment the binding acts at.")
+    condition: Condition | WriteCondition | None = Field(
+        None,
+        description="What must also hold then: for an action, when it runs; for a refusal, when it refuses. Null when "
+        "the moment is enough.",
+    )
     action: (
         Annotated[
             MakeWorkspaceAction
@@ -191,8 +257,10 @@ class _BindingFieldsV1[Point](_Api):
             Field(discriminator="kind"),
         ]
         | None
-    ) = None
-    refuse: RefusalV1 | None = None
+    ) = Field(None, description="The one step the engine takes; null when the binding refuses a write instead.")
+    refuse: RefusalV1 | None = Field(
+        None, description="The refusal that stops the write; null when the binding takes an action instead."
+    )
 
 
 class BindingV1(
@@ -208,27 +276,37 @@ class BindingV1(
 class UnreadWatchV1(_Api):
     """A watch row of a policy: the lane it waits in and the fact it watches."""
 
-    lane: str
-    fact: str
+    lane: str = Field(description="The key of the lane the task is in while the fact is watched.")
+    fact: str = Field(description="The name of the fact it watches.")
 
 
 class PolicyV1(_Api):
     """A policy as the version that governs holds it; `BASIC` and `FULL` hold the same."""
 
-    id: str
-    name: str
-    on: bool
-    requires: list[str] | None = None
-    missing: list[str] | None = None
-    bindings: list[BindingV1]
-    roles: EngineRoles | None = None
-    version: str
+    id: str = Field(
+        description="The policy's id, which stays the same through every version, an archive and a restore."
+    )
+    name: str = Field(description="The policy's name, which no other policy has.")
+    on: bool = Field(description="Whether it is switched on; off, none of its bindings act.")
+    requires: list[str] | None = Field(
+        None, description="The adapters it needs, by name; while one is not enabled it does nothing. Null for none."
+    )
+    missing: list[str] | None = Field(
+        None, description="Those of `requires` that are not enabled, so the policy is skipped; null for none."
+    )
+    bindings: list[BindingV1] = Field(
+        description="Its rules, each a moment, a condition and what is done then; empty when it has none."
+    )
+    roles: EngineRoles | None = Field(
+        None, description="The role key it gives each meaning the engine acts on; null when it gives none."
+    )
+    version: str = Field(description="The hash of the policy as written, which each change of it replaces.")
     etag: str = Field(description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
-    archiveReason: str | None = Field(None, json_schema_extra={"readOnly": True})
+    archiveReason: str | None = _archive_reason()
     unreadWatches: list[UnreadWatchV1] | None = Field(
         None,
         description="The watch rows the task actor never reads: an unknown fact, or one its lane order already supplies. "
-        "They refuse nothing.",
+        "They refuse nothing. Null when it reads them all.",
         json_schema_extra={"readOnly": True},
     )
 
@@ -293,9 +371,9 @@ class MachinePatchV1(_Request):
     geometry: _Ignored = None
 
 
-def _renamed(was: str, name: str) -> Any:
+def _renamed(was: str, name: str, description: str) -> Any:
     """A field `/api/v1` answers as `name`, read from the record that names it `was`."""
-    return Field(validation_alias=AliasChoices(was, name), serialization_alias=name)
+    return Field(validation_alias=AliasChoices(was, name), serialization_alias=name, description=description)
 
 
 #: A UUID the document names as one; typed `str`, as the `task` key it replaces is.
@@ -314,130 +392,186 @@ def _task_id() -> Any:
 
 class ActiveRunV1(ActiveRun):
     task: _Uuid | None = _task_id()
-    started_at: str = _renamed("startedAt", "startedOn")
-    step_started_at: str = _renamed("stepStartedAt", "stepStartedOn")
+    started_at: str = _renamed(
+        "startedAt", "startedOn", "When the run started, or was queued while it waits, as ISO 8601 text in UTC."
+    )
+    step_started_at: str = _renamed(
+        "stepStartedAt", "stepStartedOn", "When the run entered `step`, as ISO 8601 text; empty when it is in none."
+    )
 
 
 class RecentRunV1(RecentRun):
     task: _Uuid | None = _task_id()
-    started_at: str = _renamed("startedAt", "startedOn")
-    finished_at: str = _renamed("finishedAt", "finishedOn")
+    started_at: str = _renamed("startedAt", "startedOn", "When the run started, as ISO 8601 text in UTC.")
+    finished_at: str = _renamed("finishedAt", "finishedOn", "When the run ended, as ISO 8601 text in UTC.")
+
+
+_job = partial(_same, JobItem)
+_ERROR = "Why the runs could not be read from the scheduler that keeps them; null when they could."
 
 
 class JobItemV1(_Api):
     """The `BASIC` view of a job: a runs workflow with what its runs say of it now, without the runs."""
 
-    name: str
-    status: RunStatus
-    raw: str | None = None
-    runId: str
-    startUrl: str
-    startedOn: str = _renamed("startedAt", "startedOn")
-    finishedOn: str = _renamed("finishedAt", "finishedOn")
-    steps: list[Step]
-    schedule: list[str]
-    rerun: Rerun | None
-    pool: str | None = None
-    phase: JobPhase
-    note: str
-    stepStatus: dict[str, RunStatus]
-    step: str
-    runStartedOn: str = _renamed("runStartedAt", "runStartedOn")
-    runCount: int
-    failureShare: float | None
+    name: str = _job("name")
+    status: RunStatus = _job("status")
+    raw: str | None = _job("raw", default=None)
+    runId: str = _job("runId")
+    startUrl: str = _job("startUrl")
+    startedOn: str = _renamed(
+        "startedAt", "startedOn", "When the latest run started, as ISO 8601 text; empty before any run."
+    )
+    finishedOn: str = _renamed(
+        "finishedAt", "finishedOn", "When the latest run ended, as ISO 8601 text; empty while none has."
+    )
+    steps: list[Step] = _job("steps")
+    schedule: list[str] = _job("schedule")
+    rerun: Rerun | None = _job("rerun")
+    pool: str | None = _job("pool", default=None)
+    phase: JobPhase = _job("phase")
+    note: str = _job("note")
+    stepStatus: dict[str, RunStatus] = _job("stepStatus")
+    step: str = _job("step")
+    runStartedOn: str = _renamed(
+        "runStartedAt",
+        "runStartedOn",
+        "When the first run in flight began, else the latest run, as ISO 8601 text; empty before any run.",
+    )
+    runCount: int = _job("runCount")
+    failureShare: float | None = _job("failureShare")
 
 
 class JobRunV1(_Api):
     """One run in a job's Runs list; a live run has no `endedOn`."""
 
-    key: str
-    status: RunStatus
-    line: str
-    url: str
-    live: bool
-    startedOn: float | None = _renamed("startedAt", "startedOn")
-    endedOn: float | None = _renamed("endedAt", "endedOn")
+    key: str = Field(description="The run's id.")
+    status: RunStatus = Field(description="How the run stands, or how it ended.")
+    line: str = Field(
+        description="What the run says of itself: the task, pull request, commit, step, attempt and failure it names; "
+        "empty when it names none."
+    )
+    url: str = Field(description="The run's page at the scheduler that ran it; empty when it has none.")
+    live: bool = Field(description="Whether the run is running or queued now.")
+    startedOn: float | None = _renamed(
+        "startedAt", "startedOn", "When the run started, in epoch seconds; null when no time was reported."
+    )
+    endedOn: float | None = _renamed(
+        "endedAt", "endedOn", "When the run ended, in epoch seconds; null while it is live."
+    )
 
 
 class JobBodyV1(JobItemV1):
     """The `FULL` view of a job: the item with its runs and its last day's 95th percentile duration."""
 
-    active: list[ActiveRunV1] | None = None
-    failed: list[RecentRunV1] | None = None
-    closed: list[RecentRunV1] | None = None
-    runs: list[JobRunV1]
-    p95Seconds: float | None
+    active: list[ActiveRunV1] | None = Field(
+        None, description="Every run of it running or queued now; null when none is."
+    )
+    failed: list[RecentRunV1] | None = Field(
+        None, description="Its newest failed runs, newest first; null when none failed."
+    )
+    closed: list[RecentRunV1] | None = Field(
+        None, description="Its newest finished runs, however they ended, newest first; null when none has."
+    )
+    runs: list[JobRunV1] = Field(
+        description="Its live runs and its finished ones as one list, each a line to show; empty before any run."
+    )
+    p95Seconds: float | None = Field(
+        description="The seconds 95 of 100 of its runs in the last 24 hours finished within; null when none finished."
+    )
 
 
 class TiedJobV1(_Api):
-    name: str
-    status: RunStatus
-    finishedOn: str = _renamed("finishedAt", "finishedOn")
+    name: str = Field(description="The job's name, as `<instance>/<workflow>`.")
+    status: RunStatus = Field(description="How its latest run stands, or how it ended.")
+    finishedOn: str = _renamed(
+        "finishedAt", "finishedOn", "When its latest run ended, as ISO 8601 text; empty while none has."
+    )
 
 
 class JobRowV1(_Api):
     """One job as its row draws it; `startedOn` and `finishedOn` epoch seconds, 0 for a job that has not run."""
 
-    name: str
-    domain: str
-    process: str | None
-    phase: JobPhase
-    group: str
-    note: str
-    steps: dict[str, RunStatus]
-    startedOn: float = _renamed("startedAt", "startedOn")
-    finishedOn: float = _renamed("finishedAt", "finishedOn")
-    step: str
-    facts: JobFacts
-    job: JobItemV1
+    name: str = _job("name")
+    domain: str = Field(description="The name of the domain it is in; `Other` when the config puts it in none.")
+    process: str | None = Field(
+        description="The process of that domain it is in; `Other` when it is in none of them, and null when the domain "
+        "has none."
+    )
+    phase: JobPhase = _job("phase")
+    group: str = Field(description="The adapter instance that lists it: the part of its name before the `/`.")
+    note: str = _job("note")
+    steps: dict[str, RunStatus] = _job("stepStatus")
+    startedOn: float = _renamed(
+        "startedAt",
+        "startedOn",
+        "When the first run in flight began, else the latest run, in epoch seconds; 0 before any run.",
+    )
+    finishedOn: float = _renamed(
+        "finishedAt", "finishedOn", "When the latest run ended, in epoch seconds; 0 while none has."
+    )
+    step: str = _job("step")
+    facts: JobFacts = Field(description="Its schedule and what its last 24 hours of runs came to.")
+    job: JobItemV1 = Field(description="The job as the list answers it.")
 
 
 class DocsV1(_Api):
-    docs: list[DocRecordV1 | DocSummaryV1]
+    docs: list[DocRecordV1 | DocSummaryV1] = Field(
+        description="This page's docs, each in the `view` asked for; empty when the filter keeps none."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many docs the filter keeps, over every page.")
 
 
 class MilestonesV1(_Api):
-    milestones: list[MilestoneV1]
+    milestones: list[MilestoneV1] = Field(description="This page's milestones; empty when the filter keeps none.")
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many milestones the filter keeps, over every page.")
 
 
 class MachinesV1(_Api):
-    machines: list[MachineRecord | MachineRow]
+    machines: list[MachineRecord | MachineRow] = Field(
+        description="This page's machines, each in the `view` asked for, by name; empty when the filter keeps none."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many machines the filter keeps, over every page.")
 
 
 class PoliciesV1(_Api):
-    policies: list[PolicyV1]
+    policies: list[PolicyV1] = Field(description="This page's policies, by name; empty when the filter keeps none.")
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many policies the filter keeps, over every page.")
 
 
 class JobsV1(_Api):
     """One page of the jobs active or run in the last 24 hours, with what the Jobs page draws beside them."""
 
-    jobs: list[JobBodyV1 | JobItemV1]
+    jobs: list[JobBodyV1 | JobItemV1] = Field(
+        description="This page's jobs, each in the `view` asked for; empty when the filter keeps none."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many jobs the filter keeps, over every page.")
     position: int = Field(description="The stream position the page was read at.")
-    workflows: list[str]
-    tied: list[TiedJobV1]
-    error: str | None
-    domains: list[Domain]
-    cues: list[Cue]
-    pools: list[Pool]
+    workflows: list[str] = Field(
+        description="Every workflow the runs adapters report, listed or not, as `<instance>/<workflow>`."
+    )
+    tied: list[TiedJobV1] = Field(
+        description="The jobs that write a Board event, or are cued by one, and are not listed; empty when none is."
+    )
+    error: str | None = Field(description=_ERROR)
+    domains: list[Domain] = Field(description="The domains the config groups the jobs in; empty when it has none.")
+    cues: list[Cue] = Field(description="The jobs a Board event sets off; empty when none is.")
+    pools: list[Pool] = Field(
+        description="The pools that limit how many jobs run at once, each named `<instance>/<pool>`; empty when none."
+    )
 
 
 class JobsChangeV1(_Api):
     """One change of the jobs: the rows of the jobs it changed, whole, the pools and the scheduler's error."""
 
-    position: int
-    rows: list[JobRowV1]
-    pools: list[Pool]
-    error: str | None
+    position: int = Field(description="The change's stream position: a stream opened from it starts after it.")
+    rows: list[JobRowV1] = Field(description="The jobs that changed, each whole; empty when only the rest did.")
+    pools: list[Pool] = Field(description="Every pool as it now stands; empty beside an `error` that came alone.")
+    error: str | None = Field(description=_ERROR)
 
 
 class MachineRowV1(RowFieldsV1):
@@ -448,15 +582,15 @@ class MachineRowsV1(_Api):
     """One page of a machine's rows, none with a trail."""
 
     position: int = Field(description="The stream position the rows were read at.")
-    rows: list[MachineRowV1]
+    rows: list[MachineRowV1] = Field(description="This page's rows; empty when the filter keeps none.")
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many rows the filter keeps, over every page.")
 
 
 class MachineRowCountV1(_Api):
-    machine: str
-    state: str
-    count: int
+    machine: str = Field(description="The machine's name.")
+    state: str = Field(description="The id of the machine's state the rows are in.")
+    count: int = Field(description="How many rows are in that state now.")
     runs: int = Field(description="How many of `count` are runs of no Task.")
 
 
@@ -464,9 +598,11 @@ class MachineRowCountsV1(_Api):
     """How many rows sit in each state of each machine read."""
 
     position: int = Field(description="The stream position the rows were counted at.")
-    counts: list[MachineRowCountV1]
+    counts: list[MachineRowCountV1] = Field(
+        description="This page's counts, one for each machine and state that holds a row; empty when none does."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many counts there are, over every page.")
 
 
 class KeyedItemV1(_Api):
@@ -478,7 +614,7 @@ class KeyedItemV1(_Api):
 class KeyedListV1(_Api):
     """An owner's list: the listed items in their order, then the dropped ones."""
 
-    items: list[KeyedItemV1]
+    items: list[KeyedItemV1] = Field(description="The list's items; empty when none was ever applied.")
     version: int = Field(description="One more after each apply.")
 
 
@@ -545,19 +681,21 @@ class AlertOwnerTaskV1(_Api):
     """An alert and an open task that answers it."""
 
     alert: str = Field(description="The alert's name, the owner label with its configured prefix removed.")
-    taskId: UUID
+    taskId: UUID = Field(description="The task that answers it.")
     key: str = Field(description="The task's key, such as TASK-1.")
-    title: str
-    state: str
-    createdOn: AwareDatetime
+    title: str = Field(description="The task's title.")
+    state: str = Field(description="The lane the task is in, by state id.")
+    createdOn: AwareDatetime = Field(description="When the task was filed.")
 
 
 class AlertOwnerTaskListV1(_Api):
     """A page of the open tasks that answer an alert, by alert then key."""
 
-    items: list[AlertOwnerTaskV1]
+    items: list[AlertOwnerTaskV1] = Field(
+        description="This page's pairs of an alert and a task; empty when no open task answers an alert."
+    )
     nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int
+    totalSize: int = Field(description="How many such pairs there are, over every page.")
 
 
 class AlertOwnerTaskListRequestV1(_Request):

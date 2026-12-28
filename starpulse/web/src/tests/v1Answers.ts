@@ -81,15 +81,21 @@ export const v1Change = ({ card, event, ...change }: Fixture) => ({
   event: event ? { ...event, taskId: change.id } : null,
 });
 
-/** `GET /api/v1/kanban` over the v1 cards `open`, `finished` and `archived`, and the board's `machine`. */
-export function v1Kanban({ open, finished = [], archived = [], view = null, ...rest }: Fixture) {
-  const named = [...open, ...finished, ...archived].flatMap((t: Fixture) => t.milestoneId ?? []);
-  return {
-    view,
-    ...rest,
-    tasks: open,
-    finishedTasks: finished,
-    archivedTasks: archived,
-    milestones: [...new Set<string>(named)].map((key) => ({ id: key, key })),
-  };
-}
+/** The unmet relations of the v1 cards `tasks`, read off each one's own links as `GET /api/v1/taskRelations` answers them. */
+export const v1Relations = (position: number, tasks: Fixture[]) => {
+  const taskRelations = tasks.flatMap((t) =>
+    t.dependencies
+      .filter((d: Fixture) => !d.done)
+      .map((d: Fixture) => ({
+        type: "WAITS_ON",
+        taskId: t.id,
+        taskKey: t.key,
+        relatedTaskId: d.taskId,
+        relatedTaskKey: d.taskKey,
+        criterion: d.criterion,
+        source: d.source,
+        done: false,
+      })),
+  );
+  return { position, taskRelations, nextPageToken: "", totalSize: taskRelations.length };
+};

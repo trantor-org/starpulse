@@ -11,7 +11,7 @@ __all__ = ["ActionRunListRequestV1", "ActionRunListV1", "ActionRunV1"]
 
 
 class ActionRunV1(_Api):
-    id: str
+    id: str = Field(description="The run's id.")
     taskId: str | None = Field(
         description="The task it ran for; null for a run of no task, such as a milestone's.",
         json_schema_extra={"format": "uuid"},
@@ -23,17 +23,17 @@ class ActionRunV1(_Api):
     )
     rule: str | None = Field(description="The policy's binding; null for a run of no policy.")
     outcome: ActionOutcome = Field(description="`waiting` until it ends.")
-    reason: str | None = Field(description="Why it failed, or why it ended with nothing to do.")
-    startedOn: datetime
-    endedOn: datetime | None
+    reason: str | None = Field(description="Why it failed, or why it ended with nothing to do; null for neither.")
+    startedOn: datetime = Field(description="When the run began.")
+    endedOn: datetime | None = Field(description="When the run ended; null while it waits.")
 
 
 class ActionRunListV1(_Api):
     """A page of runs, newest first."""
 
-    items: list[ActionRunV1]
-    nextPageToken: str
-    totalSize: int
+    items: list[ActionRunV1] = Field(description="This page's runs; empty when the filter keeps none.")
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int = Field(description="How many runs the filter keeps, over every page.")
 
 
 class ActionRunListRequestV1(_Request):

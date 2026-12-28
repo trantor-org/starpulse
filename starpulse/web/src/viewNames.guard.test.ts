@@ -12,7 +12,7 @@ const sources = import.meta.glob<string>(
 const LISTED: Record<string, number> = {
   "App.tsx": 47,
   "api/clusters.ts": 1,
-  "api/pageStream.ts": 7,
+  "api/pageStream.ts": 6,
   "boot.ts": 7,
   "features/admin/Admin.tsx": 3,
   "features/admin/adminPrefs.ts": 3,

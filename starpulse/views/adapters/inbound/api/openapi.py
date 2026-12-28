@@ -25,6 +25,8 @@ board, in any spelling: case is ignored and each character that is not a letter 
 and `SIGN_OFF` are one value. An answer holds the declared spelling. Free text is kept as sent, and the lanes, types,
 kinds and compared values a policy or machine document names are read as written.
 
+An answer may leave out a field that is not `required`: read it as null.
+
 ## Authentication
 
 There is no sign-in. The server listens on `127.0.0.1` unless `--host` says otherwise, so expose it only to a network

@@ -99,8 +99,16 @@ BODIES: dict[str, Any] = {
     "TaskKindListWriteV1": {"items": [_KIND]},
 }
 
-#: The task types' list shares its models with the roles' list, so it names its own items.
+_REASON = {"archiveReason": s.ARCHIVE_REASON}
+_ARCHIVED = _REASON | {"archivedOn": s.UPDATED}
+
+#: The task types' list shares its models with the roles' list, so it names its own items; an archive call answers the
+#: record archived.
 OWN: dict[tuple[str, str], Any] = {
+    ("delete_api_v1_docs_id", "200"): _DOC | _ARCHIVED,
+    ("delete_api_v1_milestones_id", "200"): _MILESTONE | _ARCHIVED,
+    ("delete_api_v1_machines_name", "200"): _MACHINE_ROW | _REASON,
+    ("delete_api_v1_policies_name", "200"): _POLICY | _REASON,
     ("get_api_v1_taskTypes", "200"): {"items": _TYPES, "version": 4},
     ("patch_api_v1_taskTypes", "200"): {"items": _TYPES, "version": 5},
     ("patch_api_v1_taskTypes", "request"): {"items": [{"key": "feature", "label": "Feature"}]},

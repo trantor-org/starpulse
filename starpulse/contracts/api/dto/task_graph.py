@@ -31,9 +31,9 @@ class PullRequestCard(_Api):
     model_config = ConfigDict(json_schema_extra=lambda schema, _: schema.pop("title"))
 
     repo: str = Field(..., description="The repository on its forge, `owner/name`.")
-    number: int
-    state: PullState
-    isDraft: bool
+    number: int = Field(..., description="Its number in that repository.")
+    state: PullState = Field(..., description="Whether it is open, merged, or closed without merging.")
+    isDraft: bool = Field(..., description="Whether it is still a draft.")
     checksVerdict: Literal["passed", "failed", "pending"] = Field(
         ..., description="Whether the checks the forge requires on the head passed, failed, or are still pending."
     )
@@ -66,20 +66,26 @@ class GraphSessionActivity(_Api):
 class ActorVerdict(_Api):
     """What a guard says to one actor about a move."""
 
-    actor: str
-    allowed: bool
-    reason: str
-    skill: str
-    warnings: list[RuleBreak]
+    actor: str = Field(..., description="The actor the verdict is for, such as `agent` or `operator`.")
+    allowed: bool = Field(..., description="Whether the guard lets this actor make the move.")
+    reason: str = Field(..., description="What the refusing guard needs; empty when allowed.")
+    skill: str = Field(..., description="The skill that produces what the guard needs; empty when allowed.")
+    warnings: list[RuleBreak] = Field(
+        ..., description="The lane rules the move breaks that this actor may break; empty when it breaks none."
+    )
 
 
 class GraphMove(_Api):
     """The verdict on moving a task to one column: allowed, or guarded by a declared rule."""
 
     to: str = Field(..., description="The column's state id.")
-    allowed: bool
-    reason: str
-    skill: str
+    allowed: bool = Field(
+        ...,
+        description="Whether no guard would refuse the move. Rules that ask about a pull request, another task, a link or "
+        "the model and effort matrix are not checked, so true does not promise the write passes.",
+    )
+    reason: str = Field(..., description="What the refusing guard needs; empty when allowed.")
+    skill: str = Field(..., description="The skill that produces what the guard needs; empty when allowed.")
     writers: list[str] = Field(
         ...,
         description="The actors the machine declares for the event behind the move; empty when any actor may make it.",
@@ -88,7 +94,9 @@ class GraphMove(_Api):
         ...,
         description="The verdict for an actor a guard treats apart from the rest; any other actor meets the move's own.",
     )
-    warnings: list[RuleBreak]
+    warnings: list[RuleBreak] = Field(
+        ..., description="The lane rules the move breaks that only warn whoever makes it; empty when it breaks none."
+    )
 
 
 class Worked(_Api):
@@ -174,28 +182,56 @@ class MachineRow(_Api):
 class GraphSchedulerHarnessSessions(SchedulerHarnessSessions):
     """One harness's sessions in flight against its own session cap."""
 
-    harness: Harness
+    harness: Harness = Field(..., description="The harness the sessions run on.")
 
 
 class SchedulerChange(_Api):
     """The scheduler's status after one change, as `GET /api/v1/admin` serves it: whether it admits tasks and the capacity strip's readings.
     A field a server without a dispatch loop does not serve is null."""
 
-    enabled: bool
-    harness: Harness
-    quietHours: QuietHours | None = None
-    sessionCap: SchedulerSessionCap | None = None
-    capacityLimits: SchedulerCapacityLimits | None = None
-    fullAccounts: bool = False
+    enabled: bool = Field(..., description="Whether autopilot is on, so the scheduler admits tasks.")
+    harness: Harness = Field(..., description="The harness it starts sessions on.")
+    quietHours: QuietHours | None = Field(
+        None, description="The daily window it admits nothing in; null when none is set."
+    )
+    sessionCap: SchedulerSessionCap | None = Field(
+        None, description="The session cap that harness runs under; null when the server does not serve it."
+    )
+    capacityLimits: SchedulerCapacityLimits | None = Field(
+        None, description="The cpu and memory limits it admits against; null when the server does not serve them."
+    )
+    fullAccounts: bool = Field(
+        False,
+        description="Whether a session may start on an account at its usage cap when none is under it; false refuses it.",
+    )
     sampledAt: AwareDatetime | None = Field(None, description="When the loop last sampled, null before the first.")
-    dimensions: list[SchedulerDimension]
-    inFlight: list[SchedulerSession] | None = None
-    next: SchedulerNext | None = None
-    pauses: list[SchedulerPause] | None = None
-    sessionsByHarness: list[GraphSchedulerHarnessSessions] | None = None
-    blockedBy: list[SchedulerBlock] | None = None
-    gateHistory: list[SchedulerGateRow] | None = None
-    needsOperator: list[SchedulerOperatorTask] | None = None
+    dimensions: list[SchedulerDimension] = Field(
+        ..., description="Each capacity's use against its limit; empty before the first sample."
+    )
+    inFlight: list[SchedulerSession] | None = Field(
+        None,
+        description="The sessions it started whose task is still running; null when the server runs no dispatch loop.",
+    )
+    next: SchedulerNext | None = Field(
+        None, description="The task it would start next, or what the first in line waits on; null when none is in line."
+    )
+    pauses: list[SchedulerPause] | None = Field(
+        None, description="Each harness it starts nothing on for now; null when none is paused."
+    )
+    sessionsByHarness: list[GraphSchedulerHarnessSessions] | None = Field(
+        None, description="Each harness's sessions against its cap; null when the server runs no dispatch loop."
+    )
+    blockedBy: list[SchedulerBlock] | None = Field(
+        None, description="What holds admission back now; null or empty when nothing does."
+    )
+    gateHistory: list[SchedulerGateRow] | None = Field(
+        None, description="The kept readings, oldest first; null when the server runs no dispatch loop."
+    )
+    needsOperator: list[SchedulerOperatorTask] | None = Field(
+        None,
+        description="The tasks ready to start that need a decision from the operator; null when the server runs no "
+        "dispatch loop.",
+    )
 
 
 class HealthComponent(_Api):
