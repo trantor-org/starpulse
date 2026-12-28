@@ -1,6 +1,6 @@
 """A Board task as the page reads it: criteria, runs and the raw record."""
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import AwareDatetime, Field
 
@@ -10,7 +10,7 @@ from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.tasks.classification import Size
 from starpulse.contracts.tasks.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.tasks.task_events import StartCriteria
-from starpulse.contracts.values.store_values import Proof
+from starpulse.contracts.values.store_values import Activity, Proof
 from starpulse.contracts.values.task_values import ProofKind
 
 #: One trail step: `[state, event, dt]`, the first two indexes into the flow's `names`, `dt` the milliseconds since the
@@ -31,7 +31,7 @@ class Awaiting(_Api):
 class SessionActivity(_Api):
     """What a held working task's holder session is doing, read from its transcript when the snapshot is drawn."""
 
-    state: Literal["working", "idle", "unknown"] = Field(
+    state: Activity = Field(
         description="`working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task."
     )
     last_turn_at: str | None = Field(

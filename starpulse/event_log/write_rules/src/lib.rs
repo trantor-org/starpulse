@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use starpulse_engine::values::session_state::{ENDED, SETTLED, STOPPED, WORKING};
 use starpulse_engine::{
     NAMED, Stop, Store, bound, declare_state, from_text, machine_id, seconds, time, to_text,
 };
@@ -334,24 +335,29 @@ fn session_row(store: &dyn Store, entry: &Entry, at: f64) -> Result<(), Stop> {
     };
     let (set, when) = match event {
         "SESSION_STARTED" | "SKILL_USED" => (
-            "state = 'working', ended_on = NULL",
-            "state IN ('settled', 'stopped') AND ?2 >= max(coalesce(settled_on, ''), coalesce(ended_on, ''))",
+            format!("state = '{WORKING}', ended_on = NULL"),
+            format!(
+                "state IN ('{SETTLED}', '{STOPPED}') AND ?2 >= max(coalesce(settled_on, ''), coalesce(ended_on, ''))"
+            ),
         ),
         "SESSION_SETTLED" => (
-            "state = 'settled', settled_on = ?2",
-            "?2 >= coalesce(ended_on, '')",
+            format!("state = '{SETTLED}', settled_on = ?2"),
+            "?2 >= coalesce(ended_on, '')".to_owned(),
         ),
         "SESSION_ENDED" => (
-            "state = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = session_tasks.task_id \
-             AND coalesce(t.completed_on, t.archived_on) IS NOT NULL) THEN 'ended' ELSE 'stopped' END, ended_on = ?2",
-            "1",
+            format!(
+                "state = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = session_tasks.task_id \
+                 AND coalesce(t.completed_on, t.archived_on) IS NOT NULL) THEN '{ENDED}' ELSE '{STOPPED}' END, \
+                 ended_on = ?2"
+            ),
+            "1".to_owned(),
         ),
-        "SESSION_REPLACED" => ("state = 'ended', ended_on = ?2", "1"),
+        "SESSION_REPLACED" => (format!("state = '{ENDED}', ended_on = ?2"), "1".to_owned()),
         _ => return Ok(()),
     };
     store.execute(
         &format!(
-            "UPDATE session_tasks SET {set} WHERE state <> 'ended' AND {when} AND (session = ?1 OR (harness_ids \
+            "UPDATE session_tasks SET {set} WHERE state <> '{ENDED}' AND {when} AND (session = ?1 OR (harness_ids \
              IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?1)))"
         ),
         bound![session, time::stored(store, at)?],

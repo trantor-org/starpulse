@@ -33,13 +33,17 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.documents.doc_types import DocType
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.contracts.values.store_values import (
     ActionOutcome,
+    Density,
     Effort,
     Harness,
+    KeepMode,
     LinkRole,
     PullState,
     RunStatus,
+    SessionState,
 )
 from starpulse.event_log.schema.stamps import utc
 
@@ -48,11 +52,8 @@ metadata = MetaData()
 #: The closed sets of the settings tables, as plain values so the tables import no model: `tests/unit/contracts/
 #: test_settings_model.py` holds each equal to its model's `Literal` or enum.
 _HARNESSES = ("claude-code", "cursor")
-_ACCOUNT_RULES = ("closestRefresh", "highWater", "roundRobin", "manualTarget")
 _OPENS_ON = ("star-map", "kanban")
-_DENSITY = ("comfortable", "compact")
 _CLOCK = ("24", "12")
-_KEEP = ("midnight", "hours", "off")
 
 #: How the database holds a time: UTC text, a fixed width, so the text sorts as the time does.
 STORED_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
@@ -198,7 +199,7 @@ scheduler_settings = Table(
     Column("enabled", Boolean, nullable=False, server_default=text("0")),
     Column("enabled_on", UtcDateTime),
     Column("full_accounts", Boolean, nullable=False, server_default=text("0")),
-    Column("account_rule", String, nullable=False, server_default=text("'closestRefresh'")),
+    Column("account_rule", String, nullable=False, server_default=text(f"'{AccountRule.CLOSEST_REFRESH}'")),
     Column("account_high_water_percent", Integer, nullable=False, server_default=text("95")),
     Column("account_target", String, nullable=False, server_default=text("''")),
     Column("account_turn", String, nullable=False, server_default=text("''")),
@@ -212,7 +213,7 @@ scheduler_settings = Table(
     Column("memory_limit", Float),
     CheckConstraint("slot = 1", name="ck_scheduler_settings_one_row"),
     one_of("scheduler_settings", "harness", _HARNESSES),
-    one_of("scheduler_settings", "account_rule", _ACCOUNT_RULES),
+    one_of("scheduler_settings", "account_rule", list(map(str, AccountRule))),
     CheckConstraint(
         "account_high_water_percent >= 1 AND account_high_water_percent <= 100",
         name="ck_scheduler_settings_account_high_water",
@@ -243,22 +244,22 @@ ui_preferences = Table(
     Column("scale", Integer, nullable=False, server_default=text("100")),
     Column("motion", Boolean, nullable=False, server_default=text("1")),
     Column("opens_on", String, nullable=False, server_default=text("'star-map'")),
-    Column("density", String, nullable=False, server_default=text("'comfortable'")),
+    Column("density", String, nullable=False, server_default=text(f"'{Density.COMFORTABLE}'")),
     Column("clock", String, nullable=False, server_default=text("'24'")),
     Column("theme_pack", String, nullable=False, server_default=text("'starpulse'")),
     Column("theme_background", String, nullable=False, server_default=text("'slate'")),
     Column("theme_imported", JSON, nullable=False, server_default=text("'[]'")),
-    Column("starmap_keep", String, nullable=False, server_default=text("'hours'")),
+    Column("starmap_keep", String, nullable=False, server_default=text(f"'{KeepMode.HOURS}'")),
     Column("starmap_hours", Float, nullable=False, server_default=text("24")),
-    Column("kanban_keep", String, nullable=False, server_default=text("'hours'")),
+    Column("kanban_keep", String, nullable=False, server_default=text(f"'{KeepMode.HOURS}'")),
     Column("kanban_hours", Float, nullable=False, server_default=text("24")),
     CheckConstraint("slot = 1", name="ck_ui_preferences_one_row"),
     CheckConstraint("scale >= 85 AND scale <= 150 AND scale % 5 = 0", name="ck_ui_preferences_scale"),
     one_of("ui_preferences", "opens_on", _OPENS_ON),
-    one_of("ui_preferences", "density", _DENSITY),
+    one_of("ui_preferences", "density", list(map(str, Density))),
     one_of("ui_preferences", "clock", _CLOCK),
-    one_of("ui_preferences", "starmap_keep", _KEEP),
-    one_of("ui_preferences", "kanban_keep", _KEEP),
+    one_of("ui_preferences", "starmap_keep", list(map(str, KeepMode))),
+    one_of("ui_preferences", "kanban_keep", list(map(str, KeepMode))),
     CheckConstraint(
         "starmap_hours >= 1 AND starmap_hours <= 720 AND kanban_hours >= 1 AND kanban_hours <= 720",
         name="ck_ui_preferences_hours",
@@ -807,7 +808,7 @@ session_tasks = Table(
     Column("model", String),
     Column("effort", String),
     Column("reason", String),
-    Column("state", String, nullable=False, server_default="ended"),
+    Column("state", String, nullable=False, server_default=str(SessionState.ENDED)),
     Column("settled_on", UtcDateTime),
     Column("nudged_on", UtcDateTime),
     Column("ended_on", UtcDateTime),  # NULL too for a row ended by the backfill with no recorded end
@@ -817,10 +818,10 @@ session_tasks = Table(
     # the task's recorded holder: a claim marks it, its release clears it. A dispatch's row is live before its claim
     Column("claimed_on", UtcDateTime),
     one_of("session_tasks", "harness", [harness.value for harness in Harness]),
-    one_of("session_tasks", "state", ["working", "settled", "stopped", "ended"]),
+    one_of("session_tasks", "state", list(map(str, SessionState))),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_on"),
-    Index("uq_session_tasks_live_task", "task_id", unique=True, sqlite_where=text("state <> 'ended'")),
+    Index("uq_session_tasks_live_task", "task_id", unique=True, sqlite_where=text(f"state <> '{SessionState.ENDED}'")),
     Index("uq_session_tasks_claimed_task", "task_id", unique=True, sqlite_where=text("claimed_on IS NOT NULL")),
     Index("ix_session_tasks_harness_ids", "harness", sqlite_where=text("harness_ids IS NOT NULL")),
 )

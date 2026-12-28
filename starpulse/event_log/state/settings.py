@@ -29,6 +29,7 @@ from starpulse.contracts.values.preference_values import (
     SavedBg,
     SavedPack,
 )
+from starpulse.contracts.values.store_values import Density, KeepMode
 
 _CLOCK = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 Percent = Annotated[StrictFloat | StrictInt, Field(gt=0, le=100)]
@@ -98,14 +99,14 @@ class UiPreferences(_Row):
     scale: StrictInt = 100
     motion: StrictBool = True
     opens_on: str = "star-map"
-    density: str = "comfortable"
+    density: str = Density.COMFORTABLE
     clock: str = "24"
     theme_pack: str = Field(default="starpulse", description="A built-in pack's id or an imported pack's.")
     theme_background: str = Field(default="slate", description="A built-in background's id or an imported one's.")
     theme_imported: list[SavedPack | SavedBg] = Field(default_factory=list)
-    starmap_keep: str = "hours"
+    starmap_keep: str = KeepMode.HOURS
     starmap_hours: StrictInt | StrictFloat = 24
-    kanban_keep: str = "hours"
+    kanban_keep: str = KeepMode.HOURS
     kanban_hours: StrictInt | StrictFloat = 24
 
     @classmethod

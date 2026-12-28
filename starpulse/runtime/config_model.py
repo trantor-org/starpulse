@@ -28,6 +28,7 @@ from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.subjects.naming import token
 from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.contracts.events.adapter_records import RefKind
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.database.location import sqlite_file
 from starpulse.runtime.nats_server import DEFAULT_BOARD
 from starpulse.sessions.harness import ADAPTERS
@@ -73,7 +74,7 @@ PARSED_VALUES: dict[tuple[str, ...], dict[str, str]] = {
     },
     ("board", "actor"): dict.fromkeys(("repo", "merge_label", "owner_source"), "string"),
     ("scheduler",): dict.fromkeys(("lane", "review_lane"), "string"),
-    ("scheduler", "limits"): dict.fromkeys(("cpu", "memory", "sessions", "review"), "number"),
+    ("scheduler", "limits"): dict.fromkeys(map(str, Dimension), "number"),
     ("analytics",): dict.fromkeys(
         (
             "completion_skill",

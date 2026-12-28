@@ -1,16 +1,14 @@
 """One canonical model per task child table: comments, criteria, links, pull requests, session bindings and spend.
 
 A table's columns, their nullability and each closed set of values are these models'; `tests/unit/event_log/test_task_rows.py`
-fails when a table or a response DTO differs from its model. A field with a closed set is a `Literal` (or `Harness`) here
+fails when a table or a response DTO differs from its model. A field with a closed set is a `Literal` or a named set here
 and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 """
-
-from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.sessions.harness import Harness, HolderId
-from starpulse.contracts.values.store_values import CriterionKind, Effort, LinkRole, Proof, PullState
+from starpulse.contracts.values.store_values import CriterionKind, Effort, LinkRole, Proof, PullState, SessionState
 
 __all__ = [
     "CommentRow",
@@ -98,7 +96,7 @@ class SessionTaskRow(_Row):
     model: str | None
     effort: str | None
     reason: str | None
-    state: Literal["working", "settled", "stopped", "ended"]
+    state: SessionState
     settled_on: AwareDatetime | None
     nudged_on: AwareDatetime | None
     ended_on: AwareDatetime | None

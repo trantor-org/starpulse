@@ -31,6 +31,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
 from starpulse.event_log.schema.tables import milestones, session_tasks, spend_weights, task_links
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
@@ -45,7 +46,7 @@ def holder_sql(table: str) -> str:
     none."""
     return (
         f'coalesce((SELECT h."session" FROM "{session_tasks.name}" AS h '
-        f'WHERE h."task_id" = {table}."{tasks.c.uuid.name}" AND h."state" <> \'ended\'), \'\')'
+        f'WHERE h."task_id" = {table}."{tasks.c.uuid.name}" AND h."state" <> \'{SessionState.ENDED}\'), \'\')'
     )
 
 

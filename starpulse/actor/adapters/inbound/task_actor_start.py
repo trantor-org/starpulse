@@ -15,6 +15,7 @@ from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import Raced, locked
 from starpulse.contracts.tasks import operator_ask
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log import lane_events
@@ -36,7 +37,7 @@ _KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT, _ASK)  # the starts that wait in the l
 
 def _past_slots(row: dict[str, Any], refused: tuple[str, str]) -> bool:
     """Whether the waiting start `row` is a scheduler pick the open session slots do not reach."""
-    return row["verb"] == _PICK and refused[0] == "sessions"
+    return row["verb"] == _PICK and refused[0] == Dimension.SESSIONS
 
 
 def _clock_label(epoch: float) -> str:

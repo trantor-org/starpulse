@@ -7,12 +7,13 @@ from pydantic import AwareDatetime, Field
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.classification import Model
+from starpulse.contracts.values.store_values import BlockName, Dimension, LimitSource, Verdict
 
 
 class SchedulerDimension(_Api):
     """One capacity dimension's use against its limit: percent for `cpu` and `memory`, a count for `sessions`, points for `review`."""
 
-    name: Literal["cpu", "memory", "sessions", "review"]
+    name: Dimension
     use: float
     limit: float
 
@@ -21,7 +22,7 @@ class SchedulerBlock(_Api):
     """One gate holding admission back: a capacity dimension the top task overfits, or `start-limit`, the session-start
     service refusing every start because its live-session limit is full."""
 
-    name: Literal["cpu", "memory", "sessions", "review", "start-limit"]
+    name: BlockName
     use: float
     limit: float
     count: int | None = Field(default=None, description="For `start-limit`, the refusals since a start last landed.")
@@ -52,7 +53,7 @@ class SchedulerNext(_Api):
 
     task: str
     title: str
-    verdict: Literal["starting", "waits"]
+    verdict: Verdict
     reason: str = Field(
         description="`goes next`, `quiet hours` while the quiet hours hold admission, `<harness> usage limit` or `<harness> start halted: ...` "
         "while that harness is paused, or the first dimension the task overfits, which the strip shows after `waits:`."
@@ -91,7 +92,7 @@ class SchedulerSessionCap(_Api):
 
     harness: Harness
     limit: float
-    source: Literal["admin", "starpulse.toml"] = Field(
+    source: LimitSource = Field(
         description="`admin` when an operator set the cap in Admin, `starpulse.toml` when the config's limit holds."
     )
     configLimit: float = Field(
@@ -103,7 +104,7 @@ class SchedulerCapacityLimit(_Api):
     """The cpu or memory limit in force, in percent, and where it comes from."""
 
     limit: float
-    source: Literal["admin", "starpulse.toml"] = Field(
+    source: LimitSource = Field(
         description="`admin` when an operator set the limit in Admin, `starpulse.toml` when the config's limit holds."
     )
     configLimit: float = Field(

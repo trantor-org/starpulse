@@ -11,10 +11,11 @@ from contextlib import AbstractContextManager, nullcontext
 from functools import cache
 from typing import Any, NamedTuple
 
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.state.bucket import Bucket
 
-HEADROOM = ("cpu", "memory")
+HEADROOM = (Dimension.CPU, Dimension.MEMORY)
 
 
 class _Reads(NamedTuple):
@@ -22,8 +23,8 @@ class _Reads(NamedTuple):
 
     waiting: Callable[[], Mapping[str, Mapping[str, Any]]]
     accounts: Callable[[], bool]
-    limits: Callable[[], Mapping[str, float]]
-    probe: Callable[[], Mapping[str, float]]
+    limits: Callable[[], Mapping[Any, float]]
+    probe: Callable[[], Mapping[Any, float]]
     holders: Callable[[], Collection[str]]
     places: Callable[[], Mapping[str, tuple[Any, ...]]]
 
@@ -37,8 +38,8 @@ class Capacity:
     def __init__(
         self,
         state: Bucket,
-        limits: Callable[[], Mapping[str, float]],
-        probe: Callable[[], Mapping[str, float]],
+        limits: Callable[[], Mapping[Any, float]],
+        probe: Callable[[], Mapping[Any, float]],
         holders: Callable[[], Collection[str]],
         accounts: Callable[[], bool] = lambda: True,
         places: Callable[[], Mapping[str, tuple[Any, ...]]] = dict,
@@ -157,7 +158,7 @@ class Capacity:
         if at_once:
             return None
         if slot and (full := self._cap_full(reads, task, verb)):
-            return "sessions", full
+            return Dimension.SESSIONS, full
         limits, use = reads.limits(), reads.probe()
         for name in HEADROOM:
             if use[name] >= limits[name]:
@@ -198,5 +199,5 @@ class Capacity:
         self._reserved -= gone
         self._counted -= gone
         live = len((held - reads.waiting().keys() | self._reserved) - {task})
-        cap = int(reads.limits()["sessions"])
+        cap = int(reads.limits()[Dimension.SESSIONS])
         return f"the board is full: {live} of {cap} task sessions are live" if live + ahead >= cap else None

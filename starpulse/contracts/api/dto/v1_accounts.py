@@ -6,6 +6,7 @@ from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.requests.refusals import Sent as _Api
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.store_values import Ability, AccountState
 
 
 class AccountV1(_Api):
@@ -23,11 +24,11 @@ class AccountV1(_Api):
     usageMeter: str | None = Field(None, description="Accounts that are one login name one meter.")
     sessionLimit: int | None = Field(None, description="The account's own limit, at most the board's total.")
     liveSessions: int
-    state: Literal["up", "down"]
+    state: AccountState
     downReason: str | None = Field(None, description="A short reason. The full error is in the log.")
     downSince: AwareDatetime | None = None
     usage: dict[str, Any] | None = Field(None, description="The last usage reported for the account's meter.")
-    abilities: list[Literal["launch", "stop", "freeze", "watch", "push"]] | None = None
+    abilities: list[Ability] | None = None
 
 
 class AccountsV1(_Api):

@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.v1_sessions import (
     SessionMessagesV1,
     SessionReportV1,
 )
+from starpulse.contracts.values.store_values import SessionReport
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -94,7 +95,7 @@ def hook(request: Request) -> SessionHookAnswerV1:
         case "Stop":
             reported = hook_rules.turn_end(payload)
         case "UserPromptSubmit":
-            reported = "opened"
+            reported = SessionReport.OPENED
         case _:
             return SessionHookAnswerV1({})
     if not isinstance(session := payload.get("session_id"), str) or not session:

@@ -22,6 +22,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.values.store_values import Dimension, LimitSource
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.state import kept
@@ -255,9 +256,9 @@ class Remote:
             return {}
         override = self._session_caps.get(harness)
         limit = cap["configLimit"] if override is None else override
-        served = {**cap, "limit": float(limit), "source": "starpulse.toml" if override is None else "admin"}
+        served = {**cap, "limit": float(limit), "source": LimitSource.CONFIG if override is None else LimitSource.ADMIN}
         dimensions = [
-            {**row, "limit": served["limit"]} if row.get("name") == "sessions" else row
+            {**row, "limit": served["limit"]} if row.get("name") == Dimension.SESSIONS else row
             for row in kept.get("dimensions", [])
         ]
         return {"sessionCap": served, "dimensions": dimensions}

@@ -21,6 +21,7 @@ use crate::task_write::{TaskWrite, now};
 use starpulse_engine::holder::HELD_ELSEWHERE;
 use starpulse_engine::outbox::queue;
 use starpulse_engine::time::stored;
+use starpulse_engine::values::session_state::WORKING;
 use starpulse_engine::{Stop, Store, Value as Sql, bound, declare_state, machine_id, to_text};
 
 #[derive(Deserialize)]
@@ -888,8 +889,10 @@ fn insert(
     let holder = row.get("assignee").and_then(Value::as_str);
     if let Some(holder) = holder.filter(|holder| !holder.is_empty()) {
         db.execute(
-            "INSERT OR IGNORE INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
-             VALUES (?1, 'claude-code', ?2, ?3, ?4, 'working', ?4)",
+            &format!(
+                "INSERT OR IGNORE INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
+                 VALUES (?1, 'claude-code', ?2, ?3, ?4, '{WORKING}', ?4)"
+            ),
             bound![Uuid::now_v7().to_string(), holder, uuid, stored(db, now)?],
         )?;
     }

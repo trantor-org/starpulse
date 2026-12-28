@@ -36,6 +36,7 @@ from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.store_values import BlockName, Dimension, Verdict
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import activity as session_activity
@@ -93,11 +94,11 @@ GATE_HISTORY_SERVED = 20
 #: Seconds an unchanged block reason waits before the history keeps another row of readings.
 GATE_HISTORY_EVERY = 300.0
 #: The gate a full session-start service limit shows as, beside the capacity dimensions.
-START_LIMIT = "start-limit"
+START_LIMIT = BlockName.START_LIMIT
 #: What `outlook`'s next pick says of a merged Ready task no session will start.
 DELIVERED = "delivered, awaiting criteria"
 #: The dimensions a host reading measures, so a run's peak is how far they rose while it ran.
-_HOST = ("cpu", "memory")
+_HOST = (Dimension.CPU, Dimension.MEMORY)
 _SETTLED = "SESSION_SETTLED"
 
 
@@ -374,7 +375,7 @@ class Loop:
         if kind == "scheduler":
             fresh = data["sampledAt"] != self._sampled_at
             self._sampled_at = data["sampledAt"]
-            return fresh and data["enabled"] and (data.get("next") or {}).get("verdict") == "starting"
+            return fresh and data["enabled"] and (data.get("next") or {}).get("verdict") == Verdict.STARTING
         if kind == "task":
             if data["id"] in self._running or (self._blocked and data["id"] in self._parked):
                 return not self._blocked or self._leaves(data["agent"]) and self._capacity_event()
@@ -739,7 +740,7 @@ class Loop:
         for task, needs in held.items():
             if not self._counted(task):
                 for name, need in needs.items():
-                    if name == "sessions":
+                    if name == Dimension.SESSIONS:
                         continue  # sessions is the selected harness's own count, below
                     taken[name] = taken.get(name, 0.0) + need
         harness = self.selected_harness()
@@ -747,7 +748,7 @@ class Loop:
         sessions_limit = self._policy.session_limit(harness)
         out: list[Reading] = []
         for reading in readings:
-            if reading.name == "sessions":
+            if reading.name == Dimension.SESSIONS:
                 out.append(replace(reading, use=sessions_use, limit=sessions_limit))
             else:
                 out.append(replace(reading, use=reading.use + taken.get(reading.name, 0.0)))
@@ -843,7 +844,7 @@ class Loop:
                 return {
                     "task": agent["id"],
                     "title": agent["title"],
-                    "verdict": "waits",
+                    "verdict": Verdict.WAITS,
                     "reason": DELIVERED,
                     "priority": self._policy.priority_of(agent)[0],
                 }
@@ -871,7 +872,7 @@ class Loop:
         return {
             "task": top.task,
             "title": agent["title"],
-            "verdict": "waits" if waits else "starting",
+            "verdict": Verdict.WAITS if waits else Verdict.STARTING,
             "reason": reason,
             "priority": top.priority,
         }
@@ -913,12 +914,12 @@ class Loop:
             self._record(now, readings, decisions[0].overfit if decisions else ())
             return started
         readings = self.readings()
-        if (slots := next((r for r in readings if r.name == "sessions" and r.full), None)) is not None:
+        if (slots := next((r for r in readings if r.name == Dimension.SESSIONS and r.full), None)) is not None:
             # every slot is taken: pricing the Ready queue would only refuse it, so wait for a session to end
             if not self._slots_logged:
                 logger.info("StarPulse scheduler: admission skipped: sessions full (%g of %g)", slots.use, slots.limit)
             self._slots_logged = True
-            self._record(now, readings, ("sessions",))
+            self._record(now, readings, (Dimension.SESSIONS,))
             self._blocked = True
             return started
         self._slots_logged = False

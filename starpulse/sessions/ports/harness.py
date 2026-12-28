@@ -4,8 +4,9 @@ import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+from starpulse.contracts.values.store_values import Ability
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
@@ -13,15 +14,14 @@ if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no im
     from starpulse.sessions.ports.identity import SessionIdentity
 
 
-#: What a harness may be able to do with a session. An action needing an ability its harness lacks fails.
-Ability = Literal["launch", "stop", "freeze", "watch", "push"]
-#: The ability each policy action on a session needs of its harness; an action not listed needs none.
+#: The ability each policy action on a session needs of its harness; an action not listed needs none. An action needing
+#: an ability its harness lacks fails.
 ACTION_ABILITIES: Mapping[str, Ability] = {
-    "launch": "launch",
-    "send_message": "push",
-    "freeze": "freeze",
-    "thaw": "freeze",
-    "stop": "stop",
+    "launch": Ability.LAUNCH,
+    "send_message": Ability.PUSH,
+    "freeze": Ability.FREEZE,
+    "thaw": Ability.FREEZE,
+    "stop": Ability.STOP,
 }
 
 

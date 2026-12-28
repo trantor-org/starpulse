@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.values.store_values import Activity
 from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
@@ -35,7 +36,7 @@ class CursorAgentSessions:
     skills_dir = ".claude/skills"
     #: No `watch` or `freeze`: it keeps no process registry to find a session's process by. It pushes by resuming the
     #: session, and stops by the `[bridge]` command.
-    abilities: tuple[Ability, ...] = ("launch", "stop", "push")
+    abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.PUSH)
     reports_open = False  # no hook rides its launch command
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
@@ -103,7 +104,7 @@ class CursorAgentSessions:
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         session = self.local_id(assignee)
         found = cursor_sessions.session_activity(self.transcripts, session, now=now) if session else None
-        return {**found, "session": session} if found else {"state": "unknown"}
+        return {**found, "session": session} if found else {"state": Activity.UNKNOWN}
 
     def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
         found = (cursor_sessions.session_activity(self.transcripts, session, now=now) for session, _ in asked)

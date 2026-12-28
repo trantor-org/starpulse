@@ -8,7 +8,7 @@ use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_contracts::task_values::{criteria_kind, gate, proof_kind};
-use starpulse_engine::holder::{CLAIMED, HOLDER, hold};
+use starpulse_engine::holder::{CLAIMED, hold, holder_sql};
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
 
@@ -1669,8 +1669,9 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
              t.state_times, t.archived_on IS NOT NULL, \
              (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
              (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
-             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version, {HOLDER} \
-             FROM tasks t WHERE t.id = ?1"
+             (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version, {holder} \
+             FROM tasks t WHERE t.id = ?1",
+            holder = holder_sql()
         ),
         [&uuid],
         |row| {

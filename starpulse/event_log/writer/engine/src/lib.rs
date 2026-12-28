@@ -8,6 +8,7 @@ pub mod refusal;
 mod rows;
 mod store;
 pub mod time;
+pub mod values;
 
 pub use json::{cell, from_text, to_text};
 pub use rows::{declare_state, machine_id, upsert};

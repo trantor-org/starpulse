@@ -20,9 +20,10 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
+from starpulse.contracts.values.store_values import Dimension
 from starpulse.contracts.values.task_values import ModelClass
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, dependency_closure, holds
-from starpulse.scheduler.model.config import DIMENSIONS, Scheduler
+from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.inputs import points
 from starpulse.scheduler.model.sampler import Reading
 
@@ -44,7 +45,7 @@ REGRESSION = "regression"
 BLOCKER = "blocker"
 
 #: The dimensions in the order they refuse: full session slots first, so a new session refused for cpu had a free slot.
-_REFUSAL_ORDER = tuple(sorted(DIMENSIONS, key=lambda name: name != "sessions"))
+_REFUSAL_ORDER = tuple(sorted(Dimension, key=lambda name: name != Dimension.SESSIONS))
 
 #: The gates a task meets in the order `decide` tries them, named as the `gate` label of the admission metric.
 GATES = (FROZEN, INCIDENT, "profile", *_REFUSAL_ORDER)
@@ -65,7 +66,7 @@ def demand(task: Mapping[str, Any], policy: Scheduler) -> dict[str, float]:
     """
     size = points(task)
     percent = size * TIER_WEIGHTS.get(tier_of(task), max(TIER_WEIGHTS.values())) * PERCENT_PER_UNIT
-    return {"cpu": percent, "memory": percent, "sessions": 1, "review": size}
+    return {Dimension.CPU: percent, Dimension.MEMORY: percent, Dimension.SESSIONS: 1, Dimension.REVIEW: size}
 
 
 @dataclass(frozen=True)
@@ -191,7 +192,7 @@ def _why(blocked_by: str | None) -> str:
     """The refusal a log line gives: the dimension that is full, the missing profile, the freeze or the incident's owner."""
     if blocked_by in (NO_PROFILE, FROZEN):
         return blocked_by
-    return f"{blocked_by} full" if blocked_by in DIMENSIONS else f"held by incident {blocked_by}"
+    return f"{blocked_by} full" if blocked_by in Dimension else f"held by incident {blocked_by}"
 
 
 def _held_by(
@@ -252,8 +253,8 @@ def decide(
     headroom = {reading.name: reading.limit - reading.use for reading in readings}
     limits = {reading.name: reading.limit for reading in readings}
     decisions, keys = [], {}
-    reserved = dict.fromkeys(DIMENSIONS, 0.0)
-    held = dict.fromkeys(DIMENSIONS, 0.0)  # what the blockers need, kept from every other Ready task
+    reserved = dict.fromkeys(Dimension, 0.0)
+    held = dict.fromkeys(Dimension, 0.0)  # what the blockers need, kept from every other Ready task
     workable = [task for task in tasks if task["workable"] and task["state"] == lane]
 
     # the blockers first, so the room they hold is known; the decisions last, after the room the others take is known
@@ -262,7 +263,7 @@ def decide(
         first = _blocker(task)
         room = {
             name: headroom[name] - (0 if first else held[name]) - (reserved[name] if _leftover(task) else 0)
-            for name in DIMENSIONS
+            for name in Dimension
         }
         overfit = tuple(name for name in _REFUSAL_ORDER if need[name] and need[name] > room[name])
         if task.get("frozen"):
@@ -278,12 +279,12 @@ def decide(
             blocked_by = overfit[0] if overfit else None
         if (
             first
-            and (blocked_by is None or blocked_by in DIMENSIONS)
-            and all(need[name] <= limits[name] for name in DIMENSIONS)
+            and (blocked_by is None or blocked_by in Dimension)
+            and all(need[name] <= limits[name] for name in Dimension)
         ):
-            held = {name: held[name] + need[name] for name in DIMENSIONS}
+            held = {name: held[name] + need[name] for name in Dimension}
         elif blocked_by is None and not _leftover(task):
-            reserved = {name: reserved[name] + need[name] for name in DIMENSIONS}
+            reserved = {name: reserved[name] + need[name] for name in Dimension}
         priority, weight = policy.priority_of(task)
         decision = Decision(
             task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit

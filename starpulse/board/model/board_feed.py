@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from starpulse.board.model.cells import Budgets, Cells, Matrix
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.pulls.pull_urls import NO_FORGE, Changes
+from starpulse.contracts.values.store_values import Activity
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.compiled import Writer
@@ -98,7 +99,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         readable: Callable[[Mapping[str, Any], str], str] = lambda *_: "",
         default_profiles: Cells | None = None,
         time_budgets: Budgets | None = None,
-        activity: Callable[[str, str], dict[str, Any]] = lambda *_: {"state": "unknown"},
+        activity: Callable[[str, str], dict[str, Any]] = lambda *_: {"state": Activity.UNKNOWN},
         changes: Changes = NO_FORGE,
         alert_rules: Path | None = None,
         phase_machine: str | None = None,

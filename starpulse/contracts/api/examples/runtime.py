@@ -4,7 +4,16 @@ by schema name."""
 from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
+from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.contracts.values.state_values import Lane, Role
+from starpulse.contracts.values.store_values import (
+    Ability,
+    AccountState,
+    CheckStatus,
+    Dimension,
+    SessionReport,
+    SessionState,
+)
 from starpulse.contracts.values.task_values import EffortLevel, ModelClass
 
 _ADMIN: dict[str, Any] = {
@@ -21,9 +30,9 @@ _SESSION = {
     "session": s.SESSION,
     "harness": "claude-code",
     "taskId": s.TASK_ID,
-    "state": "working",
+    "state": SessionState.WORKING,
     "lastTurnOn": s.UPDATED,
-    "abilities": ["watch", "stop"],
+    "abilities": [Ability.WATCH, Ability.STOP],
 }
 _ACCOUNT = {
     "name": "primary",
@@ -31,8 +40,8 @@ _ACCOUNT = {
     "adapter": "herdr",
     "sessionLimit": 4,
     "liveSessions": 1,
-    "state": "up",
-    "abilities": ["launch", "watch", "stop"],
+    "state": AccountState.UP,
+    "abilities": [Ability.LAUNCH, Ability.WATCH, Ability.STOP],
 }
 _TIER = {"model": "claude-sonnet-5-6", "efforts": [EffortLevel.MEDIUM, EffortLevel.HIGH]}
 _HARNESS = {
@@ -45,7 +54,7 @@ _HARNESS = {
 _SCHEDULER = {
     "enabled": True,
     "harness": "claude-code",
-    "dimensions": [{"name": "sessions", "use": 2, "limit": 4}],
+    "dimensions": [{"name": Dimension.SESSIONS, "use": 2, "limit": 4}],
 }
 
 _JOB: dict[str, Any] = {
@@ -98,7 +107,7 @@ _ROLES = {
     "lanes": [Lane.READY, s.WORKING, Lane.REVIEW, Lane.DONE],
 }
 
-_ACCOUNT_PICK = {"rule": "highWater", "highWaterPercent": 90}
+_ACCOUNT_PICK = {"rule": AccountRule.HIGH_WATER, "highWaterPercent": 90}
 
 BODIES: dict[str, Any] = {
     "AdminV1": _ADMIN | {"etag": s.ETAG},
@@ -111,7 +120,7 @@ BODIES: dict[str, Any] = {
     "Accepted": {"accepted": True},
     "SessionV1": _SESSION,
     "SessionsV1": {"sessions": [_SESSION], "nextPageToken": "", "totalSize": 1, "position": s.POSITION},
-    "SessionReportV1": {"event": "settled", "at": s.UPDATED, "blocked": False},
+    "SessionReportV1": {"event": SessionReport.SETTLED, "at": s.UPDATED, "blocked": False},
     "SessionMessagesV1": {
         "messages": [{"id": "41", "text": "Your pull request merged.", "sentOn": s.UPDATED}],
     },
@@ -223,7 +232,7 @@ BODIES: dict[str, Any] = {
         ],
         "milestones": [{"id": s.MILESTONE_ID, "key": s.MILESTONE}],
     },
-    "ContractReport": {"ok": True, "checks": [{"check": "database", "status": "pass", "reason": ""}]},
+    "ContractReport": {"ok": True, "checks": [{"check": "database", "status": CheckStatus.PASS, "reason": ""}]},
     "ReadyReport": {"ready": True, "components": {"database": {"ready": True, "detail": "reachable"}}},
     "JobBodyV1": _JOB,
     "JobsV1": {
