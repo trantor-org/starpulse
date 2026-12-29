@@ -36,8 +36,8 @@ lane or checked criteria, a pull request, an event it waits on, or its deadline.
 waits on `unblocked` comments once, as `Flagged in Waiting: <reason>`, when a dependency nothing will finish (the board
 holds no such task). A dependency Done or Archived is met.
 
-This module wires the actor. Each concern is a `task_actor_<concern>` sibling holding its methods and the state only
-it reads; what two concerns read is in `task_actor_shared` or set up here.
+This module wires the actor. Each concern is a module in the folder of its job, such as `starting` or `waiting`, holding its
+methods and the state only it reads; what two concerns read is in `shared` or set up here.
 """
 
 import threading
@@ -47,36 +47,36 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
-from starpulse.actor.adapters.inbound.actor_metrics import ActorMetrics
-from starpulse.actor.adapters.inbound.task_actor_criteria import CriteriaMixin
-from starpulse.actor.adapters.inbound.task_actor_deadlines import DeadlinesMixin
-from starpulse.actor.adapters.inbound.task_actor_derive import DeriveMixin
-from starpulse.actor.adapters.inbound.task_actor_dispatch import DispatchMixin
-from starpulse.actor.adapters.inbound.task_actor_effects import EffectsMixin
-from starpulse.actor.adapters.inbound.task_actor_endings import EndingsMixin
-from starpulse.actor.adapters.inbound.task_actor_faults import FaultsMixin
-from starpulse.actor.adapters.inbound.task_actor_holder_idle import HolderIdleMixin
-from starpulse.actor.adapters.inbound.task_actor_incident import IncidentMixin
-from starpulse.actor.adapters.inbound.task_actor_index import Index, Watching
-from starpulse.actor.adapters.inbound.task_actor_memos import MemosMixin
-from starpulse.actor.adapters.inbound.task_actor_metrics import MetricsMixin
-from starpulse.actor.adapters.inbound.task_actor_milestone_links import MilestoneLinksMixin
-from starpulse.actor.adapters.inbound.task_actor_notices import NoticesMixin
-from starpulse.actor.adapters.inbound.task_actor_owner import OwnerStartMixin
-from starpulse.actor.adapters.inbound.task_actor_phases import PhasesMixin
-from starpulse.actor.adapters.inbound.task_actor_pull_reads import PullReadsMixin
-from starpulse.actor.adapters.inbound.task_actor_queries import QueriesMixin
-from starpulse.actor.adapters.inbound.task_actor_records import RecordsMixin
-from starpulse.actor.adapters.inbound.task_actor_restart import RestartMixin
-from starpulse.actor.adapters.inbound.task_actor_session_rows import SessionRowsMixin
-from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, read_in_pass
-from starpulse.actor.adapters.inbound.task_actor_start import StartMixin
-from starpulse.actor.adapters.inbound.task_actor_startup import StartupMixin
-from starpulse.actor.adapters.inbound.task_actor_threads import Hooks, Pressure, Retries
-from starpulse.actor.adapters.inbound.task_actor_until_event import UntilEventMixin
-from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
-from starpulse.actor.adapters.inbound.task_facts import ActorFacts
-from starpulse.actor.adapters.inbound.timed_lock import TimedLock
+from starpulse.actor.adapters.inbound.ending.endings import EndingsMixin
+from starpulse.actor.adapters.inbound.holding.holder_idle import HolderIdleMixin
+from starpulse.actor.adapters.inbound.holding.session_rows import SessionRowsMixin
+from starpulse.actor.adapters.inbound.measuring.actor_metrics import ActorMetrics
+from starpulse.actor.adapters.inbound.measuring.metrics import MetricsMixin
+from starpulse.actor.adapters.inbound.moving.derive import DeriveMixin
+from starpulse.actor.adapters.inbound.moving.effects import EffectsMixin
+from starpulse.actor.adapters.inbound.moving.facts import ActorFacts
+from starpulse.actor.adapters.inbound.moving.notices import NoticesMixin
+from starpulse.actor.adapters.inbound.moving.phases import PhasesMixin
+from starpulse.actor.adapters.inbound.moving.write import WriteMixin
+from starpulse.actor.adapters.inbound.reading.pull_reads import PullReadsMixin
+from starpulse.actor.adapters.inbound.reading.queries import QueriesMixin
+from starpulse.actor.adapters.inbound.remembering.index import Index, Watching
+from starpulse.actor.adapters.inbound.remembering.memos import MemosMixin
+from starpulse.actor.adapters.inbound.remembering.records import RecordsMixin
+from starpulse.actor.adapters.inbound.running.faults import FaultsMixin
+from starpulse.actor.adapters.inbound.running.startup import StartupMixin
+from starpulse.actor.adapters.inbound.running.threads import Hooks, Pressure, Retries
+from starpulse.actor.adapters.inbound.running.timed_lock import TimedLock
+from starpulse.actor.adapters.inbound.shared import ACTOR, BOARD, read_in_pass
+from starpulse.actor.adapters.inbound.starting.dispatch import DispatchMixin
+from starpulse.actor.adapters.inbound.starting.owner import OwnerStartMixin
+from starpulse.actor.adapters.inbound.starting.restart import RestartMixin
+from starpulse.actor.adapters.inbound.starting.start import StartMixin
+from starpulse.actor.adapters.inbound.waiting.criteria import CriteriaMixin
+from starpulse.actor.adapters.inbound.waiting.deadlines import DeadlinesMixin
+from starpulse.actor.adapters.inbound.waiting.incident import IncidentMixin
+from starpulse.actor.adapters.inbound.waiting.milestone_links import MilestoneLinksMixin
+from starpulse.actor.adapters.inbound.waiting.until_event import UntilEventMixin
 from starpulse.actor.model.derivation import StartFailure
 from starpulse.actor.model.lane_moves import moves_of
 from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
