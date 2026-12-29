@@ -81,7 +81,7 @@ POST /api/v1/tasks:judge
                    create is judged by no rule. Every fact a rule reads is in the body: `tasks` (the other tasks, `archived` marking an
                    archived one), `pulls` (the written task's pull requests) and `trails` (its machine steps, by
                    machine). No stored task, link or pull request is read, so a fact left out is empty. It judges the
-                   board's rules and lane order alone: not an `etag`, nor the moves a session may ask a `PATCH` for
+                   board's rules and moves alone: not an `etag`, nor the moves a session may ask a `PATCH` for
 POST /api/v1/tasks:batchCreate, :batchUpdate
                    `{requests, requestId}`, at most 25 requests, answering `{tasks}` (201 and 200, or 202 while the task
                    actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body

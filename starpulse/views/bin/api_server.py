@@ -278,6 +278,7 @@ def serve_page(
         incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
+        running=identity.current().running,
         restarts=HarnessRestarts(
             config.session_harness(),
             config.bridge.resume,

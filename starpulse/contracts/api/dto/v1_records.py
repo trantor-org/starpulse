@@ -305,7 +305,7 @@ class PolicyV1(_Api):
     archiveReason: str | None = _archive_reason()
     unreadWatches: list[UnreadWatchV1] | None = Field(
         None,
-        description="The watch rows the task actor never reads: an unknown fact, or one its lane order already supplies. "
+        description="The watch rows the task actor never reads: an unknown fact, or a task field only a condition tests. "
         "They refuse nothing. Null when it reads them all.",
         json_schema_extra={"readOnly": True},
     )

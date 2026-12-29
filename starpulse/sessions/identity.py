@@ -26,6 +26,9 @@ class _EveryHarness:
     def live(self, session: str) -> bool:
         return any(identity.live(session) for identity in self._identities)
 
+    def running(self) -> set[str]:
+        return set().union(*(identity.running() for identity in self._identities))
+
 
 def current() -> SessionIdentity:
     """Every shipped harness's identity, combined, until `using` names one to answer alone."""

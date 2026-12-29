@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from typing import Any
 
+import _starpulse_board
+
 from starpulse.board.model.writes import OPERATOR
 
 __all__ = ["assignee_of", "freezer_session", "unfreeze_refusal"]
@@ -23,6 +25,4 @@ def freezer_session(frozen: Mapping[str, Any]) -> str:
 def unfreeze_refusal(task: str, frozen: Mapping[str, Any], who: str, *, started: bool, gone: bool) -> str:
     """Why `who` may not lift `task`'s freeze, else empty: the operator, the freezer and, for an agent's freeze, anyone
     once the task never started or the freezing session `gone` ended."""
-    if who in (OPERATOR, frozen["by"]) or (frozen["by"] != OPERATOR and (not started or gone)):
-        return ""
-    return f"{task} is frozen by {frozen['by']}, and only they or the operator can lift it"
+    return _starpulse_board.unfreeze_refusal(task, str(frozen["by"]), who, started, gone) or ""

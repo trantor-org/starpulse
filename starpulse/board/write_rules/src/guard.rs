@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use starpulse_machine::guard::{Rule, RuleSet, refusing_and_warned};
 
+use crate::edit::OPERATOR;
 use crate::entry::{self, Effect};
 use crate::refusal::{quoted, truthy};
 use crate::rules::{BLOCKS, Board, Facts, Record, strip};
@@ -421,6 +422,20 @@ fn memory_refusal(
     }
     let task = front.get("id").and_then(Value::as_str).unwrap_or_default();
     Some(format!("{task}: only the task actor writes `actorMemory`."))
+}
+
+/// Why `who` may not lift the freeze of `task` made by `by`, none when they may: the operator, the freezer and, for an
+/// agent's freeze, anyone once the task never `started` or the freezing session is `gone`.
+#[must_use]
+pub fn unfreeze_refusal(
+    task: &str,
+    by: &str,
+    who: &str,
+    started: bool,
+    gone: bool,
+) -> Option<String> {
+    let lifts = who == OPERATOR || who == by || (by != OPERATOR && (!started || gone));
+    (!lifts).then(|| format!("{task} is frozen by {by}, and only they or the operator can lift it"))
 }
 
 /// Why a freeze refuses the write: a frozen task keeps its lane, and only the task actor writes `frozen`.

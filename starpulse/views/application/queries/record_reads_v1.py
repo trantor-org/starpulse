@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic.alias_generators import to_camel
 
-from starpulse.actor.model.lane_order import unread
+from starpulse.actor.model.lane_moves import unread
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.board.model.board_feed import BoardFeed

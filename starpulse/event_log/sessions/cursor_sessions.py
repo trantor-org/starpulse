@@ -22,6 +22,7 @@ __all__ = [
     "DEFAULT_TRANSCRIPTS",
     "LIVE_WINDOW_S",
     "live",
+    "running",
     "session_activity",
     "transcript_path",
     "transcript_written",
@@ -79,12 +80,20 @@ def transcript_written(root: Path) -> Callable[[str], float | None]:
 
     def written(session: str) -> float | None:
         path = transcript_path(root, session)
-        try:
-            return path.stat().st_mtime if path is not None else None
-        except FileNotFoundError:
-            return None
+        return None if path is None else _written(path)
 
     return written
+
+
+def _written(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError, NotADirectoryError:
+        return None
+
+
+def _recent(written: float | None, now: float, window: float) -> bool:
+    return written is not None and 0 <= now - written < window
 
 
 def live(root: Path, session: str, *, now: float, window: float = LIVE_WINDOW_S) -> bool:
@@ -93,8 +102,13 @@ def live(root: Path, session: str, *, now: float, window: float = LIVE_WINDOW_S)
     Cursor Agent keeps no process registry, so a transcript still being appended is the one sign its conversation is
     running: a conversation that ended leaves its transcript's last write behind it, untouched from then on.
     """
-    written = transcript_written(root)(session)
-    return written is not None and 0 <= now - written < window
+    return _recent(transcript_written(root)(session), now, window)
+
+
+def running(root: Path, *, now: float) -> set[str]:
+    """The sessions `live` answers yes to, of every transcript under ``root``."""
+    named = ((each.name, each / f"{each.name}.jsonl") for each in root.glob("*/agent-transcripts/*"))
+    return {session for session, path in named if _recent(_written(path), now, LIVE_WINDOW_S)}
 
 
 def session_activity(root: Path, session: str, *, now: float) -> dict[str, Any] | None:

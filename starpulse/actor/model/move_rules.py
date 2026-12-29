@@ -5,7 +5,7 @@ only as far as the blocks before them pass, and stored on the task; every other 
 """
 
 import json
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 from typing import Any
 
@@ -18,7 +18,7 @@ from starpulse.board.model.task_fields import RECORD_FIELDS
 __all__ = ["holds", "met", "reads_field", "session_field", "watches_field"]
 
 #: The fields that only test: a move they allow records the words of another field.
-_WORDLESS = frozenset(("question", "dependency_finished", "reviewable"))
+_WORDLESS = frozenset(("question", "dependency_finished", "reviewable", "open_turn"))
 #: The fields whose held value the task actor unpacks, so it outranks the words of another field a rule tests.
 _UNPACKED = frozenset(
     [
@@ -64,9 +64,9 @@ def _worked_out(clause: Mapping[str, Any]) -> tuple[str, ...]:
     return REQUESTS
 
 
-def _judge(facts: TaskFacts, agent: Agent, rule: str) -> Held:
-    """What the condition `rule` keys holds for `agent`: what identifies the first of its fields that records words, and
-    those words. An `all` is judged block by block, so a field behind a failed block is never worked out. Each field
+def _judge(facts: TaskFacts, agent: Agent, rule: str, read: Callable[[str], Held]) -> Held:
+    """What the condition `rule` keys holds for `agent`: what identifies the first of the fields it tests as present that
+    records words, and those words. An `all` is judged block by block, so a field behind a failed block is never worked out. Each field
     worked out is stored on the task."""
     condition = json.loads(rule)
     worked: dict[str, Held] = {}
@@ -78,7 +78,7 @@ def _judge(facts: TaskFacts, agent: Agent, rule: str) -> Held:
             field = clause["field"]
             for key in _worked_out(clause):
                 if key not in worked:
-                    worked[key] = FIELDS[key](facts, agent)
+                    worked[key] = read(key)
             if field == "requests" or field in FIELDS:
                 record[field] = _value(field, worked)
             elif field == "status":  # a policy names a state by key
@@ -90,14 +90,16 @@ def _judge(facts: TaskFacts, agent: Agent, rule: str) -> Held:
             _store(facts, agent, worked)
             return None
     _store(facts, agent, worked)
-    read = [key for clause in _clauses(condition) for key in _worked_out(clause) if key not in _WORDLESS]
+    # a field tested as absent, or beside a running turn, may hold something and is not what moves the task
+    present = tokens(rule) - _WORDLESS
+    moving = [key for clause in _clauses(condition) for key in _worked_out(clause) if key in present]
     session = session_field(rule)
 
     def behind(key: str) -> tuple[bool, bool, bool]:
         # a passed deadline holds the ask its move writes, and the rest of `_UNPACKED` what carries their move out
         return key != session, key != "past_deadline", key not in _UNPACKED
 
-    return next((held for key in sorted(read, key=behind) if (held := worked.get(key))), None) or (True, "")
+    return next((held for key in sorted(moving, key=behind) if (held := worked.get(key))), None) or (True, "")
 
 
 def _value(field: str, worked: Mapping[str, Held]) -> Any:
@@ -121,17 +123,20 @@ def _store(facts: TaskFacts, agent: Agent, worked: Mapping[str, Held]) -> None:
     facts.keep_fields(agent["id"], fields)
 
 
-def holds(facts: TaskFacts, agent: Agent, fact: str) -> Held:
-    """What `fact` holds for `agent`, a key of `FIELDS` or the `rule_key` of a condition; None for one nothing answers."""
+def holds(facts: TaskFacts, agent: Agent, fact: str, read: Callable[[str], Held] | None = None) -> Held:
+    """What `fact` holds for `agent`, a key of `FIELDS` or the `rule_key` of a condition; None for one nothing answers.
+    `read` answers a key of `FIELDS` in place of working it out."""
+    read = read or (lambda key: FIELDS[key](facts, agent))
     if fact.startswith("{"):
-        return _judge(facts, agent, fact)
-    return answer(facts, agent) if (answer := FIELDS.get(fact)) else None
+        return _judge(facts, agent, fact, read)
+    return read(fact) if fact in FIELDS else None
 
 
-def met(facts: TaskFacts, agent: Agent, fact: str) -> str:
+def met(facts: TaskFacts, agent: Agent, fact: str, read: Callable[[str], Held] | None = None) -> str:
     """The watched `fact` with, where it holds for `agent`, only the blocks of each `any` that hold: a rule is carried out
-    as what is true of the task, never as an alternative that is not."""
-    if '"any"' not in fact or _judge(facts, agent, fact) is None:
+    as what is true of the task, never as an alternative that is not. `read` is that of `holds`."""
+    reader: Callable[[str], Held] = read or (lambda key: FIELDS[key](facts, agent))
+    if '"any"' not in fact or _judge(facts, agent, fact, reader) is None:
         return fact
 
     def holding(block: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -139,7 +144,9 @@ def met(facts: TaskFacts, agent: Agent, fact: str) -> str:
             return block
         kept = dict(block)
         if block.get("any"):
-            kept["any"] = [holding(each) for each in block["any"] if _judge(facts, agent, rule_key({"all": [each]}))]
+            kept["any"] = [
+                holding(each) for each in block["any"] if _judge(facts, agent, rule_key({"all": [each]}), reader)
+            ]
         if block.get("all"):
             kept["all"] = [holding(each) for each in block["all"]]
         return kept

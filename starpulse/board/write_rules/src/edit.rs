@@ -1346,7 +1346,10 @@ impl EditTask {
             .iter()
             .filter_map(|held| held.as_str().map(str::to_owned))
             .collect();
-        for comment in self.comments.iter().chain(note) {
+        // a park note stays the last comment, which is the one marked as it
+        let last = self.comments.len() - usize::from(self.noted && !self.comments.is_empty());
+        let (before, parked) = self.comments.split_at(last);
+        for comment in before.iter().chain(note).chain(parked) {
             if self.archived.is_none() && !self.reopens && comment.chars().count() > COMMENT_CAP {
                 return Err(format!(
                     "a comment holds at most {COMMENT_CAP} characters: write the detail to a file and link its path in the comment"
