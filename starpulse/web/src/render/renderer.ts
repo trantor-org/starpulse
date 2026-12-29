@@ -153,8 +153,6 @@ export function renderer(
     fresh.forEach((machine) => rowsAsked.add(machine));
     stream?.wantRows(fresh);
   }
-  /** Whether a search asked for each machine's rows counted. */
-  let countsAsked = false;
   function snapshot() {
     const shot = document.createElement("canvas");
     shot.width = cv.width;
@@ -1202,7 +1200,6 @@ export function renderer(
         if (progressAsked) stream.wantProgress();
         if (rowsAsked.size) stream.wantRows([...rowsAsked]);
         sunsAsked.forEach((machine) => stream!.wantSuns(machine));
-        if (countsAsked) stream.wantCounts();
       });
     },
     stop() {
@@ -1267,10 +1264,6 @@ export function renderer(
       write(compose());
       heartbeat();
       if (laidScale !== prefs().scale) loop.wake(); // the next frame lays the level out for the new text size
-    },
-    wantCounts() {
-      countsAsked = true;
-      stream?.wantCounts();
     },
     selectTask(id) {
       relay.settle();

@@ -287,15 +287,6 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (path === "/api/v1/machines")
     return Response.json(spelled({ machines: board.machines.map((m) => definition(m.name)), nextPageToken: "" }));
   const stored = (tasks.machineTasks ?? []) as { machine: string; id: string; task?: string }[];
-  if (path === "/api/v1/machineRowCounts") {
-    const counts = stored.map((r) => ({
-      machine: r.machine,
-      state: "s2",
-      count: 1,
-      runs: r.id.startsWith("TASK-") ? 0 : 1,
-    }));
-    return Response.json(spelled({ position: 7, counts, nextPageToken: "" }));
-  }
   const [, drawn] = /^\/api\/v1\/machines\/([^/]+)\/drawing$/.exec(path) ?? [];
   if (drawn) return Response.json(spelled(definition(drawn)!.drawing));
   const [, name, rows] = /^\/api\/v1\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
@@ -1582,9 +1573,8 @@ describe("openStream", () => {
       stream.close();
     });
 
-    const ROWS_READ = /^\/api\/(v1\/)?(machines\/[^/]+\/rows|machineRowCounts)/;
+    const ROWS_READ = /^\/api\/(v1\/)?machines\/[^/]+\/rows/;
     const ledgerRead = (filter: string) => `/api/v1/machines/-/rows?pageSize=500&filter=${encodeURIComponent(filter)}`;
-    const COUNTS = "/api/v1/machineRowCounts?pageSize=500";
     const machineRow = (id: string, at: string) => ({
       machine: "build",
       id,
@@ -1621,42 +1611,12 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("counts the runs when a search asks, reading none, and again once a change places a row it does not hold", async () => {
-      const { s, last, stream } = await open(RAN);
-      s.push("health", HEALTH);
-      await settle();
-
-      stream.wantCounts();
-      await settle();
-      expect([built(last()), last().run_totals, s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([
-        ["TASK-1"],
-        { build: 1 },
-        [COUNTS],
-      ]);
-
-      const moved = (id: string, position: number) => ({
-        position,
-        id,
-        card: null,
-        event: { id: `e${position}`, machine: "build", event: "TURN", actor: "agent", from: "s2", to: "s6", at: 300 },
-      });
-      s.push("tasks", moved("TASK-1", 8));
-      await settle();
-      expect(s.seen.filter((q) => q === COUNTS).length).toBe(1);
-      s.push("tasks", changed("TASK-2", {}, 9));
-      s.push("tasks", moved("TASK-2", 10));
-      await settle();
-      expect(s.seen.filter((q) => q === COUNTS).length).toBe(2);
-      stream.close();
-    });
-
-    it("reads no machine's whole rows nor their counts for the Kanban's view", async () => {
+    it("reads no machine's whole rows for the Kanban's view", async () => {
       const { s, stream } = await open(RAN, {}, "kanban");
       s.push("health", HEALTH);
       await settle();
 
       stream.wantRows(["build"]);
-      stream.wantCounts();
       await settle();
 
       expect(s.seen.filter((q) => ROWS_READ.test(q) && q.startsWith("/api/v1/") && q !== OPEN)).toEqual([]);

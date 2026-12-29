@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
 import { countOn, countText, HOUR, hosted, merge, Moves, onMachine, stale, stateCount, TRAVEL } from "./sky";
 import type { Machine, RawTask, Snapshot } from "../api";
-import { setTaskPrefix } from "../api/taskPrefix";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
 const machine = (ids: string[], extra: Partial<Machine> = {}) => ({
@@ -246,37 +245,26 @@ describe("the sky", () => {
       { dag: "board-scheduler", skill: "starting-tasks", machine: "in-progress" },
       { dag: "weekly-code-audit", skill: "auditing-code", machine: null },
     ]);
-    expect(S.subs).toEqual({ in_progress: ["in-progress", "auditing-docs"] });
+    expect(S.subs).toEqual({ in_progress: ["in-progress"] });
   });
 });
 
 describe("the rows counted on a machine", () => {
-  beforeEach(() => setTaskPrefix("PROJ"));
-  afterEach(() => setTaskPrefix("TASK"));
-
   it("are the tasks its screen draws: a row whose task has left the Board is not counted", () => {
     const rows = ["PROJ-8", "PROJ-9"].map((id) => placed(id, [["worktree_ready", "WORKTREE_READY", 900]]));
     expect(countOn(merge(snap(1000, [task("PROJ-9", "in_progress")], rows)), "in-progress", "in_progress")).toBe(1);
   });
 
-  describe("that runs of no Board task sit on", () => {
+  it("leave out a row of no Board task, on the screen and in the count", () => {
     const flow = "triaging-cr-reviews",
-      on = (...ids: string[]) => {
-        const base = snap(1000, [task("PROJ-9", "in_progress")], []);
-        base.flows.find((f) => f.name === flow)!.agents = ids.map((id) => placed(id, [["fetch", "FETCH", 900]]));
-        return merge({ ...base, run_totals: { [flow]: 3 } });
-      };
+      base = snap(1000, [task("PROJ-9", "in_progress")], []);
+    base.flows.find((f) => f.name === flow)!.agents = ["alert-1", "PROJ-8", "PROJ-9"].map((id) =>
+      placed(id, [["fetch", "FETCH", 900]]),
+    );
+    const sky = merge(base);
 
-    it("are each run and each task on the Board, and no task that has left it", () => {
-      const sky = on("alert-1", "alert-2", "alert-3", "PROJ-8", "PROJ-9");
-
-      expect(onMachine(sky, flow, "in_progress").map((a) => a.id)).toEqual(["alert-1", "alert-2", "alert-3", "PROJ-9"]);
-      expect(countOn(sky, flow, "in_progress")).toBe(4);
-    });
-
-    it("count the server's runs while the page holds only the open tasks' rows", () => {
-      expect([countOn(on("PROJ-9"), flow), countOn(on("PROJ-9"), flow, "in_progress")]).toEqual([4, 4]);
-    });
+    expect(onMachine(sky, flow, "in_progress").map((a) => a.id)).toEqual(["PROJ-9"]);
+    expect([countOn(sky, flow), countOn(sky, flow, "in_progress")]).toEqual([1, 1]);
   });
 });
 
@@ -315,6 +303,17 @@ describe("a machine's tasks", () => {
 });
 
 describe("the moves", () => {
+  it("plays no step of a row that belongs to no task", () => {
+    const rows = (at: number): RawTask[] => {
+      const trail: [string, string, number][] = [["worktree_ready", "w", at]];
+      return [{ ...placed("main", trail), task: null }, placed("PROJ-1", trail)];
+    };
+    const moves = new Moves();
+    moves.observe(merge(snap(1000, [task("PROJ-1", "in_progress")], rows(900))), 1000);
+    moves.observe(merge(snap(1010, [task("PROJ-1", "in_progress")], rows(1005))), 1010);
+
+    expect(moves.events.map((e) => e.task)).toEqual(["PROJ-1"]);
+  });
   it("plays no step from before the page loaded", () => {
     const m = new Moves();
 

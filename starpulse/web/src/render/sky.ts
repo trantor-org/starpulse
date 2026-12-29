@@ -5,7 +5,6 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { boardRoles } from "./palette";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import { taskIdPattern } from "../api/taskPrefix";
 import type {
   AccountV1,
   BoardLevel,
@@ -89,8 +88,6 @@ export interface Sky {
   lanePaths?: Snapshot["lanePaths"];
   /** How many tasks each milestone has completed, over every settled task, not only the recent ones in `settled`. */
   milestoneDone: Record<string, number>;
-  /** Each machine's runs of no Board task, counted by the server; absent until a search asks. */
-  runTotals?: Record<string, number>;
   /** The day's arrivals on each starting and terminal Board state: tasks created, or settled there, since local midnight. */
   today: Record<string, RawTask[]>;
   /** The server was still reading its board, so this sky's Board is partial. */
@@ -134,19 +131,12 @@ export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string,
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
 
-/** Whether each row is a run of no Board task (an alert, a deploy): a row names a run by its own id, never by a task key. */
-const runIn = () => {
-  const key = new RegExp(`^${taskIdPattern().source}`);
-  return (a: RawTask) => !key.test(a.task ?? a.id);
-};
-
-/** The rows a machine's level draws: `hosted` less each whose Board task sits in another state than `host` or has left the Board. A run stays. */
+/** The rows a machine's level draws: `hosted` less each of no task on the Board, or whose Board task sits in another state than `host`. */
 export function onMachine(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string): RawTask[] {
-  const state = boardStates(sky.board),
-    isRun = runIn();
+  const state = boardStates(sky.board);
   return hosted(sky, flow, host).filter((a) => {
     const at = state.get(a.task ?? a.id);
-    return at === undefined ? isRun(a) : host === undefined || at === host;
+    return at !== undefined && (host === undefined || at === host);
   });
 }
 
@@ -180,20 +170,8 @@ export function drawnOn(sky: Sky, flow: string, host?: string): RawTask[] {
   return onMachine(sky, flow, host);
 }
 
-/**
- * How many tasks `flow` holds, as search counts them. The page holds a machine's runs only once its screen has read them,
- * so until then the server's count of them stands in.
- */
-export function countOn(sky: Sky, flow: string, host?: string): number {
-  const { linked, subs } = sky.tree,
-    drawn = drawnOn(sky, flow, host);
-  const drawsRuns =
-    flow !== subs[sky.roles.working ?? ""]?.[0] &&
-    !linked?.includes(flow) &&
-    hosted(sky, flow, host) === sky.flows[flow]?.agents;
-  if (!drawsRuns) return drawn.length;
-  return drawn.length + Math.max(0, (sky.runTotals?.[flow] ?? 0) - drawn.filter(runIn()).length);
-}
+/** How many tasks `flow` holds, as search counts them: those its screen draws. */
+export const countOn = (sky: Sky, flow: string, host?: string): number => drawnOn(sky, flow, host).length;
 
 /** Each Board task's state by id, built once per Board. */
 const statesOf = new WeakMap<FlowSnapshot, Map<string, string>>();
@@ -316,7 +294,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     settled: snap.settled,
     lanePaths: snap.lanePaths,
     milestoneDone: snap.milestone_done ?? {},
-    runTotals: snap.run_totals,
     today: arrivals(board, snap.settled, since),
     reading: !!snap.reading,
   };
@@ -398,7 +375,7 @@ export class Moves {
       if (f.name === "board") continue;
       let was: Map<string, RawTask> | undefined;
       for (const s of f.agents) {
-        if (this.scanned.has(s)) continue;
+        if (s.task === null || this.scanned.has(s)) continue; // a row of no task has no dot to move
         this.scanned.add(s);
         if (loading) {
           for (const st of s.trail ?? []) if (st.at >= horizon) this.seen.add(`${f.name}|${s.id}|${st.at}|${st.event}`);

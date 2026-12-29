@@ -239,11 +239,6 @@ export function App() {
     showStar(view === "star-map");
   }, [view, showStar]);
   useEffect(() => (renderer.current ?? held?.feed)?.follow(boardView(view)), [view, held]);
-  // a search counts each machine's tasks, so the Star Map reads those counts once one is typed
-  const [searched, setSearched] = useState(false);
-  useEffect(() => {
-    if (searched && view === "star-map") renderer.current?.wantCounts();
-  }, [searched, view]);
   // the Jobs view's jobs are read when it is first selected, by the stream a page without the Star Map runs; the renderer's stream reads them from the start
   useEffect(() => {
     if (view === "jobs" && !renderer.current) held?.feed?.wantJobs();
@@ -280,7 +275,6 @@ export function App() {
         open={open}
         spot={(t) => renderer.current?.spot(t)}
         selectTask={(id) => renderer.current?.selectTask(id)}
-        searched={setSearched}
       />
       <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "star-map"} />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}
@@ -477,7 +471,6 @@ function NavigatorBody({
   open,
   spot,
   selectTask,
-  searched,
 }: {
   hud: HudState;
   view: ViewName;
@@ -490,7 +483,6 @@ function NavigatorBody({
   open: (p: Path) => void;
   spot: (target: Target | null) => void;
   selectTask: (id: string) => void;
-  searched: (on: true) => void;
 }) {
   const [{ query }, keep] = useFilters(STARMAP_PREFS_KEY, NO_STARMAP_FILTERS),
     setQuery = (v: string) => keep({ query: v });
@@ -511,9 +503,6 @@ function NavigatorBody({
   };
   const t = hud.tree,
     q = query.trim().toLowerCase();
-  useEffect(() => {
-    if (q) searched(true);
-  }, [q, searched]);
   const hits =
     t && q
       ? search(q, { tree: t, states: hud.states, counts: hud.counts, hostCounts: hud.hostCounts, cards: hud.cards })

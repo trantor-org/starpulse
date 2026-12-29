@@ -883,8 +883,8 @@ describe("a flow shared by two Board states", () => {
     ]);
   });
 
-  it("draws, when no host is named, every row but those whose task has left the Board", () => {
-    expect(ids()).toEqual(["ci-1", "ci-2", "ci-3", "main"]);
+  it("draws, when no host is named, the row of every task on the Board and no other", () => {
+    expect(ids()).toEqual(["ci-1", "ci-2", "ci-3"]);
   });
 });
 

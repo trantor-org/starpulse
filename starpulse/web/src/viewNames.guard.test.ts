@@ -10,7 +10,7 @@ const sources = import.meta.glob<string>(
 
 /** Today's uses in each shared file. A count only goes down. */
 const LISTED: Record<string, number> = {
-  "App.tsx": 47,
+  "App.tsx": 46,
   "api/clusters.ts": 1,
   "api/pageStream.ts": 6,
   "boot.ts": 7,

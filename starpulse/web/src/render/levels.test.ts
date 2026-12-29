@@ -66,16 +66,16 @@ const IN_PROGRESS: Path = [...BOARD, { kind: "state", id: "in_progress" }];
 const DELIVERY: Path = [...IN_PROGRESS, { kind: "machine", flow: "in-progress" }];
 
 describe("the level tree", () => {
-  it("opens the Board's sub-flow and every skill machine under the sub-flow's state, and a child under its parent", () => {
-    expect(T.subs).toEqual({ in_progress: ["in-progress", "auditing-docs", "graph-traversal"] });
+  it("opens the Board's sub-flow under its state and a child under its parent, and no machine nothing declares", () => {
+    expect(T.subs).toEqual({ in_progress: ["in-progress"] });
     expect(T.children).toEqual({
       "in-progress": [{ state: "pr_opened", machine: "triaging-cr-reviews", when: "a PR is open" }],
     });
   });
 
-  it("finds the path down to any machine", () => {
+  it("finds the path down to a declared machine, and none to another", () => {
     expect(pathTo(T, "in-progress")).toEqual(DELIVERY);
-    expect(pathTo(T, "auditing-docs")).toEqual([...IN_PROGRESS, { kind: "machine", flow: "auditing-docs" }]);
+    expect(pathTo(T, "auditing-docs")).toBeNull();
     expect(pathTo(T, "triaging-cr-reviews")).toEqual([...DELIVERY, { kind: "machine", flow: "triaging-cr-reviews" }]);
   });
 });
@@ -104,7 +104,7 @@ describe("old URLs", () => {
     expect(startPath("/runs", "", null, T)).toEqual(BOARD);
     expect(startPath("/flow/in-progress", "", null, T)).toEqual(DELIVERY);
     expect(startPath("/flow/triaging-cr-reviews", "", null, T)).toEqual(pathTo(T, "triaging-cr-reviews"));
-    expect(startPath("/", "#sec-auditing-docs", null, T)).toEqual(pathTo(T, "auditing-docs"));
+    expect(startPath("/", "#sec-triaging-cr-reviews", null, T)).toEqual(pathTo(T, "triaging-cr-reviews"));
   });
 
   it("reopen the cached path at the root, and the Board when there is none or it names a machine that is gone", () => {
@@ -263,7 +263,13 @@ describe("machines entered from the top, each a level of its own", () => {
 describe("every way into a machine", () => {
   const link = (state: string, name: string, exits = {}) => ({ state, machine: name, exits, parent: "", when: "" });
   const all = [
-    ["board", ["ready", "in_progress"], [link("in_progress", "in-progress", { recorded: "REVIEW" })]],
+    [
+      "board",
+      ["ready", "in_progress"],
+      [link("in_progress", "in-progress", { recorded: "REVIEW" }), link("ready", "intake")],
+    ],
+    ["intake", ["open"], [link("open", "intake-check")]],
+    ["intake-check", ["start"], []],
     [
       "in-progress",
       ["build", "qa", "deliver"],
@@ -280,15 +286,21 @@ describe("every way into a machine", () => {
     ["ui-design", ["start"], []],
     ["doc-audit", ["start", "reading"], []],
     ["ci", ["opened", "running"], []],
-    ["alert", ["firing"], []],
+    ["alert", ["firing"], [link("firing", "alert-notice")]],
+    ["alert-notice", ["sent"], []],
+    ["merge-rebase", ["rebasing"], []],
   ].map(([name, ids, links]) => ({
-    ...machine(ids as string[], links as never, name === "ci" ? "GitHub" : undefined),
+    ...machine(
+      ids as string[],
+      (links as object[]).map((l) => ({ ...l, parent: name })) as never,
+      name === "ci" ? "GitHub" : undefined,
+    ),
     name: name as string,
     ...(name === "qa" && { lenses: true as const }),
   }));
   const steps = stepMachines(all),
     flows = all.filter((m) => !steps.includes(m.name)).map((m) => ({ name: m.name, agents: [], machine: m }));
-  const flowTies = deriveTies(flows as never);
+  const flowTies = deriveTies(flows as never, all as never);
   const S = merge({
     graphs: flows.map((f) => f.name),
     flows: flows.map((f) => (f.name === "board" ? f : { ...f, ...flowTies[f.name] })),
@@ -318,15 +330,24 @@ describe("every way into a machine", () => {
   });
 
   it.each(ways)(
-    "opens %s of In Progress and of qa on In Progress, and any other machine on its own screen",
+    "opens %s of In Progress and of qa on In Progress, and of a third party's machine on its own screen",
     (_, open) => {
       expect([open("in-progress"), open("qa")]).toEqual([IN_PROGRESS, IN_PROGRESS]);
-      for (const flow of ["ci", "alert"]) expect(open(flow)).toEqual([...IN_PROGRESS, { kind: "machine", flow }]);
+      expect(open("ci")).toEqual([...IN_PROGRESS, { kind: "machine", flow: "ci" }]);
     },
   );
 
-  it.each(ways)("opens %s of a step machine on the Board", (_, open) => {
-    for (const name of steps) expect(open(name)).toEqual(BOARD);
+  it.each(ways)("opens %s of a step machine, or of one no phase or Board state leads to, on the Board", (_, open) => {
+    for (const name of [...steps, "alert", "alert-notice", "merge-rebase"]) expect(open(name)).toEqual(BOARD);
+  });
+
+  it.each(ways)("opens %s of a machine declared under another Board state's machine below that machine", (_, open) => {
+    const intake: Path = [...BOARD, { kind: "state", id: "ready" }, { kind: "machine", flow: "intake" }];
+    expect(open("intake-check")).toEqual([...intake, { kind: "machine", flow: "intake-check" }]);
+  });
+
+  it("counts on the In Progress sun only the machines that open", () => {
+    expect(S.subs.in_progress).toEqual(["in-progress", "ci"]);
   });
 
   it("opens a Board state from its sun, and nothing from a phase's or a step's", () => {
