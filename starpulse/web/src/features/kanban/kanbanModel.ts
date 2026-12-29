@@ -77,7 +77,7 @@ export interface KanbanTask {
   frozen?: Frozen | null;
   /** The card's closed stays in the working lane; the one it is in now is `entered` until now. */
   worked?: { seconds: number; stays: number } | null;
-  /** The seconds a task of its kind and size is meant to take in the working lane; absent or null when the board sets none. */
+  /** The seconds a task of its kind and size is meant to take in the working lane; null when the board sets none, absent until the page has read them. */
   timeBudget?: number | null;
   /** What the holder session is doing, from the harness's sessions; absent unless the task is held and working. */
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
@@ -270,7 +270,8 @@ const toStep = (seconds: number) => Math.round(seconds / STEP_S) * STEP_S;
 export const laneTotal = (t: KanbanTask, now: number, roles: Roles) => {
   if (!t.worked || !t.entered) return null;
   const seconds = t.worked.seconds + Math.max(0, now - t.entered);
-  const judged = t.lane === roles.working,
+  // judged once its budget is read, or a card within a long one would first show late
+  const judged = t.lane === roles.working && t.timeBudget !== undefined,
     budget = judged ? t.timeBudget : null;
   const [warm, late] = budget ? [toStep(budget), toStep(LATE_BUDGETS * budget)] : [WARM_S, LATE_S];
   return {
@@ -486,7 +487,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
             }
           : null,
         worked: a.worked,
-        timeBudget: a.timeBudget,
+        timeBudget: sky.timeBudgets && (sky.timeBudgets[upper(a.kind ?? "")]?.[a.size ?? ""] ?? null),
         frozen: a.frozen ?? null,
         sessionActivity:
           sky.sessions && a.assignee && a.state === roles.working

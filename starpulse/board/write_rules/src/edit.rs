@@ -1669,8 +1669,8 @@ fn recorded(text: &str, comments: &[String]) -> bool {
 }
 
 fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
-    let mut held = db.query_row(
-        &format!(
+    let mut held = db
+        .prepare_cached(&format!(
             "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), {CLAIMED}, t.plan_revisions, \
              t.state_id, unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), \
              t.state_times, t.archived_on IS NOT NULL, \
@@ -1679,9 +1679,8 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
              (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version, {holder} \
              FROM tasks t WHERE t.id = ?1",
             holder = holder_sql()
-        ),
-        [&uuid],
-        |row| {
+        ))?
+        .query_row([&uuid], |row| {
             Ok(Held {
                 uuid: String::new(),
                 version: row.get(10)?,
@@ -1703,8 +1702,7 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                     .get::<_, Option<String>>(8)?
                     .zip(row.get::<_, Option<String>>(9)?),
             })
-        },
-    )?;
+        })?;
     let mut criteria = db.prepare_cached(
         "SELECT kind, n, text, checked, evidence, proof, machine, event FROM task_criteria WHERE task_id = ?1 \
          ORDER BY kind, n",

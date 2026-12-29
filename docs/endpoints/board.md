@@ -12,8 +12,10 @@ GET /api/v1/scheduler
                    `next` event for each status published after it; 422 for no usable `from`, and 410 (reason `REREAD`) when
                    the position is no longer held, on which the client reads the status again
 GET /api/v1/taskKinds
-                   `{items, version}`: the owner's task kinds, each `{key, label, retired, path}`, the listed ones in their
-                   order, then the dropped ones (`retired`). `path` is the phases the kind's tasks take, in order
+                   `{items, version}`: the owner's task kinds, each `{key, label, retired, path, timeBudgets}`, the listed
+                   ones in their order, then the dropped ones (`retired`). `path` is the phases the kind's tasks take, in
+                   order. `timeBudgets` is the seconds they are meant to take in the working lane by size (`{"3": 1200}`),
+                   from the config's `[board.time_budgets]`; empty for a kind with none
 PATCH /api/v1/taskKinds
                    `{items}`, each `{key, label, path}`: apply the whole list and answer it, `version` one higher. A key
                    never changes; its label can, and listing a dropped key again restores it. 422 `undeclared_phase` for a

@@ -44,20 +44,22 @@ impl Waits {
 
     /// Why the store as it stands refuses these waits of the task `key`, as `{refused, ...}`; none while it takes them.
     pub(crate) fn refusal(&self, db: &dyn Store, key: &str) -> rusqlite::Result<Option<Value>> {
-        // the task may be named by its id or an alias, and a dependency chain leads to keys
-        let target = held(db, key)?.map_or_else(|| key.to_owned(), |task| task.key);
-        for name in &self.tasks {
-            if name.to_lowercase() == key.to_lowercase() {
-                return Ok(Some(json!({ "refused": "self_wait", "task": key })));
-            }
-            if let Err(code) = open(held(db, name)?) {
-                return Ok(Some(json!({ "refused": code, "task": name })));
-            }
-            if let Some(mut chain) = route(db, name, &target)? {
-                chain.insert(0, key.to_owned());
-                return Ok(Some(
-                    json!({ "refused": "wait_cycle", "task": key, "on": name, "chain": chain }),
-                ));
+        if !self.tasks.is_empty() {
+            // the task may be named by its id or an alias, and a dependency chain leads to keys
+            let target = held(db, key)?.map_or_else(|| key.to_owned(), |task| task.key);
+            for name in &self.tasks {
+                if name.to_lowercase() == key.to_lowercase() {
+                    return Ok(Some(json!({ "refused": "self_wait", "task": key })));
+                }
+                if let Err(code) = open(held(db, name)?) {
+                    return Ok(Some(json!({ "refused": code, "task": name })));
+                }
+                if let Some(mut chain) = route(db, name, &target)? {
+                    chain.insert(0, key.to_owned());
+                    return Ok(Some(
+                        json!({ "refused": "wait_cycle", "task": key, "on": name, "chain": chain }),
+                    ));
+                }
             }
         }
         for need in &self.needs {

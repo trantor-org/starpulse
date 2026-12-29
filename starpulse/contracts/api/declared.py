@@ -233,7 +233,7 @@ TAGS = {
         "machineRowCounts": ("Machine row counts", "How many rows sit in each state of each machine"),
         "policies": ("Policies", "Policies, each a named, versioned list of bindings"),
         "roles": ("Roles", "The owner's role list, which machine states name"),
-        "taskKinds": ("Task kinds", "The owner's task kinds, each with its path of phases"),
+        "taskKinds": ("Task kinds", "The owner's task kinds, each with its path of phases and time budgets"),
         "taskTypes": ("Task types", "The owner's task types"),
     },
     "Sessions": {

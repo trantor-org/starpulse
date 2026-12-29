@@ -56,6 +56,8 @@ export interface Sky {
   sessions?: SessionV1[] | null;
   /** Each account as the Kanban's stream last sent it. */
   accounts?: AccountV1[];
+  /** The seconds a task is meant to take in the working lane, by kind then size; absent until the Kanban has read them. */
+  timeBudgets?: Record<string, Record<string, number>>;
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
@@ -308,6 +310,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     milestones: snap.milestones,
     sessions: snap.sessions,
     accounts: snap.accounts,
+    timeBudgets: snap.timeBudgets,
     tree: t,
     subs: t.subs,
     latest,
