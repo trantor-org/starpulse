@@ -185,8 +185,27 @@ OWN: dict[tuple[str, str], Any] = {
         "source": "deployer",
         "type": "APPLIED",
         "machine": "deploy",
-        "subject": "web",
+        "actor": "deployer",
+        "run": "web",
         "data": {"sha": "4f2a9c1"},
+    },
+    ("post_ingest_grafana", "request"): _EVENT
+    | {
+        "id": "orders-latency-1768498200",
+        "source": "grafana",
+        "type": "FIRING",
+        "machine": "alert",
+        "actor": "grafana",
+        "run": "orders-latency",
+    },
+    ("post_ingest_agent", "request"): _EVENT
+    | {
+        "id": "build-4f2a9c1",
+        "source": "ci-bot",
+        "type": "BUILT",
+        "machine": "delivery",
+        "actor": "ci",
+        "subject": s.TASK,
     },
     ("post_intake_grafana", "request"): {
         "status": "firing",
