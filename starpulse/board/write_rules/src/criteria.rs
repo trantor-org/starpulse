@@ -173,6 +173,22 @@ pub fn withdrawn(entries: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// The session a citation names, when all of it is `harness:session#turn`: a clock time or a link names none.
+fn cited_session(citation: &str) -> Option<&str> {
+    let (harness, rest) = citation.split_once(':')?;
+    let (session, turn) = rest.split_once('#')?;
+    let named = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|each| each.is_ascii_alphanumeric() || "-_.".contains(each))
+    };
+    [harness, session, turn]
+        .into_iter()
+        .all(named)
+        .then_some(session)
+}
+
 /// Mark the unmet `operator_answer` criterion met by `answer`, its words, choice and recording session kept as fields.
 pub fn meet_answer(held: &[Value], answer: &Map<String, Value>) -> Result<Vec<Value>, String> {
     let field = |key: &str| {
@@ -183,12 +199,12 @@ pub fn meet_answer(held: &[Value], answer: &Map<String, Value>) -> Result<Vec<Va
     let citation = field("citation")?.as_str().unwrap_or_default();
     let words = field("words")?;
     let choice = field("choice")?;
-    let cited = citation.split_once(':').map_or("", |(_, after)| after);
     let session = answer
         .get("writer")
         .and_then(Value::as_str)
         .filter(|writer| !writer.is_empty())
-        .unwrap_or_else(|| cited.split('#').next().unwrap_or_default());
+        .or_else(|| cited_session(citation))
+        .unwrap_or_default();
     let line = format!(
         "Operator answer ({citation}): {}",
         words.as_str().unwrap_or_default()
