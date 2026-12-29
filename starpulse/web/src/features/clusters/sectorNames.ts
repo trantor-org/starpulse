@@ -77,6 +77,10 @@ const inside = ([x, y]: Point, shape: readonly Point[]) => {
   return sides.every((s) => s >= 0) || sides.every((s) => s <= 0);
 };
 
+/** Whether a cell's number, its baseline's middle at `at`, lies wholly inside the cell's convex `outline`, in pixels. */
+export const numberFits = (text: string, at: Point, outline: readonly Point[], scale: number) =>
+  numberBox(text, at, scale).every((corner) => inside(corner, outline));
+
 /** Where `name` is written inside the convex `outline`, in pixels, clear of the `numbers`: the middle of its baseline and its turn in degrees,
  * reading left to right, and its font `size`: the page's text size, or the largest below it that some edge has room for. It takes the
  * longest edge with room, nearest that edge's middle; null when no edge has room for the smallest size. */

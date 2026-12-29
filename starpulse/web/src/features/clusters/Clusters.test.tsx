@@ -5,7 +5,7 @@ import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
 import { circleOf } from "./clustersModel";
 import { innerName, rimNames } from "./sectorNames";
-import { innerSectorTasks, listed, relationsPage, tasksPage } from "./fixtures";
+import { clustersModel, innerSectorTasks, listed, relationsPage, tasksPage } from "./fixtures";
 import type { ClustersModel } from "../../api";
 import pkg from "../../../package.json?raw";
 import css from "../../style.css?raw";
@@ -122,6 +122,38 @@ describe("the Clusters view at rest", () => {
 
   it("lets the pointer through a sector's name to the cells under it", () => {
     expect(css).toMatch(/#cl \.sec-l \{[^}]*pointer-events: none;/);
+  });
+
+  it("leaves out a number that does not fit its cell at the text size in use, and draws it again when it does", async () => {
+    const model = clustersModel();
+    // 22 px wide on the default stage: room for two digits at 100% and 125% text, not at 150%
+    model.sectors[0].roots[0].children[1].polygon = [
+      [-0.5, 0.1],
+      [-0.42, 0.1],
+      [-0.42, 0.4],
+      [-0.5, 0.4],
+    ];
+    drawn.model = model;
+    const root = document.documentElement;
+    try {
+      host = (await mountAsync(<Clusters roleOf={() => undefined} open={open} />)).host;
+      const number = (id: string) => star(id).querySelector(".cell-n")?.textContent;
+      const shown: unknown[] = [];
+      for (const size of ["1", "1.25", "1.5", "1"]) {
+        await act(async () => root.style.setProperty("--fs", size));
+        shown.push([number("TASK-13"), number("TASK-21")]);
+      }
+      expect(shown).toEqual([
+        ["13", "21"],
+        ["13", "21"],
+        [undefined, "21"],
+        ["13", "21"],
+      ]);
+      expect(star("TASK-13").querySelector(".dot")).not.toBeNull();
+    } finally {
+      drawn.model = null;
+      root.style.removeProperty("--fs");
+    }
   });
 
   it("bundles no Voronoi library and imports none", () => {

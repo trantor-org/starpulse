@@ -20,6 +20,7 @@ from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log import lane_events
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import planned_stops
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep_entry, load_map
 
@@ -52,6 +53,8 @@ _WINDOWS = "task-actor.windows"
 class StartMixin:
     def _init_start(self, alive: Callable[[str], bool]) -> None:
         self._alive = alive
+        self._held_stops: dict[str, float] = {}  # the stops the policy passes now running found held, by task
+        self._planned: dict[str, float | None] = {}  # each planned stop as last kept
 
     def _room(
         self: TaskActor,
@@ -287,6 +290,7 @@ class StartMixin:
             try:
                 # The task may have moved while this waited its turn or was retried: act on it as it stands now.
                 if fresh := policy.resolve(entry):
+                    self._held_stops.pop(fresh[0]["id"], None)
                     policy.run(
                         entry,
                         fresh,
@@ -296,6 +300,7 @@ class StartMixin:
                         self.policy_wake,
                         self.policy_keeps,
                     )
+                    self._plan_stop(fresh[0]["id"])
             except Exception as error:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
@@ -306,10 +311,11 @@ class StartMixin:
         self.queued(moment[0]["id"], act)
 
     def policy_keeps(
-        self: TaskActor, name: str, sessions: Collection[str], wrote: Callable[[float], float | None]
+        self: TaskActor, name: str, sessions: Collection[str], wrote: Callable[[float], float | None], stops: bool
     ) -> bool:
         """Whether the operator's last message keeps `name`'s `sessions` from a policy's sleep or stop, which the
-        window's end then carries out. `wrote` answers when they last wrote, after the time it is given."""
+        window's end then carries out. `wrote` answers when they last wrote, after the time it is given,
+        and `stops` is whether what is held back will stop them."""
         now = self._wall()
         written = wrote(now - derivation.OPERATOR_WINDOW_S)
         with self._lock:
@@ -318,11 +324,20 @@ class StartMixin:
         until = derivation.window_end(written, float(parked[1]) if own else None, now)
         if until is None:
             return False
+        if stops:
+            self._held_stops[name] = until
         if self._deadlines.due(_WINDOW + name) != until:
             self._deadlines.arm(_WINDOW + name, until)  # first: it holds though the bucket refuses the entry
             if self._state is not None:
                 keep_entry(self._state, _WINDOWS, name, until)
         return True
+
+    def _plan_stop(self: TaskActor, name: str) -> None:
+        """Keep when the stop the policy pass just run found held on `name`'s sessions is due, None when it held none."""
+        at = self._held_stops.pop(name, None)
+        if self._state is not None and at != self._planned.get(name):
+            planned_stops.keep(self._state, name, at)
+            self._planned[name] = at
 
     def _window_ended(self: TaskActor, name: str) -> None:
         """The operator window on `name`'s sessions ended: carry out the stops it held, unless a later message holds
@@ -335,9 +350,11 @@ class StartMixin:
 
         def act() -> None:
             try:
+                self._held_stops.pop(name, None)
                 policy.carry_out_owed(
                     name, self.policy_start, self.policy_move, self.policy_sleep, self.policy_wake, self.policy_keeps
                 )
+                self._plan_stop(name)
                 if self._state is not None and self._deadlines.due(_WINDOW + name) is None:
                     keep_entry(self._state, _WINDOWS, name, None)
             except Exception as error:
@@ -353,6 +370,7 @@ class StartMixin:
         if self._policy is None or self._state is None:
             return
         try:
+            self._planned = {**planned_stops.load(self._state)}
             for name, until in load_map(self._state, _WINDOWS).items():
                 self._deadlines.arm(_WINDOW + name, until)
         except Unavailable:

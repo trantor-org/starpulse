@@ -591,8 +591,8 @@ def _names_task(term: Term) -> bool:
 
 
 def _read(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
-    """The sessions a filter may keep: the open tasks' and those of each task it names, an archived one's among them;
-    only the named tasks' where a group of it names nothing else."""
+    """The sessions a filter may keep: those listed with no task named, and those of each task it names, an archived
+    one's among them; only the named tasks' where a group of it names nothing else."""
     only = next((group for group in groups if all(map(_names_task, group))), None)
     named = [term.value for group in ([only] if only else groups) for term in group if _names_task(term)]
     tasks = named if only else [None, *named]
@@ -612,7 +612,7 @@ def _named(row: dict[str, Any]) -> dict[str, Any]:
         "taskId": task["uuid"] if task else None,
         "state": row["state"],
         "lastTurnOn": row["lastTurnAt"],
-        **{name: row[name] for name in ("settledOn", "endedOn", "account", "terminal", "abilities")},
+        **{name: row[name] for name in ("settledOn", "endedOn", "stopsOn", "account", "terminal", "abilities")},
     }
 
 
@@ -1157,7 +1157,7 @@ def routes(api: Api) -> list[ApiRoute]:
                     (
                         *event_stream,
                         "With `stream=true`: one `next` event holding a session for each the filter keeps as it stands, then one "
-                        "for each whose state changes, the change that takes it out of the filter included",
+                        "for each whose state or `stopsOn` changes, the change that takes it out of the filter included",
                     ),
                 ),
                 description="Harness sessions",

@@ -35,6 +35,7 @@ from starpulse.event_log.asks import incident_requests, link_events, start_inten
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
 from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions.planned_stops import PlannedStops
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -208,6 +209,8 @@ def serve_page(
     feed.ready.set()
     state = host.state_bucket(config)
     child_cpu.keep_process(state, "api")
+    stops = PlannedStops(state)
+    stops.follow(stop)
     pulls = StoredPulls(log.engine)  # read at each request: the pulls worker writes them
     feed.on_relinked(
         lambda task: restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
@@ -255,7 +258,7 @@ def serve_page(
         alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
         accounts=accounts,
-        sessions=SessionStates(log.engine, config.session_harnesses()).rows,
+        sessions=SessionStates(log.engine, config.session_harnesses(), stops.all).rows,
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),

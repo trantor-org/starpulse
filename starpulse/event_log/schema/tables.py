@@ -557,6 +557,16 @@ machine_events = Table(
     Index("ix_machine_events_machine", "machine_id", "occurred_on"),
 )
 
+#: The state each entry revision d6f1b9c3a7e2 corrected held before, null for none, which its downgrade puts back. A row
+#: outlives its entry, so no key ties it to one, and its key to the state keeps that state's row.
+machine_event_old_states = Table(
+    "machine_event_old_states",
+    metadata,
+    uuid_id(),
+    Column("machine_event_id", String, nullable=False, unique=True),
+    Column("state_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
+)
+
 #: The machine whose events are a task's lane moves: `event` is `to_<lane>` and `state` the lane entered.
 BOARD_MACHINE = "board"
 
