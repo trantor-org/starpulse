@@ -99,6 +99,20 @@ class StubMultiplexer:
         return Completed(done.returncode, done.stdout.decode(errors="replace"))
 
 
+class KeepingMultiplexer(StubMultiplexer):
+    """A machine that starts nothing: `opened` keeps each command it was asked to start and its folder, and `names` the
+    name of each. Nothing it was asked to start runs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.names: list[str] = []
+        self.opened: list[tuple[list[str], PurePosixPath]] = []
+
+    def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
+        self.names.append(name)
+        self.opened.append((list(command), cwd))
+
+
 class AwayMultiplexer(StubMultiplexer):
     """A machine that runs no command: it keeps each command's input. `down` is the reason its route answers with, and
     `answer` what a command answers."""

@@ -1,7 +1,7 @@
 """A machine document and the board policy's table rows, as a machine write takes them: `machine.schema.json` field by
 field, and the policy tables' columns."""
 
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -13,11 +13,10 @@ from pydantic import (
     StrictInt,
     StrictStr,
     model_validator,
-    with_config,
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import _Request
+from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.values.state_values import MachineTypeName, StepKindName
 from starpulse.contracts.values.task_values import Resolution
 
@@ -247,32 +246,24 @@ MACHINE_ARCHIVE_REASON = (
 )
 
 
-@with_config(ConfigDict(extra="forbid"))
-class MachineGeometry(TypedDict, total=False):
-    """A machine's computed layout: the Board's and the phase machine's `levels` and the Board's `review`. A single
-    machine's read, never a list's, also holds its `steps` as suns and the phase machine's `skills` screens by
-    phase."""
+class MachineDrawing(_Api):
+    """Where the page places a machine, worked out once per version of the machines it is drawn from, so it can change
+    while the machine's `hash` does not. Empty for a machine the Board does not draw."""
 
-    levels: Annotated[
-        JsonValue,
-        Field(
-            description="The Board's or the phase machine's layouts, one for each canvas shape: where each state sits "
-            "and how the paths run. Absent on any other machine."
-        ),
-    ]
-    review: Annotated[JsonValue, Field(description="The layout of the Board's review. Absent on any other machine.")]
-    steps: Annotated[
-        JsonValue,
-        Field(
-            description="The machine drawn alone, a sun for each state and a line for each pair it joins. Absent in a list."
-        ),
-    ]
-    skills: Annotated[
-        JsonValue,
-        Field(
-            description="By phase, the skills the phase machine runs, a sun for each. Absent on any other machine and in a list."
-        ),
-    ]
+    model_config = ConfigDict(extra="forbid")
+
+    levels: JsonValue = Field(
+        None,
+        description="The Board's or the phase machine's layouts, one for each canvas shape: where each state sits "
+        "and how the paths run. Absent on any other machine.",
+    )
+    review: JsonValue = Field(None, description="The layout of the Board's review. Absent on any other machine.")
+    steps: JsonValue = Field(
+        None, description="The machine drawn alone, a sun for each state and a line for each pair it joins."
+    )
+    skills: JsonValue = Field(
+        None, description="By phase, the skills the phase machine runs, a sun for each. Absent on any other machine."
+    )
 
 
 class MachineRecord(_Request):
@@ -355,14 +346,11 @@ class MachineRecord(_Request):
         ),
     ] = ""
     geometry: Annotated[
-        MachineGeometry,
+        MachineDrawing,
         Field(
-            default_factory=MachineGeometry,
+            default_factory=MachineDrawing,
+            deprecated=True,
             json_schema_extra={"readOnly": True},
-            description="D8: the machine's computed layout: the Board's and the phase machine's `levels` (state places, "
-            "tier grid, zoom per line count, path routes), computed once per version of the machines it is worked out "
-            "from, so it can change while this machine's `hash` does not. A single machine's read, never a list's, also "
-            "holds its `steps` (a sun a state and a line a joined pair) and the phase machine's `skills` (a sun a skill, "
-            "by phase).",
+            description="What `GET /api/v1/machines/{name}/drawing` answers, which replaces it. Absent in a list.",
         ),
     ]

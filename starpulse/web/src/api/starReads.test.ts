@@ -52,17 +52,21 @@ const RECORDS: Record<string, object> = {
       { event: "CUT", from: "ready", to: "done" },
       { event: "CREATE", from: "new", to: "ready" },
     ],
-    geometry: { levels: [{ lines: 1 }], review: { nodes: [] } },
+    children: [{ machine: "in-progress", state: "in_progress" }],
   }),
   "in-progress": record("in-progress", {
     states: [state("build", true), state("qa"), state("shipped", false, true)],
-    geometry: { levels: [{ name: "in-progress", branches: [{ machine: "mitigate" }], edges: [] }] },
     children: [{ machine: "qa", state: "qa" }],
   }),
   qa: record("qa", {
     states: [state("ux", true), state("ux_dirty"), state("ux_failed"), state("done", false, true)],
     starMap: QA,
   }),
+};
+const DRAWINGS: Record<string, object> = {
+  board: { levels: [{ lines: 1 }], review: { nodes: [] } },
+  "in-progress": { levels: [{ name: "in-progress", edges: [] }] },
+  qa: { steps: [] },
 };
 const summary = (id: string, st: string, over: object = {}) => ({
   id,
@@ -81,7 +85,10 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
   const ask: Ask = async <T>(url: string) => {
     asked.push(url);
     const [path, query = ""] = url.split("?");
-    if (path === "/api/v1/board") return { taskPrefix: "PROJ", roles: { done: "done", working: "in_progress" } } as T;
+    if (path === "/api/v1/board") {
+      const roles = { done: "done", working: "in_progress" };
+      return { taskPrefix: "PROJ", roles, phaseMachine: "in-progress" } as T;
+    }
     if (path === "/api/v1/milestones") return v1Milestones(["m-1"]) as T;
     if (path === "/api/v1/tasks") {
       const field = /filter=(completedOn|archivedOn)/.exec(query)?.[1] as "completedOn" | "archivedOn" | undefined;
@@ -103,7 +110,8 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
       const trail = [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")];
       return { position: 4, rows: [{ machine: "qa", key: "PROJ-1", trail }], nextPageToken: "" } as T;
     }
-    return RECORDS[path!.split("/")[4]!] as T;
+    const [, , , , name, part] = path!.split("/");
+    return (part === "drawing" ? DRAWINGS : RECORDS)[name!] as T;
   };
   return { ask, asked };
 }
@@ -113,15 +121,16 @@ describe("the Star Map's read", () => {
   /** The whole Board: the first picture's reads, then those behind it. */
   const whole = async (ask: Ask) => (await starRead(ask, kanbanReads(ask))).later(since, () => {});
 
-  it("takes the Board's layout from its machine's geometry, and lays a machine's transitions out by source state", async () => {
+  it("takes the Board's layout from its machine's drawing and the phase machine from the Board, and lays a machine's transitions out by source state", async () => {
     const { ask } = fake();
     const read = await whole(ask);
 
     expect([read.board.layout, read.board.review]).toEqual([[{ lines: 1 }], { nodes: [] }]);
     expect(read.board.machines[0]!.transitions.map((t) => t.event)).toEqual(["CREATE", "CUT"]);
+    expect(read.board.phaseMachine).toBe("in-progress");
   });
 
-  it("draws first from the open tasks, their rows, the machines and the Board, then reads the finished tasks ahead of the rest", async () => {
+  it("draws first from the open tasks, their rows, the machines, the Board and its drawing, then reads the finished tasks ahead of the rest", async () => {
     const { ask, asked } = fake({ completedOn: [summary("PROJ-2", "done", { completedOn: 40 })] });
     const { read, later } = await starRead(ask, kanbanReads(ask));
 
@@ -131,6 +140,7 @@ describe("the Star Map's read", () => {
       "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
       "/api/v1/machines?view=FULL&pageSize=25",
       "/api/v1/board",
+      "/api/v1/machines/board/drawing",
     ]);
     expect(read.tasks.items).toEqual([]);
     const first = asked.length;
@@ -206,13 +216,14 @@ describe("the Star Map's read", () => {
     await expect(starRead(cut, kanbanReads(cut))).rejects.toThrow("no answer:");
   });
 
-  it("reads every machine definition from the full list, each page of it, and none by name", async () => {
+  it("reads every machine definition from the full list, each page of it, none by name, and the Board's drawing alone", async () => {
     const { ask, asked } = fake();
     const read = await whole(ask);
 
     expect(read.board.machines.map((m) => m.name)).toEqual(["board", "in-progress", "qa"]);
     expect(asked.filter((url) => /\/machines(\/(?!-)|\?|$)/.test(url))).toEqual([
       "/api/v1/machines?view=FULL&pageSize=25",
+      "/api/v1/machines/board/drawing",
       "/api/v1/machines?view=FULL&pageSize=25&pageToken=n",
     ]);
   });
@@ -235,13 +246,56 @@ describe("the In Progress level", () => {
         card("PROJ-3", "qa", { state: "review" }),
       ],
       "in_progress",
+      "in-progress",
     );
 
+    expect(model.layout).toEqual(DRAWINGS["in-progress"]!["levels" as never]);
+    expect(asked.filter((url) => url.endsWith("/drawing"))).toEqual(["/api/v1/machines/in-progress/drawing"]);
     expect(model.lenses).toEqual(["ux"]);
     expect(model.tasks).toEqual([
       { id: "PROJ-1", phase: "qa", round: 2, lenses: { ux: "queued" } },
       { id: "PROJ-2", phase: "build", round: null, lenses: null },
     ]);
     expect(asked.filter((url) => url.startsWith("/api/v1/tasks/"))).toEqual(["/api/v1/tasks/PROJ-1/rows?pageSize=250"]);
+  });
+
+  /** The level where `[board] phase_machine` declares `phase`, of a Board that links `children`, and the drawings read for it. */
+  async function declaring(phase: string | null, children: object[], working: string | null = "in_progress") {
+    const { ask, asked } = fake();
+    const linked: Ask = async <T>(url: string) => {
+      const read = await ask<T>(url);
+      const list = (read as { machines?: { name: string }[] }).machines;
+      return list ? ({ ...read, machines: list.map((m) => (m.name === "board" ? { ...m, children } : m)) } as T) : read;
+    };
+    const machines = kanbanReads(linked);
+    await machines.every();
+    const model = await progressRead(linked, machines, [card("PROJ-2", "build")], working, phase);
+    return { model, drawings: asked.filter((url) => url.endsWith("/drawing")) };
+  }
+  const EMPTY = { layout: [], lenses: [], tasks: [] };
+  const phases = { machine: "in-progress", state: "in_progress", exits: { shipped: "CUT" } };
+
+  it.each([
+    ["links another machine first and under the working state", [{ ...phases, machine: "qa" }, phases]],
+    ["links another machine alone", [{ ...phases, machine: "qa" }]],
+  ])("draws the declared phase machine where the Board %s, reading its drawing alone", async (_, children) => {
+    const { model, drawings } = await declaring("in-progress", children);
+
+    expect(model.layout).toEqual(DRAWINGS["in-progress"]!["levels" as never]);
+    expect(model.tasks.map((t) => t.phase)).toEqual(["build"]);
+    expect(drawings).toEqual(["/api/v1/machines/in-progress/drawing"]);
+  });
+
+  it.each([
+    ["the Board declares no phase machine", null, "in_progress"],
+    ["the Board names itself, whose levels are the Board's own", "board", "in_progress"],
+    ["the machine declared is not served", "gone", "in_progress"],
+    ["no State plays the working part", "in-progress", null],
+  ])("is empty and reads no drawing when %s", async (_, phase, working) => {
+    expect(await declaring(phase, [phases], working)).toEqual({ model: EMPTY, drawings: [] });
+  });
+
+  it("is empty when the declared machine's drawing has no levels", async () => {
+    expect((await declaring("qa", [phases])).model).toEqual(EMPTY);
   });
 });

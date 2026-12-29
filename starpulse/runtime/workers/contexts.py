@@ -371,7 +371,7 @@ def default_starters(
             log,
             registry,
             harness,
-            partial(adapters.holding, log.engine),
+            partial(adapters.opened, log.engine),
             held_by,
             session_ledger(),
             own,

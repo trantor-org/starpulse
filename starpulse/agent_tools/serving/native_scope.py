@@ -1,15 +1,15 @@
 """Scopes the harness's own tools to the lane a session holds: the worktree's local Claude Code settings deny every
 native tool the lane does not allow, and the harness applies an edit on the session's next turn.
 
-A worktree on the agents' machine is read and written through its account's multiplexer adapter, by one command each."""
+A worktree is read and written on the agents' machine through its account's multiplexer adapter, by one command each."""
 
 import json
 from collections.abc import Iterable
-from pathlib import Path, PurePath, PurePosixPath
+from pathlib import PurePath, PurePosixPath
 
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
-__all__ = ["NATIVE", "scope", "scope_through"]
+__all__ = ["NATIVE", "scope_through"]
 
 #: The harness tools a lane's `tools` allow or leave out; a tool not listed here is never denied.
 NATIVE = ("Agent", "Bash", "Edit", "Glob", "Grep", "NotebookEdit", "Read", "WebFetch", "WebSearch", "Write")
@@ -69,23 +69,11 @@ def _rescoped(
     return json.dumps(document, indent=2) + "\n", ours, added
 
 
-def scope(worktree: Path, allowed: Iterable[str]) -> None:
-    """Deny the native tools outside `allowed` in `worktree`'s local settings. A lane that allows none is not scoped,
-    so a policy with no tool rows strands no session. A rule the operator wrote stays: only the denials this function
-    added, recorded beside the settings, are replaced. Raises `MultiplexerError` when a file is not the JSON it expects."""
-    directory = worktree / ".claude"
-    path, ledger = directory / "settings.local.json", directory / "lane_scope.json"
-    settings, _, added = _rescoped(
-        worktree, path.read_text() if path.exists() else "", ledger.read_text() if ledger.exists() else "", allowed
-    )
-    directory.mkdir(parents=True, exist_ok=True)
-    path.write_text(settings)
-    ledger.write_text(json.dumps(added))
-
-
 def scope_through(route: Multiplexer, worktree: PurePosixPath, allowed: Iterable[str]) -> None:
-    """`scope` for a `worktree` on the machine `route` reaches; a folder that is not there is left alone. Raises
-    `MultiplexerError` when the scope was not written."""
+    """Deny the native tools outside `allowed` in the local settings of `worktree`, on the machine `route` reaches; a
+    folder that is not there is left alone. A lane that allows none is not scoped, so a policy with no tool rows strands
+    no session. A rule the operator wrote stays: only the denials this function added, recorded beside the settings, are
+    replaced. Raises `MultiplexerError` when the scope was not written."""
 
     def ran(script: str, *args: str, stdin: str | None = None) -> str:
         done = route.run(["sh", "-c", script, "sh", str(worktree), *args], PurePosixPath("/"), stdin)

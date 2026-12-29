@@ -74,7 +74,7 @@ from starpulse.contracts.api.dto.v1.transitions import (
 )
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
-from starpulse.views.adapters.inbound.api.machines import held_record, held_records, unchanged_record
+from starpulse.views.adapters.inbound.api.machines import held_drawing, held_record, held_records, unchanged_record
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import onto_of, stream_position
@@ -194,6 +194,11 @@ def machine_read(request: Request) -> Encoded:
         return held_record(api, name)  # built again only when what it is built from changed
     found = machines.row(name) if view == "BASIC" else machines.retired_record(name)
     return Encoded(encode("v1_machine", found), None)
+
+
+@answers("v1_machine_drawing")
+def machine_drawing_read(request: Request) -> Encoded:
+    return held_drawing(seams(request), request.path_params["name"])
 
 
 @answers("v1_machine_history")
@@ -730,6 +735,15 @@ def routes(api: Api) -> list[ApiRoute]:
             "v1_machine",
             "Get machine",
             "A machine by its name, a retired one too",
+        ),
+        ReadRoute(
+            "/v1/machines/{name}/drawing",
+            machine_drawing_read,
+            op=Op(
+                "Get machine drawing",
+                BODIES["v1_machine_drawing"],
+                description="Where the page places a machine, by its name, a retired one too",
+            ),
         ),
         ReadRoute(
             "/v1/machines/{name}/history",

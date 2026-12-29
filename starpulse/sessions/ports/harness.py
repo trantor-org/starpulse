@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.contracts.values.store_values import Ability
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, SessionReach
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
@@ -126,11 +126,6 @@ class SessionHarness(Protocol):
         """The id of a session to launch in `cwd`; `run` runs the harness's command where the harness mints it."""
         ...
 
-    def trust(self, env: Mapping[str, str], folder: Path) -> None:
-        """Mark `folder` trusted for the account that `env`, a launch's whole environment on this machine, selects, so
-        its session opens on its prompt; `StartFailedError` when it cannot be. Nothing where the harness asks nothing."""
-        ...
-
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         """Which login the harness says it is signed in with, equal only for the same one, "" when it says none and None
         when it says it is signed out; `run` runs the harness's own command, and no credential is read here."""
@@ -147,16 +142,15 @@ class SessionHarness(Protocol):
         agent: tuple[str, str | None] | None,
         session: str,
         server: str,
-        hold: Callable[[str], None] | None = None,
+        hold: Callable[[str], None],
         worktree: str = "",
         text: str = "",
     ) -> list[str]:
         """The command that starts `task`'s session under the id `session` that `new_session` answered, `agent` the
-        harness's `(model, effort)`. It hands the session the one line `verb task`, then `text`, through its inbox
-        where the harness has one. `server` is StarPulse's address as the session's machine reaches it, for a harness
-        that takes its hooks and tool server on the command. With `hold`, the session's machine runs no StarPulse command: a harness with an
-        inbox gives `hold` the line, which StarPulse writes there once the session registers it. A `worktree` named
-        starts it in the harness's own worktree of that name."""
+        harness's `(model, effort)`. The session is handed the one line `verb task`, then `text`: a harness with an inbox
+        gives `hold` the line, which StarPulse writes there once the session registers it. `server` is StarPulse's
+        address as the session's machine reaches it, for a harness that takes its hooks and tool server on the command.
+        A `worktree` named starts it in the harness's own worktree of that name."""
         ...
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
@@ -167,15 +161,12 @@ class SessionHarness(Protocol):
     def reopen(
         self,
         session: str,
-        line: Path | None,
         server: str,
         prompt: str = "",
         agent: tuple[str, str | None] | None = None,
     ) -> list[str] | None:
-        """The command that reopens the ended conversation `session` and hands it the text of the file `line` through its
-        inbox, removing the file; with no `line` StarPulse writes it there itself. `server` is as `launch` takes it.
-        A `prompt` is submitted as its user's own, and `agent` is as `launch` takes it. None where the harness reopens
-        none."""
+        """The command that reopens the ended conversation `session`. `server` is as `launch` takes it. A `prompt` is
+        submitted as its user's own, and `agent` is as `launch` takes it. None where the harness reopens none."""
         ...
 
     def last_message(self, session: str) -> dict[str, str]:
@@ -235,20 +226,13 @@ class SessionHarness(Protocol):
         """End `running`'s process and wait for it to exit; `SessionRefused` when it stays."""
         ...
 
-    def freeze(self, task: str, running: RunningSession) -> None:
-        """Halt `running` and the commands it runs in place, held for `task`; `OSError` where it cannot."""
-        ...
-
-    def thaw(self, task: str) -> None:
-        """Let go of every process `freeze` halted for `task`."""
-        ...
-
     def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
-        """`freeze` the session whose ids are `sessions` on the machine `route` reaches; `OSError` where it cannot."""
+        """Halt the session whose ids are `sessions`, and the commands it runs, in place on the machine `route` reaches,
+        held for `task`; `OSError` where it cannot."""
         ...
 
     def thaw_through(self, task: str, route: Multiplexer) -> None:
-        """`thaw` on the machine `route` reaches."""
+        """Let go of every process `freeze_through` halted for `task` on the machine `route` reaches."""
         ...
 
     def notifier(
@@ -257,13 +241,13 @@ class SessionHarness(Protocol):
         refresh: Callable[[Registration], bool] | None = None,
         *,
         reopen: Callable[[Registration, str], bool] | None = None,
-        routes: SessionReach = THIS_MACHINE,
+        routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> Notifier:
         """The notifier that posts to a live session's inbox, else wakes it through `reopen`; `delivered` hears each
-        delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process. A
-        session `routes` puts on an account's machine is reached there. `agent` answers the `(model, effort)` a
-        session's resume runs on, for a harness whose notifier resumes it itself."""
+        delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process.
+        `routes` reaches each session on its account's machine. `agent` answers the `(model, effort)` a session's
+        resume runs on, for a harness whose notifier resumes it itself."""
         ...
 
     def refresh_with(

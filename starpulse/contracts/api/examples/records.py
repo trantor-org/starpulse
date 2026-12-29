@@ -85,6 +85,7 @@ BODIES: dict[str, Any] = {
     "MilestonePatchRequestV1": {"etag": s.ETAG, "fields": {"retro": "Paging cut the list's p95 to 80 ms."}},
     "MachineRecord": s.MACHINE_RECORD,
     "MachineRow": _MACHINE_ROW,
+    "MachineDrawing": {"steps": [{"states": [{"id": "open", "x": 120, "y": 80, "r": 24}], "paths": []}]},
     "MachinePatchV1": {
         "etag": s.ETAG,
         "states": s.MACHINE_RECORD["states"],

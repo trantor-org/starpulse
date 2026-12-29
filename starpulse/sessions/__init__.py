@@ -8,7 +8,7 @@ call (a tool in `SHELLS`) is its leading command, such as `bin/<script>`, `make 
 for a command that is not a name.
 
 A session's hook and the agent tools run in processes `runtime` does not compose, so what they need is offered here: the
-`Registry` of session inboxes, a line posted to one, and a transcript's records.
+`Registry` of session inboxes and a transcript's records.
 
 The names resolve on first read, so importing a `starpulse.sessions` submodule runs nothing here.
 """
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
         TOOL_OTHER,
         activities,
     )
-    from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox
     from starpulse.sessions.adapters.outbound.registry import Registry, directory
     from starpulse.sessions.adapters.outbound.transcript_records import (
         records_by_task,
@@ -34,7 +33,6 @@ if TYPE_CHECKING:
     )
 
 _ACTIVITY = "starpulse.harness.model.activity"
-_NOTIFY = "starpulse.sessions.adapters.outbound.claude_code.notify"
 _REGISTRY = "starpulse.sessions.adapters.outbound.registry"
 _TRANSCRIPTS = "starpulse.sessions.adapters.outbound.transcript_records"
 
@@ -46,8 +44,6 @@ _EXPORTS = {
     "SHELL_SEARCH": _ACTIVITY,
     "TOOL_OTHER": _ACTIVITY,
     "activities": _ACTIVITY,
-    "attested": _NOTIFY,
-    "post_inbox": _NOTIFY,
     "Registry": _REGISTRY,
     "directory": _REGISTRY,
     "records_by_task": _TRANSCRIPTS,
@@ -63,9 +59,7 @@ __all__ = [
     "TOOL_OTHER",
     "Registry",
     "activities",
-    "attested",
     "directory",
-    "post_inbox",
     "records_by_task",
     "session_records",
     "session_records_through",

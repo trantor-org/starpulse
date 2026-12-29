@@ -1,4 +1,4 @@
-"""The inbox a session registers for delivery, and a line posted to it; the config is the caller's to read."""
+"""The inbox a session registers for delivery; the config is the caller's to read."""
 
 import threading
 from collections.abc import Callable, Mapping
@@ -11,7 +11,6 @@ from starpulse.bridge.publishing.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects.naming import stream_subjects, token, wake_subject
 from starpulse.sessions import Registry, directory
 from starpulse.sessions.ports.notify import Registration
-lazy from starpulse import sessions
 
 #: How long a registration's wake holds its hook, which runs on every prompt, once for each id a session is known by.
 _WAKE_WAIT_S = 1.0
@@ -43,8 +42,9 @@ def register(
         settings = read_settings(config)
     except (OSError, ValueError) as exc:
         raise ValueError(f"config: {exc}") from exc
-    entrypoint = environ.get("CLAUDE_CODE_ENTRYPOINT", "")
-    record(config, settings, Registration(session, *given, str(Path.cwd()), entrypoint=entrypoint))
+    entrypoint, config_dir = environ.get("CLAUDE_CODE_ENTRYPOINT", ""), environ.get("CLAUDE_CONFIG_DIR", "")
+    posted = Registration(session, *given, str(Path.cwd()), entrypoint=entrypoint, config_dir=config_dir)
+    record(config, settings, posted)
     return True
 
 
@@ -64,30 +64,6 @@ def turn_ended(registry: Registry, session: str) -> bool:
     """Whether the hooks of `session` last posted to `registry` as a turn of it ended."""
     held = registry.get(token(session))
     return held is not None and held.turn_ended
-
-
-def post_own(environ: Mapping[str, str], text: str) -> bool:
-    """Post `text` to the inbox the harness gave the process of `environ`; False when it gave none or the socket refuses
-    the line."""
-    if (given := _given(environ)) is None:
-        return False
-    try:
-        sessions.post_inbox(*given, sessions.attested(text))
-    except OSError:
-        return False
-    return True
-
-
-def post_line(session: str, text: str, registry: Registry) -> bool:
-    """Post `text` to the inbox `session` registered in `registry`; False when it registered none or the socket refuses
-    the line, as an earlier process's does until the one that resumed the session registers."""
-    if (registration := registry.get(token(session))) is None:
-        return False
-    try:
-        sessions.post_inbox(registration.socket, registration.token, sessions.attested(text))
-    except OSError:
-        return False
-    return True
 
 
 def awaited_registration(settings: Any, registry: Registry, session: str, within_s: float) -> Registration | None:

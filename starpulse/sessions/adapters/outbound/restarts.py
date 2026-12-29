@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -11,13 +12,12 @@ from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
-from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name, told
 from starpulse.sessions.identity import running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
 from starpulse.sessions.ports.multiplexer import MultiplexerError
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.ports.session import SessionRefused
-from starpulse.sessions.ports.terminal import Terminal
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +30,38 @@ def _account_of(engine: Engine, harness: str, accounts: Sequence[Account]) -> Ca
     return lambda session: named.get(session_tasks.account_of(engine, harness, session))
 
 
-def terminal_reopen(
+def _runs_on(
+    harness: SessionHarness, engine: Engine, accounts: Sequence[Account]
+) -> Callable[[Registration], Account | None]:
+    """The account a session's row records, else the one it registered from or its conversation belongs to."""
+    account_of = _account_of(engine, harness.name, accounts)
+    # this machine's sign-ins say nothing of another's
+    local_accounts = [account for account in accounts if account.harness == harness.name and not account.ssh_host]
+
+    def runs_on(registration: Registration) -> Account | None:
+        if account := account_of(registration.session) or told(accounts, registration.config_dir):
+            return account
+        return harness.owner(registration.session, local_accounts) if local_accounts else None
+
+    return runs_on
+
+
+def account_reopens(
+    harness: SessionHarness, engine: Engine, accounts: Sequence[Account], routes: AccountRoutes
+) -> Callable[[Registration], bool]:
+    """Whether a session runs on an account an adapter reopens it through."""
+    runs_on = _runs_on(harness, engine, accounts)
+
+    def reopens(registration: Registration) -> bool:
+        with suppress(StartFailedError, OSError):  # a transcript that cannot be read: `OSError`
+            return routes.of(runs_on(registration)) is not None
+        return False
+
+    return reopens
+
+
+def account_reopen(
     harness: SessionHarness,
-    terminal: Terminal,
     engine: Engine,
     accounts: Sequence[Account],
     server: str,
@@ -42,47 +71,32 @@ def terminal_reopen(
     typed: bool = False,
     agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
 ) -> Callable[[Registration, str], bool]:
-    """A resume that reopens the session's conversation through its account's adapter, else in `terminal`, in its folder
-    and on the account its row records, else the one its conversation belongs to, and has `line`, kept in `lines` until
-    then, handed to its inbox; False when nothing opened, as on an account `routes` does not launch. The session reaches
-    StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`, `line` is
-    submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
+    """A resume that reopens the session's conversation through its account's adapter, in its folder and on the account
+    its row records, else the one it registered from or its conversation belongs to, and has `line`, kept in `lines`
+    until then, handed to its inbox; False when nothing opened, as on an account that names no adapter. The session
+    reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`,
+    `line` is submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
     conversation is reopened on."""
-    account_of = _account_of(engine, harness.name, accounts)
-    listed = [account for account in accounts if account.harness == harness.name]  # with none it runs in the terminal
-    # this machine's sign-ins say nothing of another's
-    local_accounts = [account for account in listed if not account.ssh_host]
+    runs_on = _runs_on(harness, engine, accounts)
 
     def reopen(registration: Registration, line: str) -> bool:
-        session, folder = registration.session, Path(registration.cwd)
+        session = registration.session
         try:
-            account = account_of(session) or (harness.owner(session, local_accounts) if listed else None)
-        except (StartFailedError, OSError) as exc:  # a transcript that cannot be read: `OSError`
-            logger.warning("cannot reopen session %s: %s", session, exc)
-            return False
-        route = routes.of(account)
-        # an adapter's folder is on the agents' machine, where this one cannot look
-        if not route and not (terminal.automatic and (not listed or routes.launches(account)) and folder.is_dir()):
-            return False
-        name = session_name(engine, session)
-        try:
-            # a file, as a terminal's command line is too short for a batch of events
-            kept = None if route or typed else held_lines.write_private(lines / f"{session}.line", line)
-            reached, prompt = routes.reached(account, server), line if typed else ""
-            if not (command := harness.reopen(session, kept, reached, prompt, agent(session))):
+            account = runs_on(registration)
+            if not account or not (route := routes.of(account)):
                 return False
+            reached, prompt = routes.reached(account, server), line if typed else ""
+            if not (command := harness.reopen(session, reached, prompt, agent(session))):
+                return False
+            if not typed:
+                held_lines.hold(lines, harness.name, account.name, session, line)
             issued = hook_rules.issued(session, command, routes.env(account))
-            if route and account:  # its machine runs no StarPulse command to read a file kept here
-                if not typed:
-                    held_lines.hold(lines, harness.name, account.name, session, line)
-                try:
-                    route.start(name, issued, PurePosixPath(folder))
-                except MultiplexerError:
-                    held_lines.drop(lines, session)
-                    raise
-            else:
-                terminal.start(name, issued, folder)
-        except (StartFailedError, MultiplexerError, OSError) as exc:  # a terminal that is not installed: `OSError`
+            try:
+                route.start(session_name(engine, session), issued, PurePosixPath(registration.cwd))
+            except MultiplexerError:
+                held_lines.drop(lines, session)
+                raise
+        except (StartFailedError, MultiplexerError, OSError) as exc:  # a transcript that cannot be read: `OSError`
             logger.warning("cannot reopen session %s: %s", session, exc)
             return False
         return True
@@ -90,14 +104,19 @@ def terminal_reopen(
     return reopen
 
 
+def _registration(session: RunningSession) -> Registration:
+    return Registration(session.session, "", "", session.cwd)
+
+
 @dataclass(frozen=True)
 class HarnessRestarts:
-    """Stops a session through `harness` and resumes it with `reopen`."""
+    """Stops a session through `harness` and resumes it with `reopen`, when `reopens` says that can."""
 
     harness: SessionHarness
     reopen: Callable[[Registration, str], bool] | None = None
     prompts: bool = True
     """Whether what starts sessions can resume one on a prompt of its user's."""
+    reopens: Callable[[Registration], bool] = lambda registration: True
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
         return running_session(self.harness, holder, continuation)
@@ -112,8 +131,10 @@ class HarnessRestarts:
 
     def stop(self, session: RunningSession) -> None:
         if not self.reopen:  # a stopped session nothing reopens would be lost
-            raise SessionRefused("the terminal opens nothing by itself")
+            raise SessionRefused("no account names a multiplexer adapter, so nothing would reopen it")
+        if not self.reopens(_registration(session)):
+            raise SessionRefused("no multiplexer adapter reaches the session's account, so nothing would reopen it")
         self.harness.stop(session)
 
     def resume(self, session: RunningSession, prompt: str) -> bool | None:
-        return bool(self.reopen) and self.reopen(Registration(session.session, "", "", session.cwd), prompt)
+        return bool(self.reopen) and self.reopen(_registration(session), prompt)

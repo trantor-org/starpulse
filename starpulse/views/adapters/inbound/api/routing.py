@@ -38,8 +38,10 @@ class Api:
     page_gauge: Callable[[], str] | None = None
     #: Each machine's last answered record by name, with the `record_inputs` it was built from.
     machine_records: dict[str, tuple[object, Encoded]] = field(default_factory=dict, init=False)
-    #: The same for the record a list holds of each, which lacks the screens a single machine's read holds.
+    #: The same for the record a list holds of each, which has no `geometry`.
     listed_records: dict[str, tuple[object, bytes]] = field(default_factory=dict, init=False)
+    #: The same for each machine's drawing.
+    machine_drawings: dict[str, tuple[object, Encoded]] = field(default_factory=dict, init=False)
 
     @cached_property
     def exposition(self) -> Held[Encoded]:

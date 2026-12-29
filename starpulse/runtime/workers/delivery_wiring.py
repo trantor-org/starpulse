@@ -2,7 +2,6 @@
 
 import logging
 import os
-import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -62,10 +61,10 @@ from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
 from starpulse.runtime.sessions.reopen import (
-    TERMINALS,
     account_routes,
     opens_sessions,
     reopener,
+    restarts,
     served,
     session_model,
     shown,
@@ -74,11 +73,10 @@ from starpulse.runtime.workers.incident_owner import owner_creator
 from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
-from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
-from starpulse.sessions.adapters.outbound.builtin_start import Rules, builtin_starter
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates, session_name
+from starpulse.sessions.adapters.outbound.account_start import Rules, account_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
-from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -337,11 +335,10 @@ def _starter(
     """What starts a task's session on this board's accounts; it refuses every start while `start_sessions` is off."""
     if not config.start_sessions:
         return _no_session
-    return builtin_starter(
+    return account_starter(
         project_folder(base),
         harness,
         config.harnesses,
-        terminal=TERMINALS[config.terminal](),
         accounts=config.accounts,
         woken=_woken(config),
         held=_held(config),
@@ -412,17 +409,10 @@ def _resumer(
         stop = usage_limits.stopped(buckets.state(config)).get(task) or {}
         return stop.get("session") in (bound.session, bound.runs)
 
-    def close(routes: AccountRoutes, task: str, bound: session_tasks.Listed) -> None:
-        """Close the terminal of `bound`, which can take no turn, for the session that replaces it to take its name."""
-        if not bound.terminal:
-            try:
-                TERMINALS[config.terminal]().close(f"starpulse-{task}")
-            except (OSError, subprocess.SubprocessError) as error:
-                raise StartFailedError(
-                    f"cannot close {task}'s stopped session: {error}. Close terminal starpulse-{task}, then resume the task"
-                ) from error
-        elif adapter := routes.adapters.get((bound.harness, bound.account or "")):
-            adapter.close(bound.terminal.partition(":")[2])
+    def close(routes: AccountRoutes, bound: session_tasks.Listed) -> None:
+        """Close `bound`, which can take no turn, for the session that replaces it to take its name."""
+        if adapter := routes.adapters.get((bound.harness, bound.account or "")):
+            adapter.close(session_name(log.engine, bound.session))
 
     def holds_already(task: str, holder: str, session: str) -> bool:
         """Whether `holder`'s conversation runs and is `session`'s. Another that runs keeps the task, so it raises."""
@@ -465,7 +455,7 @@ def _resumer(
             if not (bound := bound_to(task)):
                 earlier = ended_last(task)
             elif capped(task, bound):
-                replaced, closing = bound, {"closing": partial(close, routes, task, bound)}
+                replaced, closing = bound, {"closing": partial(close, routes, bound)}
             elif reused(routes, task, bound, text, bool(asked.get("quiet"))):
                 return
             elif not moved_off(bound):
@@ -555,8 +545,8 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, fe
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
         queue=partial(session_lines.publish, log),
-        holding=partial(routes.holding, log.engine),
-        task_routes=partial(routes.task_routes, log.engine, harness.name),
+        holding=partial(routes.holding, log.engine, config.accounts),
+        task_routes=partial(routes.task_routes, log.engine, config.accounts, harness.name),
     )
 
 
@@ -577,6 +567,7 @@ def policy_actions(
     from starpulse.actor.application.commands.policy_actions import PolicyActions  # it opens the database stack
 
     routes, harnesses = account_routes(config), config.session_harnesses()
+    host = _host(config, harness, base, log, feed)
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     reads = _pull_reads(cursors, token) if token else None
     return PolicyActions(
@@ -589,12 +580,12 @@ def policy_actions(
         state=GitHubState(pulls, reads),
         cwd=project_folder(base),
         forge=_forge(),
-        sessions=_host(config, harness, base, log, feed),
+        sessions=host,
         create=board.create,
         milestone=board.read_milestone,
         workspace=config.workspace,
         decides_starts=config.start_sessions,
-        held=lambda task: routes.held(log.engine, task, config.accounts, harnesses),
+        held=lambda task: routes.held(log.engine, task, config.accounts, harnesses, host.config_dir),
         adapters=routes.adapters,
     )
 
@@ -769,11 +760,7 @@ def start_delivery(
                 config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched
             ),
             ask_start=resume,
-            restarts=HarnessRestarts(
-                harness,
-                reopener(config, harness, log, base or Path.cwd(), lambda: feed),
-                prompts=opens_sessions(config),
-            )
+            restarts=restarts(config, harness, log, base or Path.cwd(), lambda: feed)
             if config.start_sessions
             else None,
             policy=rules,

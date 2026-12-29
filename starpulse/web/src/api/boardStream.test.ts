@@ -198,12 +198,12 @@ const PHASED = {
     machines: [
       { ...MACHINE, record: { children: [{ machine: "in-progress", state: "in_progress" }] } },
       recorded("in-progress", ["build", "qa"], {
-        geometry: { levels: [{ name: "in-progress", edges: [] }], steps: [] },
+        drawing: { levels: [{ name: "in-progress", edges: [] }], steps: [] },
         children: [{ machine: "qa", state: "qa" }],
       }),
       recorded("qa", ["ux", "code", "done"], {
         starMap: { round: "ROUND_STARTED", starts: {}, labels: {} },
-        geometry: { steps: STEPS },
+        drawing: { steps: STEPS },
       }),
     ],
   },
@@ -227,7 +227,9 @@ const milestoneOf = (t: { milestone?: { key: string } | string | null }) =>
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
   const [path, query = ""] = url.split("?");
   if (path === "/api/v1/board")
-    return Response.json(spelled({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} }));
+    return Response.json(
+      spelled({ taskPrefix: board.taskPrefix, roles: board.roles, phaseMachine: "in-progress", views: {} }),
+    );
   const { done: doneState, final: finalState } = board.roles as { done?: string; final?: string };
   const ended = (t: { state: string }) => t.state === doneState || t.state === finalState;
   // the listed Done Tasks, which no one archived, and the settled ones, which left the board
@@ -267,7 +269,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   }
   if (path === "/api/v1/sessions")
     return Response.json(spelled({ sessions: [], nextPageToken: "", position: tasks.position }));
-  /** A machine's record, as both the list and the read by name answer it. */
+  /** A machine's record, as both the list and the read by name answer it, with the `drawing` its own path answers. */
   function definition(name: string) {
     const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
     return (
@@ -277,7 +279,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
         transitions: [],
         children: [],
         parents: [],
-        geometry: name === "board" ? { levels: [], review: null } : undefined,
+        drawing: { levels: [], review: null },
         ...machine.record,
       }
     );
@@ -294,6 +296,8 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
     }));
     return Response.json(spelled({ position: 7, counts, nextPageToken: "" }));
   }
+  const [, drawn] = /^\/api\/v1\/machines\/([^/]+)\/drawing$/.exec(path) ?? [];
+  if (drawn) return Response.json(spelled(definition(drawn)!.drawing));
   const [, name, rows] = /^\/api\/v1\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
   // as the server answers: `machine =` keeps the machines named, `taskId=` the tasks named, `open=true` no Done task
   const filter = new URLSearchParams(query).get("filter") ?? "";
@@ -1460,7 +1464,8 @@ describe("openStream", () => {
       const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
       await settle();
-      const reads = () => ["in-progress", "qa"].map((m) => s.seen.filter((q) => q === `/api/v1/machines/${m}`).length);
+      const reads = () =>
+        ["in-progress", "qa"].map((m) => s.seen.filter((q) => q === `/api/v1/machines/${m}/drawing`).length);
       const before = reads();
       expect(last().suns).toEqual({});
 
@@ -2355,7 +2360,13 @@ describe("openStream", () => {
       const [[first, before], [whole]] = [skies[0]!, skies.at(-1)!];
       expect([lanes(first), Object.keys(first.settled)]).toEqual([["TASK-1:ready"], []]);
       expect(before.toSorted()).toEqual(
-        [OPEN_LIST, OPEN, "/api/v1/board", "/api/v1/machines?view=FULL&pageSize=25"].toSorted(),
+        [
+          OPEN_LIST,
+          OPEN,
+          "/api/v1/board",
+          "/api/v1/machines?view=FULL&pageSize=25",
+          "/api/v1/machines/board/drawing",
+        ].toSorted(),
       );
       expect(Object.keys(whole.settled)).toEqual(["TASK-2"]);
       expect(sent).toHaveLength(new Set(sent).size);

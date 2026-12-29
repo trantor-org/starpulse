@@ -1,5 +1,5 @@
 // The models the page draws, written here because the OpenAPI document names none of them: the page builds most from the list and
-// detail reads, and a machine read's `geometry` carries its levels and review as untyped JSON.
+// detail reads, and a machine's drawing carries its levels and review as untyped JSON.
 import type { JobRow, TrailStep } from ".";
 import type { Cue, Domain, JsonValue, Machine, Pool, Roles } from "./types.gen";
 

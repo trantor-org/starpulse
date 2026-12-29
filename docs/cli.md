@@ -139,25 +139,25 @@ the call answers.
 
 The service serves those tools to every session at one endpoint, `/mcp` (stateless streamable HTTP, answered only to a caller on the service's
 host, and refused to a page another site served as a write is). Each request names its caller in the headers `.mcp.json` fills from the environment the board launched the session with: `X-Starpulse-Task`
-(`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`) and `X-Starpulse-Session` (`STARPULSE_SESSION`, the id `claude --session-id` was
-given, or the id a resume keeps). The endpoint reads the task's lane on every request. It reads the Board machine once, for each lane's exits and whether a session works in it, and keeps that until the event log's commit watch sees another Board machine version active, so a new version is served with no restart. A call to an exit tool or API write
-names that session as its writer. A session the board did not launch sends none of them: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
-the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that neither holds a settings file nor is a git checkout's top (a plain folder with one is the session's worktree), is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
+(`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`), `X-Starpulse-Session` (`STARPULSE_SESSION`, the id `claude --session-id` was
+given, or the id a resume keeps) and `X-Starpulse-Config-Dir` (`CLAUDE_CONFIG_DIR`). The endpoint reads the task's lane on every request. It reads the Board machine once, for each lane's exits and whether a session works in it, and keeps that until the event log's commit watch sees another Board machine version active, so a new version is served with no restart. A call to an exit tool or API write
+names that session as its writer. A session the board did not launch sends the last alone: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
+the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that is no absolute path, is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
 `instructions`. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's name, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
 lane's `tools` and no more. A lane that declares no tools denies nothing. A denial the
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
-For a caller whose account has a multiplexer adapter, the server asks that adapter whether the worktree folder exists
-and writes both files there, staged before either is replaced; a caller with none is scoped on the server's own disk.
-When the adapter cannot write them, the old scope stays and the exit's answer says the scope was not written.
+A caller names its account by its settings folder, empty for the default account, and one that sends no header is
+refused. A session whose row records an account is on that one instead. The server asks the account's multiplexer adapter
+whether the worktree folder exists and writes both files there, staged before either is replaced. When the adapter cannot write them, the old scope stays and the exit's answer says the scope was not written.
 
-The same caller's command steps (`command_run`, `command_show`, `deliver` and `ask-search`) run on that machine: its
+The caller's command steps (`command_run`, `command_show`, `deliver` and `ask-search`) run on that machine: its
 settings file, pull request template and checkouts are read there, and `cwd` is an absolute path on it. A step gets
 that machine's environment plus `WORKSPACE`, `STARPULSE_URL`, `STARPULSE_HARNESS` and the caller's session and task,
-and none of the server's. When the route is down the step fails with the route's reason and does not run on the server's
-machine. A step with a `pending` exit that is still running is answered with no `exit` and no output, and runs on;
+and none of the server's. When the account is not known, names no adapter or its route is down, nothing runs and the
+step is refused with the reason. A step with a `pending` exit that is still running is answered with no `exit` and no output, and runs on;
 call it again to join it, which the step itself has to support. `ask-search` past its time limit is reported failed and
 is not killed there.
 
@@ -206,15 +206,15 @@ included once the board records it.
 `.starpulse/starpulse.toml` of `cwd` (the session's worktree by default), which must be that folder, or with git a worktree of its repository or a clone with the same `origin` URL; a session with no worktree names a git checkout as `cwd`. A call
 passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
 `command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
-does not hold the reply. A server that stops mid-step answers at once and leaves the step running: for a step `[project.pending]` names, the reply says to call it again for its outcome, so a step listed there joins its run in flight; for any other the outcome is unknown. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the session's environment (the service's, less its own variables, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment), as a child of the service, so the harness's Bash sandbox, permission rules, tool
+does not hold the reply. A server that stops mid-step answers at once and leaves the step running: for a step `[project.pending]` names, the reply says to call it again for its outcome, so a step listed there joins its run in flight; for any other the outcome is unknown. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the environment of the account's machine, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment, as a child of the multiplexer, so the harness's Bash sandbox, permission rules, tool
 hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[project.commands]` maps, with no shell, but that
 mapping is the checkout's `.starpulse/starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
 can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.
 
 A step named `ask-search` also runs on each `board_ask` the board accepts, with `{question}` filled with the question,
 behind the same `prefix` and environment. Its output is added to the ask's reply, so the asking session can withdraw an
-ask a recorded answer already settles; it is stored on no task. A step that fails, or still runs after 30 seconds and is
-killed, never blocks the ask: the reply names the command to run by hand. A project that maps none gets the plain reply.
+ask a recorded answer already settles; it is stored on no task. A step that fails, or still runs after 30 seconds,
+never blocks the ask: the reply names the command to run by hand. A project that maps none gets the plain reply.
 
 ```toml
 [project.commands]

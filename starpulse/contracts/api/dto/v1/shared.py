@@ -188,12 +188,18 @@ class BoardStateV1(_Api):
 
 
 class BoardReadV1(_Api):
-    """The prefix of the board's task keys, which State plays which part, its States and the Views the board declares."""
+    """The prefix of the board's task keys, which State plays which part, its phase machine, its States and the
+    Views it declares."""
 
     taskPrefix: str = Field(
         description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
     )
     roles: Roles = Field(description="Which of the board's States plays which part, by state id.")
+    phaseMachine: str | None = Field(
+        description="The machine whose states are the phases of a Task in the working State, as the board's "
+        "`phase_machine` names it. Null when the board declares none.",
+        json_schema_extra={"readOnly": True},
+    )
     states: list[BoardStateV1] = Field(
         description="The Board machine's states, in the order the machine lists them.",
         json_schema_extra={"readOnly": True},

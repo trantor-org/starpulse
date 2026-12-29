@@ -8,7 +8,7 @@ from functools import partial
 
 from starpulse.contracts.api.dto.v1.tasks import TaskListRequestV1
 from starpulse.event_log.schema.stamps import iso
-from starpulse.views.adapters.inbound.api.machines import held_record, held_records
+from starpulse.views.adapters.inbound.api.machines import held_drawing, held_record, held_records
 from starpulse.views.adapters.inbound.api.routing import Api
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
 from starpulse.views.application.queries.record_reads_v1 import Machines
@@ -17,9 +17,9 @@ from starpulse.views.model.machine_shape import BOARD
 
 
 def prime(api: Api) -> None:
-    """Answer the reads the page opens with (`web/index.html`) and keep only what a request would: the machine records,
-    the store's connections, its compiled SQL and what the sessions read keeps of the transcripts. The first viewer would
-    otherwise wait for each of them."""
+    """Answer the reads the page opens with (`web/index.html`) and keep only what a request would: the machine records
+    and the Board's drawing, the store's connections, its compiled SQL and what the sessions read keeps of the
+    transcripts. The first viewer would otherwise wait for each of them."""
     day = iso(time.time() - 86_400)
     reads: list[Callable[[], object]] = [partial(rows_of_machine, EVERY, (), api.feed, lambda: 0, open_only=True)]
     if api.services.sessions:  # its first read lists every transcript directory
@@ -38,3 +38,4 @@ def prime(api: Api) -> None:
     held_records(api, held)
     if BOARD in held:
         held_record(api, BOARD)
+        held_drawing(api, BOARD)

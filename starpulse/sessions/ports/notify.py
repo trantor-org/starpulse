@@ -34,6 +34,8 @@ class Registration:
     turn_ended: bool = False
     #: How the harness says the session was opened, `sdk-cli` for a Remote Control one; empty when its hook does not say.
     entrypoint: str = ""
+    #: The harness's settings folder the session runs under, empty for the harness's default; None when it did not say.
+    config_dir: str | None = None
 
 
 class Notifier(Protocol):

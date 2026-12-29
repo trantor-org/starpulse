@@ -330,8 +330,8 @@ Code's adapter
   `bypassPermissions`. That socket is the one the session's hooks last registered;
 - resumes a session of no task whose process has ended, under the same session id, with one prompt holding the newest
   event of each subject, so ten events on one pull request read as one line. It reopens the conversation as
-  `claude --resume <id>` in the `terminal`, in the session's directory and on its account, where the session's own start
-  hook hands the prompt to its inbox. It does not resume the same session again for 120 s, unless the
+  `claude --resume <id>` through its account's `adapter`, in the session's directory, and the prompt is written to the
+  inbox the session registers. It does not resume the same session again for 120 s, unless the
   new process registers its inbox first;
 - resumes no ended session of a task, one holding it or hearing its events as its former holder: it hands those lines
   to the task actor (with `task_actor` and `start_sessions` on), which makes the one session start with them, unless
@@ -417,7 +417,7 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads. The Kanban's first cards draw from the task list of `ended=false`, `GET /api/v1/taskRelations?filter=done=false` (their unfinished waits, which the page takes from here and not from the task list), `GET /api/v1/board`, `GET /api/v1/machines/board` and the milestones not closed, and its stream starts from the older of the two lists' positions. Once they show it reads every machine's definition (`GET /api/v1/machines?view=FULL`), the sessions, the task kinds, the counts of the milestones its cards name (`GET /api/v1/milestones`), `GET /api/v1/machines/-/rows?filter=open = true` and the task list of `completedOn` (the last day, or as far back as a view keeps Done cards), plus the rows of the Done tasks among those finished that no one archived, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/v1/tasks/<id>/rows`); the Star Map reads the Board, the milestones not closed, the task list of `ended=false` and the `completedOn` and `archivedOn` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows; a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
+The page keeps nothing between loads. The Kanban's first cards draw from the task list of `ended=false`, `GET /api/v1/taskRelations?filter=done=false` (their unfinished waits, which the page takes from here and not from the task list), `GET /api/v1/board`, `GET /api/v1/machines/board` and the milestones not closed, and its stream starts from the older of the two lists' positions. Once they show it reads every machine's definition (`GET /api/v1/machines?view=FULL`), the sessions, the task kinds, the counts of the milestones its cards name (`GET /api/v1/milestones`), `GET /api/v1/machines/-/rows?filter=open = true` and the task list of `completedOn` (the last day, or as far back as a view keeps Done cards), plus the rows of the Done tasks among those finished that no one archived, which that read leaves out (a task that enters the working lane later has its own rows read from `GET /api/v1/tasks/<id>/rows`); the Star Map reads the Board, the drawing that places its states (`GET /api/v1/machines/board/drawing`, and another machine's drawing when its level opens), the milestones not closed, the task list of `ended=false` and the `completedOn` and `archivedOn` lists of the last day, every machine's definition (`GET /api/v1/machines?view=FULL`, at most 25 a page) and the open tasks' rows; a machine's level that draws its own rows then reads them whole from `GET /api/v1/machines/-/rows?filter=machine = "<name>"`, 500 a page, and a search reads how many runs of no task each machine holds from `GET /api/v1/machineRowCounts`, again whenever a change places a row the page does not hold.
 A view that draws jobs also reads `GET /api/v1/jobs` (`pageSize=250`, every page of it) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/v1/jobs/<name>`. Until its Board is read the page follows `GET /api/v1/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
 build check and the clock. It then closes it and follows `GET /api/v1/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/v1/jobs` event stream from that read's position. A change of that stream carries the job's row as the Board writer built it, which the server sends on without reading its database, and a run event that changes nothing the page draws sends none. A browser opens six HTTP/1.1 connections to an origin and a
 cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/v1/tasks?filter=ended=false` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
@@ -880,7 +880,6 @@ Control session.
 - `writers` (list of text, default `["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
-- `terminal` (`"tmux"` or `"plain"` or `"herdr"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it. An `[[accounts]]` row that names an `adapter` opens its sessions through it instead; one that names none runs here while the file writes this key or no account names an adapter, and otherwise starts none.
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
 - `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
@@ -893,7 +892,7 @@ Control session.
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
-- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter takes one by the stored [account pick](#account-pick), and the session records it. A harness with none listed launches as it is. An account is down when a call on its route fails and the route then does not answer: the log holds the whole error once, `GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on a timer. Each account's transcripts must be in the directories StarPulse reads. Claude Code lists only the sessions of its own config directory, so an account with another `CLAUDE_CONFIG_DIR` must share the `sessions` folder of the one StarPulse runs with, or StarPulse does not learn of the end of a session opened there by hand.
+- `accounts` (list of `[[accounts]]` table): Each harness's accounts. The built-in starter takes one by the stored [account pick](#account-pick), and the session records it. A harness none of whose accounts names an `adapter` starts no session. An account is down when a call on its route fails and the route then does not answer: the log holds the whole error once, `GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on a timer. Each account's transcripts must be in the directories StarPulse reads. Claude Code lists only the sessions of its own config directory, so an account with another `CLAUDE_CONFIG_DIR` must share the `sessions` folder of the one StarPulse runs with, or StarPulse does not learn of the end of a session opened there by hand.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
@@ -997,7 +996,7 @@ Control session.
 
 #### [workspace]
 
-- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, or on StarPulse's own for an account that names none; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one. `remove` then runs for each folder made for the task, on each machine its sessions or `make` ran on that holds it; any failure, or an account `make` ran on that no adapter reaches now, keeps the record. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. What it started may run on, and on an account's machine so may the command.
+- `kind` (`"harness"` or `"commands"` or `"none"`, default `"none"`): The folder a task's sessions work in, made and removed by a policy's `make_workspace` and `remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine of the session's account through its adapter, and none on StarPulse's own; a session on a machine that lacks the recorded folder runs `make` there and the record names the new one. `remove` then runs for each folder made for the task, on each machine its sessions or `make` ran on that holds it; any failure, or an account `make` ran on that no adapter reaches now, keeps the record. `harness`: a session starts with its harness's own worktree option and `remove_workspace` asks the harness to remove it; the record names the project's folder. Claude Code removes only the worktree of a background session, as the `ssh` adapter starts one, and keeps one with uncommitted or unpushed work; any other worktree stays until a person removes it, and the action records why. Cursor Agent removes none. `none`: no record, and no git or checkout is needed. A `make` or `remove` command has 10 minutes: one still running then is recorded as failed and the workspace record stays as it was. What it started may run on, and on an account's machine so may the command.
 - `make` (list of text): `commands` only, required: the argv that makes a task's folder, run with no shell in the project; `{id}` is the task's key and `{title}` its title. The last line it prints is the folder's absolute path. It can run again where the folder already exists, and then prints that folder.
 - `remove` (list of text): `commands` only, required: the argv that removes a folder of an ended task; `{id}` is its key and `{folder}` a folder `make` printed.
 
@@ -1023,7 +1022,6 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_PORT`: `port`
 - `STARPULSE_CONFIG_TLS_CERT`: `tls_cert`
 - `STARPULSE_CONFIG_TLS_KEY`: `tls_key`
-- `STARPULSE_CONFIG_TERMINAL`: `terminal`
 - `STARPULSE_CONFIG_FARO_URL`: `faro_url`
 - `STARPULSE_CONFIG_TASK_SEARCH_URL`: `task_search_url`
 - `STARPULSE_CONFIG_START_SESSIONS`: `start_sessions`
@@ -1389,18 +1387,14 @@ not start the task again inside the 15-minute start cooldown; a failed start dro
 still be launching. A pick the task actor withdraws for want of a session slot, with no start sent and unanswered,
 drops that time too, so the task keeps its place for the next free slot. A start or resume that failed on a board fault (`StartFailedError.board_fault`: StarPulse failed, not the task) parks the task in Waiting on the `board_fault_deploy` component's `applied` event, so the next such deploy resumes it; with none set, or on any other failure, the task actor keeps a failed run, which a policy's rule reacts to (the shipped rules park the task in Needs attention). A start or resume refused because another session holds the task (`is held by running session`) parks nothing, since the task is running; a Ready start so refused keeps its cooldown. A start the board or the terminal did not answer (`did not answer`, or `timed out`) leaves its task Ready for the next admission; any other failed start is handed to the task actor, which keeps it the same way.
 
-The built-in starter opens the harness's launch command in the terminal the `terminal` key names, apart from the
-harness. `tmux` (the default) runs
-`tmux new-session -d -s starpulse-<task> -c <folder> claude --session-id <uuid> --name <task> --mcp-config <tools> --settings <hooks>` and
-needs `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table starts a task out of the
-box. `herdr` runs the same launch command in a herdr-core terminal through `hc`, which it needs on `PATH`, under the
-session's name in lower case; a server `hc` cannot reach fails the start. `plain` is a terminal a person sits at, so it
-gives no automatic starts: every start and resume the server asks of
-the built-in starter is refused, naming the key. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
+The built-in starter opens the harness's launch command,
+`claude --session-id <uuid> --name <task> --mcp-config <tools> --settings <hooks>`, through the account's `adapter`, so
+the harness has to be on `PATH` on that account's machine. With no account that names one, every start and resume the
+server asks of the starter is refused, saying so. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
 `OTEL_RESOURCE_ATTRIBUTES` the pane inherits. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
 `cursor-agent create-chat` makes, which the launch then resumes. The session is handed one line, `Start <task>`: Claude
-Code's through its inbox, posted by the `SessionStart` hook in `--settings`
-(`python -m starpulse.cli.report.launch_line "Start <task>"`), which then reports `opened`; Cursor's on the launch command, its opening recorded by the starter.
+Code's through its inbox, which the `SessionStart` hook in `--settings` registers: StarPulse writes the line there
+through the account's adapter and records the session `opened`; Cursor's on the launch command, its opening recorded by the starter.
 
 A resume of a task whose Claude Code session ended reopens that conversation (`claude --resume <id>`) on the account it
 ran on, and hands it `Resume <task>` and any held lines the same way. It starts a new session instead, on
@@ -1417,10 +1411,7 @@ StarPulse's address as the session's machine reaches it: the account's `starpuls
 `X-Starpulse-Session`, filled from `STARPULSE_LAUNCH`, so a `board_take` call keeps its input.
 
 Claude Code asks whether to trust a folder its account has not opened before, and a session waiting there takes no turn.
-So before a launch on StarPulse's own machine, the starter marks the folder that `[workspace]`'s `make` command made for
-the task as trusted in the account's `.claude.json` (under `CLAUDE_CONFIG_DIR`, else the home directory). It marks no
-other folder, so trust the project folder yourself where sessions open in it. A folder that cannot be marked fails the
-start, naming the file and the cause. An account with no `.claude.json` yet is left as it is.
+StarPulse marks no folder trusted: on each account's machine, trust the folder the sessions' workspaces are made in.
 
 At that start, each prompt and each turn end a Claude Code session's hooks also run one `curl` line, which posts the
 hook's input with the session's inbox socket and token to
@@ -1437,11 +1428,16 @@ The session opens in the workspace, else in the config directory, and the `harne
 A failed workspace records `WORKSPACE_FAILED` and launches nothing. With no `launch` rule no session starts, and the
 task says so as any failed start does. The Start button waits for room here.
 
-An `[[accounts]]` row that names an `adapter` (`herdr` or `ssh`) is started through it instead of the `terminal`: the
-session is opened on that account's machine as `starpulse-<task>`, and whether it still runs is asked of the adapter,
-which also closes it when a rule of the policy ends it. A row that names none still runs
-in the `terminal` while the file writes that key or no account names an adapter; otherwise the starter opens nothing on
-it, and a session a person opens there takes tasks.
+Every session is started, watched, reopened and closed through the `adapter` (`herdr` or `ssh`) of its account's
+`[[accounts]]` row, on that account's machine as `starpulse-<task>`. StarPulse starts and reaches no session on its own
+machine by itself: to run sessions there, give the account an adapter that reaches it. The starter opens nothing on an
+account that names none, and a session a person opens there takes tasks, but runs no command step and is sent no wake.
+Settings that still carry `terminal` are refused at start.
+
+A session a person opened is on the account its row records, else the one whose `env` sets the `CLAUDE_CONFIG_DIR` the
+session runs under. It sends that folder with its tool calls (`X-Starpulse-Config-Dir`) and with each registration of
+its inbox, empty for the default account, whose `env` sets none. A session that sends no folder, or one that no account
+or more than one names, is reached on no machine, and what it asked for is refused with the reason.
 
 The built-in starter starts the harness the start names, through that harness's adapter and on one of its accounts
 when it lists any, and ignores `mode`. A harness with no adapter is refused. `start_sessions = false` turns it off:
@@ -1920,7 +1916,7 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 ## First install
 
 `starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands] [--account NAME ...]`
-scaffolds a first install: `starpulse.toml` (`harness`, `terminal`, a `[workspace]` table, a native `[board]` with a
+scaffolds a first install: `starpulse.toml` (`harness`, a `[workspace]` table, a native `[board]` with a
 `[board.actor]` table, a `[scheduler]` table, an `[[accounts]]` table per account) and the `agent` adapter's row, whose
 password it reads from `STARPULSE_TOKEN`, and `board.yaml`
 (the lanes Backlog, In Progress, Needs attention, Review and Done; a created Task waits in Backlog, which
@@ -1929,8 +1925,8 @@ Needs attention when a session could not be started or the task actor faulted; `
 never writes a token.
 
 The harness defaults to the first account's, else the first on `PATH` of `claude` (`claude-code`) and `cursor-agent`
-(`cursor`), else `claude-code`; `terminal` to `tmux`, else `herdr` (its `hc`), else `plain`. With no account that names
-a multiplexer, each missing program is named on stderr, and `init` still finishes. `--workspace commands` writes
+(`cursor`), else `claude-code`. With no account that names a multiplexer, `init` says on stderr that StarPulse starts no
+session, and still finishes. `--workspace commands` writes
 `.starpulse/workspace.sh`, whose `make` adds a git worktree beside the project on branch `task/<id>`, started from
 `origin`'s branch of that name (the last fetched one if `origin` is unreachable) when the project has no local one, else
 from `HEAD`, and whose `remove` keeps one holding uncommitted work or a submodule commit no remote has. The first run
@@ -1949,8 +1945,8 @@ names none is refused. `--account NAME` opens an account and the flags after it 
 | `--ssh-host`, `--ssh-user`, `--ssh-port`, `--ssh-key` | `ssh_host`, `ssh_user`, `ssh_port`, `ssh_key` | `ssh` |
 | `--starpulse-url`, `--usage-meter`, `--session-limit` | `starpulse_url`, `usage_meter`, `session_limit` | every account |
 
-A Claude Code account's `env` also gets the variables that export its sessions' telemetry. Without an account a session
-StarPulse starts exports none, and `init` prints the table that keeps it.
+A Claude Code account's `env` also gets the variables that export its sessions' telemetry. Without an account StarPulse
+starts no session, and `init` prints the table that adds one.
 
 It is safe to run again: a run with the same answers, or none, changes no file, and one with another answer is refused,
 naming it. To change an account, edit its table. Every run then prints, from what the install holds:

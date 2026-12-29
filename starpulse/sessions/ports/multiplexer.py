@@ -79,7 +79,11 @@ class Multiplexer(Protocol):
         ...
 
 
-def _on_this_machine(session: str) -> None:
+def _reaching_none(session: str, config_dir: str | None = None) -> Multiplexer:
+    raise MultiplexerError("no account names a multiplexer adapter")
+
+
+def _asking_none(session: str) -> None:
     return None
 
 
@@ -89,15 +93,24 @@ def _starting_none(session: str, command: Sequence[str], cwd: PurePosixPath) -> 
 
 @dataclass(frozen=True)
 class SessionReach:
-    """What reaches each session on its account's machine; by default every session is on this one."""
+    """What reaches each session on its account's machine; by default no session is reached."""
 
-    #: The adapter a session's machine is reached through, None for a session on this one.
-    of: Callable[[str], Multiplexer | None] = _on_this_machine
+    #: The adapter a session's machine is reached through, by its id and the harness's settings folder it says it runs
+    #: under; `MultiplexerError` says why nothing reaches it.
+    of: Callable[[str, str | None], Multiplexer] = _reaching_none
     #: Whether a session an adapter opened still runs, None for one opened through none.
-    running: Callable[[str], bool | None] = _on_this_machine
+    running: Callable[[str], bool | None] = _asking_none
     #: Starts `command` in `cwd` on the machine of a session `of` reaches, under the session's name and with its
     #: account's variables; False where this server starts none.
     start: Callable[[str, Sequence[str], PurePosixPath], bool] = _starting_none
+
+    def reaches(self, session: str, config_dir: str | None) -> bool:
+        """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""
+        try:
+            self.of(session, config_dir)
+        except MultiplexerError:
+            return False
+        return True
 
     def runs(self, session: str, here: Callable[[str], bool]) -> bool:
         """Whether `session` runs: as its adapter says, else, for one opened through none, as `here` says."""
@@ -105,4 +118,4 @@ class SessionReach:
         return here(session) if up is None else up
 
 
-THIS_MACHINE = SessionReach()
+NO_REACH = SessionReach()

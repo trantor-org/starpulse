@@ -1,8 +1,6 @@
 """Claude Code as the configured harness: its listing of what runs, its transcripts, inboxes and launch command."""
 
 import json
-import shlex
-import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -23,7 +21,7 @@ from starpulse.sessions.adapters.outbound.claude_code import trust as claude_cod
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach, called_for
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -52,8 +50,6 @@ class ClaudeCodeSessions:
         self, environ: Mapping[str, str], transcripts: str | None = None, freezer: CgroupFreezer | None = None
     ) -> None:
         self._freezer = freezer or CgroupFreezer()
-        if not self._freezer.supported():
-            self.abilities = tuple(ability for ability in self.abilities if ability != Ability.FREEZE)
         self._listing = listing_of(environ)
         self._unlisted: set[str] = set()
         self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
@@ -68,9 +64,6 @@ class ClaudeCodeSessions:
 
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
-
-    def trust(self, env: Mapping[str, str], folder: Path) -> None:
-        claude_code_trust.trust(env, folder)
 
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         command = ["claude", "auth", "status", "--json"]
@@ -93,18 +86,15 @@ class ClaudeCodeSessions:
         agent: tuple[str, str | None] | None,
         session: str,
         server: str,
-        hold: Callable[[str], None] | None = None,
+        hold: Callable[[str], None],
         worktree: str = "",
         text: str = "",
     ) -> list[str]:
-        # The line comes through the inbox, from the session's own start hook: a prompt on the command reads as typed.
+        # The line comes through the inbox, once the session's start hook posts it: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
-        line = f"{line}\n{text}" if text else line
-        if hold:
-            hold(line)
+        hold(f"{line}\n{text}" if text else line)
         own = ["--worktree", worktree] if worktree else []
-        # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
-        return [*command, *own, *self._reporting("startup", None if hold else [line], server)]
+        return [*command, *own, *self._reporting("startup", server)]
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
         done = run(
@@ -115,26 +105,19 @@ class ClaudeCodeSessions:
     def reopen(
         self,
         session: str,
-        line: Path | None,
         server: str,
         prompt: str = "",
         agent: tuple[str, str | None] | None = None,
     ) -> list[str]:
-        handed = ["--resumed", str(line)] if line else None
         typed = [prompt] if prompt else []
-        reporting = self._reporting("resume", handed, server)
+        reporting = self._reporting("resume", server)
         return ["claude", "--resume", session, *model_flags(agent), *typed, *reporting]
 
-    def _reporting(self, source: str, handed: list[str] | None, server: str) -> list[str]:
+    def _reporting(self, source: str, server: str) -> list[str]:
         """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
-        `source` runs `starpulse.cli.report.launch_line` with `handed`, when given. That start, each prompt and each turn end
-        post the session's inbox."""
-        hooks = []
-        if handed is not None:
-            say = shlex.join([sys.executable, "-I", "-m", "starpulse.cli.report.launch_line", *handed])
-            hooks.append({"type": "command", "command": say, "timeout": 45})
+        `source`, each prompt and each turn end post the session's inbox."""
         inbox = hook_rules.claude_code_inbox_hook(server)
-        start = {"SessionStart": [{"matcher": source, "hooks": [*hooks, inbox]}]}
+        start = {"SessionStart": [{"matcher": source, "hooks": [inbox]}]}
         return hook_rules.claude_code_flags(server, start, {}, [inbox])
 
     def last_message(self, session: str) -> dict[str, str]:
@@ -200,14 +183,6 @@ class ClaudeCodeSessions:
         except psutil.TimeoutExpired as exc:
             raise SessionRefused(f"pid {running.pid} still runs {_STOP_TIMEOUT_S:.0f} s after SIGTERM") from exc
 
-    def freeze(self, task: str, running: RunningSession) -> None:
-        if (listed := self.processes()) is None:
-            raise OSError("Claude Code does not list its sessions, so no process of another is told apart")
-        self._freezer.freeze(task, running.pid, set(listed))
-
-    def thaw(self, task: str) -> None:
-        self._freezer.thaw(task)
-
     def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
         self._far(route, "freeze", task, "claude", *sessions)
 
@@ -237,11 +212,10 @@ class ClaudeCodeSessions:
         refresh: Callable[[Registration], bool] | None = None,
         *,
         reopen: Callable[[Registration, str], bool] | None = None,
-        routes: SessionReach = THIS_MACHINE,
+        routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
-            post=claude_code_notify.post_inbox,
             resume=reopen or (lambda registration, prompt: False),
             runs=self.runs,
             now=time.monotonic,

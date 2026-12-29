@@ -123,7 +123,9 @@ def _registered(request: Request, payload: dict[str, Any], secret: str) -> Sessi
     cwd = str(payload.get("cwd") or "")
     turn_ended = payload.get("hook_event_name") == "Stop" and hook_rules.turn_end(payload) == SessionReport.SETTLED
     entrypoint = request.headers.get(hook_rules.ENTRYPOINT_HEADER) or ""
-    _or_refused(register, Registration(session, socket, secret, cwd, turn_ended, entrypoint))
+    config_dir = request.headers.get(hook_rules.CONFIG_DIR_HEADER)
+    posted = Registration(session, socket, secret, cwd, turn_ended, entrypoint, config_dir)
+    _or_refused(register, posted)
     return SessionHookAnswerV1({})
 
 

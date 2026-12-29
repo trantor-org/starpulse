@@ -6,7 +6,7 @@ from starpulse.event_log.tasks.incident_scope import token
 from starpulse.sessions.adapters.outbound.account_routes import Holding
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import ACTION_ABILITIES, SessionHarness
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -16,8 +16,9 @@ _SUBJECT = "starpulse.policy.message"
 class HarnessHost:
     """`others` maps each other harness's name to its `local_id`, to tell its sessions from ones that ended.
 
-    `holding` answers a session opened through an account's adapter, which freezes on that adapter's machine, and
-    `task_routes` the adapters a task's sessions were opened through."""
+    `holding` answers a session on an account an adapter reaches, which freezes on that adapter's machine, and
+    `task_routes` the adapters of a task's sessions, with the sessions none reaches. Both are given what reads the settings folder a session registered
+    from, which tells the account of one whose row names none."""
 
     def __init__(
         self,
@@ -28,9 +29,11 @@ class HarnessHost:
         others: Mapping[str, Callable[[str], str]] | None = None,
         can_watch: Callable[[str], bool] = lambda session: True,
         queue: Callable[[str, str], bool] = lambda session, text: False,
-        routes: SessionReach = THIS_MACHINE,
-        holding: Callable[[str], Holding | None] = lambda session: None,
-        task_routes: Callable[[str], Sequence[Multiplexer]] = lambda task: (),
+        routes: SessionReach = NO_REACH,
+        holding: Callable[[str, Callable[[str], str | None]], Holding | None] = lambda session, config_dir_of: None,
+        task_routes: Callable[
+            [str, Callable[[str], str | None]], tuple[Sequence[Multiplexer], Sequence[str]]
+        ] = lambda task, config_dir_of: ((), ()),
     ) -> None:
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._routes = routes
@@ -64,43 +67,38 @@ class HarnessHost:
         if not taken:
             raise SessionRefused(refused)
 
+    def config_dir(self, session: str) -> str | None:
+        """The settings folder `session` registered from, empty for the default one; None when it said none."""
+        return registration.config_dir if (registration := self._registry.get(token(session))) else None
+
     def pause(self, task: str, holder: str) -> None:
-        """A holder with no running process has nothing to halt, unless another harness runs it. One opened through an
-        adapter is halted on that adapter's machine, where a session whose processes are not found is refused."""
-        if holder and (far := self._holding(holder)):
-            if far.harness != self._harness.name:
-                raise SessionRefused(f"{holder} is a {far.harness} session, which {self._harness.name} cannot freeze")
-            if not far.ended:
-                try:
-                    self._harness.freeze_through(task, far.ids, far.route)
-                except OSError as exc:
-                    raise SessionRefused(f"the freeze failed: {exc}") from exc
-            return
+        """A holder with no running process has nothing to halt, unless another harness runs it. It is halted on its
+        account's machine, where a session an adapter opened whose processes are not found is refused."""
+        far = self._holding(holder, self.config_dir) if holder else None
+        if far and far.harness != self._harness.name:
+            raise SessionRefused(f"{holder} is a {far.harness} session, which {self._harness.name} cannot freeze")
         self._needs("freeze")
-        if not holder:
+        if not holder or (far and far.ended):
             return
-        if running := self._harness.running_session(holder):
-            try:
-                self._harness.freeze(task, running)
-            except OSError as exc:
-                raise SessionRefused(f"the freeze failed: {exc}") from exc
+        if not (far and far.name) and not self.running(holder):
+            self._refuse_other_harness(holder, "freeze")
             return
-        self._refuse_other_harness(holder, "freeze")
+        if not far:
+            raise SessionRefused(f"{holder} is on no account a multiplexer adapter reaches, so it cannot be frozen")
+        try:
+            self._harness.freeze_through(task, far.ids, far.route)
+        except OSError as exc:
+            raise SessionRefused(f"the freeze failed: {exc}") from exc
 
     def resume(self, task: str) -> None:
-        """Thaw on each machine the task's sessions were opened on, and here where this host can freeze."""
-        routes = self._task_routes(task)
-        failed: list[str] = []
+        """Thaw on the machine of each account the task's sessions run on. A running session no adapter reaches is
+        refused, as nothing was thawed for it."""
+        self._needs("thaw")
+        routes, unreached = self._task_routes(task, self.config_dir)
+        failed = [f"{each} is on no account a multiplexer adapter reaches" for each in unreached if self.running(each)]
         for route in routes:
             try:
                 self._harness.thaw_through(task, route)
-            except OSError as exc:
-                failed.append(str(exc))
-        if not routes:
-            self._needs("thaw")
-        if ACTION_ABILITIES["thaw"] in self._harness.abilities:
-            try:
-                self._harness.thaw(task)
             except OSError as exc:
                 failed.append(str(exc))
         if failed:

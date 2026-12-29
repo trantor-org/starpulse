@@ -281,12 +281,6 @@ def session_row(engine: Engine, session: str) -> tuple[str, Any] | None:
     return None
 
 
-def opened_row(engine: Engine, session: str) -> tuple[str, Any] | None:
-    """`session_row` of a session a launch opened through a terminal adapter; None for any other session."""
-    found = session_row(engine, session)
-    return found if found and found[1].account and found[1].terminal else None
-
-
 def is_open(row: Any) -> bool:
     """Whether the session of `row` has told no end."""
     return row.state in (SessionState.WORKING, SessionState.SETTLED)

@@ -39,8 +39,8 @@ type Machines = ReturnType<typeof kanbanReads>;
 
 /**
  * The Board as the Star Map draws it; throws when a read is refused. `read` is its first picture: the open Tasks, their
- * machine rows, every machine and the Board, which index.html's head asks by the same URLs. `later`, called once that
- * picture is handed over, adds the Tasks finished and archived since `since`, then calls `jobs()` and reads the milestones,
+ * machine rows, every machine, the Board and its machine's drawing, which index.html's head asks by the same URLs.
+ * `later`, called once that picture is handed over, adds the Tasks finished and archived since `since`, then calls `jobs()` and reads the milestones,
  * so the jobs are asked between the two.
  */
 export async function starRead(
@@ -48,17 +48,17 @@ export async function starRead(
   machines: Machines,
 ): Promise<{ read: Read; later: (since: string, jobs: () => void) => Promise<Read> }> {
   const tasksOf = (filter: string) => listed<TaskListedV1>(ask, tasksUrl(KANBAN_READS.tasks, [filter]), "tasks");
-  const [open, rows, , board] = await Promise.all([
+  const [open, rows, , board, drawing] = await Promise.all([
     tasksOf(UNFINISHED),
     // every machine's rows of the open Tasks at once (AIP-159): a level reads its machines' whole rows
     listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true"),
     machines.every(),
     need<BoardReadV1>(ask, KANBAN_READS.board),
+    machines.drawing("board"),
   ]);
-  const geometry = machines.record("board")?.geometry as
-    { levels?: BoardLevel[]; review?: ReviewLevel | null } | undefined;
   // without its machine the page would draw no task and call the Board live
-  if (!geometry) throw new Error("no answer: the board's machine");
+  if (!machines.record("board")) throw new Error("no answer: the board's machine");
+  const { levels, review } = drawing as { levels?: BoardLevel[]; review?: ReviewLevel | null };
 
   /** The Board over the open Tasks and `finished`, `archived` being those in the Archived lane. */
   const boardOf = (position: number, finished: TaskListedV1[], archived: TaskListedV1[]): Read => ({
@@ -76,9 +76,10 @@ export async function starRead(
     board: {
       taskPrefix: board.taskPrefix,
       roles: board.roles,
+      phaseMachine: board.phaseMachine,
       machines: machines.machines(),
-      layout: geometry.levels ?? [],
-      review: geometry.review ?? null,
+      layout: levels ?? [],
+      review: review ?? null,
     },
   });
 
@@ -139,25 +140,22 @@ export function lensStates(trail: readonly Step[], lenses: readonly string[], qa
 export type Rounds = Map<string, Promise<{ round: number; lenses: Record<string, string> }>>;
 
 /**
- * The In Progress level of the Board: the phase machine's `geometry`, and each working Task of `cards` with its phase and, in
- * qa, its round and lens states, counted from its own rows read, one a Task `rounds` does not hold. Empty when the Board declares no phase machine.
+ * The In Progress level of the Board: the levels of the drawing of `phase`, the machine the Board's read names, and each
+ * working Task of `cards` with its phase and, in qa, its round and lens states, counted from its own rows read, one a Task
+ * `rounds` does not hold. Empty when the Board declares no phase
+ * machine, or names itself, whose drawing holds the Board's own levels.
  */
 export async function progressRead(
   ask: Ask,
   machines: Machines,
   cards: Iterable<RawTask>,
   working: string | null | undefined,
+  phase: string | null | undefined,
   rounds: Rounds = new Map(),
 ): Promise<ProgressModel> {
-  const phase = machines
-    .machines()
-    .find(
-      (m) =>
-        m.name !== "board" && (machines.record(m.name)?.geometry as { levels?: unknown[] } | undefined)?.levels?.length,
-    );
-  const record = phase && machines.record(phase.name);
-  if (!record || !working) return { layout: [], lenses: [], tasks: [] };
-  const layout = (record.geometry as { levels: ProgressLayout[] }).levels;
+  const none: ProgressModel = { layout: [], lenses: [], tasks: [] };
+  const record = working && phase && phase !== "board" && machines.record(phase);
+  if (!record) return none;
   const states = (record.states as unknown as State[]).filter((s) => !s.final);
   const ids = new Set(states.map((s) => s.id)),
     first = (states.find((s) => s.initial) ?? states[0])?.id ?? "";
@@ -175,7 +173,7 @@ export async function progressRead(
         .filter((s) => !s.final && !WAIT.test(s.id))
         .map((s) => s.id)
     : [];
-  const tasks = await Promise.all(
+  const placed = Promise.all(
     [...cards]
       .filter((c) => c.state === working)
       .map(async (card) => {
@@ -204,5 +202,7 @@ export async function progressRead(
         return { ...held, ...(await counted) };
       }),
   );
-  return { layout, lenses, tasks } as ProgressModel;
+  const [{ levels }, tasks] = await Promise.all([machines.drawing(phase), placed]);
+  const layout = (levels ?? []) as ProgressLayout[];
+  return layout.length ? ({ layout, lenses, tasks } as ProgressModel) : none;
 }

@@ -489,7 +489,7 @@ class WorkspaceFile(_Table):
         description=(
             "The folder a task's sessions work in, made and removed by a policy's `make_workspace` and "
             "`remove_workspace`. `commands`: the owner's `make` and `remove` argvs, run in the project on the machine "
-            "of the session's account through its adapter, or on StarPulse's own for an account that names none; a "
+            "of the session's account through its adapter, and none on StarPulse's own; a "
             "session on a machine that lacks the recorded folder runs `make` there and the record names the new one. "
             "`remove` then runs for each folder made for the task, on each machine its sessions or `make` ran on that "
             "holds it; any failure, or an account `make` ran on that no adapter reaches now, keeps the record. "
@@ -674,16 +674,6 @@ class ConfigFile(_Table):
     tls_key: str | None = Field(
         default=None, description="The TLS private key, relative to this file's directory; set with `tls_cert`."
     )
-    terminal: Literal["tmux", "plain", "herdr"] = Field(
-        default="tmux",
-        description=(
-            "Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux "
-            "session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter "
-            "opens nothing by itself and refuses each start and resume the server asks of it. An `[[accounts]]` row that names an `adapter` opens its "
-            "sessions through it instead; one that names none runs here while the file writes this key or no account "
-            "names an adapter, and otherwise starts none."
-        ),
-    )
     faro_url: Text | None = Field(
         default=None,
         description=(
@@ -767,7 +757,7 @@ class ConfigFile(_Table):
         default=[],
         description=(
             "Each harness's accounts. The built-in starter takes one by the stored [account pick](#account-pick), and "
-            "the session records it. A harness with none listed launches as it is. An account is down when a call on its "
+            "the session records it. A harness none of whose accounts names an `adapter` starts no session. An account is down when a call on its "
             "route fails and the route then does not answer: the log holds the whole error once, "
             "`GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on "
             "the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on "

@@ -30,7 +30,7 @@ install's files and prints the same instructions.
 
 Done when `ok` is true. Checks: `config`, `server`, `adapter:board` (and `adapter:<name>` per runs instance), and `gh`.
 A `rule:<policy>/<binding>` check appears only for a rule that cannot work here: no harness adapter has the ability its
-action needs, or it launches a session and `terminal = "plain"` opens none.
+action needs, or it launches a session and no account names an `adapter`.
 
 ## Config
 
@@ -39,8 +39,8 @@ directory is read when it exists. Keys: `database_url` (a `sqlite:///` URL), `[b
 `name`, `type`, `url`. SQLite must be on a local disk; set `database_url` to a file on one when the config or project
 lives on NFS or SMB. Run `starpulse doctor --config .starpulse/starpulse.toml` after an edit.
 
-`terminal` names where a session StarPulse starts opens, whichever harness runs in it: `tmux` (the default) needs `tmux`
-on `PATH`; `plain` gives no automatic starts, though a `[bridge]` command still runs.
+Each `[[accounts]]` row's `adapter` names the multiplexer its sessions open through: `herdr` (with `socket_path`) or
+`ssh` (with `ssh_host`). With no such row StarPulse starts no session.
 
 `[workspace]` sets the folder a task's sessions work in. Ask which fits how the owner works; git is not assumed:
 

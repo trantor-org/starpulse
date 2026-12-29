@@ -26,17 +26,11 @@ def _kept(folder: Path, session: str) -> Path:
     return folder / f"{Path(session).name}.held"  # the id arrives in a post, so never as a path
 
 
-def write_private(file: Path, text: str) -> Path:
-    """Write `text` to `file`, readable by its owner alone, making its folder theirs alone; answer `file`."""
-    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
-        handle.write(text)
-    return file
-
-
 def hold(folder: Path, harness: str, account: str, session: str, line: str) -> None:
     """Keep `line` for `session`, on the account of `harness` named `account`, in an owner-only file of `folder`."""
-    write_private(_kept(folder, session), json.dumps({"harness": harness, "account": account, "line": line}))
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with os.fdopen(os.open(_kept(folder, session), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+        json.dump({"harness": harness, "account": account, "line": line}, handle)
 
 
 def drop(folder: Path, session: str) -> None:

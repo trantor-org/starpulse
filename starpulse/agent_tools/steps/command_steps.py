@@ -1,13 +1,10 @@
-"""A project's `[project.commands]` steps, run with no shell: the `command_run` and `command_show` tools and verbs.
+"""A project's `[project.commands]` steps, run with no shell: the `command_run` and `command_show` tools.
 
-A step runs, and its files are read, on this machine, or with a `route` on the machine that adapter reaches."""
+A step runs, and its files are read, on the machine a `route` reaches, never on StarPulse's own."""
 
 import json
-import os
 import shlex
 import string
-import subprocess
-import tempfile
 import threading
 import time
 import tomllib
@@ -15,11 +12,12 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from typing import IO, Any
+from types import MappingProxyType
+from typing import Any
 
 from starpulse.agent_tools.client.api_client import CliError
 from starpulse.agent_tools.steps.project import Project, parse_project
-from starpulse.runtime.config.file import SETTINGS, moved_settings, settings_file
+from starpulse.runtime.config.file import SETTINGS, moved_settings
 from starpulse.sessions.ports.multiplexer import Completed, Multiplexer, MultiplexerError
 
 #: What a caller does for a step the project has not mapped.
@@ -93,11 +91,8 @@ def holds_project(directory: Path, route: Multiplexer) -> bool:
     return not _script(route, script, str(directory), SETTINGS.as_posix()).exit_code
 
 
-def _settings(directory: Path, route: Multiplexer | None) -> str | None:
+def _settings(directory: Path, route: Multiplexer) -> str | None:
     """The text of `directory`'s settings file, None when it has none."""
-    if route is None:
-        path = settings_file(directory)
-        return None if path is None else path.read_text()
     done = _script(route, _READ_SETTINGS, str(directory), SETTINGS.as_posix())
     if done.exit_code == 3:
         return None
@@ -108,7 +103,7 @@ def _settings(directory: Path, route: Multiplexer | None) -> str | None:
     return done.output
 
 
-def _load_project(directory: Path, route: Multiplexer | None) -> Project:
+def _load_project(directory: Path, route: Multiplexer) -> Project:
     """The `[project]` table alone, without its own keys this release does not know, so a key that only a newer
     release knows, there or in another table, never refuses a step."""
     text = _settings(directory, route)
@@ -124,7 +119,7 @@ def _parsed_project(text: str) -> Project:
     return Project() if raw is None else parse_project(raw, ignore_unknown=True)
 
 
-def _superproject(directory: Path, name: str, route: Multiplexer | None) -> Path | None:
+def _superproject(directory: Path, name: str, route: Multiplexer) -> Path | None:
     """The nearest checkout enclosing `directory` whose config maps `name`, where a child worktree's step runs."""
     for parent in directory.parents:
         try:
@@ -135,55 +130,34 @@ def _superproject(directory: Path, name: str, route: Multiplexer | None) -> Path
     return None
 
 
-def _resolved(directory: Path, route: Multiplexer | None) -> Path:
-    """`directory` with its links followed; one on another machine is taken as written."""
-    return directory if route else directory.resolve()
-
-
-def _project(
-    directory: Path, name: str, rerun: Callable[[Path, Path], str], route: Multiplexer | None = None
-) -> Project:
-    """`directory`'s project, which maps `name`; `rerun` words how to run it from an enclosing checkout."""
+def _tool_project(directory: Path, name: str, route: Multiplexer) -> Project:
+    """`directory`'s project, which maps `name`."""
     project = load_project(directory, route)
     if name not in project.commands:
-        here = _resolved(directory, route)
-        parent = _superproject(here, name, route)
-        where = f"; run it {rerun(parent, here)}" if parent else ""
+        parent = _superproject(directory, name, route)
+        where = f'; run it with cwd {parent} and args {{"worktree": "{directory}"}}' if parent else ""
         message = f"no [project.commands] entry {name}{where}; do the step as {FALLBACK} says"
         raise CliError("not_found", message, fallback=FALLBACK)
     return project
-
-
-def _tool_project(directory: Path, name: str, route: Multiplexer | None = None) -> Project:
-    """The project of `directory`'s settings file."""
-    return _project(
-        directory,
-        name,
-        lambda parent, child: f'with cwd {parent} and args {{"worktree": "{child}"}}',
-        route,
-    )
 
 
 def _ran(
     name: str,
     argv: list[str],
     directory: Path,
-    env: Mapping[str, str] | None,
+    env: Mapping[str, str],
     pending: int | None,
     answer_within: float | None,
     *,
-    kill: bool = False,
-    route: Multiplexer | None = None,
+    route: Multiplexer,
+    bounded: bool = False,
 ) -> dict[str, Any]:
     """Run `argv` in `directory` as `name` and report its exit, with the end of what it wrote. A step with a `pending`
-    exit that is still running after `answer_within` seconds is reported pending with no exit, and left running; with
-    `kill`, one still running then is reported with no exit, and killed when it runs on this machine."""
+    exit that is still running after `answer_within` seconds, or any step with `bounded`, is reported with no exit and
+    left running."""
     started = time.monotonic()
-    waited = answer_within if kill or pending is not None else None
-    if route is None:
-        code, output = _here(argv, directory, env, waited, kill)
-    else:
-        code, output = _there(route, argv, directory, env or {}, waited)
+    waited = answer_within if bounded or pending is not None else None
+    code, output = _there(route, argv, directory, env, waited)
     report = {
         "name": name,
         "argv": argv,
@@ -219,77 +193,40 @@ def _there(
     return done.exit_code, done.output[-_OUTPUT_TAIL:]
 
 
-def _here(
-    argv: list[str], directory: Path, env: Mapping[str, str] | None, waited: float | None, kill: bool
-) -> tuple[int | None, str]:
-    """`argv`'s exit and output on this machine; one still running after `waited` seconds has no exit."""
-    # a file, not a pipe: a pipe is read until every child the step left behind has closed it
-    with tempfile.TemporaryFile() as written:
-        try:
-            process = subprocess.Popen(  # noqa: S603 - the argv the project's config maps, no shell
-                argv,
-                cwd=directory,
-                env=None if env is None else dict(env),
-                stdin=subprocess.DEVNULL,  # the server's stdin is the protocol's
-                stdout=written,
-                stderr=subprocess.STDOUT,
-            )
-        except OSError as exc:
-            raise CliError("unavailable", f"{argv[0]} cannot run: {exc.strerror or exc}") from exc
-        try:
-            code = process.wait(waited)
-        except subprocess.TimeoutExpired:
-            if kill:
-                process.kill()
-            threading.Thread(target=process.wait, daemon=True).start()  # reaps it when it ends
-            code = None
-        return code, _tail(written)
-
-
-def _tail(written: IO[bytes]) -> str:
-    # read at an offset: a step still running shares this file's position
-    size = os.fstat(written.fileno()).st_size
-    start = max(0, size - 4 * _OUTPUT_TAIL)  # UTF-8 spends at most four bytes on a character
-    return os.pread(written.fileno(), size - start, start).decode(errors="replace")[-_OUTPUT_TAIL:]
-
-
 def run(
     directory: Path,
     name: str,
     *,
+    route: Multiplexer,
     task: str | None = None,
     values: Mapping[str, str] | None = None,
     extra: Sequence[str] = (),
-    env: Mapping[str, str] | None = None,
+    env: Mapping[str, str] = MappingProxyType({}),
     answer_within: float | None = None,
-    route: Multiplexer | None = None,
 ) -> dict[str, Any]:
-    """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs in `env`,
-    behind the project's `prefix`; on this machine a None `env` is this process's own, and on `route`'s `env` adds to
-    that machine's. `answer_within` bounds the wait on a step that may be called again."""
+    """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs
+    behind the project's `prefix`, with `env` added to the environment of `route`'s machine. `answer_within` bounds the wait on a step that may be called again."""
     project = _tool_project(directory, name, route)
-    named = {"worktree": str(_resolved(directory, route)), **({"task": task} if task else {}), **(values or {})}
+    named = {"worktree": str(directory), **({"task": task} if task else {}), **(values or {})}
     filled = _Values(named, lambda key: "task" if key == "task" else f"args.{key}")
     argv = [*project.prefix, *_argv(project.commands[name], filled, extra)]
     return _ran(name, argv, directory, env, project.pending.get(name), answer_within, route=route)
 
 
-def ask_search(
-    directory: Path, question: str, env: Mapping[str, str], within: float, route: Multiplexer | None = None
-) -> str:
+def ask_search(directory: Path, question: str, env: Mapping[str, str], within: float, route: Multiplexer) -> str:
     """What the reply to an operator ask adds: the output of the project's `ask-search` step on `question`, or the
     command to run by hand when it fails or outlasts `within` seconds. Empty when the project maps no such step."""
     try:
         project = load_project(directory, route)
         if not (template := project.commands.get(ASK_SEARCH)):
             return ""
-        filled = _Values({"worktree": str(_resolved(directory, route)), "question": question}, lambda key: f"{{{key}}}")
+        filled = _Values({"worktree": str(directory), "question": question}, lambda key: f"{{{key}}}")
         argv = _argv(template, filled, ())
     except CliError as exc:
         return f"\n\n{ASK_SEARCH} did not run: {exc}"
     env = {**env, "WORKSPACE": str(directory)}
     try:
-        report = _ran(ASK_SEARCH, [*project.prefix, *argv], directory, env, None, within, kill=True, route=route)
+        report = _ran(ASK_SEARCH, [*project.prefix, *argv], directory, env, None, within, bounded=True, route=route)
         if report["ok"]:
             return f"\n\n{ASK_SEARCH} on your question (if a line already answers it, board_withdraw_ask):\n{report['output']}"
     except CliError:  # a program that cannot run is named for the rerun as a failed one is
@@ -297,7 +234,7 @@ def ask_search(
     return f"\n\n{ASK_SEARCH} failed; the ask is recorded. Run `{shlex.join(argv)}` before ending the turn."
 
 
-def load_project(directory: Path, route: Multiplexer | None = None) -> Project:
+def load_project(directory: Path, route: Multiplexer) -> Project:
     """The `[project]` table of `directory`'s settings file, the empty one when it has none."""
     try:
         return _load_project(directory, route)
@@ -305,22 +242,18 @@ def load_project(directory: Path, route: Multiplexer | None = None) -> Project:
         raise CliError("refused", f"config: {exc}") from exc
 
 
-def may_call_again(directory: Path, name: str, route: Multiplexer | None = None) -> bool:
+def may_call_again(directory: Path, name: str, route: Multiplexer) -> bool:
     """Whether the project lets the step `name` be called again while its work runs: it maps a `pending` exit."""
     return name in _tool_project(directory, name, route).pending
 
 
-def pr_template(directory: Path, route: Multiplexer | None = None) -> Path | None:
+def pr_template(directory: Path, route: Multiplexer) -> Path | None:
     """The pull request template `directory` keeps, if any."""
-    if route is None:
-        return next((directory / rel for rel in PR_TEMPLATES if (directory / rel).is_file()), None)
     found = _script(route, _FIRST_FILE, str(directory), *PR_TEMPLATES).output
     return directory / found if found in PR_TEMPLATES else None
 
 
-def _text(path: Path, route: Multiplexer | None) -> str:
-    if route is None:
-        return path.read_text()
+def _text(path: Path, route: Multiplexer) -> str:
     read = asked(route, ["cat", str(path)])
     if read.exit_code:
         raise CliError("refused", read.output.strip())
@@ -332,7 +265,7 @@ def _shown(
     name: str,
     argv: Sequence[str],
     invoked: Callable[[bool, list[str]], str],
-    route: Multiplexer | None = None,
+    route: Multiplexer,
 ) -> dict[str, Any]:
     """What running `name` needs; `invoked` words the call from whether it takes a task and the values it needs."""
     fields = [f for element in argv for _, f, _, _ in string.Formatter().parse(element) if f]
@@ -348,7 +281,7 @@ def _shown(
     }
 
 
-def show(directory: Path, name: str, cwd: str | None = None, route: Multiplexer | None = None) -> dict[str, Any]:
+def show(directory: Path, name: str, route: Multiplexer, cwd: str | None = None) -> dict[str, Any]:
     """What `run` needs for `name`: the `args` its argv holds and, when it takes a `{body}`, the project's PR template.
 
     `cwd` is the directory the caller chose, which the worded `command_run` names again."""

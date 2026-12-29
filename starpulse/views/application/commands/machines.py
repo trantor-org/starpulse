@@ -16,7 +16,7 @@ from starpulse.contracts.api.dto.errors import (
     StaleEdit,
 )
 from starpulse.contracts.api.dto.errors import RoleInUse as RoleInUseRefusal
-from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.machine_definition import MachineDrawing, MachineRecord
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired
 from starpulse.contracts.api.dto.v1.records import KeyedItemV1, MachinePatchV1, RoleListV1, RoleListWriteV1
 from starpulse.event_log.machines.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
@@ -57,35 +57,31 @@ def record_inputs(store: MachineStore | None) -> object:
 def machine_record(
     name: str,
     store: MachineStore | None,
-    feed: BoardFeed | None = None,
+    feed: BoardFeed,
     documents: Callable[[], Documents] | None = None,
 ) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under. A machine `feed`
     draws that the store holds none of (`ci`, the session table) is read from `documents`, with no `hash`; 404 for any
     other name. When `feed` draws it, its `geometry` holds its steps as suns. The Board's and the phase
     machine's also hold what is worked out from the machines `feed` draws: the Board's laid out for its open lanes with
-    its Review level, the phase machine's level and each phase's skills as suns. The steps and skills are on this read
-    alone, not on a list's."""
+    its Review level, the phase machine's level and each phase's skills as suns. A list's record has no `geometry`."""
     known = _stored(store)
     if name not in known:
-        drawn_from_code = documents and feed and name in feed.machines
+        drawn_from_code = documents and name in feed.machines
         known = documents() if drawn_from_code else {}
         if name not in known:
             raise NotHere(noun="machine", ref=name).refused()
-    return machine_records([name], {name: known}, store, feed, detail=True)[0]
+    found = machine_records([name], {name: known}, store)[0]
+    return found.model_copy(update={"geometry": machine_drawing(name, feed)})
 
 
 def machine_records(
     names: Sequence[str],
     known: Mapping[str, Documents],
     store: MachineStore | None,
-    feed: BoardFeed | None,
-    *,
-    detail: bool = False,
 ) -> list[MachineRecord]:
-    """`machine_record` of each of `names`, `known` holding the definitions each is read beside, the store's versions
-    and state ids read once for all of them. Without `detail`, the records a list holds: no suns for steps or skills,
-    which would slow the page's first read."""
+    """The record a list holds of each of `names`, `known` holding the definitions each is read beside, the store's
+    versions and state ids read once for all of them."""
     active, rows = (
         store.read(lambda db: (active_documents(db, names), rows_of_machines(db, names))) if store else ({}, {})
     )
@@ -96,20 +92,23 @@ def machine_records(
             # the version the hash names, not one a write since replaced
             digest, document = active[name]
             beside = {**beside, name: with_ids(document, rows.get(name, []))}
-        found.append(_recorded(name, beside, digest, feed, detail))
+        found.append(_recorded(name, beside, digest))
     return found
 
 
-def _recorded(name: str, known: Documents, digest: str | None, feed: BoardFeed | None, detail: bool) -> MachineRecord:
-    geometry = _levels(name, feed) | (_detail(name, feed) if detail else {})
+def machine_drawing(name: str, feed: BoardFeed) -> MachineDrawing:
+    """Where the page places `name`: its steps as suns, the Board's and the phase machine's levels, the Board's Review
+    level and each phase's skills; empty when `feed` does not draw it."""
+    return MachineDrawing.model_validate(_levels(name, feed) | _detail(name, feed))
+
+
+def _recorded(name: str, known: Documents, digest: str | None) -> MachineRecord:
     # only an active machine is read here, which holds no archive reason
-    held = {"hash": digest, "etag": digest, "archiveReason": None, "geometry": geometry}
+    held = {"hash": digest, "etag": digest, "archiveReason": None}
     return MachineRecord.model_validate(record(name, known) | held)
 
 
-def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
-    if feed is None:
-        return {}
+def _levels(name: str, feed: BoardFeed) -> dict[str, object]:
     if name == BOARD:
         review = review_level(feed.machines[BOARD], feed.roles.meant(REVIEW), feed.roles.meant(WORKING))
         return {"levels": board_layout(feed.machines, feed.roles.wire().get("lanes")), "review": review}
@@ -118,8 +117,8 @@ def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
     return {}
 
 
-def _detail(name: str, feed: BoardFeed | None) -> dict[str, object]:
-    if feed is None or name not in feed.machines:
+def _detail(name: str, feed: BoardFeed) -> dict[str, object]:
+    if name not in feed.machines:
         return {}
     detail: dict[str, object] = {"steps": steps_level(name, feed.machines[name]).layout()}
     if name == feed.phase_machine:

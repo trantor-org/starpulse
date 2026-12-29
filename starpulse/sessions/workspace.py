@@ -3,7 +3,7 @@
 StarPulse assumes no checkout and no git. The owner chooses the kind in `[workspace]`: `commands` runs the owner's own
 two argvs, `harness` starts each session with the harness's own worktree feature, records the project it starts in and
 closes with the harness's own remove, and `none` keeps no record at all. Each runs on the machine of the session's
-account, through its route, else on this one.
+account, through its adapter, and none on StarPulse's own.
 """
 
 import subprocess
@@ -46,7 +46,7 @@ Run = Callable[[Sequence[str]], tuple[str | None, str]]
 
 
 class HeldSession(NamedTuple):
-    """A session that used a task's workspace: the route to its machine, None for this one, and the argv its harness
+    """A session that used a task's workspace: the route to its machine, None where no adapter reaches it, and the argv its harness
     removes its worktree with there, empty where the harness has none. `account` is the `(harness, name)` of the account
     `route` reaches."""
 
@@ -67,13 +67,13 @@ class WorkspaceSettings(NamedTuple):
 NO_WORKSPACE = WorkspaceSettings()
 
 
-def command_run(cwd: Path | None, limit: float = _COMMAND_S) -> Run:
-    """A `Run` in `cwd` with no shell, which gives a command `limit` seconds."""
+def command_run(cwd: Path | None) -> Run:
+    """A `Run` in `cwd` with no shell, which gives a command `_COMMAND_S`."""
 
     def ran(argv: Sequence[str]) -> tuple[str | None, str]:
         try:
             done = subprocess.run(
-                argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=limit, check=False
+                argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=_COMMAND_S, check=False
             )
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:  # ValueError: a NUL in an argument
             return str(exc)[:REASON_CAP], ""
@@ -109,8 +109,8 @@ def _filled(argv: Sequence[str], **values: str) -> list[str]:
 
 class Workspaces:
     """Makes and removes the workspaces `records` keeps, as `settings` says, running the owner's commands in
-    `project`, on the machine of the `route` a call names, else on this one. `adapters` reaches the machine of an
-    account a record says a folder was made on."""
+    `project`, on the machine of the `route` a call names; a call that names none makes or removes nothing. `adapters`
+    reaches the machine of an account a record says a folder was made on."""
 
     def __init__(
         self,
@@ -123,22 +123,16 @@ class Workspaces:
         self._settings = settings
         self._project = project
         self._adapters = adapters or {}
-        self._run = command_run(project, _WORKSPACE_COMMAND_S)
 
     def read(self, task_id: str) -> dict[str, Any] | None:
         """The record of the task with UUID `task_id`, removed or not."""
         return self._records.read(task_id)
 
-    def _runner(self, route: Multiplexer | None) -> Run:
-        return route_run(route, self._project, _WORKSPACE_COMMAND_S) if route else self._run
-
-    def _there(self, folder: str, route: Multiplexer | None) -> tuple[bool, str | None]:
+    def _there(self, folder: str, route: Multiplexer) -> tuple[bool, str | None]:
         """Whether `folder` is a directory on the machine of `route`, and why that machine could not say."""
-        if not route:
-            return Path(folder).is_dir(), None
         # the answer is printed, so an exit that is not the folder's absence stays a failure
         check = ["sh", "-c", 'test -d "$0" && echo there || echo absent', folder]
-        failed, printed = self._runner(route)(check)
+        failed, printed = route_run(route, self._project, _WORKSPACE_COMMAND_S)(check)
         return printed.splitlines()[-1:] == ["there"], failed
 
     def make(
@@ -151,22 +145,26 @@ class Workspaces:
     ) -> str | None:
         """Make the workspace of the task with UUID `task_id` and key `task`, unless it has one; why it failed, or
         None. The `make` command's `{id}` is the key and `{title}` the task's title, and the last line it prints is the
-        folder it made. A `commands` workspace whose folder the machine lacks is made again there. `account` is the one
-        `route` reaches, which the record keeps."""
+        folder it made. A `commands` workspace whose folder the machine lacks is made again there, and one is made only
+        where a `route` reaches. `account` is the one `route` reaches, which the record keeps."""
         held = self._records.read(task_id)
         kind = self._settings.kind
         if kind == "none":
             return None
         live = held if held is not None and held["removedOn"] is None else None
-        if live:
-            if not (kind == live["kind"] == "commands"):
-                return None
-            there, failed = self._there(live["folder"], route)
-            if there or failed:
-                return failed
+        if live and not (kind == live["kind"] == "commands"):
+            return None
         folder = str(self._project)
         if kind == "commands":
-            failed, printed = self._runner(route)(_filled(self._settings.make, id=task, title=title))
+            if route is None:
+                return f"no adapter reaches a machine to make {task}'s workspace on"
+            if live:
+                there, failed = self._there(live["folder"], route)
+                if there or failed:
+                    return failed
+            failed, printed = route_run(route, self._project, _WORKSPACE_COMMAND_S)(
+                _filled(self._settings.make, id=task, title=title)
+            )
             if failed is not None:
                 return failed
             folder = next((line.strip() for line in reversed(printed.splitlines()) if line.strip()), "")
@@ -192,14 +190,16 @@ class Workspaces:
         if held["kind"] == "commands":
             if not self._settings.remove:
                 return "no remove command is configured"
-            if failed := self._remove_folders(task_id, task, [session.route for session in sessions]):
+            if failed := self._remove_folders(task_id, task, [each.route for each in sessions if each.route]):
                 return failed
         else:
             refused: list[str] = []
             for session in sessions:
                 failed = "its harness removes no worktree"
-                if session.remove:
-                    failed, _ = self._runner(session.route)(session.remove)
+                if not session.route:
+                    failed = "no adapter reaches the account of a session that used it"
+                elif session.remove:
+                    failed, _ = route_run(session.route, self._project, _WORKSPACE_COMMAND_S)(session.remove)
                 if failed is not None:
                     refused.append(failed)
             if refused:
@@ -207,24 +207,26 @@ class Workspaces:
         self._records.end(task_id)
         return None
 
-    def _remove_folders(self, task_id: str, task: str, routes: Sequence[Multiplexer | None]) -> str | None:
+    def _remove_folders(self, task_id: str, task: str, routes: Sequence[Multiplexer]) -> str | None:
         # every pair is tried, so a machine that cannot be reached leaves no other machine's folder behind
         failures = []
         folders, made_by = self._records.made(task_id)
         reached = list(routes)
-        # a folder's machine has no session where the start that made it there failed; a record older than `made_by` names
-        # none, so this one is asked
-        for account in made_by or [None]:
-            route = self._adapters.get(account) if account else None
-            if account and not route:
+        # a folder's machine has no session where the start that made it there failed
+        for account in filter(None, made_by):
+            if route := self._adapters.get(account):
+                reached.append(route)
+            else:
                 gone = f"no adapter reaches the {account[0]} account {account[1]}"
                 failures.append(f"{gone}, so the folder made on its machine is kept")
-            else:
-                reached.append(route)
+        if not (reached or failures):
+            return "its record names no account and no adapter reaches a session of its, so its folder is kept"
         for route in dict.fromkeys(reached):
             for folder in folders:
                 command = _filled(self._settings.remove, id=task, folder=folder)
-                failed, _ = self._runner(route)(["sh", "-c", _WHERE_HELD, folder, *command])
+                failed, _ = route_run(route, self._project, _WORKSPACE_COMMAND_S)(
+                    ["sh", "-c", _WHERE_HELD, folder, *command]
+                )
                 if failed is not None:
                     failures.append(failed)
         return "; ".join(failures)[:REASON_CAP] or None

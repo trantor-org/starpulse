@@ -1,8 +1,8 @@
 """Claude Code's notify capability: one line per subject, the newest, in the session's inbox socket, else a resume of the session.
 
-A live session takes each line as a message on its inbox socket, the one its hooks last registered with its token. A
-session on an account's machine has that socket written there, by a command its multiplexer adapter runs, and is never
-typed to. The text is wrapped in the envelope that attests a sender in `bypassPermissions`, as Claude Code holds a peer
+A live session takes each line as a message on its inbox socket, the one its hooks last registered with its token. That
+socket is written on the machine of the session's account, by a command its multiplexer adapter runs, and is never typed
+to. The text is wrapped in the envelope that attests a sender in `bypassPermissions`, as Claude Code holds a peer
 message that attests none for approval. A session whose inbox refuses the lines and that no longer runs is resumed under
 the same session id with them as its next turn, so ten events on one pull request while it was away read as one line. A
 session's `refresh` runs first: it asks to restart a process started before the served MCP tools changed that holds no
@@ -12,12 +12,11 @@ fork it: its events wait for the next delivery.
 """
 
 import json
-import socket
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import PurePosixPath
 
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 
 #: Seconds after a resume during which the session counts as starting and is not resumed again.
@@ -25,7 +24,7 @@ RESUME_GRACE_S = 120.0
 _SOCKET_TIMEOUT_S = 30.0
 #: The exit code of a machine that has no program to write with.
 _NO_WRITER = 127
-#: Sends standard input to the socket `sys.argv[1]` names and reads until the inbox closes, as `post_inbox` does.
+#: Sends standard input to the socket `sys.argv[1]` names and reads until the inbox closes.
 _SEND_STDIN = f"""import socket, sys
 inbox = socket.socket(socket.AF_UNIX)
 inbox.settimeout({_SOCKET_TIMEOUT_S})
@@ -55,21 +54,9 @@ def _inbox_lines(token: str, text: str) -> str:
     return "".join(json.dumps(line) + "\n" for line in lines)
 
 
-def post_inbox(sock: str, token: str, text: str) -> None:
-    """Post the attested `text` to a session's inbox socket as a user message after an auth line; `OSError` when it refuses."""
-    payload = _inbox_lines(token, text).encode()
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(_SOCKET_TIMEOUT_S)
-        conn.connect(sock)
-        conn.sendall(payload)
-        conn.shutdown(socket.SHUT_WR)
-        while conn.recv(4096):
-            pass
-
-
 def post_inbox_through(route: Multiplexer, sock: str, token: str, text: str) -> None:
-    """`post_inbox` on the machine `route` reaches. The lines, the token among them, are the
-    command's input, never its arguments. `OSError` when the inbox refuses them, `MultiplexerError` when the route or
+    """Post the attested `text` to a session's inbox socket as a user message after an auth line, on the machine `route`
+    reaches. The lines, the token among them, are the command's input, never its arguments. `OSError` when the inbox refuses them, `MultiplexerError` when the route or
     the machine cannot write them."""
     command = ["sh", "-c", _WRITE_INBOX, sock, _SEND_STDIN]
     done = route.run(command, PurePosixPath("/"), stdin=_inbox_lines(token, text))
@@ -107,15 +94,14 @@ class ClaudeCodeNotifier:
     def __init__(
         self,
         *,
-        post: Callable[[str, str, str], None],
         resume: Callable[[Registration, str], bool | None],
         runs: Callable[[str], bool],
         now: Callable[[], float],
         delivered: Callable[[str, Sequence[Line]], None] = lambda session, lines: None,
         refresh: Callable[[Registration], bool] | None = None,
-        routes: SessionReach = THIS_MACHINE,
+        routes: SessionReach = NO_REACH,
     ) -> None:
-        self._post, self._resume, self._runs, self._now = post, resume, runs, now
+        self._resume, self._runs, self._now = resume, runs, now
         self._delivered, self._refresh, self._routes = delivered, refresh, routes
         self._resumed: dict[str, float] = {}
         self._posted: dict[str, set[Line]] = {}
@@ -124,8 +110,8 @@ class ClaudeCodeNotifier:
 
     def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
         """Whether the events reached the session; an event that did not is delivered again. Only the newest event of
-        each subject is sent: an older one is superseded. A line posted before its batch failed is not sent again. A
-        session on an account's machine has its inbox written there; `MultiplexerError` when that route is down."""
+        each subject is sent: an older one is superseded. A line posted before its batch failed is not sent again.
+        `MultiplexerError` when no account's route reaches the session's machine, or that route is down."""
         newest = list({line.subject: line for line in lines}.values())
         done = self._posted.get(registration.session, set())
         lines = [line for line in newest if line not in done]
@@ -134,8 +120,7 @@ class ClaudeCodeNotifier:
         if registration.socket != restarting_socket and self._refresh and self._refresh(registration):
             self._restarting[registration.session] = registration.socket
             return False
-        route = self._routes.of(registration.session)
-        post = partial(post_inbox_through, route) if route else self._post
+        post = partial(post_inbox_through, self._routes.of(registration.session, registration.config_dir))
         posted: list[Line] = []
         try:
             for line in lines:

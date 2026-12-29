@@ -27,10 +27,10 @@ const MACHINE = {
   transitions: [],
   children: [],
   parents: [],
-  geometry: {
-    levels: [{ lines: 1, shape: 1.5, width: 1000, height: 640, zoom: 1, states: [place("ready", 500)], paths: [] }],
-    review: null,
-  },
+};
+const DRAWING = {
+  levels: [{ lines: 1, shape: 1.5, width: 1000, height: 640, zoom: 1, states: [place("ready", 500)], paths: [] }],
+  review: null,
 };
 const TASK = { id: "0190-1", key: "TASK-1", state: "ready", labels: [], dependencies: [], rel: { pullRequests: [] } };
 
@@ -39,7 +39,8 @@ const FIRST: Record<string, object> = {
   "/api/v1/tasks": { position: 1, tasks: [TASK], nextPageToken: "" },
   "/api/v1/machines/-/rows": { position: 1, rows: [], nextPageToken: "" },
   "/api/v1/machines": { machines: [MACHINE], nextPageToken: "" },
-  "/api/v1/board": { taskPrefix: "TASK", roles: { ready: "ready" } },
+  "/api/v1/machines/board/drawing": DRAWING,
+  "/api/v1/board": { taskPrefix: "TASK", roles: { ready: "ready" }, phaseMachine: null },
 };
 const PICTURE = Object.keys(FIRST);
 /** Answers the first picture's reads and no other: those behind it, the finished tasks' lists among them, wait for ever

@@ -1,11 +1,12 @@
 # Board, scheduler and sessions endpoints
 
 ```text
-GET /api/v1/board  {taskPrefix, roles, states, views}: the prefix of the board's task keys, which State plays which
-                   part, every State of the Board machine in the order the machine lists them, each `{id, label, ended}`
-                   (`id` as a Task's `state` holds it, `label` the name a person reads, `ended` true for a State the
-                   machine marks as an end, `final` or named in `rests`), and the Board file's Views, each list's fixed
-                   filters as one `filter` string, left out when it sends none; the machines are `GET /api/v1/machines`
+GET /api/v1/board  {taskPrefix, roles, phaseMachine, states, views}: the prefix of the board's task keys, which State
+                   plays which part, the machine `[board] phase_machine` declares (null for none), every State of the
+                   Board machine in the order the machine lists them, each `{id, label, ended}` (`id` as a Task's
+                   `state` holds it, `label` the name a person reads, `ended` true for a State the machine marks as an
+                   end, `final` or named in `rests`), and the Board file's Views, each list's fixed filters as one
+                   `filter` string, left out when it sends none; the machines are `GET /api/v1/machines`
 GET /api/v1/scheduler
                    The scheduler's status (see Scheduler), its reading time `sampledOn`, and the stream position it was read
                    at; 404 on a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a

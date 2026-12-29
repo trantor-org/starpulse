@@ -19,9 +19,8 @@ from starpulse.runtime.config.loading import AccountFile
 from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags, claude_code_inbox_hook
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
-#: The program each harness and terminal is found by on `PATH`, in the order `init` suggests them.
+#: The program each harness is found by on `PATH`, in the order `init` suggests them.
 HARNESSES = {"claude-code": "claude", "cursor": "cursor-agent"}
-TERMINALS = {"tmux": "tmux", "herdr": "hc"}
 
 #: StarPulse's address for a session, unless its account names another.
 SERVER = "http://127.0.0.1:8766"
@@ -43,20 +42,6 @@ _WRITE = (
 def found(programs: dict[str, str]) -> str | None:
     """The first of `programs` whose program is on `PATH`."""
     return next((name for name, program in programs.items() if shutil.which(program)), None)
-
-
-def missing(harness: str, terminal: str) -> list[str]:
-    """What a `harness` in `terminal` on this machine still lacks, one plain sentence each."""
-    lacks = []
-    if not found(HARNESSES):
-        lacks.append(
-            f"no harness found: install Claude Code (`claude`) or Cursor (`cursor-agent`); set up for {harness}"
-        )
-    elif not shutil.which(HARNESSES[harness]):
-        lacks.append(f"`{HARNESSES[harness]}` is not on PATH: install it before a {harness} session")
-    if terminal == "plain":
-        lacks.append('no terminal found: install tmux (`tmux`) or herdr (`hc`); "plain" starts no session by itself')
-    return lacks
 
 
 def missing_for_commands(directory: Path) -> list[str]:

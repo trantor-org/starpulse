@@ -1,13 +1,11 @@
 """The built-in session starter: what Sessions starts a task's session with.
 
-It opens the launch command of the harness a start names, else of the configured one, in the configured terminal
-(`terminal`, else tmux) as a session named for the task, in the config's directory. A terminal that opens nothing by
-itself refuses every such start. A start that names no model uses the harness's default.
+It opens the launch command of the harness a start names, else of the configured one, through the multiplexer adapter of
+one of that harness's accounts, as a session named for the task, in the config's directory. A harness none of whose
+accounts names an adapter refuses every such start. A start that names no model uses the harness's default.
 """
 
 import logging
-import os
-import shutil
 import subprocess
 import threading
 from collections import Counter
@@ -33,11 +31,10 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.account_pick import pick_account
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
-from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
+from starpulse.sessions.adapters.outbound.restarts import account_reopen
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, called_for
 from starpulse.sessions.ports.notify import Registration
-from starpulse.sessions.ports.terminal import Terminal
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +54,7 @@ Reopen = Callable[[str, bool], str]
 
 
 class _ReopenRefusedError(StartFailedError):
-    """The terminal opened no earlier conversation, so the task still has no session."""
+    """The account's adapter opened no earlier conversation, so the task still has no session."""
 
 
 def _next_account(
@@ -72,13 +69,11 @@ def _next_account(
     took: Callable[[str], None],
     any_other: bool,
     sessions: Mapping[str, int],
-) -> Account | None:
+) -> Account:
     named = [account for account in accounts if account.harness == adapter.name]
-    mine = [account for account in named if routes.launches(account)]
-    if named and not mine:
-        raise StartFailedError(f"no {adapter.name} account names a multiplexer adapter, so none starts a session")
+    mine = [account for account in named if routes.of(account)]
     if not mine:
-        return None
+        raise StartFailedError(f"no {adapter.name} account names a multiplexer adapter, so none starts a session")
     unreached = down(adapter.name)
     capped = {
         a.name: a.session_limit
@@ -139,9 +134,9 @@ def _refusal(
 def _claim_account(
     task: str,
     harness: str,
-    pick: Callable[[Mapping[str, int]], Account | None],
+    pick: Callable[[Mapping[str, int]], Account],
     running: Callable[[str], Mapping[str, str]],
-) -> Account | None:
+) -> Account:
     """The account of `harness` `pick` takes for `task`, counted against it until `_OPENING` drops the task. The
     task's own session is not counted, as this start takes its place."""
     with _PLACING:
@@ -149,60 +144,51 @@ def _claim_account(
         live = {**running(harness), **opening}
         live.pop(task, None)
         account = pick(Counter(live.values()))
-        if account:
-            _OPENING[task] = (harness, account.name)
+        _OPENING[task] = (harness, account.name)
     return account
 
 
-def builtin_starter(
+def account_starter(
     cwd: Path,
     adapter: SessionHarness,
     harnesses: Harnesses | None = None,
     *,
-    terminal: Terminal,
+    lines: Path,
     accounts: Sequence[Account] = (),
     woken: Callable[[str], str | None] | None = None,
     held: Callable[[str], Collection[str]] = lambda harness: (),
     allow_full: Callable[[], bool] = lambda: False,
     log: EventLog | None = None,
     rules: Rules | None = None,
-    run: Callable[..., Any] = subprocess.run,
-    which: Callable[[str], str | None] = shutil.which,
     running: Callable[[str], Mapping[str, str]] = lambda harness: {},
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
-    lines: Path | None = None,
     usage: Callable[[], Mapping[str, Windows]] = dict,
     choice: Callable[[], AccountChoice] = AccountChoice,
     took: Callable[[str], None] = lambda account: None,
     others: Mapping[str, SessionHarness] = MappingProxyType({}),
     shown: Callable[[str], tuple[str | None, str | None]] = lambda task: (None, None),
 ) -> Callable[..., str]:
-    """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
-    id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
-    `rules`, which records the launch's facts and opens it only as the policy's rules on them say.
-
-    An account `routes` maps to a multiplexer adapter is opened through it, and `terminal` and this machine's programs
-    are not asked; one `routes` does not launch is never picked. The first line of a session opened through one is held
-    in `lines` until it registers its inbox.
+    """Start a task's session through its account's multiplexer adapter, in the workspace a rule made for it else `cwd`,
+    and answer the new session's id. The session's row in `log`'s store names its task from the start. A start this config
+    can make is opened through `rules`, which records the launch's facts and opens it only as the policy's rules on them
+    say. Its first line is held in `lines` until it registers its inbox.
 
     A start that names a `harness` other than `adapter`'s runs on the adapter `others` holds for it.
-    With `accounts` of the harness it runs on, the session runs on the one `pick_account` takes by `choice` and each
+    Of the `accounts` of the harness it runs on that `routes` maps to an adapter, the session runs on the one
+    `pick_account` takes by `choice` and each
     meter's `usage`, never one `held` names, and its row names it, else `StartFailedError`; round robin's pick is kept by
     `took`. An account `down` names, as its route does not answer, takes no start at all. An account with a
     `session_limit` takes no start while `running` of its harness, each task holding a session slot to its account, names it that many
     times, whatever `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
-    A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
-    cannot make, or a terminal that cannot start, raises
-    `StartFailedError` naming the cause, as does a `harness` with no adapter.
+    A harness with no account that names an adapter, a session the harness cannot make, or an adapter that cannot start
+    it, raises `StartFailedError` naming the cause, as does a `harness` with no adapter of its own.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
     `closing` closes the stopped session this one replaces, whose terminal holds the task's name: it is called once an
-    account has room, just before the terminal opens.
-    The workspace the owner's command made for the task is marked trusted for the account before a session opens in it
-    on this machine; one that cannot be raises `StartFailedError` and opens none.
+    account has room, just before the new one opens.
     `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
     row records, and its row's id answered, while that account has room and the harness can still resume it; else a new
     session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
@@ -212,53 +198,35 @@ def builtin_starter(
     the task. A pair `harnesses` does not offer passes neither.
     """
 
-    def folder(task: str) -> tuple[Path, str, bool]:
+    def folder(task: str) -> tuple[Path, str]:
         """The folder `task`'s session opens in, its workspace unless it has none or it was removed, else `cwd`; and the
-        worktree its harness is to make there, "" for none; and whether the folder was made for the task."""
+        worktree its harness is to make there, "" for none."""
         if log is None:
-            return cwd, "", False
+            return cwd, ""
         with log.engine.connect() as db:
             uuid = db.execute(select(task_uuid.of(task))).scalar_one()
         made = WorkspaceRecords(log.engine).read(uuid)
         if not made or made["removedOn"] is not None:
-            return cwd, "", False
-        own = made["kind"] == "commands"
-        return Path(made["folder"]), task if made["kind"] == "harness" else "", own
+            return cwd, ""
+        return Path(made["folder"]), task if made["kind"] == "harness" else ""
 
-    def _check_terminal() -> None:
-        """Refuse a start this machine's terminal cannot make, before `new_session`, which may create a chat."""
-        if not terminal.automatic:
-            raise StartFailedError(
-                'a plain terminal gives no automatic starts; set terminal = "tmux" to start sessions'
-            )
-        for program in terminal.needs:
-            if which(program) is None:
-                raise StartFailedError(f"the built-in starter needs {program} on PATH")
-
-    def runner(account: Account | None) -> Callable[..., Any]:
+    def runner(account: Account) -> Callable[..., Any]:
         """What runs a harness's own command on `account`'s machine, in its environment."""
-        env = account.env if account else {}
-        if route := routes.of(account):
-            return run_through(route, env)
-        return partial(run, env={**os.environ, **env}) if env else run
+        return run_through(routes.adapters[account.harness, account.name], account.env)
 
     def ended(
         chosen: SessionHarness, task: str, session: str, agent: tuple[str, str | None] | None
     ) -> tuple[list[Account], Reopen] | None:
         """The account of `task`'s ended `session`, if any, and what reopens its conversation there; None when it cannot
         be reopened, as when `chosen` did not run it. An account that is down is not asked."""
-        if log is None or lines is None:
+        if log is None:
             return None
         rows = (row for row in session_tasks.listed(log.engine, task) if row.harness == chosen.name)
         if (row := next((row for row in rows if session in (row.session, row.runs)), None)) is None:
             return None
-        named = [account for account in accounts if account.harness == chosen.name]
-        own = [account for account in named if account.name == row.account]
-        account = own[0] if own else None
-        # reopened as it was opened: its row's terminal is what says whether it runs
-        if (named and not account) or bool(routes.of(account)) != bool(row.terminal):
-            return None
-        if account and account.name in down(chosen.name):
+        own = [each for each in accounts if (each.harness, each.name) == (chosen.name, row.account)]
+        # its row's terminal is what says whether it runs, so one with none is not reopened
+        if not own or not row.terminal or not routes.of(account := own[0]) or account.name in down(chosen.name):
             return None
         try:
             found = chosen.conversation(row.runs, runner(account), folder(task)[0])
@@ -279,11 +247,11 @@ def builtin_starter(
         typed: bool,
     ) -> str:
         """The id of `row`, whose conversation was reopened with `line` and so holds `task` again."""
-        reopen = terminal_reopen(
-            chosen, terminal, engine, accounts, server, kept, routes, typed=typed, agent=lambda session: agent
+        reopen = account_reopen(
+            chosen, engine, accounts, server, kept, routes, typed=typed, agent=lambda session: agent
         )
         if not reopen(Registration(row.runs, "", "", str(began_in)), line):
-            raise _ReopenRefusedError(f"the terminal did not reopen session {row.runs}")
+            raise _ReopenRefusedError(f"the account's adapter did not reopen session {row.runs}")
         try:
             session_tasks.taken(engine, task, row.session)  # a row its task had let go of is its live one again
         except Exception:
@@ -329,11 +297,11 @@ def builtin_starter(
         counted = running if any(a.session_limit for a in pool) else lambda harness: {}
         any_other = leaving is not None and to is None
 
-        def claim(among: Sequence[Account], by: Callable[[], AccountChoice]) -> Account | None:
+        def claim(among: Sequence[Account], by: Callable[[], AccountChoice]) -> Account:
             pick = partial(_next_account, chosen, among, held, allow_full, routes, down, usage, by, took, any_other)
             return _claim_account(task, chosen.name, pick, counted)
 
-        def open_on(account: Account | None, reopens: Reopen | None = None) -> str:
+        def open_on(account: Account, reopens: Reopen | None = None) -> str:
             opened = partial(
                 open_session,
                 chosen,
@@ -348,10 +316,8 @@ def builtin_starter(
                 answer,
             )
             try:
-                if (route := routes.of(account)) is None:
-                    _check_terminal()
-                far = (account.harness, account.name) if account and route else None
-                return opened() if rules is None else rules(task, opened, route, far)
+                far = (account.harness, account.name)
+                return opened() if rules is None else rules(task, opened, routes.adapters[far], far)
             finally:
                 _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
@@ -376,18 +342,15 @@ def builtin_starter(
         verb: str,
         text: str,
         agent: tuple[str, str | None] | None,
-        account: Account | None,
+        account: Account,
         switching: bool,
         closing: Callable[[], None] | None,
         reopens: Reopen | None,
         answer: str | None,
     ) -> str:
-        env = account.env if account else {}
-        opens_in, worktree, own = folder(task)
-        route = routes.of(account)
+        opens_in, worktree = folder(task)
+        route = routes.adapters[account.harness, account.name]
         name = f"starpulse-{task}"
-        if own and route is None:  # trust is a permission: never given to a folder that was not made for the task
-            chosen.trust({**os.environ, **env}, opens_in)
         if reopens:
             return reopens(answer or "\n".join(filter(None, (f"{verb} {task}", text))), bool(answer))
         text = "\n".join(filter(None, (answer, text)))
@@ -395,27 +358,17 @@ def builtin_starter(
             session = chosen.new_session(runner(account), opens_in)
             if switching:  # the old session may still hold the task's name on the same machine
                 name = f"{name}-{session[-8:]}"
-            hold = (
-                partial(held_lines.hold, lines, chosen.name, account.name, session)
-                if account and route and lines
-                else None
-            )
+            hold = partial(held_lines.hold, lines, chosen.name, account.name, session)
             launch = chosen.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
             if closing:
                 closing()
-            if route:
-                try:
-                    route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
-                except MultiplexerError:
-                    if lines:
-                        held_lines.drop(lines, session)
-                    raise
-            elif which(launch[0]) is None:
-                raise StartFailedError(f"the built-in starter needs {launch[0]} on PATH")
-            else:
-                terminal.start(name, hook_rules.issued(session, launch, env), opens_in)
+            try:
+                route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
+            except MultiplexerError:
+                held_lines.drop(lines, session)
+                raise
         except MultiplexerError as error:
-            raise StartFailedError(f"the {account.adapter if account else ''} adapter: {error}") from error
+            raise StartFailedError(f"the {account.adapter} adapter: {error}") from error
         if log is not None:
             # the session holds its task from here: the row is made now, so its own report adds nothing to it and it
             # takes the start's reason and account
@@ -427,8 +380,8 @@ def builtin_starter(
                     session,
                     task,
                     reason=reason,
-                    account=account.name if account else None,
-                    terminal=f"{account.adapter}:{name}" if account and route else None,
+                    account=account.name,
+                    terminal=f"{account.adapter}:{name}",
                 )
             except Exception:
                 # the session runs: a raise would report it unstarted and start another
