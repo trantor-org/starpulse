@@ -16,6 +16,7 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.schema.tables import (
     UtcDateTime,
     adapter_config,
@@ -723,7 +724,7 @@ class CloseRuns(Write):
 
     name: ClassVar[str] = "close_runs"
     ids: list[str]
-    outcome: Literal["done", "failed"]
+    outcome: Literal[ActionOutcome.DONE, ActionOutcome.FAILED]
     reason: str | None
 
     def apply(self, db: Connection) -> list[dict[str, str]]:

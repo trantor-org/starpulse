@@ -12,11 +12,13 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
+from starpulse.contracts.values.store_values import RunStatus
+
 if TYPE_CHECKING:  # annotation only
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 
 #: What each close state of the callback means as a run's status; Temporal reports a termination or timeout as `failed`.
-STATES = {"succeeded": "succeeded", "failed": "failed", "canceled": "aborted"}
+STATES = {"succeeded": RunStatus.SUCCEEDED, "failed": RunStatus.FAILED, "canceled": RunStatus.ABORTED}
 _LINK = re.compile(r"/workflows/(?P<workflow_id>.+)/(?P<run_id>[^/]+)/history")
 
 

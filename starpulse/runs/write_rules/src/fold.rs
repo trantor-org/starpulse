@@ -5,13 +5,16 @@
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use starpulse_engine::time::iso_utc;
+use starpulse_engine::values::run_status::{
+    ABORTED, FAILED, NOT_STARTED, QUEUED, RUNNING, SKIPPED, SUCCEEDED,
+};
 
 /// One `runs:events` entry with its `instance`.
 pub type Entry = Map<String, Value>;
 pub type Row = Map<String, Value>;
 
 /// The statuses of a run or step that is not over.
-const UNSETTLED: [&str; 3] = ["not_started", "queued", "running"];
+const UNSETTLED: [&str; 3] = [NOT_STARTED, QUEUED, RUNNING];
 /// The run columns an entry's fact fills, by the entry's name for it and the column's.
 const FACTS: [(&str, &str); 7] = [
     ("task", "task"),
@@ -24,13 +27,13 @@ const FACTS: [(&str, &str); 7] = [
 ];
 /// The run statuses as `RunStatus` declares them.
 const STATUSES: [&str; 7] = [
-    "not_started",
-    "queued",
-    "running",
-    "succeeded",
-    "failed",
-    "skipped",
-    "aborted",
+    NOT_STARTED,
+    QUEUED,
+    RUNNING,
+    SUCCEEDED,
+    FAILED,
+    SKIPPED,
+    ABORTED,
 ];
 const WORKFLOW_FACTS: [&str; 4] = ["schedule", "pool", "rerun", "start_url"];
 
@@ -87,7 +90,7 @@ fn fold_workflow(held: Option<&Row>, event: &str, entry: &Entry) -> Row {
 
 fn blank_run() -> Row {
     let mut row = object([
-        ("status", json!("not_started")),
+        ("status", json!(NOT_STARTED)),
         ("started_on", Value::Null),
         ("finished_on", Value::Null),
     ]);
@@ -164,7 +167,7 @@ fn fold_step(
         Some(Value::Object(held)) if !held.is_empty() => held.clone(),
         _ => object([
             ("depends", json!([])),
-            ("status", json!("not_started")),
+            ("status", json!(NOT_STARTED)),
             ("started_at", Value::Null),
             ("finished_at", Value::Null),
         ]),

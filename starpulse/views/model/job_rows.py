@@ -4,8 +4,15 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from starpulse.contracts.values.store_values import JobPhase, RunStatus
+
 _SHORT_COMMIT = 7
-_PHASES = {"queued": "queued", "failed": "failed", "aborted": "failed", "not_started": "idle"}
+_PHASES = {
+    RunStatus.QUEUED: JobPhase.QUEUED,
+    RunStatus.FAILED: JobPhase.FAILED,
+    RunStatus.ABORTED: JobPhase.FAILED,
+    RunStatus.NOT_STARTED: JobPhase.IDLE,
+}
 
 
 def _joined(*parts: Any) -> str:
@@ -26,7 +33,7 @@ def _step(run: Mapping[str, Any]) -> str | None:
     return (
         run["step"]
         if "step" in run
-        else next((name for name, status in run["steps"].items() if status == "failed"), None)
+        else next((name for name, status in run["steps"].items() if status == RunStatus.FAILED), None)
     )
 
 
@@ -102,7 +109,9 @@ def job_item(job: Mapping[str, Any]) -> dict[str, Any]:
     run = (job.get("active") or [None])[0]
     return {
         **job,
-        "phase": "running" if run or job["status"] == "running" else _PHASES.get(job["status"], "ok"),
+        "phase": JobPhase.RUNNING
+        if run or job["status"] == RunStatus.RUNNING
+        else _PHASES.get(job["status"], JobPhase.OK),
         "note": _run_note(job),
         "stepStatus": {
             step["name"]: (run["steps"].get(step["name"]) if run else None) or step["status"] for step in job["steps"]

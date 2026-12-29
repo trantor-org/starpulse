@@ -9,6 +9,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from starpulse.contracts.values.store_values import RunStatus
 from starpulse.github.model.checks import FAILED, PASSED
 
 __all__ = [
@@ -150,16 +151,16 @@ def facts_of(event: str, body: bytes) -> list[Fact]:
 
 #: A run's `status` before it completes, and each `conclusion` after, as the runs projection's status.
 _RUN_STATUS = {
-    "requested": "queued",
-    "pending": "queued",
-    "queued": "queued",
-    "waiting": "queued",
-    "in_progress": "running",
+    "requested": RunStatus.QUEUED,
+    "pending": RunStatus.QUEUED,
+    "queued": RunStatus.QUEUED,
+    "waiting": RunStatus.QUEUED,
+    "in_progress": RunStatus.RUNNING,
 }
 _RUN_CONCLUSION = {
-    "success": "succeeded", "neutral": "succeeded", "failure": "failed", "timed_out": "failed",
-    "startup_failure": "failed", "cancelled": "aborted", "stale": "aborted", "action_required": "aborted",
-    "skipped": "skipped",
+    "success": RunStatus.SUCCEEDED, "neutral": RunStatus.SUCCEEDED, "failure": RunStatus.FAILED,
+    "timed_out": RunStatus.FAILED, "startup_failure": RunStatus.FAILED, "cancelled": RunStatus.ABORTED,
+    "stale": RunStatus.ABORTED, "action_required": RunStatus.ABORTED, "skipped": RunStatus.SKIPPED,
 }  # fmt: skip
 
 

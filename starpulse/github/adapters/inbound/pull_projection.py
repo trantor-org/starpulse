@@ -12,6 +12,7 @@ board reads a pull request as checks passed only when the rollup of its current 
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from starpulse.contracts.values.store_values import RunStatus
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.model.records import REPORT_RESULTS, unjudged
 from starpulse.github.model.verdict import bare_detail, judgeable, opened
@@ -22,8 +23,10 @@ __all__ = ["GitHubFields", "reopened"]
 PULL_MACHINE = "pull-request"
 JOB_MACHINE = "ci-job"
 CHECKS_MACHINE = "pr-checks"
-JOB_RESULTS = {"succeeded": "pass", "failed": "failing"}  # a canceled or unknown job says nothing of its check
-JOB_EVENTS = {"JOB_SUCCEEDED": "succeeded", "JOB_FAILED": "failed"}  # a `ci-job` event as the result `ci:jobs` names
+# A canceled or unknown job says nothing of its check.
+JOB_RESULTS = {RunStatus.SUCCEEDED: "pass", RunStatus.FAILED: "failing"}
+# A `ci-job` event as the result `ci:jobs` names.
+JOB_EVENTS = {"JOB_SUCCEEDED": RunStatus.SUCCEEDED, "JOB_FAILED": RunStatus.FAILED}
 ROLLUPS = {(CHECKS_MACHINE, f"ROLLUP_{state}") for state in ("PASSED", "FAILING", "PENDING")}
 REPORTED = (CHECKS_MACHINE, "CHECK_REPORTED")
 

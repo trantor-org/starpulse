@@ -1,4 +1,4 @@
-"""The closed sets of values a store column or a reply holds, apart from `store_rows` and `task_rows` so loading a table loads no pydantic."""
+"""The closed sets of values a store column, a reply or a job's row holds, apart from `store_rows` and `task_rows` so loading a table loads no pydantic."""
 
 from enum import StrEnum
 from typing import Any, Literal
@@ -20,6 +20,7 @@ __all__ = [
     "Proof",
     "Effort",
     "Harness",
+    "JobPhase",
     "KeepMode",
     "LimitSource",
     "LinkRole",
@@ -142,8 +143,14 @@ class CheckStatus(_FieldSet):
     FAIL = "fail"
 
 
-#: How a run of a policy action stands.
-ActionOutcome = Literal["waiting", "done", "failed"]
+class ActionOutcome(_FieldSet):
+    """How a run of a policy action stands."""
+
+    WAITING = "waiting"
+    DONE = "done"
+    FAILED = "failed"
+
+
 #: The end of a binding's Transition hook a policy state names.
 PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request.
@@ -158,8 +165,31 @@ ENTRY_WAITS = (CriteriaKind.EVENT, CriteriaKind.MILESTONE)
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
 #: The modes a session start takes; `interactive` is the default.
 START_MODES = ("interactive", "headless")
-#: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
-RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]
+
+
+class RunStatus(_FieldSet):
+    """Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own
+    in `raw`."""
+
+    NOT_STARTED = "not_started"
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    ABORTED = "aborted"
+    SKIPPED = "skipped"
+
+
+class JobPhase(_FieldSet):
+    """What a job's runs say of it now."""
+
+    RUNNING = "running"
+    QUEUED = "queued"
+    FAILED = "failed"
+    IDLE = "idle"
+    OK = "ok"
+
+
 #: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.
 Effort = Literal["", EffortLevel.LOW, EffortLevel.MEDIUM, EffortLevel.HIGH, EffortLevel.XHIGH, EffortLevel.MAX]
 

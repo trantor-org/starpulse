@@ -46,13 +46,13 @@ _TIMEOUT = 10.0
 _NAMESPACE = "/api/v1/namespaces/default"
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _STATUS: dict[str, RunStatus] = {
-    "RUNNING": "running",
-    "COMPLETED": "succeeded",
-    "CONTINUED_AS_NEW": "succeeded",
-    "FAILED": "failed",
-    "TIMED_OUT": "failed",
-    "TERMINATED": "aborted",
-    "CANCELED": "aborted",
+    "RUNNING": RunStatus.RUNNING,
+    "COMPLETED": RunStatus.SUCCEEDED,
+    "CONTINUED_AS_NEW": RunStatus.SUCCEEDED,
+    "FAILED": RunStatus.FAILED,
+    "TIMED_OUT": RunStatus.FAILED,
+    "TERMINATED": RunStatus.ABORTED,
+    "CANCELED": RunStatus.ABORTED,
 }
 _FAILURE_WIDTH = 240
 
@@ -118,24 +118,24 @@ def _short(status: str) -> str:
 
 
 def _status(execution: dict) -> RunStatus:
-    return _STATUS.get(_short(execution["status"]), "failed")
+    return _STATUS.get(_short(execution["status"]), RunStatus.FAILED)
 
 
 #: The history events that open a node.
 _OPENING = ("ACTIVITY_TASK_SCHEDULED", "START_CHILD_WORKFLOW_EXECUTION_INITIATED")
 _STATE: dict[str, RunStatus] = {
-    "ACTIVITY_TASK_STARTED": "running",
-    "CHILD_WORKFLOW_EXECUTION_STARTED": "running",
-    "ACTIVITY_TASK_COMPLETED": "succeeded",
-    "CHILD_WORKFLOW_EXECUTION_COMPLETED": "succeeded",
-    "ACTIVITY_TASK_FAILED": "failed",
-    "ACTIVITY_TASK_TIMED_OUT": "failed",
-    "CHILD_WORKFLOW_EXECUTION_FAILED": "failed",
-    "CHILD_WORKFLOW_EXECUTION_TIMED_OUT": "failed",
-    "START_CHILD_WORKFLOW_EXECUTION_FAILED": "failed",
-    "ACTIVITY_TASK_CANCELED": "aborted",
-    "CHILD_WORKFLOW_EXECUTION_CANCELED": "aborted",
-    "CHILD_WORKFLOW_EXECUTION_TERMINATED": "aborted",
+    "ACTIVITY_TASK_STARTED": RunStatus.RUNNING,
+    "CHILD_WORKFLOW_EXECUTION_STARTED": RunStatus.RUNNING,
+    "ACTIVITY_TASK_COMPLETED": RunStatus.SUCCEEDED,
+    "CHILD_WORKFLOW_EXECUTION_COMPLETED": RunStatus.SUCCEEDED,
+    "ACTIVITY_TASK_FAILED": RunStatus.FAILED,
+    "ACTIVITY_TASK_TIMED_OUT": RunStatus.FAILED,
+    "CHILD_WORKFLOW_EXECUTION_FAILED": RunStatus.FAILED,
+    "CHILD_WORKFLOW_EXECUTION_TIMED_OUT": RunStatus.FAILED,
+    "START_CHILD_WORKFLOW_EXECUTION_FAILED": RunStatus.FAILED,
+    "ACTIVITY_TASK_CANCELED": RunStatus.ABORTED,
+    "CHILD_WORKFLOW_EXECUTION_CANCELED": RunStatus.ABORTED,
+    "CHILD_WORKFLOW_EXECUTION_TERMINATED": RunStatus.ABORTED,
 }
 _COMMAND_STEP = "run_command_step"
 
@@ -171,7 +171,7 @@ def _nodes(events: list[dict], started: set[str]) -> list[dict]:
             opened[number] = {
                 "id": number,
                 "label": label if not same else f"{label} #{same + 1}",
-                "status": "running" if attributes.get("activityId") in started else "queued",
+                "status": RunStatus.RUNNING if attributes.get("activityId") in started else RunStatus.QUEUED,
                 "closed": 0,
                 "attempt": 1,
             }
@@ -179,7 +179,7 @@ def _nodes(events: list[dict], started: set[str]) -> list[dict]:
             found = opened[int(attributes.get("scheduledEventId") or attributes["initiatedEventId"])]
             found["status"] = _STATE[kind]
             found["attempt"] = attributes.get("attempt") or found["attempt"]
-            found["closed"] = number if _STATE[kind] != "running" else 0
+            found["closed"] = number if _STATE[kind] != RunStatus.RUNNING else 0
     if len(opened) > _GRAPH_NODES:
         raise ValueError("too many nodes to draw")
     nodes = list(opened.values())
@@ -229,7 +229,7 @@ class Poller:
         if run_id in self.closed:
             return self.closed[run_id]
         details: dict = {}
-        if _status(execution) == "failed":
+        if _status(execution) == RunStatus.FAILED:
             params = urllib.parse.urlencode({"execution.runId": run_id, "maximumPageSize": _HISTORY_EVENTS})
             quoted = urllib.parse.quote(workflow_id, safe="")
             events = self.fetch(f"{self.base}{_NAMESPACE}/workflows/{quoted}/history-reverse?{params}")["history"][
@@ -270,12 +270,12 @@ class Poller:
         return {
             "runId": run_id,
             "url": f"{self.base}/namespaces/default/workflows/{quoted}/{run_id}",
-            "status": "running",
+            "status": RunStatus.RUNNING,
             "raw": None,
             "startedAt": _iso(execution["startTime"]),
             "step": current.get("activityType", {}).get("name", ""),
             "stepStartedAt": _iso(current.get("lastStartedTime")),
-            "steps": {a["activityType"]["name"]: "running" for a in entered},
+            "steps": {a["activityType"]["name"]: RunStatus.RUNNING for a in entered},
             "task": task_of(workflow_id, self.keys),
             "attempt": current.get("attempt"),
             "failure": _message(current.get("lastFailure")),
@@ -294,7 +294,7 @@ class Poller:
             "startedAt": _iso(execution["startTime"]),
             "finishedAt": _iso(execution.get("closeTime")),
             "params": {},
-            "steps": {details["activity"]: "failed"} if details.get("activity") else {},
+            "steps": {details["activity"]: RunStatus.FAILED} if details.get("activity") else {},
             "attempt": details.get("attempt"),
             "failure": details.get("failure"),
         }
@@ -310,7 +310,7 @@ class Poller:
             if len(fresh) < RECENT_LIMIT:
                 kept |= {e["execution"]["runId"]: e for e in fresh}
                 newest = sorted(kept.values(), key=_close, reverse=True)
-                failed = [e for e in newest if _status(e) == "failed"]
+                failed = [e for e in newest if _status(e) == RunStatus.FAILED]
                 return [*newest[:RECENT_LIMIT], *failed[:RECENT_LIMIT]]
         window = f'CloseTime > "{since.strftime(stamp)}"'
         failed = self._list(f'ExecutionStatus IN ("Failed","TimedOut") AND {window}', RECENT_LIMIT)
@@ -327,7 +327,7 @@ class Poller:
             for at in range(0, len(asked), _BY_ID)
             for e in self._list(" OR ".join(f'RunId="{run}"' for run in asked[at : at + _BY_ID]), _BY_ID)
         ]
-        return {e["execution"]["runId"]: e for e in found if _status(e) != "running"}
+        return {e["execution"]["runId"]: e for e in found if _status(e) != RunStatus.RUNNING}
 
     def listing(self, now: datetime) -> list[dict]:
         """One workflow per type the server runs or ran in the day, with its running executions and its closed ones of the day before `now`."""
@@ -354,7 +354,7 @@ class Poller:
         by_run = {e["execution"]["runId"]: e for e in [*running, *closed]}
         return {
             "name": name,
-            "status": "running" if active else latest["status"] if latest else "not_started",
+            "status": RunStatus.RUNNING if active else latest["status"] if latest else RunStatus.NOT_STARTED,
             "raw": None,
             "runId": latest["runId"] if latest else "",
             "startedAt": latest["startedAt"] if latest else "",
@@ -380,7 +380,7 @@ class Poller:
             (flow, run, step) for flow, run, step in sorted(self.running - stepping) if flow == name and run in listed
         ]
         finished = [
-            run_events.entry("StepFinished", flow, run, ended.get(run, "succeeded"), now=now, step=step)
+            run_events.entry("StepFinished", flow, run, ended.get(run, RunStatus.SUCCEEDED), now=now, step=step)
             for flow, run, step in left
         ]
         return [e for e in [*entries, *finished] if self.emitted.get(_key(e)) != e]

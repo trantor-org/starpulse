@@ -11,6 +11,8 @@ from starpulse.contracts.values.store_values import (
     AccountState,
     CheckStatus,
     Dimension,
+    JobPhase,
+    RunStatus,
     SessionReport,
     SessionState,
 )
@@ -59,7 +61,7 @@ _SCHEDULER = {
 
 _JOB: dict[str, Any] = {
     "name": s.JOB,
-    "status": "succeeded",
+    "status": RunStatus.SUCCEEDED,
     "runId": "4821",
     "startUrl": "https://ci.example.com/jobs/nightly-backup",
     "startedOn": s.CREATED,
@@ -68,18 +70,18 @@ _JOB: dict[str, Any] = {
         {
             "name": "upload",
             "depends": [],
-            "status": "succeeded",
+            "status": RunStatus.SUCCEEDED,
             "kind": None,
             "precondition": None,
             "lock": None,
-            "last": ["succeeded"],
+            "last": [RunStatus.SUCCEEDED],
         }
     ],
     "schedule": ["0 2 * * *"],
     "rerun": None,
-    "phase": "ok",
+    "phase": JobPhase.OK,
     "note": "",
-    "stepStatus": {"upload": "succeeded"},
+    "stepStatus": {"upload": RunStatus.SUCCEEDED},
     "step": "upload",
     "runStartedOn": s.CREATED,
     "runCount": 30,
@@ -87,7 +89,7 @@ _JOB: dict[str, Any] = {
     "runs": [
         {
             "key": "4821",
-            "status": "succeeded",
+            "status": RunStatus.SUCCEEDED,
             "line": "upload",
             "url": "https://ci.example.com/runs/4821",
             "live": False,
@@ -175,7 +177,7 @@ OWN: dict[tuple[str, str], Any] = {
         "source": "ci-runner",
         "type": "StepFinished",
         "subject": "4821",
-        "data": {"workflow": s.JOB, "step": "upload", "status": "succeeded"},
+        "data": {"workflow": s.JOB, "step": "upload", "status": RunStatus.SUCCEEDED},
     },
     ("post_ingest_deploy", "request"): _EVENT
     | {

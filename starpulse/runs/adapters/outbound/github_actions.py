@@ -15,7 +15,7 @@ import posixpath
 import threading
 import time
 from collections.abc import Callable, Collection
-from typing import Any, NamedTuple, get_args
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 lazy import yaml
@@ -32,26 +32,26 @@ lazy from starpulse.yaml_load import load_yaml
 #: Each status a run, job or step reports before it completes, and the status it becomes.
 #: A run held for a runner, an approval or a protection rule is `queued`; the label itself stays in `raw`.
 _STATUS: dict[str, RunStatus] = {
-    "requested": "queued",
-    "pending": "queued",
-    "queued": "queued",
-    "waiting": "queued",
-    "in_progress": "running",
+    "requested": RunStatus.QUEUED,
+    "pending": RunStatus.QUEUED,
+    "queued": RunStatus.QUEUED,
+    "waiting": RunStatus.QUEUED,
+    "in_progress": RunStatus.RUNNING,
 }
 
 #: Each conclusion a completed run, job or step reports, and the status it becomes.
 #: A run that timed out or never started is `failed`; one cancelled, gone stale or left for an approval nobody gave is
 #: `aborted`; the label itself stays in `raw`.
 _CONCLUSION: dict[str, RunStatus] = {
-    "success": "succeeded",
-    "neutral": "succeeded",
-    "failure": "failed",
-    "timed_out": "failed",
-    "startup_failure": "failed",
-    "cancelled": "aborted",
-    "stale": "aborted",
-    "action_required": "aborted",
-    "skipped": "skipped",
+    "success": RunStatus.SUCCEEDED,
+    "neutral": RunStatus.SUCCEEDED,
+    "failure": RunStatus.FAILED,
+    "timed_out": RunStatus.FAILED,
+    "startup_failure": RunStatus.FAILED,
+    "cancelled": RunStatus.ABORTED,
+    "stale": RunStatus.ABORTED,
+    "action_required": RunStatus.ABORTED,
+    "skipped": RunStatus.SKIPPED,
 }
 
 
@@ -68,7 +68,15 @@ def status_of(status: str, conclusion: str | None) -> RunStatus:
 
 
 #: What a workflow with several jobs of one name, such as a matrix, reports: the first of these any of them has.
-_PRECEDENCE: tuple[RunStatus, ...] = ("failed", "running", "queued", "aborted", "skipped", "succeeded", "not_started")
+_PRECEDENCE: tuple[RunStatus, ...] = (
+    RunStatus.FAILED,
+    RunStatus.RUNNING,
+    RunStatus.QUEUED,
+    RunStatus.ABORTED,
+    RunStatus.SKIPPED,
+    RunStatus.SUCCEEDED,
+    RunStatus.NOT_STARTED,
+)
 
 
 def _reported(status: str, conclusion: str | None) -> dict[str, Any]:
@@ -133,7 +141,7 @@ def _job_steps(name: str, depends: list[str], ran: list[dict]) -> list[dict]:
     elif ran:
         state = {"status": _worst([status_of(j["status"], j.get("conclusion")) for j in ran])}
     else:
-        state = {"status": "not_started"}
+        state = {"status": RunStatus.NOT_STARTED}
     out = [{"name": name, "depends": depends, **state, "kind": None, "precondition": None, "lock": None, "last": []}]
     if len(ran) != 1:
         return out
@@ -245,7 +253,7 @@ class Repository:
                 definition = {}
         dag = {
             "name": name,
-            **(_reported(run["status"], run.get("conclusion")) if run else {"status": "not_started"}),
+            **(_reported(run["status"], run.get("conclusion")) if run else {"status": RunStatus.NOT_STARTED}),
             "runId": str(run["id"]) if run else "",
             "startedAt": (run.get("run_started_at") or run["created_at"]) if run else "",
             "finishedAt": run["updated_at"] if run and run["status"] == "completed" else "",
@@ -269,7 +277,7 @@ def listing(transport: Transport, repo: str, only: Collection[str] | None = None
 def _decode(fields: dict) -> tuple[str, float] | None:
     """The workflow and the time an entry of the runs stream reports, or None for one the contract does not allow."""
     try:
-        well_formed = fields["event"] in run_events.EVENTS and fields["status"] in get_args(RunStatus)
+        well_formed = fields["event"] in run_events.EVENTS and fields["status"] in tuple(RunStatus)
         return (fields["workflow"], float(fields["time"])) if well_formed else None
     except KeyError, ValueError, TypeError:
         return None

@@ -86,10 +86,10 @@ def _status(active: str, result: str, started: str) -> RunStatus:
     """The status a service's `ActiveState`, `Result` and start time become; a run still going is `running`, a `Result`
     other than `success` is `failed`, and a service that never started is `not_started`."""
     if active in _IN_FLIGHT:
-        return "running"
+        return RunStatus.RUNNING
     if result != "success":
-        return "failed"
-    return "succeeded" if started else "not_started"
+        return RunStatus.FAILED
+    return RunStatus.SUCCEEDED if started else RunStatus.NOT_STARTED
 
 
 def _workflow(run: Systemctl, user: bool, unit: str) -> dict:
@@ -106,7 +106,7 @@ def _workflow(run: Systemctl, user: bool, unit: str) -> dict:
         "raw": raw,
         "runId": started,
         "startedAt": started,
-        "finishedAt": "" if status == "running" else _iso(shown["ExecMainExitTimestamp"]),
+        "finishedAt": "" if status == RunStatus.RUNNING else _iso(shown["ExecMainExitTimestamp"]),
         "steps": [
             {
                 "name": service,
@@ -142,7 +142,9 @@ def changes(last: dict | None, dag: dict, now: float) -> Iterator[dict]:
     started = epoch_of(dag["startedAt"])
     ended = epoch_of(dag["finishedAt"]) if dag["finishedAt"] else started
     if not (over and last and last["runId"] == run):
-        yield run_events.entry("StepStarted", name, run, "running" if over else status, now=started, facts={"raw": raw})
+        yield run_events.entry(
+            "StepStarted", name, run, RunStatus.RUNNING if over else status, now=started, facts={"raw": raw}
+        )
     yield run_events.entry(
         "StepFinished" if over else "StepStarted",
         name,

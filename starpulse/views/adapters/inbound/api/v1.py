@@ -241,7 +241,7 @@ _ACTION_RUN_FIELDS = {
     "policy": Takes(COMPARISONS, "of this policy"),
     "rule": Takes(COMPARISONS, "of this rule"),
     "kind": Takes(COMPARISONS, "of this kind of action", (*ACTION_KINDS, ACTOR_FAULT)),
-    "outcome": Takes(COMPARISONS, "with this outcome", get_args(ActionOutcome)),
+    "outcome": Takes(COMPARISONS, "with this outcome", tuple(map(str, ActionOutcome))),
     "startedOn": Takes(_TIMED, "started then", datetime),
 }
 

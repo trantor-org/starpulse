@@ -4,7 +4,7 @@ import hmac
 import math
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from typing import Any, get_args
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -57,9 +57,9 @@ def run_event(event: object) -> dict[str, Any] | str:
         return f"event must be one of {', '.join(run_events.EVENTS)}"
     status = event.get("status")
     if isinstance(status, str):
-        event = event | {"status": spelled(status, get_args(RunStatus))}
-    if event.get("status") not in get_args(RunStatus):
-        return f"status must be one of {', '.join(get_args(RunStatus))}"
+        event = event | {"status": spelled(status, map(str, RunStatus))}
+    if event.get("status") not in tuple(RunStatus):
+        return f"status must be one of {', '.join(RunStatus)}"
     if "time" in event and not _epoch(event["time"]):
         return "time must be epoch seconds"
     step, depends = event.get("step"), event.get("depends")

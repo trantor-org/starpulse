@@ -4,6 +4,7 @@ from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
 from starpulse.contracts.values.state_values import Lane
+from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.contracts.values.task_values import EffortLevel, ModelClass, ProofKind, Rating, TierName
 
 _STATE_TIME = {"seconds": 2520.0, "stays": 1}
@@ -328,7 +329,7 @@ BODIES: dict[str, Any] = {
                 "policy": s.POLICY,
                 "policyVersion": 3,
                 "rule": "tell-the-holder",
-                "outcome": "done",
+                "outcome": ActionOutcome.DONE,
                 "reason": None,
                 "startedOn": s.ENTERED,
                 "endedOn": s.ENTERED,
