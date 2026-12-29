@@ -234,17 +234,12 @@ class AccountRoutes:
         if self.adapters:
             states.follow(partial(self.close_switched, state, states), stop)
 
-    def ender(self, engine: Engine, command: Callable[[str, str], bool] | None) -> Callable[[str, str], bool] | None:
+    def ender(self, engine: Engine) -> Callable[[str, str], bool] | None:
         """What ends the sessions of a task the scheduler found gone, mid-turn or not: each adapter one was opened through
-        closes it, and `command`, the config's `[bridge] end`, runs as it does with no adapter."""
+        closes it; None with no adapter."""
         if not self.adapters:
-            return command
-
-        def end(task: str, lane: str = "") -> bool:
-            closed = self._close(engine, task)
-            return (command is None or command(task, lane)) and closed
-
-        return end
+            return None
+        return lambda task, lane="": self._close(engine, task)
 
     def _close(self, engine: Engine, task: str) -> bool:
         rows = [row for row in session_tasks.listed(engine, task) if row.terminal]

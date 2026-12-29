@@ -259,7 +259,7 @@ class HolderIdleMixin:
             agent = self._feed.task(name, lean=True)
         session, answer = self._stopped(name), derivation.answer_key(agent) if agent else None
         if session and answer:
-            start(name, answer=f"{name}: {answer}", reopen=session, typed=True)
+            start(name, answer=f"{name}: {answer}", reopen=session)
         with self._lock:
             self._memory.keep(name, answer_due=None)
         if not (session and answer):
@@ -527,10 +527,10 @@ class HolderIdleMixin:
         return None
 
     def _start_session_of(self: TaskActor, name: str) -> None:
-        """Reuse the task's live session, else start one on its profile: the session-start service's `Resume`, whose
-        new session the resumer pins in place of a dead holder, leaving the task in its lane."""
+        """Reuse the task's live session, else start one on its profile, which the resumer pins in place of a dead
+        holder, leaving the task in its lane."""
         if self._resumer is None:
-            raise ValueError("no session-start service is configured")
+            raise ValueError("nothing here starts a session")
         with self._lock:
             agent = self._feed.task(name, lean=True)
         if (
@@ -555,9 +555,7 @@ class HolderIdleMixin:
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}
         text = " ".join([*([_refusal_step(refusal)] if refusal else []), *lines.values()])
-        stopped = self._state is not None and name in usage_limits.stopped(self._state)
-        # handed events must reach the session: a start that left a busy pane its turn is tried again
-        self._resumer(name, **({"text": text} if text else {}), **({"typed": True} if stopped or lines else {}))
+        self._resumer(name, **({"text": text} if text else {}))
         if self._state is not None and lines:
             start_requests.handed_sent(self._state, name, lines)
 

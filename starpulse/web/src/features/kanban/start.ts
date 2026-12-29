@@ -1,5 +1,5 @@
 // Starting a session from the Kanban view: the question a move to In progress asks, the model and effort it picks, and the card that waits
-// in In progress for its agent's claim. The session-start service opens the session; the server pins it as the holder and the task actor moves the task.
+// in In progress for its agent's claim. The server opens the session and pins it as the holder and the task actor moves the task.
 import { apiFetch } from "../../api/apiFetch";
 import { refusalOf } from "../../api/refusal";
 import { lower, upper } from "../../shared/upper";

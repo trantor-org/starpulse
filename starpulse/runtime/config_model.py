@@ -236,8 +236,7 @@ class AccountFile(_Table):
         description="The most sessions this account runs at once. The board's session limit stays the total. The "
         "built-in starter counts each Ready or In Progress task whose live session records the account, places a start "
         "past the number on another account, and with none refuses it naming the full account, `fullAccounts` or not; "
-        "the start is tried again. A session whose row names no account counts for the board alone, and a "
-        "`session_start_url` service keeps its own limits.",
+        "the start is tried again. A session whose row names no account counts for the board alone.",
     )
     starpulse_url: str = Field(default="", description="StarPulse's address as this account's machine reaches it.")
 
@@ -409,47 +408,14 @@ class BridgeFile(_Table):
         ),
     )
 
-    resume: list[str] = Field(
-        default_factory=list,
-        description=(
-            "The command that resumes a session that has ended when an event on its subjects arrives, ending in the "
-            "flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in "
-            "an element are replaced by the session's id and working directory, and the command runs in that directory. "
-            "`{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`. Empty reopens a "
-            "Claude Code session's conversation in the `terminal`, in its directory and on its account, and hands it "
-            "the events through its inbox; with a `plain` terminal or `start_sessions` off it resumes and restarts "
-            "none."
-        ),
-    )
-
-    end: list[str] = Field(
-        default_factory=list,
-        description=(
-            "The command the scheduler runs when it finds a task's session gone, to close what the session left; "
-            "`{task}` in an element is replaced by the task id. Empty runs none."
-        ),
-    )
-
-    restart: list[str] = Field(
-        default_factory=list,
-        description=(
-            "The command the bridge runs, before it posts an event to a live task session, when that session's process "
-            "started before the MCP tool set the service serves last changed: a running client keeps the tools it listed "
-            "at its start. `{task}` in an element is replaced by the task id. The command asks for a restart in place and "
-            "exits 0 once it is accepted. A busy session's restart waits until it settles idle, and its events keep "
-            "reaching it until then; they are held only while the restart stops and resumes it. Empty asks the task "
-            "actor for the restart, as `POST /api/v1/tasks/{id}:restart` does, where `task_actor` and `start_sessions` "
-            "are on and the session can be reopened."
-        ),
-    )
     mcp_listen_port: int | None = Field(
         default=None,
         ge=1,
         le=65535,
         description=(
             "The loopback port of the `mcp-listen` child `serve` then supervises, which holds sessions' MCP "
-            "`subscriptions/listen` streams across reloads and tells them of a changed tool set, so `restart` is left "
-            "for a session with no open stream. A proxy in front of `serve` must send `/mcp` requests whose "
+            "`subscriptions/listen` streams across reloads and tells them of a changed tool set, so only a session "
+            "with no open stream is restarted for one. A proxy in front of `serve` must send `/mcp` requests whose "
             "`Mcp-Method` header is `subscriptions/listen` to it. Unset starts none."
         ),
     )
@@ -717,23 +683,12 @@ class ConfigFile(_Table):
     tls_key: str | None = Field(
         default=None, description="The TLS private key, relative to this file's directory; set with `tls_cert`."
     )
-    session_start_url: str | None = Field(
-        default=None,
-        description=(
-            "The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: "
-            "the task actor and the scheduler use the built-in starter, and the Start route answers 404. A Resume "
-            "carrying `answer` and `reopen` must reopen the Claude Code session `reopen` with `answer` as its user's "
-            "own prompt (an argument of `claude --resume`), or refuse the start; a service that ignores them drops "
-            "the prompt."
-        ),
-    )
     terminal: Literal["tmux", "plain", "herdr"] = Field(
         default="tmux",
         description=(
             "Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux "
             "session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter "
-            "opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command "
-            "still runs. Unused when `session_start_url` is set. An `[[accounts]]` row that names an `adapter` opens its "
+            "opens nothing by itself and refuses each start and resume the server asks of it. An `[[accounts]]` row that names an `adapter` opens its "
             "sessions through it instead; one that names none runs here while the file writes this key or no account "
             "names an adapter, and otherwise starts none."
         ),
@@ -761,8 +716,7 @@ class ConfigFile(_Table):
     start_sessions: bool = Field(
         default=True,
         description=(
-            "false: this server starts and resumes no session, through `session_start_url` or the built-in starter. "
-            "Set it on a copy of another server's store, whose held tasks it would otherwise resume."
+            "false: this server starts and resumes no session. Set it on a copy of another server's store, whose held tasks it would otherwise resume."
         ),
     )
     start_stored_adapters: bool = Field(
@@ -895,7 +849,7 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The deploy component whose `applied` event releases a task whose session start failed on a board fault "
-            "(the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in "
+            "(the start failed in StarPulse, not for the task): the task actor parks it in "
             "Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it keeps the failure as a failed run, which "
             "a policy's rule reacts to."
         ),

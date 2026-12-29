@@ -1,9 +1,8 @@
-"""The built-in session starter: what Sessions starts a task's session with when no `session_start_url` is set.
+"""The built-in session starter: what Sessions starts a task's session with.
 
 It opens the launch command of the harness a start names, else of the configured one, in the configured terminal
-(`terminal`, else tmux) as a session named for the task, in the config's directory, so a fresh `starpulse serve` board
-needs no start service. A terminal that opens nothing by itself refuses every such start. A start that names no model
-uses the harness's default; a deployment that routes each task to its own model sets `session_start_url` instead.
+(`terminal`, else tmux) as a session named for the task, in the config's directory. A terminal that opens nothing by
+itself refuses every such start. A start that names no model uses the harness's default.
 """
 
 import logging
@@ -35,7 +34,6 @@ from starpulse.sessions.account_pick import pick_account
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
-from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 from starpulse.sessions.ports.notify import Registration
@@ -60,52 +58,6 @@ Reopen = Callable[[str, bool], str]
 
 class _ReopenRefusedError(StartFailedError):
     """The terminal opened no earlier conversation, so the task still has no session."""
-
-
-def scheduler_starter(
-    url: str | None,
-    cwd: Path,
-    adapter: SessionHarness,
-    harnesses: Harnesses | None,
-    terminal: Terminal,
-    accounts: Sequence[Account] = (),
-    woken: Callable[[str], str | None] | None = None,
-    held: Callable[[str], Collection[str]] = lambda harness: (),
-    allow_full: Callable[[], bool] = lambda: False,
-    log: EventLog | None = None,
-    rules: Rules | None = None,
-    running: Callable[[str], Mapping[str, str]] = lambda harness: {},
-    server: str = SERVED,
-    routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
-    down: Callable[[str], Mapping[str, str]] = lambda harness: {},
-    lines: Path | None = None,
-    usage: Callable[[], Mapping[str, Windows]] = dict,
-    choice: Callable[[], AccountChoice] = AccountChoice,
-    took: Callable[[str], None] = lambda account: None,
-    others: Mapping[str, SessionHarness] = MappingProxyType({}),
-) -> Callable[..., str]:
-    """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
-    return starter(url, by="scheduler") or builtin_starter(
-        cwd,
-        adapter,
-        harnesses,
-        terminal=terminal,
-        accounts=accounts,
-        woken=woken,
-        held=held,
-        allow_full=allow_full,
-        log=log,
-        rules=rules,
-        running=running,
-        server=server,
-        routes=routes,
-        down=down,
-        lines=lines,
-        usage=usage,
-        choice=choice,
-        took=took,
-        others=others,
-    )
 
 
 def _next_account(
@@ -253,7 +205,7 @@ def builtin_starter(
     `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
     row records, and its row's id answered, while that account has room and the harness can still resume it; else a new
     session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
-    `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
+    `mode`, which `POST /api/v1/tasks/{id}:start` may name, is ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
     """
@@ -350,9 +302,7 @@ def builtin_starter(
     ) -> str:
         _ = mode
         if quiet:  # every session opened here is given something to read
-            raise StartFailedError(
-                "the built-in starter reopens no conversation quietly; set session_start_url to do so"
-            )
+            raise StartFailedError("the built-in starter reopens no conversation quietly")
         chosen = adapter if harness in (None, adapter.name) else others.get(harness)
         if chosen is None:
             raise StartFailedError(f"the built-in starter has no adapter for {harness}")

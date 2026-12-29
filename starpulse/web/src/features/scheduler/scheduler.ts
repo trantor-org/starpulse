@@ -35,7 +35,7 @@ export interface NextPick {
   verdict: "starting" | "waits";
   reason: string;
 }
-/** A gate holding admission back: a dimension the top task overfits, or `start-limit` while the session-start service's limit is full (`count` refusals). */
+/** A gate holding admission back: a dimension the top task overfits, or `start-limit` while the session limit is full (`count` refusals). */
 export interface Block {
   name: string;
   use: number;

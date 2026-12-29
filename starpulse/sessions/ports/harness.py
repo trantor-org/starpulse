@@ -247,17 +247,15 @@ class SessionHarness(Protocol):
 
     def notifier(
         self,
-        resume: Sequence[str],
         delivered: Callable[[str, Sequence[Line]], None],
         refresh: Callable[[Registration], bool] | None = None,
         *,
-        env_of: Callable[[str], Mapping[str, str]],
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
     ) -> Notifier:
-        """The notifier that posts to a live session's inbox, else runs `resume` to wake it, in the environment `env_of`
-        adds for that session, or `reopen` when `resume` is empty; `delivered` hears each delivery. `refresh` runs before a post to a live session and says
-        whether it replaced the session's process. A session `routes` puts on an account's machine is reached there."""
+        """The notifier that posts to a live session's inbox, else wakes it through `reopen`; `delivered` hears each
+        delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process. A
+        session `routes` puts on an account's machine is reached there."""
         ...
 
     def refresh_with(
@@ -267,12 +265,7 @@ class SessionHarness(Protocol):
         restart: Callable[[str, str], bool] | None,
         listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
-        """The `refresh` of a notifier: it calls `restart` (`end_with`'s kind of command) with the session's task to
-        restart a live session whose process started before `since()`, the time the MCP tool set last changed, unless
+        """The `refresh` of a notifier: it calls `restart` with the session's task to restart a live session whose process started before `since()`, the time the MCP tool set last changed, unless
         `listening` says the session was told of the change on its open listen stream; None when the harness cannot tell a
         process's start, or `restart` is None."""
-        ...
-
-    def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
-        """The call that ends a task's sessions by running `command`; None when `command` is empty."""
         ...

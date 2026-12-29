@@ -124,7 +124,7 @@ POST /api/v1/tasks/{id}:switchAccount
                    when named, else the one the pick chooses. 200 with the new session's row once it holds the Task; its
                    row's reason is `switch` and it names the session it replaces. 409 (`SWITCH_REFUSED`, with why) when
                    no other account has room, `account` is the one it runs on, the Task is frozen or in a lane that
-                   takes no dispatch, no account's adapter opened its session, `session_start_url` starts sessions, or
+                   takes no dispatch, no account's adapter opened its session, or
                    the dispatch of the new session does not hold, which closes it; 503 (`SWITCH_UNCONFIRMED`) when the actor does not answer in 60
                    seconds, so read the Task's sessions before asking again.
 GET /api/v1/tasks/{id}/rows

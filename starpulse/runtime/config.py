@@ -180,8 +180,6 @@ class Config:
     """The `[board]` table, the native board's settings."""
     database_url: str | None = None
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
-    session_start_url: str | None = None
-    """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in starter."""
     terminal: str = _DEFAULTS.terminal
     """Where the built-in starter opens a session: the terminal adapter's name."""
     terminal_written: bool = False
@@ -570,6 +568,7 @@ def _board(table: dict[str, Any]) -> dict[str, Any]:
 
 #: The release that removes the deprecated keys; until then a config that sets one loads.
 _REMOVED_IN = "0.7.0"
+_DEPRECATED_BRIDGE = ("resume", "end", "restart", "pause", "unpause")
 _DEPRECATED_SCHEDULER = (
     "verify_lane",
     "verify_model",
@@ -599,7 +598,7 @@ def _without_deprecated(raw: dict[str, Any]) -> dict[str, Any]:
     if isinstance(board := kept.get("board"), dict) and "actor" in board:
         kept["board"] = board | {"actor": drop(board["actor"], "[board.actor].", "gitmodules", "branches")}
     if "bridge" in kept:
-        kept["bridge"] = drop(kept["bridge"], "[bridge].", "pause", "unpause")
+        kept["bridge"] = drop(kept["bridge"], "[bridge].", *_DEPRECATED_BRIDGE)
     if "scheduler" in kept:
         kept["scheduler"] = drop(kept["scheduler"], "[scheduler].", *_DEPRECATED_SCHEDULER)
     if isinstance(kept.get("repos"), list):
@@ -691,7 +690,6 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         harnesses,
         board=board,
         database_url=file.database_url,
-        session_start_url=file.session_start_url,
         terminal=file.terminal,
         terminal_written="terminal" in file.model_fields_set,
         faro_url=file.faro_url,
@@ -731,13 +729,10 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             parse_rules({kind: rules.model_dump() for kind, rules in file.bridge.subscriptions.items()})
             if file.bridge.subscriptions
             else {},
-            tuple(file.bridge.resume),
             file.bridge.sessions_dir,
             {topic: tuple(table.requires) for topic, table in file.bridge.topics.items()},
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
             tuple(file.bridge.quiet_checks),
-            tuple(file.bridge.end),
-            tuple(file.bridge.restart),
             file.bridge.mcp_listen_port,
             file.bridge.github_listen_port,
             file.bridge.contexts_metrics_port,

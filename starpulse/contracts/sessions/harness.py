@@ -16,7 +16,7 @@ def _canonical_uuid(value: str) -> str:
 
 #: A harness session's id: a UUID, kept as its lowercase hyphenated text; anything else is refused.
 SessionId = Annotated[str, AfterValidator(_canonical_uuid)]
-#: A claude.ai session link, which the session-start service has named holders by.
+#: A claude.ai session link, which older tasks name their holder by.
 _ClaudeLink = Annotated[str, StringConstraints(pattern=r"^https://claude\.ai/code/(session|cse)_\w+$")]
 #: The id a session held a task under: its UUID, or another form as one becomes an option, added to this union.
 HolderId = SessionId | _ClaudeLink

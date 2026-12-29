@@ -83,9 +83,6 @@ class Bridge:
     board: str = DEFAULT_BOARD
     subscriptions: Mapping[str, Rules] = field(default_factory=dict)
     """The subjects a session of each task kind subscribes to, by event: `[bridge.subscriptions.<kind>]`."""
-    resume: tuple[str, ...] = ()
-    """The command that resumes an ended session; the session id and the events follow it. Empty reopens it in the
-    board's terminal."""
     sessions_dir: str | None = None
     """Where session inboxes are registered, instead of beside the config: `[bridge] sessions_dir`."""
     incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -95,11 +92,6 @@ class Bridge:
     """The writers whose moves into each lane are acked without notifying the session: `[bridge] quiet_moves`."""
     quiet_checks: tuple[str, ...] = ()
     """The required checks whose lone failure is acked without notifying the session: `[bridge] quiet_checks`."""
-    end: tuple[str, ...] = ()
-    """The command run with a task's id when the scheduler finds its session gone; empty runs none."""
-    restart: tuple[str, ...] = ()
-    """The command run with a task's id to restart its live session when the MCP tools it listed at its start are no
-    longer the ones the service serves; empty restarts none."""
     mcp_listen_port: int | None = None
     """The loopback port of the `mcp-listen` child that holds sessions' listen streams; None starts none."""
     github_listen_port: int | None = None

@@ -72,7 +72,7 @@ lazy from starpulse.event_log.machines.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
-lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
+lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 logger = logging.getLogger(__name__)
 
@@ -279,13 +279,7 @@ def serve_page(
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         running=identity.current().running,
-        restarts=HarnessRestarts(
-            config.session_harness(),
-            config.bridge.resume,
-            env_of=account_env(log.engine, config.harness, config.accounts),
-        )
-        if config.start_sessions
-        else None,
+        restarts=HarnessRestarts(config.session_harness()) if config.start_sessions else None,
         ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
         restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
         events=cloudevents,

@@ -237,17 +237,15 @@ class ClaudeCodeSessions:
 
     def notifier(
         self,
-        resume: Sequence[str],
         delivered: Callable[[str, Sequence[Line]], None],
         refresh: Callable[[Registration], bool] | None = None,
         *,
-        env_of: Callable[[str], Mapping[str, str]],
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
-            resume=claude_code_notify.resume_with(resume, env_of=env_of, reopen=reopen),
+            resume=reopen or (lambda registration, prompt: False),
             alive=self._socket,
             now=time.monotonic,
             delivered=delivered,
@@ -263,6 +261,3 @@ class ClaudeCodeSessions:
         listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
         return claude_code_notify.refresh_with(since, self.started, task_of, restart, listening) if restart else None
-
-    def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
-        return claude_code_notify.end_with(command)

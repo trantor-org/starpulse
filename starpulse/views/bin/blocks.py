@@ -28,8 +28,6 @@ class BridgeAddress(Protocol):
     def incident_requires(self) -> Mapping[str, tuple[str, ...]]: ...
     @property
     def mcp_listen_port(self) -> int | None: ...
-    @property
-    def resume(self) -> list[str]: ...
 
 
 class ApiConfig(Protocol):
@@ -44,7 +42,6 @@ class ApiConfig(Protocol):
     repos: tuple[Repo, ...]
     scheduler: Scheduler
     bridge: BridgeAddress
-    session_start_url: str | None
     start_sessions: bool
     harness: str
     accounts: tuple[Account, ...]

@@ -38,7 +38,7 @@ def start_scheduler(
     state: Bucket,
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
-    ends: Callable[..., Callable[[str, str], bool] | None] = lambda config, log, command: command,
+    ends: Callable[..., Callable[[str, str], bool] | None] = lambda *_: None,
     clock: Callable[[], float] = time.time,
 ) -> Runtime:
     """The scheduler's runtime with its sampler and dispatch loop running on daemon threads until `stop` is set.
@@ -46,7 +46,7 @@ def start_scheduler(
     The loop admits from the lane `[scheduler] lane` names (else the board's initial lane) and hands each pick to the
     task actor, which starts the session once Sessions has room; the scheduler starts none itself.
     `runtime` passes `delivered`, `rooms` (the check that an account has room, which wakes the loop when room frees) and
-    `ends` (what ends a gone session, on top of the config's `[bridge] end`), as no context imports them.
+    `ends` (what ends a gone session), as no context imports them.
     """
 
     def merged(agent: Mapping[str, Any]) -> bool:
@@ -80,7 +80,7 @@ def start_scheduler(
         lane=eligible(),
         clock=clock,
         transcript=harness.transcript_written,
-        end=_aside(ends(config, log, harness.end_with(config.bridge.end))),
+        end=_aside(ends(config, log)),
         room=rooms(log, config.bridge.board, config.account_room_alert, wake, stop),
     )
     started.append(runtime)

@@ -3,7 +3,7 @@ limit and that the task actor has not yet answered.
 
 A meter's usage is the windows last posted for it, an entry of the `reported` map in the `state` bucket. A session's `StopFailure` hook reports the stop to the Claude Code receiver, which keeps it here as the task's entry of the
 `stopped` map in the `state` bucket (`kept`). The task actor follows the state, answers each stop once (a move to an account with room, or a wait
-for room) and takes the entry back, so the hook and the session-start service never decide a resume themselves.
+for room) and takes the entry back, so the hook never decides a resume itself.
 """
 
 import time

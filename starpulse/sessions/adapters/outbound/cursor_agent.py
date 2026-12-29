@@ -35,7 +35,7 @@ class CursorAgentSessions:
     #: This project's Cursor sessions load skills from the same tree Claude Code does.
     skills_dir = ".claude/skills"
     #: No `watch` or `freeze`: it keeps no process registry to find a session's process by. It pushes by resuming the
-    #: session, and stops by the `[bridge]` command.
+    #: session, and stops as the account's adapter that opened it closes it.
     abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.PUSH)
     reports_open = False  # no hook rides its launch command
 
@@ -168,16 +168,14 @@ class CursorAgentSessions:
 
     def notifier(
         self,
-        resume: Sequence[str],
         delivered: Callable[[str, Sequence[Line]], None],
         refresh: Callable[[Registration], bool] | None = None,
         *,
-        env_of: Callable[[str], Mapping[str, str]],
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
-            resume=cursor_agent_notify.resume_through(routes, cursor_agent_notify.resume_with(resume, env_of)),
+            resume=cursor_agent_notify.resume_through(routes),
             now=time.monotonic,
             delivered=delivered,
         )
@@ -190,6 +188,3 @@ class CursorAgentSessions:
         listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
         return None  # no per-process registry, so no process start to compare.
-
-    def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
-        return cursor_agent_notify.end_with(command)

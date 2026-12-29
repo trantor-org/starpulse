@@ -1,7 +1,7 @@
 """The config blocks the scheduler worker is built from or re-reads, in a leaf module so `runtime.closure` names them without
 importing the worker."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 
 class _Bridge(Protocol):
     board: str
-    end: Sequence[str]
 
 
 class SchedulerConfig(Protocol):

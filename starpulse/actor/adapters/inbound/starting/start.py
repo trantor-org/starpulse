@@ -471,10 +471,10 @@ class StartMixin:
             self._queue(name, lambda name=name: self._send_limit(name))
 
     def _send_limit(self: TaskActor, name: str) -> None:
-        """Answer `name`'s usage-limit stop: while an account has room, one resume, which the session-start service moves
-        to that account; with none, the task waits in place (`capacity_changed` sends it again once an account frees or the
+        """Answer `name`'s usage-limit stop: while an account has room, one resume, which the starter moves to
+        that account; with none, the task waits in place (`capacity_changed` sends it again once an account frees or the
         harness is switched, as a start off Claude needs no account),
-        commented once, and the pane is never typed into. A resume the service refuses for want of an account keeps
+        commented once, and the pane is never typed into. A resume refused for want of an account keeps
         the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
         if self._idle is None or (state := self._state) is None:
             return
@@ -548,7 +548,7 @@ class StartMixin:
     def _send_ask(self: TaskActor, name: str) -> None:
         """Launch the session `POST /api/v1/tasks/{id}:start` handed over, with the harness, mode, model, effort and verb it
         named; the request already judged the task startable. Where the policy's rules decide starts it waits for Sessions
-        room as any start does; through a session-start service it waits on none, as the request did not."""
+        room as any start does."""
         if (ask_start := self._ask_start) is None or self._state is None:
             return
         row = start_requests.waiting_of(self._state, name)

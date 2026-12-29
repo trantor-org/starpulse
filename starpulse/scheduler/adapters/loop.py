@@ -93,7 +93,7 @@ GATE_HISTORY_MAX = 100
 GATE_HISTORY_SERVED = 20
 #: Seconds an unchanged block reason waits before the history keeps another row of readings.
 GATE_HISTORY_EVERY = 300.0
-#: The gate a full session-start service limit shows as, beside the capacity dimensions.
+#: The gate the starter's full live-session limit shows as, beside the capacity dimensions.
 START_LIMIT = BlockName.START_LIMIT
 #: What `outlook`'s next pick says of a merged Ready task no session will start.
 DELIVERED = "delivered, awaiting criteria"
@@ -819,7 +819,7 @@ class Loop:
 
     def blocks(self) -> list[dict[str, Any]]:
         """Every gate holding admission back now, each with its use and limit: every dimension the top task overfits, and
-        `start-limit` with its refusal count while the session-start service's limit is full. Empty before the first sample."""
+        `start-limit` with its refusal count while the starter's limit is full. Empty before the first sample."""
         return self.outlook()[1]
 
     def outlook(self) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:

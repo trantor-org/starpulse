@@ -79,8 +79,6 @@ where it is already in charge:
   ([details](docs/serving.md#serve-on-a-socket-the-service-manager-passes-in)).
 - Under a systemd unit, the `serve.ready` and `serve.crashed` events carry the unit's `INVOCATION_ID` as `unit`.
 
-A project that embeds StarPulse may also call systemd from its own `[bridge]` commands.
-
 ### Install from a GitHub Release
 
 New versions are published as GitHub Releases. Each

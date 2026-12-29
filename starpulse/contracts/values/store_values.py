@@ -98,7 +98,7 @@ class Dimension(_FieldSet):
 
 
 class BlockName(_FieldSet):
-    """A gate holding admission back: a `Dimension`, or the session-start service's limit."""
+    """A gate holding admission back: a `Dimension`, or the starter's live-session limit."""
 
     CPU = Dimension.CPU
     MEMORY = Dimension.MEMORY

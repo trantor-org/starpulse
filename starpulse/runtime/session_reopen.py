@@ -48,11 +48,9 @@ def account_routes(config: Config) -> AccountRoutes:
     return routed(config.accounts, config.terminal_written, states, *_ways_back(config))
 
 
-def gone_ender(
-    config: Config, log: EventLog, command: Callable[[str, str], bool] | None
-) -> Callable[[str, str], bool] | None:
-    """What ends the sessions of a task the scheduler found gone: its accounts' adapters and `command`."""
-    return account_routes(config).ender(log.engine, command)
+def gone_ender(config: Config, log: EventLog) -> Callable[[str, str], bool] | None:
+    """What ends the sessions of a task the scheduler found gone: its accounts' adapters."""
+    return account_routes(config).ender(log.engine)
 
 
 def opens_sessions(config: Config) -> bool:
@@ -63,7 +61,7 @@ def opens_sessions(config: Config) -> bool:
 def reopener(
     config: Config, harness: SessionHarness, log: EventLog, base: Path
 ) -> Callable[[Registration, str], bool] | None:
-    """The resume a config with no `[bridge] resume` uses; None when it opens no session by itself."""
+    """What reopens an ended session's conversation; None when the config opens no session by itself."""
     if not (config.start_sessions and opens_sessions(config)):
         return None
     terminal = TERMINALS[config.terminal]()
@@ -74,14 +72,11 @@ def reopener(
 
 
 def stale_restart(
-    config: Config, harness: SessionHarness, state: Bucket, feed: Callable[[], BoardFeed | None]
+    config: Config, state: Bucket, feed: Callable[[], BoardFeed | None]
 ) -> Callable[[str, str], bool] | None:
-    """What restarts a task's session that holds stale tools: `[bridge] restart`, else an ask of the task actor, as
+    """What restarts a task's session that holds stale tools: an ask of the task actor, as
     `POST /api/v1/tasks/{id}:restart` makes. None when nothing could reopen the session it stops."""
-    if configured := harness.end_with(config.bridge.restart):
-        return configured
-    reopens = config.bridge.resume or opens_sessions(config)
-    if not (config.task_actor and config.start_sessions and reopens):
+    if not (config.task_actor and config.start_sessions and opens_sessions(config)):
         return None
 
     def ask(task: str, lane: str = "") -> bool:

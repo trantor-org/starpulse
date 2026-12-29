@@ -262,9 +262,9 @@ is recorded `anonymous`. A write no request makes (an import, a scan, the task a
 
 The `assignee` filter of `GET /api/v1/tasks` keeps the tasks a session holds under any id the harness knows it by (its
 session id, bridge id or Remote Control URL). `POST /api/v1/tasks/{id}:restart` hands the restart of the session holding
-the task to the task actor, which comments a `Restart checkpoint` as the holder, ends the session's process and runs
-`[bridge] resume` under the same session id, with `{why}` reading `restart`, else reopens it in the `terminal`; a busy
-session is restarted at its next settle. With no `[bridge] resume` and a `plain` terminal, the session is left running. Only Claude Code sessions are restarted: Cursor Agent keeps no process registry.
+the task to the task actor, which comments a `Restart checkpoint` as the holder, ends the session's process and reopens
+it under the same session id in the `terminal`, or through its account's `adapter`; a busy session is restarted at its
+next settle. With a `plain` terminal and no `adapter`, the session is left running. Only Claude Code sessions are restarted: Cursor Agent keeps no process registry.
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename) and `key` (the handle it is filed
 under). Every `{id}` path (`/api/v1/tasks/{id}`, `/api/v1/docs/{id}`, `/api/v1/milestones/{id}`) takes the UUID, the key
