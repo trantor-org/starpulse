@@ -28,6 +28,7 @@ from starpulse.contracts.api.dto.task.graph import (
 from starpulse.contracts.api.dto.task.record import TaskRecordV1
 from starpulse.contracts.api.dto.v1.accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1.action_runs import ActionRunListV1
+from starpulse.contracts.api.dto.v1.actor_history import ActorHistoryV1
 from starpulse.contracts.api.dto.v1.judge import TaskVerdictV1
 from starpulse.contracts.api.dto.v1.lists import TaskKindListV1
 from starpulse.contracts.api.dto.v1.records import (
@@ -131,6 +132,7 @@ BODIES: dict[str, Any] = {
     "v1_task_spend_list": TaskSpendListV1,
     "v1_task_spend_records": TaskSpendRecordListV1,
     "v1_action_runs": ActionRunListV1,
+    "v1_actor_history": ActorHistoryV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
     "v1_doc_written": DocSummaryV1,
@@ -254,7 +256,8 @@ TAGS = {
         "board": ("Board", "The board's task prefix and state roles"),
         "stream": ("Stream", "The health, Task changes and sessions a page follows, on one connection"),
         "jobs": ("Jobs", "Workflows and their runs"),
-        "actionRuns": ("Action runs", "The runs of policy actions"),
+        "actor": ("Actor", "What the task actor did"),
+        "actionRuns": ("Action runs", "The older path of the actor's history"),
         "spend": ("Spend", "What each task spent beside its norm"),
         "taskSpend": ("Task spend", "Each recently completed task's spend against the norm"),
         "alertOwnerTasks": ("Alert owner tasks", "The open tasks that answer an alert"),

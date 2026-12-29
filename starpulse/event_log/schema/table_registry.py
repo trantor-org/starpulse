@@ -10,7 +10,6 @@ from collections.abc import Iterable
 
 KINDS = ("durable", "derived", "ephemeral", "dead")
 CLASSES: dict[str, str] = {
-    "action_runs": "dead",
     "actor_history": "durable",
     "adapter_config": "durable",
     "board_ends": "derived",
@@ -88,7 +87,7 @@ UNREAD_ROLES = frozenset[str]()
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
 READERS: dict[str, str] = {
-    "actor_history": "`GET /api/v1/actionRuns` and the task actor, which closes the actions a restart cut off",
+    "actor_history": "`GET /api/v1/actor/history` and the task actor, which closes the actions a restart cut off",
     "adapter_config": "the adapters the Admin API configures and the config loader runs",
     "board_ends": "each write and read that asks whether a task's state ends it, and the milestone triggers",
     "documents": "the board's doc reads",

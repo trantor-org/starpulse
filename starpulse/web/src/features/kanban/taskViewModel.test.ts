@@ -43,7 +43,6 @@ const record = {
   model: "standard",
   effort: "high",
   priority: "High",
-  tier: "bug",
   labels: ["needs-review"],
   milestone: "m-89",
   description: "d",
@@ -428,7 +427,6 @@ describe("saving one section", () => {
       ...base,
       model: "deep" as const,
       effort: "low" as const,
-      tier: "regression",
       milestone: "m-90",
       labels: ["x"],
       notes: "z",
@@ -437,8 +435,8 @@ describe("saving one section", () => {
 
     await saveSection("TASK-9", "details", base, draft, {}, fetcher);
 
-    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "model", "effort", "tier", "labels", "milestone"]);
-    expect(Object.keys(sent(fetcher).changes)).toEqual(["model", "effort", "tier", "labels", "milestone"]);
+    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "model", "effort", "labels", "milestone"]);
+    expect(Object.keys(sent(fetcher).changes)).toEqual(["model", "effort", "labels", "milestone"]);
   });
 
   it("sends a criterion added in the editor without a number, which the board assigns", async () => {

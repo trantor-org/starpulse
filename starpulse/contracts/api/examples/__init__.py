@@ -61,6 +61,13 @@ _FILTERS = {
         ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
     ),
     "/api/v1/tasks/-/spend": _SPENT,
+    "/api/v1/actor/history": (
+        ("failed", "Actions that failed", f"outcome={ActionOutcome.FAILED}"),
+        ("ofPolicy", "What one policy did", f"policy={samples.POLICY}"),
+        ("ofTask", "What was done for one task", f"taskId={samples.TASK}"),
+        ("launches", "Session launches", "action=launch"),
+        ("startedSince", "Actions started since a time", f"startedOn>={_SINCE}"),
+    ),
     "/api/v1/actionRuns": (
         ("failed", "Runs that failed", f"outcome={ActionOutcome.FAILED}"),
         ("ofPolicy", "Runs of one policy", f"policy={samples.POLICY}"),

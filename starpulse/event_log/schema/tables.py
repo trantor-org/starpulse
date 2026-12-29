@@ -683,27 +683,6 @@ actor_history = Table(
     Index("ix_actor_history_waiting", "task_id", sqlite_where=text(f"outcome = '{ActionOutcome.WAITING}'")),
 )
 
-#: Dead: `actor_history` holds its rows.
-action_runs = Table(
-    "action_runs",
-    metadata,
-    uuid_id(),
-    Column("key", String, nullable=False, unique=True),
-    Column("task_id", String, task_key(), nullable=True),
-    Column("policy", String),
-    Column("policy_version", Integer),
-    Column("rule", String),
-    Column("kind", String, nullable=False),
-    Column("outcome", String, nullable=False),
-    Column("reason", String),
-    Column("depth", Integer, nullable=False),
-    Column("started_on", UtcDateTime, nullable=False),
-    Column("ended_on", UtcDateTime),
-    one_of("action_runs", "outcome", map(str, ActionOutcome)),
-    Index("ix_action_runs_task", "task_id"),
-    Index("ix_action_runs_waiting", "task_id", sqlite_where=text(f"outcome = '{ActionOutcome.WAITING}'")),
-)
-
 #: Why a run adapter instance cannot be read: its own report (`read`) or its stopped worker (`stopped`), deleted when
 #: that ends.
 run_errors = Table(

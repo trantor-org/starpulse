@@ -55,15 +55,6 @@ describe("the task view in read mode", () => {
     expect(html).toContain("Edit");
   });
 
-  it("selects the regression override when the task stores it, else the derived option", () => {
-    expect(draw({ record: { ...record, tier: "regression" }, initialEditing: "details" })).toContain(
-      '<option value="regression" selected="">regression</option>',
-    );
-    expect(draw({ record: { ...record, tier: "bug" }, initialEditing: "details" })).toContain(
-      '<option value="" selected="">derived</option>',
-    );
-  });
-
   it("falls back to the snapshot's fields until the record arrives", () => {
     const html = draw({ record: null });
 
@@ -274,7 +265,7 @@ describe("the task view's body", () => {
       "Checked against the live config",
     ])
       expect(left, text).toContain(text);
-    for (const text of ["Pull requests", "tier"]) expect(rail, text).toContain(text);
+    expect(rail).toContain("Pull requests");
     expect(left).not.toContain("Pull requests");
   });
 
@@ -763,19 +754,7 @@ describe("the task view's right rail", () => {
   it("draws the details as a read table, and when the task was created", () => {
     const html = rows(draw({ task: { ...task, created: 400 } }), "Details");
 
-    for (const text of [
-      "model",
-      "standard",
-      "effort",
-      "high",
-      "tier",
-      "bug",
-      "labels",
-      "milestone",
-      "m-89",
-      "created",
-      "10m ago",
-    ])
+    for (const text of ["model", "standard", "effort", "high", "labels", "milestone", "m-89", "created", "10m ago"])
       expect(html, text).toContain(text);
     expect(html).toContain('<span class="chip">needs-review</span>');
     expect(rows(draw({ task: { ...task, created: null } }), "Details")).toMatch(
@@ -783,12 +762,10 @@ describe("the task view's right rail", () => {
     );
   });
 
-  it("edits kind, size, area, tier, model, effort and milestone in Details, and leaves Dependencies read-only", () => {
+  it("edits kind, size, area, model, effort and milestone in Details, and leaves Dependencies read-only", () => {
     const html = draw({ initialEditing: "details", tasks: many });
 
-    expect(rows(html, "Details")).toMatch(
-      /data-field="tier"[\s\S]*data-field="model"[\s\S]*data-field="effort"[\s\S]*data-field="milestone"/,
-    );
+    expect(rows(html, "Details")).toMatch(/data-field="model"[\s\S]*data-field="effort"[\s\S]*data-field="milestone"/);
     expect(rows(html, "Dependencies")).not.toContain("data-field");
     expect(rows(html, "Dependencies")).toContain('<span class="id">TASK-1</span>');
   });

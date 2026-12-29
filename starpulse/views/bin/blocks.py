@@ -54,7 +54,6 @@ class ApiConfig(Protocol):
     writers: tuple[IPv4Network | IPv6Network, ...]
     alert_owner_prefix: str | None
     faro_url: str | None
-    links: tuple[Mapping[str, str], ...]
     task_search_url: str | None
     overlapping_rules: str
 

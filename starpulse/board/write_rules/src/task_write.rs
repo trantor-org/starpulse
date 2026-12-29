@@ -334,6 +334,11 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
             .iter()
             .map(|risk| risk["name"].clone())
             .collect::<Vec<_>>(),
+        "open_risk_names": items(record, "risks")
+            .iter()
+            .filter(|risk| risk["state"] == "OPEN")
+            .map(|risk| risk["name"].clone())
+            .collect::<Vec<_>>(),
         "comments": items(record, "comments"),
     });
     typed.as_object().cloned().unwrap_or_default()

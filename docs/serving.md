@@ -761,10 +761,6 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # [ci]
 # states = ["in_progress", "review"]
 
-[[links]]  # drawn after the last view in the page's list of views, as Build machines ↗
-text = "Build machines"
-url = "https://machines.example.com"
-
 [[runs]]
 name = "temporal"
 type = "temporal"
@@ -886,7 +882,6 @@ Control session.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `terminal` (`"tmux"` or `"plain"` or `"herdr"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it. An `[[accounts]]` row that names an `adapter` opens its sessions through it instead; one that names none runs here while the file writes this key or no account names an adapter, and otherwise starts none.
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
-- `links` (list of `[[links]]` table): Links to other pages, one per `[[links]]` table, drawn in this order after the last view in the page's list of views. Each opens in a new tab. Unset: the list holds the views alone.
 - `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
@@ -957,11 +952,6 @@ Control session.
 #### [ci]
 
 - `states` (list of text, required): The Board state ids the shipped `ci` machine is attached to as a sub-flow; one the Board lacks is refused. StarPulse ships one `ci` machine, which GitHub moves and StarPulse only observes (its `source` is GitHub). With `gh` available, each task with a PR is one agent in that flow, and its trail is the PR's pushes, check results, re-runs, conflicts, rebases, merge and close, read from GitHub every minute and kept in the event log (`machine:events`).
-
-#### [[links]]
-
-- `text` (text, required): What the link says; the page draws ↗ after it.
-- `url` (text, required): The address it opens: an absolute `http` or `https` URL.
 
 #### [release]
 

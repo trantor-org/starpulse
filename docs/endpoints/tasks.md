@@ -34,7 +34,8 @@ GET /api/v1/tasks/{id}
                    operator said and `citation` where. A `PATCH` of `changes.risks` replaces the list; an entry names its
                    `name` and `state`, and an item it leaves out is empty; a list naming one risk twice is refused with 422. `riskState` is `UNRECORDED` while the list was
                    never written, `NONE` for an empty one, `OPEN` while any entry is, else `CLEARED`; a policy condition
-                   tests it as the task field `risk_state`.
+                   tests it as the task field `risk_state`. A board rule reads the entries' names as `risk_names`, and
+                   those still `OPEN` as `open_risk_names`.
                    `FULL` also adds `lensNotes`, the short notes of the review lenses that ran, each `{lens, round,
                    note}` and empty until one is written. A `PATCH` of `changes.lensNotes` replaces the list; an entry
                    names all three, `round` from 1, and a list noting one lens twice in a round is refused with 422.

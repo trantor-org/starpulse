@@ -134,10 +134,8 @@ aside h3 { margin: 0 0 8px; font-size: calc(10px * var(--fs)); font-weight: 500;
 .sx:hover, .sx:focus-visible { color: var(--ink); background: color-mix(in srgb, var(--slate) 14%, transparent); }
 
 /* One node per level; a dashed spine joins a level to its children, and the current path is lit. */
-button.node, a.node { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 6px;
+button.node { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 6px;
   width: 100%; padding: 5px 8px 5px 0; border-radius: 6px; color: var(--slate); }
-/* An outside link has no glyph, so its text lines up with the views'. */
-a.node .t { grid-column: 2 / -1; }
 .node:hover { background: color-mix(in srgb, var(--slate) 8%, transparent); color: var(--ink); }
 .node.on { background: linear-gradient(90deg, color-mix(in srgb, var(--agent) 18%, transparent), transparent); color: var(--ink); }
 .node.here { box-shadow: inset 2px 0 0 var(--agent); }
