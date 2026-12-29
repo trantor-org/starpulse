@@ -668,14 +668,16 @@ describe("the task view's right rail", () => {
       expect(host.textContent).not.toContain("could not be read");
     });
 
-    it("names only what it holds as unread once the change stream has carried its own links, and nothing where cards show that", async () => {
+    it("names only what is still unknown as unread once the change stream has carried its own links", async () => {
       refused = true;
       streamedLinks.mark("TASK-9", { dependencies: ["TASK-1"] });
       await show();
       expect(host.textContent).toContain("What this task holds could not be read.");
 
       await show({ tasks: [...cards, card("TASK-104", "waiting", { dependencies: ["TASK-9"] })] });
-      expect([group("Holds"), host.textContent!.includes("could not be read")]).toEqual([["TASK-104"], false]);
+      expect(group("Holds")).toEqual(["TASK-104"]);
+      expect(host.textContent).toContain("What this task follows could not be read.");
+      expect(host.textContent).not.toContain("What this task holds");
     });
 
     it("reads them again once the page reads its cards again", async () => {

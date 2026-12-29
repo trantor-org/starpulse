@@ -1226,6 +1226,8 @@ export function TaskView(p: TaskViewProps) {
   const waitsUnread = linksRead.failed && !ownLinks;
   // what it holds is worth a note only where the cards' own links draw no row either
   const holdsUnread = linksRead.failed && !deps.holds.length;
+  // neither the stream nor a card says what it follows, so only an answered read does
+  const followsUnread = linksRead.failed && !waits;
   const listed = deps.parkedBy.length + deps.dependsOn.length + deps.holds.length + deps.follows.length;
   const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])]
     .filter((c) => c in p.task.moves)
@@ -1824,11 +1826,15 @@ export function TaskView(p: TaskViewProps) {
             </div>
             {phone && action && <div className="mainrow">{action}</div>}
           </div>
-          {(p.readNote || held?.failed || waitsUnread || holdsUnread) && (
+          {(p.readNote || held?.failed || waitsUnread || holdsUnread || followsUnread) && (
             <div className="tvnote">
               {p.readNote || (
                 <UnreadNote
-                  what={held?.failed || waitsUnread ? undefined : "What this task holds could not be read."}
+                  what={
+                    held?.failed || waitsUnread
+                      ? undefined
+                      : `What this task ${holdsUnread ? "holds" : "follows"} could not be read.`
+                  }
                   retry={() => {
                     if (held?.failed) void readComments(p.task.id);
                     if (linksRead.failed) linksRead.retry();
