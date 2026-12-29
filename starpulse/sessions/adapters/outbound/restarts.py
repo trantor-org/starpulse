@@ -45,11 +45,14 @@ def terminal_reopen(
     server: str,
     lines: Path,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
+    *,
+    typed: bool = False,
 ) -> Callable[[Registration, str], bool]:
     """A resume that reopens the session's conversation through its account's adapter, else in `terminal`, in its folder
     and on the account its row records, and has `line`, kept in `lines` until then, handed to its inbox; False when
     nothing opened, as on an account `routes` does not launch. The session reaches StarPulse at its account's
-    `starpulse_url`, else at `server` as its account's machine does."""
+    `starpulse_url`, else at `server` as its account's machine does. With `typed`, `line` is submitted as the prompt of
+    the session's user instead."""
     account_of = _account_of(engine, harness.name, accounts)
     listed = any(account.harness == harness.name for account in accounts)  # a harness with none runs in the terminal
 
@@ -63,12 +66,13 @@ def terminal_reopen(
         name = session_name(engine, session)
         try:
             # a file, as a terminal's command line is too short for a batch of events
-            kept = None if route else held_lines.write_private(lines / f"{session}.line", line)
-            if not (command := harness.reopen(session, kept, routes.reached(account, server))):
+            kept = None if route or typed else held_lines.write_private(lines / f"{session}.line", line)
+            if not (command := harness.reopen(session, kept, routes.reached(account, server), line if typed else "")):
                 return False
             issued = hook_rules.issued(session, command, routes.env(account))
             if route and account:  # its machine runs no StarPulse command to read a file kept here
-                held_lines.hold(lines, harness.name, account.name, session, line)
+                if not typed:
+                    held_lines.hold(lines, harness.name, account.name, session, line)
                 try:
                     route.start(name, issued, PurePosixPath(folder))
                 except MultiplexerError:
@@ -92,7 +96,7 @@ class HarnessRestarts:
     harness: SessionHarness
     command: Sequence[str]
     prompts: bool = True
-    """Whether the session-start service can resume a session on a prompt of its user's; the built-in starter cannot."""
+    """Whether what starts sessions can resume one on a prompt of its user's."""
     env_of: Callable[[str], Mapping[str, str]] = field(kw_only=True)
     reopen: Callable[[Registration, str], bool] | None = field(default=None, kw_only=True)
 

@@ -428,6 +428,19 @@ def _resumer(
         open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != SessionState.ENDED]
         return open_rows[-1] if open_rows else None
 
+    def moved_off(row: session_tasks.Listed) -> bool:
+        """Whether the task of `row` was moved off its session, whose conversation is then never reopened."""
+        return left(row.session) or left(row.runs)
+
+    def ended_last(task: str) -> session_tasks.Listed | None:
+        """The session of `task` that ended last, whose conversation a wake reopens; None while it runs elsewhere, or
+        when its task was moved off it."""
+        rows = [each for each in session_tasks.listed(log.engine, task) if each.ended_on]
+        last = max(rows, key=lambda each: str(each.ended_on), default=None)
+        if last is None or moved_off(last) or identity.current().live(last.runs):
+            return None
+        return last
+
     def capped(task: str, bound: session_tasks.Listed) -> bool:
         """Whether `bound` stopped on its account's usage limit: its resume moves the task to another account."""
         stop = usage_limits.stopped(buckets.state(config)).get(task) or {}
@@ -478,19 +491,26 @@ def _resumer(
         # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
         # its user's own prompt, which no inbox line is
         replaced: session_tasks.Listed | None = None
+        earlier: session_tasks.Listed | None = None
         closing: dict[str, Any] = {}
-        if routes is not None and "answer" not in asked and (bound := bound_to(task)):
-            if capped(task, bound):
+        if routes is not None and "answer" not in asked:
+            if not (bound := bound_to(task)):
+                earlier = ended_last(task)
+            elif capped(task, bound):
                 replaced, closing = bound, {"closing": partial(close, routes, task, bound)}
             elif reused(routes, task, bound, text, bool(asked.get("quiet"))):
                 return
-        query = {"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})}
+            elif not moved_off(bound):
+                earlier = bound
+        # a start the operator asked for names its own verb, and opens a new session
+        reopen = {"reopen": earlier.runs} if earlier and "verb" not in asked else {}
+        query = {"harness": selected(), "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         session = start(task, **query, **closing)
         if typed and isinstance(session, DeferredSession):  # a resume that must reach the pane left it its own turn
             raise StartFailedError(f"{task}'s resume was deferred: its session is still starting")
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
-        if holder == session:
+        if holder == session or (earlier and (session, holder) == (earlier.session, earlier.runs)):
             return  # the start reused the holder's session
         closed = replaced is not None and holder in (replaced.session, replaced.runs)
         if not closed and holds_already(task, holder, session):
@@ -776,7 +796,7 @@ def start_delivery(
             restarts=HarnessRestarts(
                 harness,
                 config.bridge.resume,
-                prompts=bool(config.session_start_url),
+                prompts=bool(config.session_start_url) or opens_sessions(config),
                 env_of=account_env(log.engine, harness.name, config.accounts),
                 reopen=reopener(config, harness, log, base or Path.cwd()),
             )

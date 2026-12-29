@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule
@@ -34,9 +34,11 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.account_pick import pick_account
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
+from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.ports.terminal import Terminal
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,13 @@ _OPENING: dict[str, tuple[str, str]] = {}
 #: Opens a session as the policy's launch rules say: the task, what opens it, the route to the machine it starts on and
 #: the `(harness, name)` of the account that route reaches.
 Rules = Callable[[str, Callable[[], str], Multiplexer | None, tuple[str, str] | None], str]
+
+#: Reopens an ended session's conversation with a line, submitted as its user's prompt when true, and answers its id.
+Reopen = Callable[[str, bool], str]
+
+
+class _ReopenRefusedError(StartFailedError):
+    """The terminal opened no earlier conversation, so the task still has no session."""
 
 
 def scheduler_starter(
@@ -241,6 +250,9 @@ def builtin_starter(
     account has room, just before the terminal opens.
     The workspace the owner's command made for the task is marked trusted for the account before a session opens in it
     on this machine; one that cannot be raises `StartFailedError` and opens none.
+    `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
+    row records, and its row's id answered, while that account has room and the harness can still resume it; else a new
+    session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
     `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
@@ -269,6 +281,57 @@ def builtin_starter(
             if which(program) is None:
                 raise StartFailedError(f"the built-in starter needs {program} on PATH")
 
+    def runner(account: Account | None) -> Callable[..., Any]:
+        """What runs a harness's own command on `account`'s machine, in its environment."""
+        env = account.env if account else {}
+        if route := routes.of(account):
+            return run_through(route, env)
+        return partial(run, env={**os.environ, **env}) if env else run
+
+    def ended(chosen: SessionHarness, task: str, session: str) -> tuple[list[Account], Reopen] | None:
+        """The account of `task`'s ended `session`, if any, and what reopens its conversation there; None when it cannot
+        be reopened, as when `chosen` did not run it. An account that is down is not asked."""
+        if log is None or lines is None:
+            return None
+        rows = (row for row in session_tasks.listed(log.engine, task) if row.harness == chosen.name)
+        if (row := next((row for row in rows if session in (row.session, row.runs)), None)) is None:
+            return None
+        named = [account for account in accounts if account.harness == chosen.name]
+        own = [account for account in named if account.name == row.account]
+        account = own[0] if own else None
+        # reopened as it was opened: its row's terminal is what says whether it runs
+        if (named and not account) or bool(routes.of(account)) != bool(row.terminal):
+            return None
+        if account and account.name in down(chosen.name):
+            return None
+        try:
+            found = chosen.conversation(row.runs, runner(account), folder(task)[0])
+        except (MultiplexerError, OSError, subprocess.SubprocessError) as error:
+            logger.warning("cannot tell whether session %s can be reopened: %s", row.runs, error)
+            return None
+        return (own, partial(reopened, chosen, log.engine, lines, task, row, found)) if found else None
+
+    def reopened(
+        chosen: SessionHarness,
+        engine: Engine,
+        kept: Path,
+        task: str,
+        row: session_tasks.Listed,
+        began_in: Path,
+        line: str,
+        typed: bool,
+    ) -> str:
+        """The id of `row`, whose conversation was reopened with `line` and so holds `task` again."""
+        reopen = terminal_reopen(chosen, terminal, engine, accounts, server, kept, routes, typed=typed)
+        if not reopen(Registration(row.runs, "", "", str(began_in)), line):
+            raise _ReopenRefusedError(f"the terminal did not reopen session {row.runs}")
+        try:
+            session_tasks.taken(engine, task, row.session)  # a row its task had let go of is its live one again
+        except Exception:
+            # the session runs: a raise would report it unstarted and start another
+            logger.warning("cannot record that %s runs %s", row.session, task, exc_info=True)
+        return row.session
+
     def start(
         task: str,
         *,
@@ -282,10 +345,14 @@ def builtin_starter(
         leaving: str | None = None,
         to: str | None = None,
         closing: Callable[[], None] | None = None,
+        answer: str | None = None,
+        reopen: str | None = None,
     ) -> str:
         _ = mode
-        if quiet:  # every launch here is a new session on a prompt
-            raise StartFailedError("the built-in starter cannot reopen a conversation; set session_start_url to do so")
+        if quiet:  # every session opened here is given something to read
+            raise StartFailedError(
+                "the built-in starter reopens no conversation quietly; set session_start_url to do so"
+            )
         chosen = adapter if harness in (None, adapter.name) else others.get(harness)
         if chosen is None:
             raise StartFailedError(f"the built-in starter has no adapter for {harness}")
@@ -301,22 +368,47 @@ def builtin_starter(
                 raise StartFailedError("no other account has room")
         counted = running if any(a.session_limit for a in pool) else lambda harness: {}
         any_other = leaving is not None and to is None
-        account = _claim_account(
-            task,
-            chosen.name,
-            partial(_next_account, chosen, pool, held, allow_full, routes, down, usage, choice, took, any_other),
-            counted,
-        )
-        opened = partial(
-            open_session, chosen, task, verb, text or "", known, model, effort, account, leaving is not None, closing
-        )
-        try:
-            if (route := routes.of(account)) is None:
-                _check_terminal()
-            far = (account.harness, account.name) if account and route else None
-            return opened() if rules is None else rules(task, opened, route, far)
-        finally:
-            _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
+
+        def claim(among: Sequence[Account], took: Callable[[str], None]) -> Account | None:
+            pick = partial(_next_account, chosen, among, held, allow_full, routes, down, usage, choice, took, any_other)
+            return _claim_account(task, chosen.name, pick, counted)
+
+        def open_on(account: Account | None, reopens: Reopen | None = None) -> str:
+            opened = partial(
+                open_session,
+                chosen,
+                task,
+                verb,
+                text or "",
+                known,
+                model,
+                effort,
+                account,
+                leaving is not None,
+                closing,
+                reopens,
+                answer,
+            )
+            try:
+                if (route := routes.of(account)) is None:
+                    _check_terminal()
+                far = (account.harness, account.name) if account and route else None
+                return opened() if rules is None else rules(task, opened, route, far)
+            finally:
+                _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
+
+        if reopen and (earlier := ended(chosen, task, reopen)):
+            own, reopens = earlier
+            try:
+                account = claim(own, lambda name: None)  # no new pick, so round robin's turn stays
+            except StartFailedError as refused:
+                logger.info("%s starts a new session, as its earlier one cannot be reopened: %s", task, refused)
+            else:
+                try:
+                    return open_on(account, reopens)
+                except _ReopenRefusedError as refused:
+                    logger.warning("%s starts a new session: %s", task, refused)
+        return open_on(claim(pool, took))
 
     def open_session(
         chosen: SessionHarness,
@@ -329,16 +421,20 @@ def builtin_starter(
         account: Account | None,
         switching: bool,
         closing: Callable[[], None] | None,
+        reopens: Reopen | None,
+        answer: str | None,
     ) -> str:
         env = account.env if account else {}
         opens_in, worktree, own = folder(task)
         route = routes.of(account)
         name = f"starpulse-{task}"
-        here = partial(run, env={**os.environ, **env}) if env else run
         if own and route is None:  # trust is a permission: never given to a folder that was not made for the task
             chosen.trust({**os.environ, **env}, opens_in)
+        if reopens:
+            return reopens(answer or "\n".join(filter(None, (f"{verb} {task}", text))), bool(answer))
+        text = "\n".join(filter(None, (answer, text)))
         try:
-            session = chosen.new_session(run_through(route, env) if route else here, opens_in)
+            session = chosen.new_session(runner(account), opens_in)
             if switching:  # the old session may still hold the task's name on the same machine
                 name = f"{name}-{session[-8:]}"
             agent = known.agents().get((model or "", effort)) if known else None

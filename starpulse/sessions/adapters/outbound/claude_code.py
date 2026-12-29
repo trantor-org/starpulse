@@ -36,6 +36,15 @@ _BUSY = {"busy": "a turn or tool call is running", "shell": "a background shell 
 _STOP_TIMEOUT_S = 30.0
 #: A consumer named for a claude.ai URL holder: its bridge id.
 _URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
+#: Prints the folder the conversation `$1` began in, the only one Claude Code resumes it from; fails when its transcript
+#: or that folder is gone.
+_FOLDER_OF = """
+for kept in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl; do
+  folder=$(grep -m1 -o '"cwd":"[^"]*"' "$kept" 2>/dev/null | cut -d'"' -f4)
+  [ -n "$folder" ] && cd "$folder" 2>/dev/null && pwd && exit 0
+done
+exit 1
+"""
 
 
 class ClaudeCodeSessions:
@@ -107,9 +116,16 @@ class ClaudeCodeSessions:
         # `startup` alone: a `/clear`, a compaction or a resume would hand it the line again
         return [*command, *own, *self._reporting("startup", None if hold else [line], server)]
 
-    def reopen(self, session: str, line: Path | None, server: str) -> list[str]:
+    def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
+        done = run(
+            ["sh", "-c", _FOLDER_OF, "sh", session], cwd=cwd, capture_output=True, text=True, check=False, timeout=60
+        )
+        return Path(done.stdout.strip()) if done.returncode == 0 else None
+
+    def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str]:
         handed = ["--resumed", str(line)] if line else None
-        return ["claude", "--resume", session, *self._reporting("resume", handed, server)]
+        typed = [prompt] if prompt else []
+        return ["claude", "--resume", session, *typed, *self._reporting("resume", handed, server)]
 
     def _reporting(self, source: str, handed: list[str] | None, server: str) -> list[str]:
         """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
