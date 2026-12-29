@@ -47,7 +47,8 @@ def _task_file(base: Path, front: Mapping[str, Any]) -> None:
 def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = (), **services: Any) -> Generator[Served]:
     """Serve a native board in `base` that holds a task for each of `tasks`, each its front matter (`id`, `status`, `assignee`, ...).
 
-    The machine has the lanes in `LANES`. The caller points its client at `address`. `services` are the `Services` fields.
+    The machine has the lanes in `LANES`. The caller points its client at `address`. `services` are the `Services` fields
+    but the policy store, which is the board's own and holds its kind and type lists.
     """
     built = native.NativeBoard({}, base)
     for front in tasks:
@@ -58,7 +59,7 @@ def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = (), **services
     import_task_files(Path(built.source), placed.log.engine)
     built.start(feed, "test", placed.log)
     placed.fold()
-    with serve(base, feed, built, **services) as server:
+    with serve(base, feed, built, policy_registry=PolicyRegistry(placed.log.engine), **services) as server:
         yield Served(url(server, ""), lambda: (placed.fold(), feed.follow_read_model(), server.folded(30)))
 
 
