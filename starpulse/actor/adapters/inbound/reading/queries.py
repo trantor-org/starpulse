@@ -3,8 +3,8 @@
 from typing import TYPE_CHECKING
 
 from starpulse.actor.model import derivation, session_memory
-from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.harness.model.harness import WOKE
+from starpulse.history.model.liveness import HARNESS
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -75,7 +75,7 @@ class QueriesMixin:
         may not have folded yet, or the session record's newest event, a stop included, woke it after that settle or end."""
         if self._memory.has(name, "at_work"):
             return True
-        trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
+        trail = (self._feed.machine_task(HARNESS, name) or {}).get("trail") or []
         heard = self._session_of(name)
         closed = heard.at if heard and heard.event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) else 0.0
         return bool(trail) and trail[-1]["event"] in WOKE and trail[-1]["at"] > closed
@@ -88,6 +88,6 @@ class QueriesMixin:
     ) -> bool:
         # a stop apart, as `follow_holder_idle` reads it: a reply exported mid-turn stops too, and a real end settles
         # the newest by event time: a start may be stored after a later-timed settle
-        trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
+        trail = (self._feed.machine_task(HARNESS, name) or {}).get("trail") or []
         heard = (step for step in reversed(trail) if step["event"] not in passed)
         return max(heard, key=lambda step: step["at"], default={"event": ""})["event"] in woken

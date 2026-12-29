@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.measuring.actor_metrics import OTHER_REFUSAL
 from starpulse.actor.adapters.inbound.shared import _run_left
 from starpulse.actor.model import derivation
-from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import Written
+from starpulse.history.model.liveness import HARNESS
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -60,7 +60,7 @@ class MetricsMixin:
             if agent["state"] == self._feed.roles.ready:
                 ready += 1
             elif agent["state"] == self._feed.roles.working:
-                placed = self._feed.machine_task(HARNESS_MACHINE, agent["id"])
+                placed = self._feed.machine_task(HARNESS, agent["id"])
                 if placed and placed["state"] != "active":
                     if not (awaited := self._awaits(agent)):
                         since.append(placed["active"])

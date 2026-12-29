@@ -5,13 +5,13 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import _RESTARTED, _STARTED, logger
+from starpulse.actor.adapters.outbound.task_memory import digest
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.move_rules import watches_field
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.writes import Raced, locked
 from starpulse.event_log.asks import start_requests
-from starpulse.pulls.adapters.inbound.task_memory import digest
-from starpulse.pulls.adapters.outbound.pull_requests import pull_record
+from starpulse.pulls.ports.stored_pulls import stored_pull
 from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -80,7 +80,7 @@ class RestartMixin:
             return True
         if self._busy(name, running):
             return False
-        pulls = [found for url in self._feed.cited(name) if (found := pull_record(self._store, url))]
+        pulls = [found for url in self._feed.cited(name) if (found := stored_pull(self._store, url))]
         kept = {"actorMemory": self._memory.of(name), "pulls": pulls}  # the memory kept may not be on the record yet
         checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), **kept})
         start_requests.keep_checkpoint(state, name, checkpoint)

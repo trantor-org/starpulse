@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import logger
 from starpulse.actor.model import met as criteria
-from starpulse.pulls.adapters.outbound.pull_requests import landed
+from starpulse.pulls.ports.stored_pulls import landed
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

@@ -11,7 +11,6 @@ from starpulse.actor.adapters.inbound.shared import _ASK, _LAUNCH, _RETRY, _ROOM
 from starpulse.actor.adapters.inbound.starting.owner import waits_on_its_sender
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
-from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import Raced, locked
 from starpulse.contracts.tasks import operator_ask
 from starpulse.contracts.values.state_values import Role
@@ -23,6 +22,7 @@ from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import planned_stops
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep_entry, load_map
+from starpulse.history.model.liveness import HARNESS
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -162,7 +162,7 @@ class StartMixin:
 
     def _session_live(self: TaskActor, name: str, since: float = 0.0) -> bool:
         """Whether `name`'s session moved after `since` and has not ended."""
-        placed = self._feed.machine_task(HARNESS_MACHINE, name)
+        placed = self._feed.machine_task(HARNESS, name)
         return placed is not None and placed["state"] != "ended" and placed["active"] > since
 
     def _waiting_verb(self: TaskActor, name: str) -> str | None:

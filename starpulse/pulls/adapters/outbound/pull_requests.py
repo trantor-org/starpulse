@@ -9,7 +9,6 @@ event lands, so `stale` is always false; its `fetchedAt` is the time of the last
 """
 
 import logging
-import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
@@ -17,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.values.pull_values import CheckResult, ChecksVerdict, Conflict, ProposalState
 from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
+from starpulse.pulls.ports.stored_pulls import landed, stored_pull
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
     from starpulse.event_log.wakes.wake import StopEvent
@@ -24,8 +24,6 @@ if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
 
 logger = logging.getLogger(__name__)
 
-PULL_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)/?")
-DEFAULT_BASE = "main"
 #: A verdict's `checks` as a row says them.
 _CHECKS = {
     ChecksVerdict.PASSED: CheckResult.PASS,
@@ -34,24 +32,10 @@ _CHECKS = {
 }
 
 
-def pull_record(store: PullStore, url: str, detailed: bool = False) -> dict[str, Any] | None:
-    """The store's record of the pull request at `url`, None when it holds none."""
-    found = PULL_URL.fullmatch(url)
-    records = store.find(repo=found[1], number=int(found[2]), detailed=detailed) if found else []
-    return records[0] if records else None
-
-
-def landed(store: PullStore, record: dict[str, Any]) -> bool:
-    """Whether a merged pull request's change is on `main`: it merged into `main`, or into a branch (a milestone's
-    integration branch) that another merged pull request has since carried to `main`."""
-    base = record["verdict"]["base"]
-    return base == DEFAULT_BASE or store.carried(record["repo"], base, DEFAULT_BASE)
-
-
 def merged(store: PullStore, agent: dict[str, Any]) -> bool:
     """Whether one of the task's delivered pull requests has merged and landed on `main`."""
     for url in agent["delivered"]:
-        found = pull_record(store, url)
+        found = stored_pull(store, url)
         if found and found["state"] == "MERGED" and found["verdict"]["merged_at"] and landed(store, found):
             return True
     return False
@@ -137,7 +121,7 @@ class PullRequests:
         with self._lock:
             wanted = self._feed.pull_requests()
             urls = dict.fromkeys(url for prs in wanted.values() for url in prs)
-            rows = {url: self._row(url, record) for url in urls if (record := pull_record(self._store, url))}
+            rows = {url: self._row(url, record) for url in urls if (record := stored_pull(self._store, url))}
             for url, row in rows.items():
                 self._carry_applied_by(row, self._last.get(url, {}))
             self._last = rows

@@ -15,13 +15,14 @@ from starpulse.actor.adapters.inbound.shared import (
     logger,
     note_unsettled,
 )
+from starpulse.actor.adapters.outbound.task_memory import digest
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import START_FAULT, StartFailure
 from starpulse.actor.model.move_rules import watches_field
-from starpulse.board.adapters.holder_idle import HolderUnreachable, waiting
-from starpulse.board.adapters.lane_requests import LaneRequests
+from starpulse.actor.ports.board_reads import LaneRequestReads
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
+from starpulse.contracts.sessions.signals import waiting
 from starpulse.contracts.tasks.operator_ask import chat_line
 from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests, usage_limits
@@ -33,7 +34,6 @@ from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.tasks.incident_scope import finders as finders_of
 from starpulse.history.model.liveness import Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
-from starpulse.pulls.adapters.inbound.task_memory import digest
 from starpulse.sessions.checkpoint import refusal_of
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -46,6 +46,10 @@ lazy from starpulse.sessions.identity import held_tasks, holds
 _REFUSAL_CHARS = 300
 #: The sent row of an answer that kept its task in Needs attention.
 _HELD_ANSWER = "held_answer"
+
+
+class HolderUnreachable(ValueError):
+    """The idle hook's resume reached no session: a retry on the next settle wakes no one, and none may come."""
 
 
 def _refusal_step(refusal: str) -> str:
@@ -76,14 +80,16 @@ class HolderIdleMixin:
         resume: Callable[..., None] | None,
         background_at: Callable[[str], float | None],
         log: EventLog | None,
-        requests: LaneRequests | None,
+        requests: LaneRequestReads | None,
     ) -> None:
+        if log is not None and requests is None:  # it would drop each move a session asks for, saying nothing
+            raise ValueError("a task actor over a log needs `requests`, the reads of the lane requests in it")
         #: Starts, or reuses, the session a task resumes on; the actor's own resume and a policy's `wake` call it.
         self._resumer = resume
         #: When the background command the session holding a task runs last wrote its output, None when it runs none.
         self._background_at = background_at
         #: The request each task asks the actor to carry out, read from its History.
-        self._requests = requests or (LaneRequests(log.engine) if log is not None else None)
+        self._requests = requests
 
     def events_handed(self: TaskActor) -> None:
         """The follower's callback for the events the bridge handed over: each task's are sent in its own turn."""

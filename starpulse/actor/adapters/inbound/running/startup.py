@@ -11,13 +11,14 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound import shared
 from starpulse.actor.adapters.inbound.shared import _LEASE, _RESTARTED, logger, one_pass
 from starpulse.actor.model import TaskTouched, Trigger
-from starpulse.actor.model.derivation import SESSION_SETTLED, SessionEvent
+from starpulse.actor.model.derivation import SESSION_DISPATCHED, SESSION_SETTLED, SessionEvent
 from starpulse.actor.model.session_memory import AT_WORK, STOPPED
-from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, waiting
 from starpulse.contracts.pulls.pull_urls import pull_url
+from starpulse.contracts.sessions.signals import waiting
 from starpulse.event_log.log import changes as fact_streams
 from starpulse.event_log.readers import readers
 from starpulse.event_log.wakes.wake import StopEvent
+from starpulse.history.model.liveness import HARNESS
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -62,7 +63,7 @@ class StartupMixin:
 
     # Its background work holds a merge in any lane, and the follower replays no settle of a Review or Waiting task.
     def _read_missed_settle(self: TaskActor, name: str) -> None:
-        trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
+        trail = (self._feed.machine_task(HARNESS, name) or {}).get("trail") or []
         settle = next((step for step in reversed(trail) if step["event"] == SESSION_SETTLED), None)
         last_session_event = self._session_of(name)
         if settle is None or (last_session_event and settle["at"] <= last_session_event.at):
@@ -101,7 +102,7 @@ class StartupMixin:
                     lanes = (self._feed.roles.working, self._feed.roles.attention)
                     ships = bool(agent.get("prs"))  # its holder's work holds its merge in any lane
                     mid = (agent["state"] in lanes or ships) and self._mid_turn(
-                        agent["id"], AT_WORK, frozenset({STOPPED, DISPATCHED})
+                        agent["id"], AT_WORK, frozenset({STOPPED, SESSION_DISPATCHED})
                     )
                     self._memory.keep(agent["id"], turn_open=True if mid else None)
                     if ships and agent["state"] != self._feed.roles.working:
@@ -115,7 +116,7 @@ class StartupMixin:
                     for agent in tasks:
                         if agent["state"] != self._feed.roles.working:
                             continue
-                        working = self._mid_turn(agent["id"], AT_WORK, frozenset({STOPPED, DISPATCHED}))
+                        working = self._mid_turn(agent["id"], AT_WORK, frozenset({STOPPED, SESSION_DISPATCHED}))
                         self._memory.keep(agent["id"], at_work=True if working else None)
                         self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
         self._arm_all(tasks)

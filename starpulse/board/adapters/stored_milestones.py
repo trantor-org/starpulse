@@ -17,6 +17,7 @@ from sqlalchemy import Connection, Engine, Integer, cast, func, or_, select, tup
 
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.adapters.sql_filter import conditions
+from starpulse.board.model.milestone_moves import MILESTONE, OPENED
 from starpulse.board.model.writes import Written
 from starpulse.contracts.documents.doc_links import upcast
 from starpulse.contracts.requests.filters import Term
@@ -25,7 +26,6 @@ from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
 from starpulse.event_log.schema.tables import documents, milestones
-lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack, the writes load pydantic
     from starpulse.event_log.log.event_log import EventLog

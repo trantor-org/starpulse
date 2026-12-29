@@ -6,8 +6,8 @@ from typing import Any, Protocol
 from starpulse.contracts.values.pull_values import CheckResult
 from starpulse.github.application.commands.ci_trail import PullHistory, parse
 from starpulse.github.model.verdict import checks_verdict
-from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.ports.stored_pulls import stored_pull
 
 __all__ = ["StoredTrail"]
 
@@ -42,7 +42,7 @@ class StoredTrail:
         )
 
     def _history(self, url: str) -> PullHistory | None:
-        record = pull_record(self._pulls, url, detailed=True)
+        record = stored_pull(self._pulls, url, detailed=True)
         if not record or not record["detail"]:
             return None
         closed = {"closed": record["state"] == "CLOSED"}  # the state outranks a stale flag

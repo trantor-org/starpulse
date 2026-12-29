@@ -27,8 +27,8 @@ from prometheus_client import CONTENT_TYPE_LATEST
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from starpulse.event_log.metrics import sieve
 from starpulse.event_log.outbox.stream import Rejected, Unavailable
-from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.receiving import envelope
 from starpulse.intake.receiving.metrics import Metrics
 from starpulse.intake.receiving.port import Admits, Delivery, Refusal

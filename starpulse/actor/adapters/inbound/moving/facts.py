@@ -11,8 +11,8 @@ from starpulse.actor.model.derivation import SessionEvent, StartFailure
 from starpulse.board.model.bindings import said_by
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.event_log.sessions import tasks as session_tasks
-from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE
-from starpulse.pulls.adapters.outbound.pull_requests import landed
+from starpulse.machine_engine import DEFAULT_SLE
+from starpulse.pulls.ports.stored_pulls import landed
 from starpulse.sessions.checkpoint import refusal_of
 from starpulse.sessions.identity import holds
 

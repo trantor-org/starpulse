@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
+from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.bridge.subjects.account_room import account_room
@@ -74,9 +75,9 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
+    from starpulse.actor.application.commands.policy_actions import PolicyActions
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.log.event_log import EventLog
-    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness, Windows
 lazy from starpulse.event_log.store.policy_registry import follow_written
@@ -545,7 +546,7 @@ def policy_actions(
     """What the task actor does for a policy's moment, over the log's policies; None for a start with no event log."""
     if log is None:
         return None
-    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions  # it opens the database stack
+    from starpulse.actor.application.commands.policy_actions import PolicyActions  # it opens the database stack
 
     routes, harnesses = account_routes(config), config.session_harnesses()
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -556,6 +557,7 @@ def policy_actions(
         edit,
         machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
         pulls=pulls,
+        links=TaskLinks(log.engine),
         state=GitHubState(pulls, reads),
         cwd=project_folder(base),
         forge=_forge(),
@@ -712,6 +714,7 @@ def start_delivery(
             awaits=config.awaits,
             log=log,
             state=state,
+            requests=LaneRequests(log.engine),
             publish=_incident_publisher(config),
             bus_board=config.bridge.board,
             deployed=(

@@ -43,7 +43,7 @@ from typing import Any, get_args
 from prometheus_client import Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
-from starpulse.board.adapters.holder_idle import waiting
+from starpulse.contracts.sessions.signals import waiting
 from starpulse.contracts.tasks.classification import CI_WAIT, RED_CHECKS, TIMED_PHASES, Size
 from starpulse.contracts.values.task_values import EffortLevel
 from starpulse.event_log.log import events, lane_events

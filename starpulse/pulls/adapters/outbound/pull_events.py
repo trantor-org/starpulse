@@ -27,9 +27,9 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
 from starpulse.event_log.schema.stamps import iso_utc
-from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.verdict import verdict_said
 from starpulse.pulls.ports.forge import ForgeFields, Patch, Record
+from starpulse.pulls.ports.stored_pulls import PULL_URL
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed

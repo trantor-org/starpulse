@@ -5,6 +5,7 @@ from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.shared import ACTOR, _lint_record, logger
+from starpulse.actor.adapters.outbound.task_memory import digest
 from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import (
     CLOSE_MILESTONE,
@@ -14,12 +15,11 @@ from starpulse.actor.model.effects import (
     SEND_HELD,
     TELL_HOLDER,
 )
-from starpulse.board.adapters.milestone_machine import CLOSED, MILESTONE
+from starpulse.board.model.milestone_moves import ENDED, MILESTONE
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.outbox.stream import Unavailable
-from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -107,7 +107,7 @@ class EffectsMixin:
         if any(state != self._feed.roles.done for state in self.in_milestone(milestone, name).values()):
             return
         if self._log is not None:
-            machine_events.publish(MILESTONE, CLOSED, actor=ACTOR, run=milestone, log=self._log)
+            machine_events.publish(MILESTONE, ENDED, actor=ACTOR, run=milestone, log=self._log)
 
     def _tell_refusal(self: TaskActor, name: str, refusal: str) -> bool:
         """Tell the live holder of `name` why the Review rules refuse its move: comment the refusal on the task and wake

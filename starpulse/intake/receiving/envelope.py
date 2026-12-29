@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from starpulse.history.adapters.outbound import sieve
+from starpulse.event_log.metrics import sieve
 from starpulse.intake.declaration import project
 from starpulse.intake.receiving.port import Delivery, Event
 
