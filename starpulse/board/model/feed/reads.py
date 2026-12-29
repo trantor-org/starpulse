@@ -29,8 +29,8 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 @dataclass
 class _Held:
-    """What a thread's `pinned_rows` holds: the read model's position when it loaded them (None for `given_rows`), and
-    by task key each row, stub and set of links read, and whether `hold_rows` found the task ready or ended."""
+    """What a thread's `pinned_rows` holds: the read model's position when it loaded them (None for `given_rows` and
+    `one_answer`), and by task key each row, stub and set of links read, and whether `hold_rows` found the task ready or ended."""
 
     position: int | None
     rows: dict[str, Mapping[str, Any] | None] = field(default_factory=dict)
@@ -134,7 +134,8 @@ class ReadMethods:
         held: its row, its links and whether it is ready and has ended. The reads are as many however many ids there
         are; of an id that names no stored row only whether it has ended is held."""
         held: _Held | None = getattr(self._rows, "held", None)
-        if held is None or held.position is None:  # a write's `given_rows` changes what these would answer
+        # `given_rows` holds no position: a write there changes what these would answer, and `one_answer` names no list
+        if held is None or held.position is None:
             return
         if not (wanted := [each for each in dict.fromkeys(ids) if each not in held.ended]):
             return
@@ -161,6 +162,13 @@ class ReadMethods:
             yield
         finally:
             self._rows.held = None
+
+    @contextmanager
+    def one_answer(self) -> Generator[None]:
+        """Within the block this thread's reads share one connection and load each task's row once, for one answer about
+        one task: it is over before a held row could matter, so it reads no position to tell a stale one by."""
+        with self.pinned(), self.given_rows({}):
+            yield
 
     def repin(self) -> bool:
         """Within `pinned_rows`, forget the rows held when the read model has moved since they were loaded, and say

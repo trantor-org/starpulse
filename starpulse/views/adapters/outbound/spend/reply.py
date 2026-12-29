@@ -30,7 +30,7 @@ from starpulse.history.model import spend
 
 __all__ = ["SESSIONS_OF", "real", "reply"]
 
-_UUID = task_uuid.stored_sql(":task")
+_UUID = task_uuid.stored_sql("+:task")
 _TOKENS = ("steps", *spend.CLASSES)
 _SUMMED = (*spend.OPENED, "compactions", "background")
 #: Later than every stored time.
@@ -236,8 +236,8 @@ report AS (
         json_group_array(DISTINCT model ORDER BY model) FILTER (WHERE steps > 0 AND unseen <= 0) AS background_models
     FROM ranked GROUP BY phase, ord HAVING sum(steps) > 0 OR sum(compactions) > 0)"""
 
-#: `+:kind`, `+:machine`: SQLite (STAT4) prepares a statement again, at several ms for this one, each time it is bound a
-#: value it can weigh against an index's samples, which these two are where they stand bare.
+#: `+:kind`, `+:machine`, `+:cutoff`: SQLite (STAT4) prepares a statement again, at several ms for this one, each time it is bound a
+#: value it can weigh against an index's samples, which these are where they stand bare.
 _CELL = f"FROM {spend_norms.name} WHERE kind = +:kind AND size = :size AND finished_on >= :since"
 _NORM = (
     f"LEFT JOIN {spend_norms.name} AS {{name}} ON {{name}}.kind = +:kind AND {{name}}.size = :size "
@@ -275,7 +275,7 @@ judged AS MATERIALIZED (
 SESSIONS_OF = f"SELECT count(*) FROM {session_tasks.name} WHERE task_id = {{task}}"
 #: Two events from before `:cutoff`, when a call was stored once per machine, that hold spend (`stays.overcounted`).
 _OVERCOUNTED = (
-    f"(SELECT count(*) FROM {machine_events.name} AS event WHERE event.task_id = {_UUID} AND event.occurred_on < :cutoff "
+    f"(SELECT count(*) FROM {machine_events.name} AS event WHERE event.task_id = {_UUID} AND event.occurred_on < +:cutoff "
     f"AND EXISTS (SELECT 1 FROM {task_spend.name} AS spent WHERE spent.machine_event_id = event.id)) >= 2"
 )
 _OVER = f"> {spend.FLAG_RATIO} *"
