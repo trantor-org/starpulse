@@ -40,11 +40,9 @@ class SessionRowsMixin:
         sieve.count("harness", "unheard", sieve.KEPT)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
-            move = session_memory.moved(kept, event, at, blocked=blocked, ends=self._end is not None)
+            move = session_memory.moved(kept, event, at, blocked=blocked)
             if move is None:
                 return
-            if move.ends_closed:
-                self._queue(name, lambda: self._end_closed(name))
             if (turn := move.looped) is not None:
                 self._queue(name, lambda: self._stop_looped(name, turn))
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
@@ -169,8 +167,8 @@ class SessionRowsMixin:
         blocked: bool = False,
     ) -> None:
         """The harness follower's one callback: `event` happened to the task `name` at `at` (now when none), to `session` when
-        it names one. Every harness event moves the session's bookkeeping (awake, quiet, turns); a lane entered ends the
-        session of a closed lane; the host's boot is no fault of the lost session's. A settle, an end and a dispatch become
+        it names one. Every harness event moves the session's bookkeeping (awake, quiet, turns); a lane entered is
+        `lane_entered`'s; the host's boot is no fault of the lost session's. A settle, an end and a dispatch become
         the task's newest session event, and the task is touched: the row its facts choose carries it out."""
         stamped, at = at is not None, self._wall() if at is None else at
         if event == _LANE_ENTERED:
@@ -217,8 +215,6 @@ class SessionRowsMixin:
                     else ""
                 ):
                     logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
-                if event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) and self._feed.is_archived(name):
-                    self._end_closed(name)  # an archived task has no record to derive: the archive names its lane
                 # the board cannot read the task: the next change of it derives the settle
                 if event == derivation.SESSION_SETTLED and self._feed.task(name, lean=True) is None:
                     # no record to write it on yet: the board's read of it replays it
@@ -246,7 +242,7 @@ class SessionRowsMixin:
     def _session_row(self: TaskActor, fact: str, agent: dict[str, Any], evidence: Any) -> None:
         """Carry out the stay row `fact` holds for `agent` on `evidence`, once for that evidence: one the board refused as
         locked, or a holder too busy to be nudged, is carried out again by the next derivation. A row that runs a hook
-        (a nudge, a resume, the end of a session) does so on a notifier thread, after the lock is released."""
+        (a nudge, a resume) does so on a notifier thread, after the lock is released."""
         name = agent["id"]
         field = session_field(fact)
         if field == "lost_session":
@@ -283,7 +279,6 @@ class SessionRowsMixin:
                 name, resumes=None, restarted=None, restart=None, revive=None, nudged=None, release_due=None
             )
         self._stop_unpicked(name)
-        self._end_closed(name)
 
     def _answer_settle(self: TaskActor, name: str, evidence: derivation.IdleAnswer, visit: tuple[str, float]) -> None:
         with self._lock:

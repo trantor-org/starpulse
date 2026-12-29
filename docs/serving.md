@@ -760,6 +760,10 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # [ci]
 # states = ["in_progress", "review"]
 
+[[links]]  # drawn after the last view in the page's list of views, as Build machines ↗
+text = "Build machines"
+url = "https://machines.example.com"
+
 [[runs]]
 name = "temporal"
 type = "temporal"
@@ -878,6 +882,7 @@ load, naming the key. Delete the line and have the harness's status line post us
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: the task actor and the scheduler use the built-in starter, and the Start route answers 404. A Resume carrying `answer` and `reopen` must reopen the Claude Code session `reopen` with `answer` as its user's own prompt (an argument of `claude --resume`), or refuse the start; a service that ignores them drops the prompt.
 - `terminal` (`"tmux"` or `"plain"` or `"herdr"`, default `"tmux"`): Where the built-in starter opens a session, apart from the harness that runs in it. `tmux`: a detached tmux session. `herdr`: a herdr terminal (`hc`). `plain`: a terminal a person sits at, so the built-in starter opens nothing by itself and refuses each start and resume the server asks of it; a `[bridge]` command still runs. Unused when `session_start_url` is set. An `[[accounts]]` row that names an `adapter` opens its sessions through it instead; one that names none runs here while the file writes this key or no account names an adapter, and otherwise starts none.
 - `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
+- `links` (list of `[[links]]` table): Links to other pages, one per `[[links]]` table, drawn in this order after the last view in the page's list of views. Each opens in a new tab. Unset: the list holds the views alone.
 - `task_search_url` (text): The task search the `board_search` tool asks (`POST <url>/tasks/search`); unset: the tool is not listed.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
@@ -941,8 +946,7 @@ load, naming the key. Delete the line and have the harness's status line post us
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move for a recorded answer is written under the answering session, so a holder's own answer matches it. An answered move whose holder is told by the answer's own `holder_resume` line is marked quiet by the task actor, whatever this table says. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `quiet_checks` (list of text): The required checks a policy's command answers: a failing checks verdict whose every failed check is named here is acked without notifying the session, which the policy tells instead.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory. `{why}` is replaced by `restart` for `POST /api/v1/tasks/{id}:restart`, else `event`. Empty reopens a Claude Code session's conversation in the `terminal`, in its directory and on its account, and hands it the events through its inbox; with a `plain` terminal or `start_sessions` off it resumes and restarts none.
-- `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.
-- `end_lanes` (list of text): The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.
+- `end` (list of text): The command the scheduler runs when it finds a task's session gone, to close what the session left; `{task}` in an element is replaced by the task id. Empty runs none.
 - `restart` (list of text): The command the bridge runs, before it posts an event to a live task session, when that session's process started before the MCP tool set the service serves last changed: a running client keeps the tools it listed at its start. `{task}` in an element is replaced by the task id. The command asks for a restart in place and exits 0 once it is accepted. A busy session's restart waits until it settles idle, and its events keep reaching it until then; they are held only while the restart stops and resumes it. Empty asks the task actor for the restart, as `POST /api/v1/tasks/{id}:restart` does, where `task_actor` and `start_sessions` are on and the session can be reopened.
 - `mcp_listen_port` (whole number, 1 or more): The loopback port of the `mcp-listen` child `serve` then supervises, which holds sessions' MCP `subscriptions/listen` streams across reloads and tells them of a changed tool set, so `restart` is left for a session with no open stream. A proxy in front of `serve` must send `/mcp` requests whose `Mcp-Method` header is `subscriptions/listen` to it. Unset starts none.
 - `github_listen_port` (whole number, 1 or more): The port of the `github-listen` child `serve` then supervises while the `github` adapter is enabled, on that adapter's `host`: it verifies each delivery at `/ingest/github` and holds it in the `intake` stream while every worker is stopped for a migrate. A reload keeps it running until what it runs on changes. Point GitHub's webhook at this port. The child serves its own counts on its `/metrics`, not the Page API. Unset starts none.
@@ -952,6 +956,11 @@ load, naming the key. Delete the line and have the harness's status line post us
 #### [ci]
 
 - `states` (list of text, required): The Board state ids the shipped `ci` machine is attached to as a sub-flow; one the Board lacks is refused. StarPulse ships one `ci` machine, which GitHub moves and StarPulse only observes (its `source` is GitHub). With `gh` available, each task with a PR is one agent in that flow, and its trail is the PR's pushes, check results, re-runs, conflicts, rebases, merge and close, read from GitHub every minute and kept in the event log (`machine:events`).
+
+#### [[links]]
+
+- `text` (text, required): What the link says; the page draws ↗ after it.
+- `url` (text, required): The address it opens: an absolute `http` or `https` URL.
 
 #### [release]
 
@@ -1421,8 +1430,8 @@ the lane that runs `[bridge] end` also closes it through the adapter once it is 
 in the `terminal` while the file writes that key or no account names an adapter; otherwise the starter opens nothing on
 it, and a session a person opens there takes tasks.
 
-The built-in starter starts only the configured
-`harness`: with another one selected it refuses the start, naming `session_start_url`, and ignores `mode`. A board whose
+The built-in starter starts the harness the start names, through that harness's adapter and on one of its accounts
+when it lists any, and ignores `mode`. A harness with no adapter is refused. A board whose
 sessions need more than a terminal adapter gives (an environment or a resource limit of their own) sets
 `session_start_url` to a service that starts them. `start_sessions = false` turns off both, and the
 `[bridge] resume` command: the task actor's and the scheduler's starts and resumes are refused naming the key, and the
@@ -1811,8 +1820,7 @@ is logged and counted in `starpulse_task_actor_refusals_total`. The task page li
   a resume that wakes the session clears them; the holder's age is `time()` minus the timestamp, which keeps growing
   while nothing changes. A holder's repeated stop with nothing declared parks the task.
 - `starpulse_task_actor_hook_since_timestamp_seconds`: when the oldest call still queued or running on the actor's hook
-  queue (such as a holder nudge, pin or end, or a release or send-back wake) was queued; 0 when none. A closed-lane end
-  handed to its own end threads is not counted. The `starpulse-hook-queue-wait` rule notifies when that is over 600
+  queue (such as a holder nudge or pin, or a release or send-back wake) was queued; 0 when none. The `starpulse-hook-queue-wait` rule notifies when that is over 600
   seconds ago for 5 minutes.
 
 A hold or flag comment lists the first three reasons and a count of the rest, and is clipped to 4000 characters

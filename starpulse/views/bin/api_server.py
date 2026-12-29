@@ -292,6 +292,7 @@ def serve_page(
         scheduler=scheduler,
         display=DisplaySettings(log),
         faro_url=config.faro_url,
+        links=config.links,
         contract=lambda: host.contract(read_job_names(feed), config, host.probes),
         ready=host.readiness(log, feed, config),
         pulls=pulls,

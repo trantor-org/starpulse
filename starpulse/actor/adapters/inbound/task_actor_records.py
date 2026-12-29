@@ -51,7 +51,7 @@ class RecordsMixin:
         left = memory.get("lane_entered", [""])[0]
         if left != agent["state"]:
             if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
-                self._end_entered(name, agent["state"])
+                self._forget_reopened(name, agent["state"])
             entered = agent.get("entered") or 0.0
             kept: dict[str, Any] = {"lane_entered": [agent["state"], entered], "left": left}
             roles = self._feed.roles

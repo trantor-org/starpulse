@@ -113,7 +113,7 @@ class TaskSummaryRelV1(_Api):
 
 
 class TaskListedV1(_Api):
-    """The `BASIC` view of a Task in a list and its change stream."""
+    """The `BASIC` view of a Task in a list."""
 
     id: UUID = Field(..., description="The identity a rename never changes.", json_schema_extra=_SET)
     key: str = Field(
@@ -177,8 +177,9 @@ class TaskListedV1(_Api):
         "board's default for its kind and size. Null when neither names one.",
     )
     labels: list[str] = Field(..., description="The labels on it; empty when it has none.")
-    dependencies: list[DependencyV1] = Field(
-        ..., description="What it waits on, finished waits included; empty when it waits on nothing."
+    dependencies: list[DependencyV1] | None = Field(
+        None,
+        description="Left out of a `BASIC` list: `GET /api/v1/taskRelations` answers what its tasks wait on.",
     )
     createdOn: AwareDatetime = Field(..., description="When it was filed.", json_schema_extra=_SET)
     enteredOn: AwareDatetime = Field(..., description="When the Task entered its lane.", json_schema_extra=_SET)
@@ -233,7 +234,15 @@ class TaskListedV1(_Api):
     rel: TaskSummaryRelV1 = Field(..., description="The records it links to.", json_schema_extra=_SET)
 
 
-class TaskSummaryV1(TaskListedV1):
+class TaskStreamedV1(TaskListedV1):
+    """The `BASIC` view of a Task in a list's change stream."""
+
+    dependencies: list[DependencyV1] = Field(
+        ..., description="What it waits on, finished waits included; empty when it waits on nothing."
+    )
+
+
+class TaskSummaryV1(TaskStreamedV1):
     """The `BASIC` view of a Task read alone or answered by a write."""
 
     startCriteria: list[JsonValue] = Field(
@@ -528,7 +537,7 @@ class TaskChangeV1(_Api):
     event: TaskEventV1 | None = Field(
         ..., description="The machine event that moved the Task; null for any other change."
     )
-    card: TaskListedV1 | None = Field(
+    card: TaskStreamedV1 | None = Field(
         ..., description="Null when `event` is set, or when the list does not keep the Task."
     )
 

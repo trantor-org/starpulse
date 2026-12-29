@@ -287,6 +287,15 @@ class RepoFile(_Table):
         return path
 
 
+class LinkFile(_Table):
+    """One `[[links]]` table."""
+
+    model_config = ConfigDict(title="[[links]]")
+
+    text: str = Field(min_length=1, description="What the link says; the page draws ↗ after it.")
+    url: str = Field(pattern=r"^https?://", description="The address it opens: an absolute `http` or `https` URL.")
+
+
 class MemoryFile(_Table):
     """One `[worker_memory.<context>]` table."""
 
@@ -416,15 +425,9 @@ class BridgeFile(_Table):
     end: list[str] = Field(
         default_factory=list,
         description=(
-            "The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the "
-            "task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the "
-            "task id. It ends the task's idle session, so it should return at once rather than wait on the end. "
-            "Up to four of these run at once, and one task's run in turn. Empty runs none."
+            "The command the scheduler runs when it finds a task's session gone, to close what the session left; "
+            "`{task}` in an element is replaced by the task id. Empty runs none."
         ),
-    )
-    end_lanes: list[str] = Field(
-        default_factory=list,
-        description="The lane ids a task's entry runs `end` for, such as `done` or `archived`. Empty runs none.",
     )
 
     restart: list[str] = Field(
@@ -740,6 +743,13 @@ class ConfigFile(_Table):
         description=(
             "The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path "
             "on the page's own origin that a proxy forwards. Unset: the page sends nothing."
+        ),
+    )
+    links: list[LinkFile] = Field(
+        default=[],
+        description=(
+            "Links to other pages, one per `[[links]]` table, drawn in this order after the last view in the page's list "
+            "of views. Each opens in a new tab. Unset: the list holds the views alone."
         ),
     )
     task_search_url: Text | None = Field(

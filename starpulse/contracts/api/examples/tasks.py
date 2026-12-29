@@ -46,7 +46,6 @@ _LISTED: dict[str, Any] = {
     "model": ModelClass.STANDARD,
     "effort": EffortLevel.HIGH,
     "labels": ["api"],
-    "dependencies": [_DEPENDENCY],
     "createdOn": s.CREATED,
     "enteredOn": s.ENTERED,
     "updatedOn": s.UPDATED,
@@ -61,7 +60,7 @@ _LISTED: dict[str, Any] = {
     "archivedOn": None,
     "rel": {"pullRequests": [_PULL]},
 }
-_SUMMARY = _LISTED | {"etag": s.ETAG}
+_SUMMARY = _LISTED | {"dependencies": [_DEPENDENCY], "etag": s.ETAG}
 _COMMENT = {"n": 1, "at": s.UPDATED, "actor": "operator", "text": "Keep the old sort order.", "parkNote": False}
 _DETAIL = _SUMMARY | {
     "impact": Rating.MEDIUM,

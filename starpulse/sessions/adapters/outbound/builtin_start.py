@@ -1,9 +1,9 @@
 """The built-in session starter: what Sessions starts a task's session with when no `session_start_url` is set.
 
-It opens the configured harness's launch command in the configured terminal (`terminal`, else tmux) as a session named
-for the task, in the config's directory, so a fresh `starpulse serve` board needs no start service. A terminal that opens
-nothing by itself refuses every such start. A start that names no model uses the harness's default; a deployment that
-routes each task to its own model sets `session_start_url` instead.
+It opens the launch command of the harness a start names, else of the configured one, in the configured terminal
+(`terminal`, else tmux) as a session named for the task, in the config's directory, so a fresh `starpulse serve` board
+needs no start service. A terminal that opens nothing by itself refuses every such start. A start that names no model
+uses the harness's default; a deployment that routes each task to its own model sets `session_start_url` instead.
 """
 
 import logging
@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 from typing import Any
 
 from sqlalchemy import select
@@ -44,8 +45,8 @@ logger = logging.getLogger(__name__)
 SERVED = "http://127.0.0.1:8766"
 
 _PLACING = threading.Lock()  # one start picks its account at a time
-#: Each task whose session a start is opening, to its account: no row names it yet.
-_OPENING: dict[str, str] = {}
+#: Each task whose session a start is opening, to its harness and account: no row names it yet.
+_OPENING: dict[str, tuple[str, str]] = {}
 
 #: Opens a session as the policy's launch rules say: the task, what opens it, the route to the machine it starts on and
 #: the `(harness, name)` of the account that route reaches.
@@ -64,7 +65,7 @@ def scheduler_starter(
     allow_full: Callable[[], bool] = lambda: False,
     log: EventLog | None = None,
     rules: Rules | None = None,
-    running: Callable[[], Mapping[str, str]] = dict,
+    running: Callable[[str], Mapping[str, str]] = lambda harness: {},
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
@@ -72,6 +73,7 @@ def scheduler_starter(
     usage: Callable[[], Mapping[str, Windows]] = dict,
     choice: Callable[[], AccountChoice] = AccountChoice,
     took: Callable[[str], None] = lambda account: None,
+    others: Mapping[str, SessionHarness] = MappingProxyType({}),
 ) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
     return starter(url, by="scheduler") or builtin_starter(
@@ -93,6 +95,7 @@ def scheduler_starter(
         usage=usage,
         choice=choice,
         took=took,
+        others=others,
     )
 
 
@@ -173,16 +176,20 @@ def _refusal(
 
 
 def _claim_account(
-    task: str, pick: Callable[[Mapping[str, int]], Account | None], running: Callable[[], Mapping[str, str]]
+    task: str,
+    harness: str,
+    pick: Callable[[Mapping[str, int]], Account | None],
+    running: Callable[[str], Mapping[str, str]],
 ) -> Account | None:
-    """The account `pick` takes for `task`, counted against it until `_OPENING` drops the task. The task's own session
-    is not counted, as this start takes its place."""
+    """The account of `harness` `pick` takes for `task`, counted against it until `_OPENING` drops the task. The
+    task's own session is not counted, as this start takes its place."""
     with _PLACING:
-        live = {**running(), **_OPENING}
+        opening = {each: name for each, (on, name) in _OPENING.items() if on == harness}
+        live = {**running(harness), **opening}
         live.pop(task, None)
         account = pick(Counter(live.values()))
         if account:
-            _OPENING[task] = account.name
+            _OPENING[task] = (harness, account.name)
     return account
 
 
@@ -200,7 +207,7 @@ def builtin_starter(
     rules: Rules | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
-    running: Callable[[], Mapping[str, str]] = dict,
+    running: Callable[[str], Mapping[str, str]] = lambda harness: {},
     server: str = SERVED,
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     down: Callable[[str], Mapping[str, str]] = lambda harness: {},
@@ -208,6 +215,7 @@ def builtin_starter(
     usage: Callable[[], Mapping[str, Windows]] = dict,
     choice: Callable[[], AccountChoice] = AccountChoice,
     took: Callable[[str], None] = lambda account: None,
+    others: Mapping[str, SessionHarness] = MappingProxyType({}),
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -217,16 +225,16 @@ def builtin_starter(
     are not asked; one `routes` does not launch is never picked. The first line of a session opened through one is held
     in `lines` until it registers its inbox.
 
-    With `accounts` of the adapter's harness, the session runs on the one `pick_account` takes by `choice` and each
+    A start that names a `harness` other than `adapter`'s runs on the adapter `others` holds for it.
+    With `accounts` of the harness it runs on, the session runs on the one `pick_account` takes by `choice` and each
     meter's `usage`, never one `held` names, and its row names it, else `StartFailedError`; round robin's pick is kept by
     `took`. An account `down` names, as its route does not answer, takes no start at all. An account with a
-    `session_limit` takes no start while `running`, each task holding a session slot to its account, names it that many
+    `session_limit` takes no start while `running` of its harness, each task holding a session slot to its account, names it that many
     times, whatever `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A terminal that opens nothing by itself, a missing program the terminal or the adapter needs, a session the adapter
     cannot make, or a terminal that cannot start, raises
-    `StartFailedError` naming the cause. It starts only the configured harness: another `harness` raises
-    `StartFailedError` naming `session_start_url`, the seam that dispatches one.
+    `StartFailedError` naming the cause, as does a `harness` with no adapter.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
     `closing` closes the stopped session this one replaces, whose terminal holds the task's name: it is called once an
@@ -278,29 +286,29 @@ def builtin_starter(
         _ = mode
         if quiet:  # every launch here is a new session on a prompt
             raise StartFailedError("the built-in starter cannot reopen a conversation; set session_start_url to do so")
-        if harness not in (None, adapter.name):
-            raise StartFailedError(
-                f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"
-            )
-        if Ability.LAUNCH not in adapter.abilities:
-            raise StartFailedError(f"{adapter.name} cannot start a session: it has no launch ability")
-        known = harnesses.harnesses.get(adapter.name) if harnesses else None
+        chosen = adapter if harness in (None, adapter.name) else others.get(harness)
+        if chosen is None:
+            raise StartFailedError(f"the built-in starter has no adapter for {harness}")
+        if Ability.LAUNCH not in chosen.abilities:
+            raise StartFailedError(f"{chosen.name} cannot start a session: it has no launch ability")
+        known = harnesses.harnesses.get(chosen.name) if harnesses else None
         pool = accounts
         if leaving is not None:  # a switch: another account than the task's session is on, and `to` when it names one
             if to == leaving:
                 raise StartFailedError(f"{task} already runs on the {to} account")
             pool = [a for a in accounts if a.name != leaving and to in (None, a.name)]
-            if not any(a.harness == adapter.name for a in pool):
+            if not any(a.harness == chosen.name for a in pool):
                 raise StartFailedError("no other account has room")
-        counted = running if any(a.session_limit for a in pool) else dict
+        counted = running if any(a.session_limit for a in pool) else lambda harness: {}
         any_other = leaving is not None and to is None
         account = _claim_account(
             task,
-            partial(_next_account, adapter, pool, held, allow_full, routes, down, usage, choice, took, any_other),
+            chosen.name,
+            partial(_next_account, chosen, pool, held, allow_full, routes, down, usage, choice, took, any_other),
             counted,
         )
         opened = partial(
-            open_session, task, verb, text or "", known, model, effort, account, leaving is not None, closing
+            open_session, chosen, task, verb, text or "", known, model, effort, account, leaving is not None, closing
         )
         try:
             if (route := routes.of(account)) is None:
@@ -311,6 +319,7 @@ def builtin_starter(
             _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
     def open_session(
+        chosen: SessionHarness,
         task: str,
         verb: str,
         text: str,
@@ -327,18 +336,18 @@ def builtin_starter(
         name = f"starpulse-{task}"
         here = partial(run, env={**os.environ, **env}) if env else run
         if own and route is None:  # trust is a permission: never given to a folder that was not made for the task
-            adapter.trust({**os.environ, **env}, opens_in)
+            chosen.trust({**os.environ, **env}, opens_in)
         try:
-            session = adapter.new_session(run_through(route, env) if route else here, opens_in)
+            session = chosen.new_session(run_through(route, env) if route else here, opens_in)
             if switching:  # the old session may still hold the task's name on the same machine
                 name = f"{name}-{session[-8:]}"
             agent = known.agents().get((model or "", effort)) if known else None
             hold = (
-                partial(held_lines.hold, lines, adapter.name, account.name, session)
+                partial(held_lines.hold, lines, chosen.name, account.name, session)
                 if account and route and lines
                 else None
             )
-            launch = adapter.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
+            launch = chosen.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
             if closing:
                 closing()
             if route:
@@ -361,7 +370,7 @@ def builtin_starter(
                 reason = "switch" if switching else (woken(task) if woken else None) or "claim"
                 session_tasks.bind(
                     log.engine,
-                    adapter.name,
+                    chosen.name,
                     session,
                     task,
                     reason=reason,
@@ -371,9 +380,9 @@ def builtin_starter(
             except Exception:
                 # the session runs: a raise would report it unstarted and start another
                 logger.warning("cannot record that %s runs %s", session, task, exc_info=True)
-        if not adapter.reports_open and log is not None:
+        if not chosen.reports_open and log is not None:
             events.publish(
-                HARNESS.name, "SESSION_STARTED", actor=adapter.name, task=task, data={"session": session}, log=log
+                HARNESS.name, "SESSION_STARTED", actor=chosen.name, task=task, data={"session": session}, log=log
             )
         return session
 

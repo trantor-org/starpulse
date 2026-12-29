@@ -1,9 +1,7 @@
 """The body of `GET /api/v1/tasks/{id}`: a Task's Detail, its Summary and everything it owns. It holds no Event history and
 no machine path: a list that grows with every Event is a resource of its own."""
 
-from typing import Annotated
-
-from pydantic import AwareDatetime, Field, GetJsonSchemaHandler, WithJsonSchema
+from pydantic import AwareDatetime, Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
@@ -22,18 +20,14 @@ from starpulse.contracts.sessions.harness import Harness, HolderId
 
 
 class PullRequest(PullRequestCard):
-    """A pull request in full (Detail rel): its card plus the head and the merge."""
+    """A pull request in full (Detail rel): its card plus the head."""
 
     headSha: str = Field(..., description="The head commit.")
     headBranch: str
-    mergeCommit: Annotated[str | None, WithJsonSchema({"type": ["string", "null"]})] = None
-    mergedAt: Annotated[float | None, WithJsonSchema({"type": ["number", "null"]})] = Field(
-        None, description="Epoch seconds."
-    )
 
     @classmethod
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
-        """The card's schema by reference, with the head and merge fields beside it."""
+        """The card's schema by reference, with the head fields beside it."""
         schema = handler(core_schema)
         whole = handler.resolve_ref_schema(schema)
         head = {

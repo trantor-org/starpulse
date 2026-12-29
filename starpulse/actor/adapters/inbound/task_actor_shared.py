@@ -105,8 +105,6 @@ _RESTARTED = "restarted:"
 _LEASE = "lease:"
 #: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
 _RETRY = "retry:"
-#: The prefix of the deadline key that runs again a closed-lane end whose reap failed (hc unreachable).
-_REAP = "reap:"
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session

@@ -59,6 +59,7 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
     // the jobs sit in the sky once the page has asked for them; the data the Jobs view draws is that sky's, and null until then
     ...(dagData && cards ? { dagData: dagData(sky), jobsRead: sky.jobsRead, cards } : {}),
     pools: sky.pools,
+    accounts: sky.accounts ?? [],
     derived: cards && sky.milestones !== undefined ? kanbanDerived!(cards, sky.roles, sky.milestones) : null,
     milestoneDone: sky.milestoneDone,
     doneCount: sky.roles.done ? stateCount(sky, sky.roles.done) : 0,

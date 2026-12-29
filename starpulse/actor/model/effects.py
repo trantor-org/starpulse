@@ -10,7 +10,7 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = [
     "CLOSE_MILESTONE", "COMMENT", "DROP_DEPENDENCIES", "KNOWN", "PIN_ASSIGNEE", "RECORD_RELEASE", "REQUEST_START",
-    "TELL_HOLDER", "effects_of", "refusal_is_told",
+    "SEND_HELD", "TELL_HOLDER", "effects_of", "refusal_is_told",
 ]  # fmt: skip
 
 COMMENT = "comment"
@@ -20,8 +20,11 @@ REQUEST_START = "request_start"
 TELL_HOLDER = "tell_holder"
 CLOSE_MILESTONE = "close_milestone"
 PIN_ASSIGNEE = "pin_assignee"
+SEND_HELD = "send_held"
 #: The names an effect may take, in the order a move lists them.
-KNOWN = (COMMENT, DROP_DEPENDENCIES, RECORD_RELEASE, REQUEST_START, TELL_HOLDER, CLOSE_MILESTONE, PIN_ASSIGNEE)
+KNOWN = (
+    COMMENT, DROP_DEPENDENCIES, RECORD_RELEASE, REQUEST_START, TELL_HOLDER, CLOSE_MILESTONE, PIN_ASSIGNEE, SEND_HELD,
+)  # fmt: skip
 #: The stored fields whose move is told to the holder whatever lane it enters.
 _TELLS = frozenset(("unused_answer", "owed_criteria"))
 _RELEASED_INTO = (Role.READY, Role.REVIEW, Role.WORKING)
@@ -32,9 +35,10 @@ def effects_of(roles: StateRoles, source: str, fact: str, target: str) -> tuple[
     keeps its lane."""
     if target == source:
         return ()
+    held = (SEND_HELD,) if source == roles.attention else ()
     if "dispatch_in" in tokens(fact):
-        return (COMMENT, PIN_ASSIGNEE)  # the dispatch pins the session in the move's own write and tells no holder
-    effects = {COMMENT}
+        return (COMMENT, PIN_ASSIGNEE, *held)  # the dispatch pins the session in the move's own write, tells no holder
+    effects = {COMMENT, *held}
     working, parked = roles.has(Role.WORKING, target), source == roles.waiting
     reads = tokens(fact)
     if "unblocked" in reads:

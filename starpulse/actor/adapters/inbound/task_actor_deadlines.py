@@ -8,7 +8,6 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import (
     _LEASE,
     _PHASE,
-    _REAP,
     _RESTARTED,
     _RETRY,
     _ROOM,
@@ -77,10 +76,6 @@ class DeadlinesMixin:
         if name == _ROOM:
             self._room_armed = False
             self.capacity_changed()
-            return
-        if name.startswith(_REAP):
-            with self._lock:
-                self._end_closed(name.removeprefix(_REAP))
             return
         if name.startswith(_SILENT):
             self._hear_silence(name.removeprefix(_SILENT))

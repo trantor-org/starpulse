@@ -77,29 +77,12 @@ class DispatchMixin:
             self._publish_answer(ask, partial(self._pinned_start, answer), start_intents.MACHINE)
 
     def session_end_requested(self: TaskActor, signal: Mapping[str, Any]) -> None:
-        """A task's session looks ready to end (a `session-end-requested` entry's fields): publish `session-end`, or
-        `session-keep` with its reason, and `until` while the operator window keeps it, on the task's topic."""
-        self._publish_answer(signal, self._answer_session_end, session_end_requests.MACHINE)
-
-    def _answer_session_end(self: TaskActor, signal: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
-        name, data = signal["task"], {"request": signal["request"]}
-        with self._lock:
-            parked = self._memory.of(name).get("parked_by")
-            holder = (self._feed.task(name, lean=True) or {}).get("assignee")
-            own = bool(parked and holder) and holder == str(parked[0]).rpartition(":")[2]
-            why, until = derivation.session_kept(
-                self._port,
-                name,
-                self._end_lanes,
-                signal["idle"],
-                signal.get("operator_at"),
-                self._wall(),
-                float(parked[1]) if own else None,
-            )
-        if not why:
-            return session_end_requests.END, name, data
-        window = {} if until is None else {"until": until}
-        return session_end_requests.KEEP, name, {**data, "reason": why, **window}
+        """A task's session looks ready to end (a `session-end-requested` entry's fields): publish `session-keep` on the
+        task's topic, since only a rule of the owner's policy ends a session."""
+        data = {"request": signal["request"], "reason": "only a rule of the policy ends a session"}
+        self._publish_answer(
+            signal, lambda asked: (session_end_requests.KEEP, asked["task"], data), session_end_requests.MACHINE
+        )
 
     def _pinned_start(
         self: TaskActor, answer: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]], ask: Mapping[str, Any]

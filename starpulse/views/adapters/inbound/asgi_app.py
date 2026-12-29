@@ -154,9 +154,11 @@ _BOOT = "<!--starpulse:boot-->"
 
 
 def _filled(index: Path, services: Services) -> str:
-    """The built page carrying `window.__boot`: Admin's display choices, the Faro collector when one is set, and a
-    release's commit, which the page names on its requests: a release may serve a page an earlier one built."""
+    """The built page carrying `window.__boot`: Admin's display choices, the Faro collector and the links when set, and
+    a release's commit, which the page names on its requests: a release may serve a page an earlier one built."""
     boot = display_choices(services.display) | ({"faroUrl": services.faro_url} if services.faro_url else {})
+    if services.links:
+        boot |= {"links": services.links}
     if commit := served_commit():
         boot |= {"commit": commit}
     written = json.dumps(boot).replace("<", "\\u003c")  # no text in it can close the script

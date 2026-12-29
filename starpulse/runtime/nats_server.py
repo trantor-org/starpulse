@@ -96,9 +96,7 @@ class Bridge:
     quiet_checks: tuple[str, ...] = ()
     """The required checks whose lone failure is acked without notifying the session: `[bridge] quiet_checks`."""
     end: tuple[str, ...] = ()
-    """The command run with a task's id when it moves to a lane that ends its session; empty runs none."""
-    end_lanes: frozenset[str] = frozenset()
-    """The lanes a task's move into runs `end`: `[bridge] end_lanes`."""
+    """The command run with a task's id when the scheduler finds its session gone; empty runs none."""
     restart: tuple[str, ...] = ()
     """The command run with a task's id to restart its live session when the MCP tools it listed at its start are no
     longer the ones the service serves; empty restarts none."""

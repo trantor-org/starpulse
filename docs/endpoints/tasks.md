@@ -15,12 +15,14 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    session holds, and `assignee!=""` the held ones. With no term that reaches
                    further, the list holds every Task not archived, a done one of any age among them, so a caller that wants
                    the open ones says `ended=false`. `position` is the stream position the page was read at; 503 when the
-                   Board's changes are unavailable. With `Accept: text/event-stream` and `from=<position>`: a `next` event holding
-                   `{position, id, event, card}` for each later change. `id` is the task's UUID, `event` the machine event
-                   that moved a Task the same `filter` keeps (`{taskId, machine, event, from, to, at}`), and then `card`
-                   is null; else `card` is its `BASIC` view as the change was stored, and null when the `filter` does not
-                   keep the Task, so a reader removes it: one it never held is sent too. A change carries the Task, so
-                   sending it reads no database. `from` a change's `position` resumes after it. 422 for no usable `from`,
+                   Board's changes are unavailable. A `BASIC` task here carries no `dependencies`: `GET /api/v1/taskRelations`
+                   answers what listed tasks wait on, and a `FULL` list, a task's own read and a change's `card` keep them.
+                   With `Accept: text/event-stream` and `from=<position>`: a `next` event holding `{position, id, event,
+                   card}` for each later change. `id` is the task's UUID, `event` the machine event that moved a Task the
+                   same `filter` keeps (`{taskId, machine, event, from, to, at}`), and then `card` is null; else `card` is
+                   its `BASIC` view as the change was stored, and null when the `filter` does not keep the Task, so a
+                   reader removes it: one it never held is sent too. A change carries the Task, so sending it reads no
+                   database. `from` a change's `position` resumes after it. 422 for no usable `from`,
                    410 (reason `REREAD`) when the position is no longer held or a change after it was stored by an older
                    server
 GET /api/v1/tasks/{id}

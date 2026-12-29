@@ -15,7 +15,7 @@ export const v1Dependency = (d: Fixture) => ({
   done: d.done ?? false,
 });
 
-/** A Summary as `GET /api/v1/tasks` answers it. */
+/** A Summary as the change stream's `card` holds it. */
 export function v1Card(summary: Fixture) {
   const { milestone, rel, prs, created, entered, updatedAt, completeTime, archiveTime, follows, ...kept } = summary;
   const named = typeof milestone === "string" ? milestone : (milestone?.key ?? null);
@@ -36,10 +36,10 @@ export function v1Card(summary: Fixture) {
   };
 }
 
-/** A page of the task list. */
+/** A page of the task list, which names no task's links. */
 export const v1Tasks = (position: number, items: Fixture[]) => ({
   position,
-  tasks: items.map(v1Card),
+  tasks: items.map((item) => ({ ...v1Card(item), dependencies: undefined })),
   nextPageToken: "",
   totalSize: items.length,
 });
@@ -81,9 +81,9 @@ export const v1Change = ({ card, event, ...change }: Fixture) => ({
   event: event ? { ...event, taskId: change.id } : null,
 });
 
-/** The unmet relations of the v1 cards `tasks`, read off each one's own links as `GET /api/v1/taskRelations` answers them. */
+/** The unmet relations of the Summaries `tasks`, read off each one's own links as `GET /api/v1/taskRelations` answers them. */
 export const v1Relations = (position: number, tasks: Fixture[]) => {
-  const taskRelations = tasks.flatMap((t) =>
+  const taskRelations = tasks.map(v1Card).flatMap((t) =>
     t.dependencies
       .filter((d: Fixture) => !d.done)
       .map((d: Fixture) => ({

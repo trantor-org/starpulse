@@ -1,134 +1,32 @@
-"""A holder's end: its lane entry, its session's end and reap, its pin and its lease."""
+"""A holder's lane entry, its pin and the end of its lease."""
 
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _REAP, _STARTED, _unpinned_why, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import _LEASE, _STARTED, _unpinned_why, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.event_log.sessions import tasks as session_tasks
-from starpulse.event_log.state.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 lazy from starpulse.sessions.identity import conversation, current, holds
 
-#: Seconds before each rerun of a failed end: bounded, so a down hc gets a few reaps rather than a launch every minute.
-END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
-#: The map of the `state` bucket keeping when each task's closed-lane end last launched, so a worker start's catch-up
-#: skips a settle that end already answered.
-_ENDED = "task-actor.ended"
-
 
 class EndingsMixin:
     def lane_entered(self: TaskActor, name: str, lane: str) -> None:
-        """A task entered `lane`: its holder's session ends when the lane is one of `end_lanes`, which the reaper does once
-        the session is idle; a session busy now is ended by its `idle_settle` row when it settles."""
-        with self._lock:  # the board's read of the same move runs `_end_entered` under it
-            self._end_entered(name, lane)
+        """A task entered `lane`: a parked one with no running session gets one, and any lane but In Progress gives back
+        the start its holder held. No lane ends a session: the owner's policy does."""
+        with self._lock:
+            self._forget_reopened(name, lane)
             unheld = lane == self._feed.roles.attention and self._unheld(name)
         if unheld:  # whatever moved it there, the operator's answer needs a session to land in
             self._queue(name, lambda: self._lose(name, resumed=None))  # a start an earlier lane awaited is moot
         if lane != self._feed.roles.working:  # In Progress counts it; any other lane runs no start of it
             self._give_back(name)
 
-    def _end_entered(self: TaskActor, name: str, lane: str) -> None:
-        """End `name`'s session for its entry into `lane` once, from the lane event or the board's read of the move: an
-        end the event queued is lost at a stop, and a board that read the move late (its fold degraded) still ends it."""
+    def _forget_reopened(self: TaskActor, name: str, lane: str) -> None:
         if lane != self._feed.roles.attention:
             self._memory.keep(name, reopened=None)  # a later visit's session is reopened afresh
-        if lane not in self._end_lanes:
-            self._memory.keep(name, entered_end=None, parked_by=None)
-            self._endings.retries.pop(name, None)
-            self._endings.cancelled[name] += 1
-        elif self._memory.of(name).get("entered_end") != lane:
-            self._memory.keep(name, entered_end=lane)
-            self._spend_park(name)
-            self._end_session(name, lane)
-
-    def _spend_park(self: TaskActor, name: str) -> None:
-        """Mark the park the actor wrote as entered: the next lane entry is a move of someone else's, which drops it."""
-        if parked := self._memory.of(name).get("parked_by"):
-            self._memory.keep(name, parked_by=None if len(parked) > 2 else [*parked, "entered"])
-
-    def _end_closed(self: TaskActor, name: str) -> None:
-        """A holder of `name` settled or ended while the task sits in a closed lane: end its session."""
-        if lane := derivation.closed_lane(self._port, name, self._end_lanes):
-            self._end_session(name, lane)
-        else:
-            self._endings.retries.pop(name, None)
-            self._endings.cancelled[name] += 1
-            self._memory.keep(name, stop_end=None)
-
-    def _end_session(self: TaskActor, name: str, lane: str) -> None:
-        """Run the end hook, given the lane the task sits in so a reap that cannot read it ends the session all the same."""
-        end = self._end
-        if end is None:
-            return
-        cancelled = self._endings.cancelled[name]
-
-        def run() -> None:
-            with self._lock:
-                turn = self._endings.turns[name]
-            with turn:
-                launch()
-
-        def launch() -> None:
-            with self._lock:
-                self._memory.keep(name, stop_end=None)
-                if self._endings.cancelled[name] != cancelled:
-                    return  # the task left its closed lane since this end was queued: its session is not the lane's to end
-            at = time.time()  # a settle after the launch is the kept session's next one, which ends it then
-            try:
-                ended = end(name, lane)
-            except Exception:
-                logger.exception("task actor: %s's closed-lane end failed", name)
-                ended = False
-            self._end_again(name, ended)
-            if ended:
-                logger.info("task actor: %s's closed-lane end launched from %s", name, lane)
-                self._end_launched(name, at)
-
-        self._queue(name, lambda: self._endings.put(run))  # in the task's hook order, then off the hook threads
-
-    def _end_again(self: TaskActor, name: str, ended: bool) -> None:
-        """Arm the rerun of a failed end on `END_RETRY_S`, while it has a step left; an end that succeeded clears it. The
-        rerun ends the session only while the task still sits in a closed lane."""
-        with self._lock:
-            if ended:
-                self._endings.retries.pop(name, None)
-                return
-            tries = self._endings.retries.get(name, 0)
-            if tries >= len(END_RETRY_S):
-                logger.warning(
-                    "task actor: %s's closed-lane end failed %d times; its next settle runs it", name, tries + 1
-                )
-                self._endings.retries.pop(name, None)
-                return
-            self._endings.retries[name] = tries + 1
-        self._deadlines.arm(_REAP + name, self._wall() + END_RETRY_S[tries])
-
-    def _kept_ends(self: TaskActor) -> dict[str, float]:
-        try:
-            return load_map(self._state, _ENDED) if self._state is not None else {}
-        except Exception:  # an unreadable bucket holds no mark: a settle the end answered may run once more
-            logger.warning("task actor: the kept end launches were not read", exc_info=True)
-            return {}
-
-    def _end_launched(self: TaskActor, name: str, at: float) -> None:
-        """Keep `at` as `name`'s last end launch, dropping the marks of tasks `closed` no longer names."""
-        keep = {*self.closed(), name}
-        try:  # kept before it shows, so a mark `answered_since` reads survives a restart
-            if self._state is not None:
-                keep_entry(self._state, _ENDED, name, at)
-                for gone in set(self._endings.launched) - keep:
-                    keep_entry(self._state, _ENDED, gone, None)
-        except Exception:
-            logger.warning("task actor: %s's end launch was not kept", name, exc_info=True)
-        with self._lock:
-            self._endings.launched = {task: when for task, when in self._endings.launched.items() if task in keep} | {
-                name: at
-            }
 
     def _pin(self: TaskActor, name: str, session: str, kind: str, again: Callable[[], None] | None = None) -> bool:
         """Pin `session` as the holder of `name`, which keeps its lane (`kind` `hold` adopts the holder it has); False when

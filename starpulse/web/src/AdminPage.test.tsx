@@ -8,8 +8,14 @@ import { BoardKeepStore } from "./features/admin/boardKeep";
 import { applyTheme } from "./features/admin/theme/apply";
 import { BUILTIN, SLATE, build } from "./features/admin/theme/scheme";
 import { ThemeStore } from "./features/admin/theme/themeStore";
+import type { AccountPickV1, AccountV1 } from "./api";
+import { card } from "./tests/cards";
+import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 import { mount } from "./tests/mount";
-import { spelled } from "./tests/spelled";
+import { said, spelled } from "./tests/spelled";
+
+/** A page told of no account and no Task. */
+const HUD = { accounts: [], cards: [], roles: LIFECYCLE_ROLES };
 
 let host: HTMLDivElement, root: Root;
 
@@ -53,7 +59,9 @@ describe("the Admin view", () => {
     );
 
     await act(async () =>
-      root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} />),
+      root.render(
+        <AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} hud={HUD} />,
+      ),
     );
     await act(async () => {
       for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -88,7 +96,9 @@ describe("the Admin view", () => {
     return puts;
   };
   const mountAdmin = async (t: ThemeStore) =>
-    act(async () => root.render(<AdminPage store={new AdminStore()} theme={t} board={new BoardKeepStore()} />));
+    act(async () =>
+      root.render(<AdminPage store={new AdminStore()} theme={t} board={new BoardKeepStore()} hud={HUD} />),
+    );
   const tile = (name: string) =>
     [...host.querySelectorAll<HTMLButtonElement>("#admin .thm .pick")].find(
       (b) => b.querySelector(".nm")?.textContent === name,
@@ -164,10 +174,168 @@ describe("the Admin view", () => {
   });
 });
 
+describe("the Accounts card", () => {
+  const since = Date.parse("2026-01-02T14:31:00Z") / 1000; // 07:31 in Arizona
+  const usage = (hours: number, week: number) => ({
+    five_hour: { used_percentage: hours },
+    seven_day: { used_percentage: week },
+  });
+  const MAIN = { name: "main", harness: "claude-code", adapter: "herdr", state: "up", liveSessions: 1 };
+  const SECOND = {
+    ...MAIN,
+    name: "second",
+    adapter: "ssh",
+    liveSessions: 2,
+    state: "down",
+    downReason: "SSH connection refused",
+    downSince: since,
+    usage: usage(18, 73),
+  };
+  const ACCOUNTS = [{ ...MAIN, usage: usage(62.4, 41) }, SECOND, { ...MAIN, name: "spare", liveSessions: 0 }];
+  /** The pick the server keeps, the bodies written to it, and every other write's path. */
+  let kept: AccountPickV1, patches: object[], posts: string[], refuse: string;
+
+  const reload = async (held: string[] = []) => {
+    const accounts = spelled(ACCOUNTS) as unknown as AccountV1[];
+    const cards = held.map((id) => card(id, "in_progress", { assignee: id, downAccount: accounts[1] }));
+    const hud = { accounts, cards, roles: LIFECYCLE_ROLES };
+    act(() => root.render(null));
+    await act(async () =>
+      root.render(
+        <AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} hud={hud} />,
+      ),
+    );
+  };
+  const accounts = () => host.querySelector<HTMLElement>("#accounts")!;
+  const button = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>("#accounts button, #efa button")].find(
+      (b) => b.textContent === name,
+    )!;
+  const click = (name: string) => act(async () => button(name).click());
+  const pressed = () => [...accounts().querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent);
+
+  beforeEach(() => {
+    kept = { rule: said("closestRefresh"), highWaterPercent: 95, target: "" } as AccountPickV1;
+    patches = [];
+    posts = [];
+    refuse = "";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          posts.push(url);
+          return new Response("{}");
+        }
+        if (url === "/api/v1/accounts") return new Response(JSON.stringify(spelled({ items: ACCOUNTS })));
+        if (url !== "/api/v1/accountPick") return new Response("{}", { status: 503 });
+        if (init?.method === "PATCH") {
+          if (refuse) return new Response(JSON.stringify({ error: { message: refuse } }), { status: 422 });
+          patches.push(JSON.parse(init.body as string));
+          kept = { ...kept, ...patches.at(-1) };
+        }
+        return new Response(JSON.stringify(kept));
+      }),
+    );
+  });
+
+  it("lists every account with its sessions and usage, and a down one with since when and why", async () => {
+    await reload();
+
+    expect([...accounts().querySelectorAll(".acct")].map((row) => [row.className, row.textContent])).toEqual([
+      ["row acct", "mainclaude-code · herdr1 session5-hour62%Weekly41%"],
+      [
+        "row acct down",
+        "secondclaude-code · SSH2 sessions5-hour18%Weekly73%Down since 07:31 · SSH connection refusedTry to reconnect",
+      ],
+      ["row acct", "spareclaude-code · herdr0 sessions"],
+    ]);
+  });
+
+  it("shows the sessions the view read when it opened, until the stream sends the account again", async () => {
+    const told = (over: object) => spelled([{ ...MAIN, liveSessions: 0, ...over }]) as unknown as AccountV1[];
+    const page = (accounts: AccountV1[]) => {
+      const hud = { ...HUD, accounts };
+      return <AdminPage store={new AdminStore()} theme={new ThemeStore()} board={new BoardKeepStore()} hud={hud} />;
+    };
+    await act(async () => root.render(page(told({}))));
+    expect(accounts().querySelector(".acct")?.textContent).toContain("1 session5-hour62%");
+
+    await act(async () => root.render(page(told({ state: "down", liveSessions: 3, usage: usage(70, 45) }))));
+
+    expect(accounts().querySelector(".acct")?.textContent).toContain("3 sessions5-hour70%Weekly45%");
+  });
+
+  it("saves each rule and High water's mark, which a reload reads back", async () => {
+    await reload();
+    expect(pressed()).toEqual(["Closest refresh"]);
+
+    await click("Round robin");
+    await reload();
+    expect(pressed()).toEqual(["Round robin"]);
+    await click("Closest refresh");
+    await click("High water");
+    const mark = accounts().querySelector<HTMLInputElement>('[aria-label="High water mark"]')!;
+    expect(mark.value).toBe("95");
+    expect(button("Save").disabled).toBe(true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(mark, "80");
+      mark.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Save");
+    await reload();
+
+    expect(pressed()).toEqual(["High water"]);
+    expect(accounts().querySelector("input")?.value).toBe("80");
+    expect(patches).toEqual([
+      { rule: "roundRobin" },
+      { rule: "closestRefresh" },
+      { rule: "highWater" },
+      { highWaterPercent: 80 },
+    ]);
+  });
+
+  it("starts Manual target with no account chosen, and saves it with the one picked", async () => {
+    await reload();
+
+    await click("Manual target");
+    expect(pressed()).toEqual(["Manual target"]);
+    expect(accounts().textContent).toContain("Pick an account");
+    expect(patches).toEqual([]);
+    await click("spare");
+    await reload();
+
+    expect(pressed()).toEqual(["Manual target", "spare"]);
+    expect(patches).toEqual([{ rule: "manualTarget", target: "spare" }]);
+  });
+
+  it("keeps the rule the server holds when it refuses a change, and says why", async () => {
+    await reload();
+    refuse = "no scheduler runs here";
+
+    await click("Round robin");
+
+    expect(pressed()).toEqual(["Closest refresh"]);
+    expect(accounts().querySelector(".refusal")?.textContent).toContain("no scheduler runs here");
+  });
+
+  it("offers a down account's Tasks a switch, asked first and made one Task at a time", async () => {
+    await reload(["TASK-1", "TASK-2"]);
+
+    await click("Switch to another account");
+    expect(document.querySelector("body > #efa")?.textContent).toContain("Switch 2 Tasks to another account?");
+    expect(posts).toEqual([]);
+    await click("Switch 2 Tasks");
+
+    expect(posts).toEqual(["/api/v1/tasks/TASK-1:switchAccount", "/api/v1/tasks/TASK-2:switchAccount"]);
+  });
+});
+
 describe("the Board card", () => {
   const board = (fetcher: typeof fetch) => new BoardKeepStore(fetcher);
   const mountBoard = async (store: BoardKeepStore) =>
-    act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={store} />));
+    act(async () =>
+      root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={store} hud={HUD} />),
+    );
   const row = (name: string) =>
     [...host.querySelectorAll<HTMLElement>("#board .row")].find((r) => r.querySelector(".lb")?.textContent === name)!;
 

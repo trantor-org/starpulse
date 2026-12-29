@@ -33,9 +33,6 @@ DISPATCHED = "SESSION_DISPATCHED"
 FEEDBACK = "FEEDBACK"
 STOPPED = "SESSION_STOPPED"  # a turn's end, which trails a settle and says nothing of whether the session is idle
 logger = logging.getLogger(__name__)
-#: The most closed-lane tasks one catch-up pass settles: each settle's end hook returns at once, so a day with many
-#: tasks closed or archived would otherwise start that many session ends together.
-CATCH_UP_ENDS = 25
 
 
 class HolderUnreachable(ValueError):
@@ -218,8 +215,8 @@ def follow_holder_idle(
     """Call `heard(task, event, at, **fields)` with each event that touches a task's holder, in the tail's order: every harness
     event with the time it happened (`session`, `rebind`, `waiting` and `blocked` on a dispatch, a start, an end and a
     settle: one that waits on a background task of its own, one a hook kept going), and `LANE_ENTERED` with the lane each task entered. A session a dispatch replaces gets
-    `SESSION_REPLACED` first, and a task of `closed` whose session ended gets it in place of its end, since a closed lane's
-    idle session is not revived. The actor decides what each event means from the task and its session record; this
+    `SESSION_REPLACED` first, and a task of `closed` whose session ended gets it in place of its end, since a session of a
+    waiting or finished task is not revived. The actor decides what each event means from the task and its session record; this
     follows the log and nothing else. A catch-up event of a task that is judged by none is called with `record=False`: it
     only moves the session's bookkeeping.
 
@@ -229,9 +226,7 @@ def follow_holder_idle(
     not have heard (the newest of an In Progress task, whose session no end followed, or of a task `parked_since` names
     for one published since it entered).
     A task of `working` whose newest event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's
-    turn as ended gets a settle: the board dropped that settle, so only the holder's transcript tells. A task of `closed`
-    with any newest event but an end gets a settle too, `CATCH_UP_ENDS` of them, the most recently active first: the move
-    that closed the lane may have come while the actor was down, and the reaper ends only a session once idle. A task of
+    turn as ended gets a settle: the board dropped that settle, so only the holder's transcript tells. A task of
     `working` whose newest event is a session's own and whose holder `gone` names (its process died while the actor was
     down, so no exit watch saw it end) gets a `SESSION_ENDED` for that holder, logged, which the live tail then delivers,
     unless its newest `SESSION_STARTED` names another session: that start is heard first, so the actor can give the task to
@@ -333,28 +328,9 @@ def follow_holder_idle(
                     heard(
                         task, event, at
                     )  # a session at work before this call reads awake until its next harness event
-            # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
-            ending = sorted(
-                (task for task in shut if newest[task][0] not in ("", ENDED)), key=lambda task: -newest[task][2]
-            )
-            if len(ending) > CATCH_UP_ENDS:
-                logger.warning(
-                    "holder idle: %d closed-lane sessions to end, ending the %d most recently active",
-                    len(ending),
-                    CATCH_UP_ENDS,
-                )
-            for task in ending[:CATCH_UP_ENDS]:
-                heard(
-                    task, SETTLED, started
-                )  # the reaper ends only an idle session, so a turn running now is left alone
             for task in [*shut, *ready_tasks, *delivered]:  # the rest only read awake or not, none is judged
                 event, _data, at = newest[task]
-                if (
-                    event
-                    and event not in (ENDED, DISPATCHED)
-                    and task not in tasks
-                    and task not in ending[:CATCH_UP_ENDS]
-                ):
+                if event and event not in (ENDED, DISPATCHED) and task not in tasks:
                     heard(task, event, at, record=False)
             for task in [*tasks, *delivered, *shut]:
                 event, data, at = newest[task]
