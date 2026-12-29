@@ -149,7 +149,7 @@ class _Fields(TypedDict, total=False):
     risks: Risks
     lensNotes: LensNotes
     acceptanceCriteria: list[Annotated[ChecklistItem, AfterValidator(_proven_item)]]
-    definitionOfDone: list[ChecklistItem]
+    definitionOfDone: Annotated[list[ChecklistItem], Field(description="Each one joins `acceptanceCriteria`, once.")]
     actorMemory: dict[str, JsonValue]
 
 

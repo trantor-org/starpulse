@@ -79,7 +79,6 @@ export interface TaskRecord {
   plan: string;
   notes: string;
   acceptanceCriteria: Item[];
-  definitionOfDone: Item[];
   /** The description's Start Criteria with their results; absent from a record the board cannot evaluate. */
   start_criteria?: StartCriterion[];
   /** The link of the claiming session's latest Session Link line, empty when the board records none. Read-only: an edit never carries it. */
@@ -151,10 +150,8 @@ function rebasedItems(fresh: Item[], base: Item[], mine: Item[]): Item[] {
 /** The draft over `fresh`, the task as it is now: what `mine` changed from `base`, a checklist item by item, and every other field as it stands. */
 export function rebased(fresh: TaskRecord, base: TaskRecord, mine: TaskRecord): TaskRecord {
   const { changes } = changedFields(base, mine);
-  for (const list of ["acceptanceCriteria", "definitionOfDone"] as const) {
-    const items = changes[list];
-    if (items) changes[list] = rebasedItems(fresh[list], base[list], items);
-  }
+  const items = changes.acceptanceCriteria;
+  if (items) changes.acceptanceCriteria = rebasedItems(fresh.acceptanceCriteria, base.acceptanceCriteria, items);
   return { ...fresh, ...changes };
 }
 
@@ -222,14 +219,12 @@ export type SaveResult =
   /** `fresh` is the task read again after a stale edit: what the next save is made over. */
   | { ok: false; reason: string; skill: string; fields: TaskField[]; record: TaskRecord; fresh?: TaskRecord };
 
-const CHECKLISTS: TaskField[] = ["acceptanceCriteria", "definitionOfDone"];
-
 /** A checklist item added in the editor carries n 0 until the board numbers it; the writer takes an item without a number as new. Its evidence is the board's to keep. */
 const withoutNew = (changes: Partial<TaskRecord>): Partial<TaskRecord> =>
   Object.fromEntries(
     Object.entries(changes).map(([field, value]) => [
       field,
-      CHECKLISTS.includes(field as TaskField)
+      field === "acceptanceCriteria"
         ? (value as Item[]).map(({ n, evidence: _evidence, ...rest }) => (n ? { n, ...rest } : rest))
         : value,
     ]),
@@ -437,13 +432,11 @@ export async function saveTask(
 }
 
 /** The parts of the task the view edits one at a time, each owning the record fields its Save writes. */
-export type Section =
-  "title" | "description" | "acceptanceCriteria" | "definitionOfDone" | "plan" | "notes" | "details";
+export type Section = "title" | "description" | "acceptanceCriteria" | "plan" | "notes" | "details";
 export const SECTION_FIELDS: Record<Section, TaskField[]> = {
   title: ["title"],
   description: ["description"],
   acceptanceCriteria: ["acceptanceCriteria"],
-  definitionOfDone: ["definitionOfDone"],
   plan: ["plan"],
   notes: ["notes"],
   details: ["kind", "size", "model", "effort", "tier", "labels", "milestone"],
@@ -454,7 +447,6 @@ export const SECTION_NAMES: Record<Section, string> = {
   title: "title",
   description: "description",
   acceptanceCriteria: "acceptance criteria",
-  definitionOfDone: "definition of done",
   plan: "implementation plan",
   notes: "notes",
   details: "details",
@@ -477,7 +469,6 @@ export async function saveSection(
   } as TaskRecord;
   // the board refuses a checklist item with no text, so a row added and left empty is not part of the write
   scoped.acceptanceCriteria = scoped.acceptanceCriteria.filter((item) => item.text.trim());
-  scoped.definitionOfDone = scoped.definitionOfDone.filter((item) => item.text.trim());
   return saveTask(task, base, scoped, evidence, fetcher, planReason, roles);
 }
 
@@ -564,7 +555,6 @@ export interface TaskDetail {
   references: string[];
   documentation: string[];
   criteria: Item[];
-  definitionOfDone: Item[];
   planRevisions: number;
   rel: { incident: Incident | null };
   etag?: string;
@@ -653,7 +643,6 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
     plan: d.plan,
     notes: d.notes,
     acceptanceCriteria: d.criteria,
-    definitionOfDone: d.definitionOfDone,
     start_criteria: startCriteria(d, roles),
     session: d.assignee || linkedSession([d.notes]),
     etag: d.etag,

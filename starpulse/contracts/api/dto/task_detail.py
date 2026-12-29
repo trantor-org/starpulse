@@ -121,7 +121,7 @@ class TaskDetail(TaskFields):
     waitingForRoom: bool | None
     worked: Worked | None
     criteria: list[NumberedCriterion] = Field(..., description="The acceptance criteria, in order.")
-    definitionOfDone: list[NumberedCriterion] = Field(..., description="The definition of done, in order.")
+    definitionOfDone: list[NumberedCriterion] = Field(..., description="Always empty: each is one of `criteria`.")
     description: str
     notes: str
     plan: str

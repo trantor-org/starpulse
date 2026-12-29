@@ -66,9 +66,8 @@ export interface KanbanTask {
   prs: Pull[];
   /** Why a task in the Needs attention lane waits for a person; empty otherwise. */
   pauseReason: string;
-  /** The task's acceptance criteria and Definition of Done as the snapshot carries them; absent when the snapshot slims them off. */
+  /** The task's acceptance criteria as the snapshot carries them; absent when the snapshot slims them off. */
   acceptanceCriteria?: { n: number; text: string; checked: boolean }[];
-  definitionOfDone?: { n: number; text: string; checked: boolean }[];
   /** The lifecycle machine that last placed the task, the state it left it in and when (epoch seconds). */
   live: { machine: string; state: string; at: number; source?: string | null; skill?: string } | null;
   /** The phase a working task is in; null for one in none. */
@@ -498,7 +497,6 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
         machines: sessions.get(a.id) ?? [],
         phase: phaseIn(sky, a),
         ...(a.criteria ? { acceptanceCriteria: a.criteria } : {}),
-        ...(a.definition_of_done ? { definitionOfDone: a.definition_of_done } : {}),
       };
     });
 }

@@ -249,12 +249,16 @@ impl CreateTasks {
             stamp,
             filed: Vec::new(),
             claimed: HashSet::new(),
+            unstored: Vec::new(),
         };
         let mut answers = Vec::new();
         let mut refused = false;
         db.execute("SAVEPOINT cohort", bound![])?;
         for (item, judged) in self.tasks.iter().zip(verdicts) {
             let replayed = filing.replayed(item).is_some();
+            if !filing.stands_apart(item) {
+                filing.store()?;
+            }
             db.execute("SAVEPOINT filing", bound![])?;
             let (key, answer) = match filing.one(item, judged) {
                 Ok((key, again)) => {
@@ -281,6 +285,7 @@ impl CreateTasks {
             filing.filed.push(key);
             answers.push(answer);
         }
+        filing.store()?;
         if self.all_or_none && refused {
             db.execute("ROLLBACK TO cohort", bound![])?;
         }
@@ -400,6 +405,18 @@ pub(crate) fn route(
     Ok(None)
 }
 
+/// A task judged and keyed, with what its rows hold.
+struct Drafted<'a> {
+    item: &'a NewTask,
+    key: String,
+    uuid: String,
+    columns: Vec<(&'static str, Sql)>,
+    row: Map<String, Value>,
+    seed: Map<String, Value>,
+    dependencies: Vec<String>,
+    now: f64,
+}
+
 struct Filing<'a, D: Store, L: FilingLog<D> + ?Sized> {
     write: &'a CreateTasks,
     store: &'a D,
@@ -410,9 +427,11 @@ struct Filing<'a, D: Store, L: FilingLog<D> + ?Sized> {
     /// Per task done so far, its key, none for a refused one.
     filed: Vec<Option<String>>,
     claimed: HashSet<String>,
+    /// The tasks filed whose rows wait to be stored together, which costs less than a statement each.
+    unstored: Vec<Drafted<'a>>,
 }
 
-impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
+impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
     fn db(&self) -> &dyn Store {
         self.store
     }
@@ -423,10 +442,31 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
         item.filed.clone().or_else(earlier)
     }
 
+    /// Whether no check of `item` can read a task whose rows wait: each other field that names a task, a session or a
+    /// source is empty, it starts no work, and none of those tasks is its twin.
+    fn stands_apart(&self, item: &NewTask) -> bool {
+        let names = |field: &str| {
+            let held = |record: &Map<String, Value>| record.get(field).is_some_and(truthy);
+            held(&item.row) || held(&item.front)
+        };
+        let twin = |other: &Drafted| {
+            other.item.title == item.title && other.item.description == item.description
+        };
+        item.after.is_empty()
+            && item.dependencies.is_empty()
+            && item.blocks.is_empty()
+            && !item.claim
+            && Some(&item.lane) != self.write.working.as_ref()
+            && !["assignee", "source", "needs_attention"]
+                .into_iter()
+                .any(names)
+            && !self.unstored.iter().any(twin)
+    }
+
     /// The task's key, and whether an earlier create of it is answered instead.
     fn one(
         &mut self,
-        item: &NewTask,
+        item: &'a NewTask,
         judged: Option<(String, Verdict, Task)>,
     ) -> Result<(String, bool), Refusal> {
         if let Some(task) = self.replayed(item) {
@@ -695,7 +735,7 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
     /// Draw the task's key, judge it and save it.
     fn file(
         &mut self,
-        item: &NewTask,
+        item: &'a NewTask,
         waits: &[String],
         judged: Option<(String, Verdict, Task)>,
     ) -> Result<String, Refusal> {
@@ -726,14 +766,18 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
                 json!({ "error": verdict.message, "skill": verdict.skill, "rule": verdict.rule }),
             ));
         }
-        self.save(item, &key, waits, &task)?;
+        let apart = self.stands_apart(item);
+        self.draft(item, &key, waits, &task)?;
+        if !apart {
+            self.store()?;
+        }
         Ok(key)
     }
 
-    /// The row, criteria and dependencies of the task, the events and the lane move its creation raises.
-    fn save(
+    /// Add the task to the ones whose rows wait.
+    fn draft(
         &mut self,
-        item: &NewTask,
+        item: &'a NewTask,
         key: &str,
         waits: &[String],
         task: &Task,
@@ -762,22 +806,44 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
         seed.insert("dependencies".to_owned(), json!(dependencies));
         let now = now();
         let (state, _) = state_of(db, &item.lane, &item.status)?;
-        insert(db, item, key, &uuid, state.as_deref(), &row, now)?;
-        children(db, &uuid, key, &row, &dependencies)?;
-        raise(
-            db,
-            (&item.depth, &item.actor),
-            (key, &uuid),
-            &["TaskCreated".to_owned(), "TaskKeyed".to_owned()],
-            vec![
-                (1, "TaskKeyed", json!({ "key": key })),
-                (2, "TaskCreated", Value::Object(seed)),
-            ],
-        )?;
-        if item.lane.as_str() == self.write.working.as_deref().unwrap_or_default() {
-            self.log.restate_phase(self.store, key)?;
+        let columns = columns(db, item, key, &uuid, state.as_deref(), &row, now)?;
+        self.unstored.push(Drafted {
+            item,
+            key: key.to_owned(),
+            uuid,
+            columns,
+            row,
+            seed,
+            dependencies,
+            now,
+        });
+        Ok(())
+    }
+
+    /// Store the tasks whose rows wait: their rows and criteria together, then in order each one's dependencies, the
+    /// events and the lane move its creation raises.
+    fn store(&mut self) -> Result<(), Stop> {
+        let drafted = std::mem::take(&mut self.unstored);
+        let db: &dyn Store = self.store;
+        insert(db, &drafted)?;
+        for task in drafted {
+            let (item, key, uuid) = (task.item, task.key.as_str(), task.uuid.as_str());
+            children(db, uuid, key, &task.row, &task.dependencies)?;
+            raise(
+                db,
+                (&item.depth, &item.actor),
+                (key, uuid),
+                &["TaskCreated".to_owned(), "TaskKeyed".to_owned()],
+                vec![
+                    (1, "TaskKeyed", json!({ "key": key })),
+                    (2, "TaskCreated", Value::Object(task.seed)),
+                ],
+            )?;
+            if item.lane.as_str() == self.write.working.as_deref().unwrap_or_default() {
+                self.log.restate_phase(self.store, key)?;
+            }
+            self.moved(item, key, task.now)?;
         }
-        self.moved(item, key, now)?;
         Ok(())
     }
 
@@ -818,7 +884,8 @@ impl<D: Store, L: FilingLog<D> + ?Sized> Filing<'_, D, L> {
     }
 }
 
-fn insert(
+/// The columns of the task's row, without the position it is written at.
+fn columns(
     db: &dyn Store,
     item: &NewTask,
     key: &str,
@@ -826,7 +893,7 @@ fn insert(
     state: Option<&str>,
     row: &Map<String, Value>,
     now: f64,
-) -> Result<(), Stop> {
+) -> Result<Vec<(&'static str, Sql)>, Stop> {
     let at = stored(db, now)?;
     let done: bool = db.query_row(
         &format!("SELECT coalesce(?1 IN ({}), 0)", board::RESTING_STATE_IDS),
@@ -846,10 +913,9 @@ fn insert(
             |found| found.get(0),
         )
         .optional()?;
-    let mut columns: Vec<(&str, Sql)> = vec![
+    let mut columns: Vec<(&'static str, Sql)> = vec![
         ("id", Sql::Text(uuid.to_owned())),
         ("key", Sql::Text(key.to_owned())),
-        ("seq", Sql::Integer(newest(db)? + 2)),
         ("version", Sql::Integer(2)),
         ("created_on", Sql::Text(at.clone())),
         ("updated_on", Sql::Text(at.clone())),
@@ -875,31 +941,62 @@ fn insert(
     for name in DOCUMENTS {
         columns.push((name, Sql::Text(document(row, name))));
     }
-    let names: Vec<String> = columns
+    Ok(columns)
+}
+
+/// Insert the rows of `drafted`, all in one statement, with their criteria in the next.
+fn insert(db: &dyn Store, drafted: &[Drafted]) -> Result<(), Stop> {
+    let Some(first) = drafted.first() else {
+        return Ok(());
+    };
+    // every row has the same columns
+    let names: Vec<String> = first
+        .columns
         .iter()
         .map(|(name, _)| format!("\"{name}\""))
         .collect();
-    let marks = vec!["?"; columns.len()].join(", ");
-    let values: Vec<Sql> = columns.into_iter().map(|(_, value)| value).collect();
+    let marks = format!("({}, ?)", vec!["?"; names.len()].join(", "));
+    let mut seq = newest(db)?;
+    let mut values = Vec::new();
+    for task in drafted {
+        seq += 2;
+        values.extend(task.columns.iter().map(|(_, value)| value.clone()));
+        values.push(Sql::Integer(seq));
+    }
     db.execute(
-        &format!("INSERT INTO tasks ({}) VALUES ({marks})", names.join(", ")),
+        &format!(
+            "INSERT INTO tasks ({}, \"seq\") VALUES {}",
+            names.join(", "),
+            vec![marks; drafted.len()].join(", ")
+        ),
         &values,
     )?;
+    let criteria: Vec<(&str, &Value)> = drafted
+        .iter()
+        .flat_map(|task| {
+            let held = task.row.get("criteria").and_then(Value::as_array);
+            let held = held.into_iter().flatten();
+            held.map(|item| (task.uuid.as_str(), item))
+        })
+        .collect();
+    criterion_rows::add_criteria(db, &criteria)?;
     // a task filed already held, as an import is, holds its session row
-    let holder = row.get("assignee").and_then(Value::as_str);
-    if let Some(holder) = holder.filter(|holder| !holder.is_empty()) {
-        db.execute(
-            &format!(
-                "INSERT OR IGNORE INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
-                 VALUES (?1, 'claude-code', ?2, ?3, ?4, '{WORKING}', ?4)"
-            ),
-            bound![Uuid::now_v7().to_string(), holder, uuid, stored(db, now)?],
-        )?;
+    for task in drafted {
+        let holder = task.row.get("assignee").and_then(Value::as_str);
+        if let Some(holder) = holder.filter(|holder| !holder.is_empty()) {
+            db.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
+                     VALUES (?1, 'claude-code', ?2, ?3, ?4, '{WORKING}', ?4)"
+                ),
+                bound![Uuid::now_v7().to_string(), holder, task.uuid, stored(db, task.now)?],
+            )?;
+        }
     }
     Ok(())
 }
 
-/// The criteria and dependency rows, and the rows that named the task before a row held it.
+/// The dependency rows, and the rows that named the task before a row held it.
 fn children(
     db: &dyn Store,
     uuid: &str,
@@ -907,17 +1004,18 @@ fn children(
     row: &Map<String, Value>,
     dependencies: &[String],
 ) -> rusqlite::Result<()> {
-    let criteria = row.get("criteria").and_then(Value::as_array);
     child_rows(
         db,
         uuid,
-        criteria.map_or(&[], Vec::as_slice),
         (dependencies, &texts(row, "dependency_needs")),
         &Map::new(),
         false,
     )?;
-    save_entry_waits(db, uuid, row.get("start_criteria").unwrap_or(&Value::Null))?;
-    mark_done(db, uuid)?;
+    add_entry_waits(db, uuid, row.get("start_criteria").unwrap_or(&Value::Null))?;
+    // none waits on a task just filed
+    if !dependencies.is_empty() {
+        mark_done(db, uuid)?;
+    }
     for (table, extra) in [
         ("machine_events", ""),
         ("machine_tasks", ", subject_kind = 'task'"),
@@ -1075,6 +1173,11 @@ pub(crate) fn save_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusq
         "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NULL",
         bound![uuid],
     )?;
+    add_entry_waits(db, uuid, held)
+}
+
+/// `save_entry_waits` of a task that holds no such rows.
+fn add_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusqlite::Result<()> {
     for (n, entry) in (0_i64..).zip(held.as_array().into_iter().flatten()) {
         if !is_wait(entry) {
             continue;
@@ -1184,12 +1287,10 @@ pub(crate) fn texts(row: &Map<String, Value>, name: &str) -> Vec<String> {
 pub(crate) fn child_rows(
     db: &dyn Store,
     uuid: &str,
-    criteria: &[Value],
     (dependencies, needs): (&[String], &[String]),
     marks: &Map<String, Value>,
     held: bool,
 ) -> rusqlite::Result<()> {
-    criterion_rows::save_criteria(db, uuid, criteria, held)?;
     let mut targets: Vec<(String, Option<&Value>)> = Vec::new();
     for name in dependencies {
         if let Some(target) = board::found(db, name)?
@@ -1220,12 +1321,14 @@ pub(crate) fn child_rows(
             ],
         )?;
     }
-    let kept: Vec<&String> = targets.iter().map(|(target, _)| target).collect();
-    db.execute(
-        "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NOT NULL AND depends_on_task_id NOT IN \
-         (SELECT value FROM json_each(?2))",
-        bound![uuid, to_text(&kept)],
-    )?;
-    criterion_rows::save_waits(db, uuid, needs)?;
+    if held {
+        let kept: Vec<&String> = targets.iter().map(|(target, _)| target).collect();
+        db.execute(
+            "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NOT NULL AND depends_on_task_id NOT IN \
+             (SELECT value FROM json_each(?2))",
+            bound![uuid, to_text(&kept)],
+        )?;
+    }
+    criterion_rows::save_waits(db, uuid, needs, held)?;
     Ok(())
 }

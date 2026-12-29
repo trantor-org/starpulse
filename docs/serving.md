@@ -1764,8 +1764,7 @@ another account has room, its terminal is closed and the new session opens under
 A write the board refuses is logged and counted, and is not retried until the task's facts change or a policy is
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends
 it again. Checking the last
-Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
-for an unchecked item is tried again. The actor also keeps the comment's text of a refusal, hold or flag
+criterion of a task is such a change, so a Done move a guard refused for an unchecked one is tried again. The actor also keeps the comment's text of a refusal, hold or flag
 on the task as its saved reason: `refused` in its memory, with `hold` set beside it for a hold or flag. The Task reads answer it as `blockedReason`, and
 the restart handover and the idle nudge read a refusal from it, not from the comments. A refusal clears when the move lands, the task changes lane or its
 record is repaired, a hold or flag on the first pass that finds none. A refused move is a fault, as those below.

@@ -23,7 +23,6 @@ const record = {
   plan: "",
   notes: "the full record's notes",
   acceptanceCriteria: [],
-  definitionOfDone: [],
   session: "",
 };
 

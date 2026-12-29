@@ -50,7 +50,6 @@ const record: TaskRecord = {
   plan: "",
   notes: "",
   acceptanceCriteria: [],
-  definitionOfDone: [],
   session: "",
 };
 const hud = { cards: [task], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;

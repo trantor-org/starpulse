@@ -19,20 +19,30 @@ import { frameOf, useMorph } from "./morph";
 
 const HINT = "hover a task: the cells it waits on tint with a solid edge, the cells it holds with a dashed edge · ";
 
-/** The size of the box `el` fills, kept as it resizes. */
+/** The size of the box `el` fills and the page's text size, kept as either changes. */
 function useStage(el: React.RefObject<HTMLElement | null>): Stage {
-  const [stage, setStage] = useState<Stage>({ w: 1000, h: 700 });
+  const [stage, setStage] = useState<Stage>({ w: 1000, h: 700, fs: 1 });
   useEffect(() => {
     const node = el.current;
     if (!node) return;
+    const root = document.documentElement;
     const measure = () => {
-      const { width, height } = node.getBoundingClientRect();
-      if (width > 0 && height > 0) setStage((s) => (s.w === width && s.h === height ? s : { w: width, h: height }));
+      const { width, height } = node.getBoundingClientRect(),
+        fs = parseFloat(root.style.getPropertyValue("--fs")) || 1;
+      setStage((s) => {
+        const [w, h] = width > 0 && height > 0 ? [width, height] : [s.w, s.h];
+        return s.w === w && s.h === h && s.fs === fs ? s : { w, h, fs };
+      });
     };
     measure();
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     watch?.observe(node);
-    return () => watch?.disconnect();
+    const text = new MutationObserver(measure);
+    text.observe(root, { attributes: true, attributeFilter: ["style"] });
+    return () => {
+      watch?.disconnect();
+      text.disconnect();
+    };
   }, [el]);
   return stage;
 }

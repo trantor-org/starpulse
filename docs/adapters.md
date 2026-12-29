@@ -17,7 +17,7 @@ The `starpulse.board.NativeBoard` the server holds says:
   the board (`PATCH /api/v1/tasks/{id}` with `archived: false`), and a `create(title, details)`
   that makes a task whole, in one write, in the board's starting lane or the lane a `status` detail names, with the
   details the page filled (description, priority, impact, urgency, labels, milestone, dependencies,
-  acceptance criteria, type, references, documentation, Definition of Done) and answers with its id
+  acceptance criteria, type, references, documentation) and answers with its id
   (`POST /api/v1/tasks` for one, `POST /api/v1/tasks:batchCreate` for many),
 - milestone records: `milestones()`, `read_milestone(id)`, `create_milestone(title, details)` (answering with the new
   id), `edit_milestone(id, changes)`, `archive_milestone(id, reason)`, which refuses a milestone holding an open task, and
@@ -33,7 +33,7 @@ The `starpulse.board.NativeBoard` the server holds says:
 
 `starpulse.board.adapters.native`, which holds `NativeBoard`, holds a task only in its History (the `task` event stream) and writes no
 task file: a move, assignee change, new task, edit or archive appends to that stream, and a task is read back for the task
-view (priority, description, acceptance criteria, plan, notes and definition of done) from it alone, on the board page, the
+view (priority, description, acceptance criteria, plan and notes) from it alone, on the board page, the
 API and the `board_task` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or
 `archive/tasks/`. An archive appends `Archived` after a reason is added to
 the task's comments; a restore returns the task to the board's tasks and never replaces a task there.
@@ -46,8 +46,9 @@ An import keeps a file a client held the same way, accepting the same text again
 kept number or a task still on the board.
 Every task write is one append to the task's History: an edit applies all its changes and every comment it carries (one text
 or a list, in order) at once, and a create also sets any further field an edit sets (`status`, `type`, `references`,
-`documentation`, `definitionOfDone`, `plan`, `notes`) in the same write, refusing the whole create on a field it cannot
-set. Each write stamps `updated_date`, and a create `created_date`, in UTC as `YYYY-MM-DD HH:MM`.
+`documentation`, `plan`, `notes`) in the same write, refusing the whole create on a field it cannot set. A write that
+still sends `definitionOfDone` adds each of its items to the acceptance criteria, once. Each write stamps
+`updated_date`, and a create `created_date`, in UTC as `YYYY-MM-DD HH:MM`.
 The `[board] task_file_name` setting is retired: a config that still sets it loads, and the setting does nothing.
 A task's front matter `aliases` list holds the keys it was known by before. A lookup by an alias finds the task, a new id never
 reuses one, and the feed holds one card for the task.
@@ -91,7 +92,7 @@ there.
 The native board's task `edit` appends every field of Backlog.md's task record and only the one it is given: the front
 matter's `title`, `type`, `status` (spelled as the board's lane), `priority`, `impact`, `urgency` (each `low`, `medium` or `high`, or empty), `milestone`, assignee (`model` and `effort`),
 `labels`, `dependencies`, `references`, `documentation` and `modifiedFiles` (an empty one of the last three leaves its
-key out), and the body's description, plan, notes, final summary, acceptance criteria and definition of done (an item
+key out), and the body's description, plan, notes, final summary and acceptance criteria (an item
 with its `n` keeps it, one without takes the next after the highest `n` given, so a list given without numbers is
 numbered from 1). `appendNotes` adds a line to the end of the notes, a non-blank
 `comment` adds a comment, and `read` returns the comments as `{created, text}`, which an edit cannot set.

@@ -341,6 +341,10 @@ impl Facts<'_, '_> {
 
     /// The task's links of one of `roles`, as `(repository, number)`.
     fn linked(&self, roles: &[&str]) -> Vec<(String, i64)> {
+        // a link names a stored task, so a create has none
+        if self.record.earlier.is_none() {
+            return Vec::new();
+        }
         self.board
             .linked(&self.record.held("uuid"))
             .into_iter()

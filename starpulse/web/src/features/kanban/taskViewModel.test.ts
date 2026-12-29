@@ -49,7 +49,6 @@ const record = {
   plan: "1. a",
   notes: "n",
   acceptanceCriteria: [{ n: 1, text: "a gate", checked: true }],
-  definitionOfDone: [],
 };
 const reply = (status: number, body: unknown) => async () => new Response(JSON.stringify(spelled(body)), { status });
 

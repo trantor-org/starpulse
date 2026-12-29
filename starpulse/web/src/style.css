@@ -1405,7 +1405,7 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 #cl .dot[data-role=ready] { fill: var(--ready); } #cl .dot[data-role=working] { fill: var(--run); } #cl .dot[data-role=review] { fill: var(--agent); }
 #cl .dot[data-role=attention] { fill: var(--fail); } #cl .dot[data-role=done] { fill: var(--ok); }
 #cl .cell-n { font: 300 calc(12.5px * var(--fs)) Inter, system-ui, sans-serif; letter-spacing: .6px; fill: var(--ink); fill-opacity: .58; stroke: none; pointer-events: none; }
-#cl .sec-l { font: 300 calc(12.5px * var(--fs)) Inter, system-ui, sans-serif; letter-spacing: .24em; text-transform: uppercase; fill: var(--hue); stroke: none; }
+#cl .sec-l { font: 300 calc(12.5px * var(--fs)) Inter, system-ui, sans-serif; letter-spacing: .24em; text-transform: uppercase; fill: var(--hue); stroke: none; pointer-events: none; }
 #cl-svg.hovering .star:not(.hot, .up, .dn) .dot { opacity: .35; }
 #cl-svg.hovering .star:not(.hot, .up, .dn) .cell-n { fill-opacity: .22; }
 #cl .star:is(:hover, .hot, .up, .dn) .cell-n { fill-opacity: .95; }

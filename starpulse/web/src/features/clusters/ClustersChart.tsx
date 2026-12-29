@@ -10,8 +10,10 @@ import {
   type Placed,
   type Point,
   type Scope,
+  type Shape,
   type Stage,
 } from "./clustersModel";
+import { innerName, numberBox, reachesRim, rimNames } from "./sectorNames";
 import type { Frame } from "./morph";
 
 /** The tokens a sector's hue is taken from, in the order the sectors come; an incident sector is drawn in `--fail`. */
@@ -80,7 +82,31 @@ export function ClustersChart({
   const lit = (id: string) =>
     hover.id === null ? "" : id === hover.id ? " hot" : hover.up.has(id) ? " up" : hover.down.has(id) ? " dn" : "";
   const outline = (s: ClustersModel["sectors"][number]) => frame.sectors.get(s.id) ?? s.polygon;
+  const label = (s: ClustersModel["sectors"][number]) => `${sectorName(s)} · ${s.count}`;
   const named = board ? model.sectors.flatMap((s, i) => (s.count >= 3 ? [{ s, i }] : [])) : [];
+  const arc = r + 14;
+  const onRim = rimNames(
+    named
+      .filter(({ s }) => reachesRim(s.polygon))
+      .map(({ s, i }) => {
+        const [x, y] = at(middle(outline(s)));
+        return { s, i, name: label(s), angle: Math.atan2(y - cy, x - cx) };
+      }),
+    arc,
+    stage.fs,
+  );
+  const numbered = (shape: Shape) => pixels(ownOf(shape), r) > LABEL_AREA;
+  const inner = named.flatMap(({ s, i }) => {
+    if (reachesRim(s.polygon)) return [];
+    const numbers = scope.drawn.flatMap(({ cell, sector }) => {
+      const shape = frame.shapes.get(cell.id)!;
+      if (sector !== s || !numbered(shape)) return [];
+      const [x, y] = middle(ownOf(shape).map(at));
+      return [numberBox(numberOf(cell.id), [x, y + RISE], stage.fs)];
+    });
+    const place = innerName(outline(s).map(at), numbers, label(s), stage.fs);
+    return place ? [{ s, i, place }] : [];
+  });
   return (
     <svg
       id="cl-svg"
@@ -98,20 +124,18 @@ export function ClustersChart({
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
-        {named.map(({ s, i }) => {
-          const [mx, my] = at(middle(outline(s))),
-            angle = Math.atan2(my - cy, mx - cx),
-            rr = r + 14;
-          const span = Math.min(1.1, (s.count / model.linked) * 2 * Math.PI * 0.9),
-            a0 = angle - span / 2,
+        {onRim.map(({ s, i, angle, span }) => {
+          const a0 = angle - span / 2,
             a1 = angle + span / 2;
-          const p = (a: number) => `${cx + rr * Math.cos(a)} ${cy + rr * Math.sin(a)}`;
+          const p = (a: number) => `${cx + arc * Math.cos(a)} ${cy + arc * Math.sin(a)}`;
           return (
             <path
               key={s.id}
               id={`cl-arc-${i}`}
               d={
-                Math.sin(angle) > 0.25 ? `M${p(a1)}A${rr} ${rr} 0 0 0 ${p(a0)}` : `M${p(a0)}A${rr} ${rr} 0 0 1 ${p(a1)}`
+                Math.sin(angle) > 0.25
+                  ? `M${p(a1)}A${arc} ${arc} 0 0 0 ${p(a0)}`
+                  : `M${p(a0)}A${arc} ${arc} 0 0 1 ${p(a1)}`
               }
             />
           );
@@ -167,7 +191,7 @@ export function ClustersChart({
               r={starSize(cell.held)}
               filter="url(#cl-glow)"
             />
-            {pixels(ownOf(shape), r) > LABEL_AREA && (
+            {numbered(shape) && (
               <text className="cell-n" x={x} y={y + RISE} textAnchor="middle">
                 {numberOf(cell.id)}
               </text>
@@ -184,11 +208,23 @@ export function ClustersChart({
           <path key={p.cell.id} d={path(frame.shapes.get(p.cell.id)!.polygon.map(at))} style={tint(p)} />
         ))}
       </g>
-      {named.map(({ s, i }) => (
+      {onRim.map(({ s, i }) => (
         <text key={s.id} className="sec-l" dy={-14} style={tint({ sector: s, hue: i })} aria-hidden="true">
           <textPath href={`#cl-arc-${i}`} startOffset="50%" textAnchor="middle">
-            {sectorName(s)} · {s.count}
+            {label(s)}
           </textPath>
+        </text>
+      ))}
+      {inner.map(({ s, i, place: { x, y, turn, size } }) => (
+        <text
+          key={s.id}
+          className="sec-l"
+          transform={`translate(${x} ${y}) rotate(${turn})`}
+          textAnchor="middle"
+          style={{ ...tint({ sector: s, hue: i }), fontSize: size }}
+          aria-hidden="true"
+        >
+          {label(s)}
         </text>
       ))}
     </svg>

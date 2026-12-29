@@ -3,16 +3,21 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
-import { listed, relationsPage, tasksPage } from "./fixtures";
+import { circleOf } from "./clustersModel";
+import { innerName, rimNames } from "./sectorNames";
+import { innerSectorTasks, listed, relationsPage, tasksPage } from "./fixtures";
+import type { ClustersModel } from "../../api";
 import pkg from "../../../package.json?raw";
+import css from "../../style.css?raw";
 import { spelled } from "../../tests/spelled";
 
 // the drawing is held to a fixed model: `foldClusters.test.ts` and `treemap.test.ts` hold what the page derives
+const drawn = vi.hoisted(() => ({ model: null as ClustersModel | null }));
 vi.mock("./pageModel", async () => {
   const { clustersModel } = await import("./fixtures");
   return {
     pageModels: () => (tasks: readonly unknown[]) =>
-      tasks.length ? clustersModel() : { ...clustersModel(), sectors: [] },
+      drawn.model ?? (tasks.length ? clustersModel() : { ...clustersModel(), sectors: [] }),
   };
 });
 
@@ -115,6 +120,10 @@ describe("the Clusters view at rest", () => {
     expect(star("TASK-12").querySelector(".cell-n")!.textContent).toBe("12");
   });
 
+  it("lets the pointer through a sector's name to the cells under it", () => {
+    expect(css).toMatch(/#cl \.sec-l \{[^}]*pointer-events: none;/);
+  });
+
   it("bundles no Voronoi library and imports none", () => {
     expect(pkg).not.toMatch(/voronoi|d3-/);
     expect(Object.values(sources).filter((s) => /voronoi|d3-/i.test(s.replace(/Voronoi treemap/g, "")))).toEqual([]);
@@ -126,6 +135,154 @@ describe("the Clusters view at rest", () => {
         .filter(([, s]) => /#[0-9a-fA-F]{3,8}\b/.test(s))
         .map(([f]) => f),
     ).toEqual([]);
+  });
+});
+
+describe("the names of the sectors", () => {
+  type P = readonly [number, number];
+  // what Inter 300 at 12.5px measures: a cell's five digits, a name with its tracking, and the height of its capitals
+  const DIGITS = 42,
+    NAME = 86,
+    CAPS = 9.1;
+  const numbers = (d: string) => [...d.matchAll(/-?[\d.]+(?:e-?\d+)?/g)].map((m) => Number(m[0]));
+  const points = (d: string) => numbers(d).flatMap((x, i, all) => (i % 2 ? [] : [[x, all[i + 1]] as P]));
+  const box = (x: number, y: number, w: number, h: number): P[] => [
+    [x - w / 2, y - h],
+    [x + w / 2, y - h],
+    [x + w / 2, y],
+    [x - w / 2, y],
+  ];
+  const side = (p: P, a: P, b: P) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const inside = (p: P, shape: readonly P[]) => {
+    const sides = shape.map((a, i) => side(p, a, shape[(i + 1) % shape.length]));
+    return sides.every((v) => v > 0) || sides.every((v) => v < 0);
+  };
+  const meet = (one: readonly P[], other: readonly P[]) =>
+    ![one, other].some((shape) =>
+      shape.some((a, i) => {
+        const b = shape[(i + 1) % shape.length],
+          along = (q: readonly P[]) => q.map((p) => side(p, a, b));
+        const [m, n] = [along(one), along(other)];
+        return Math.max(...m) <= Math.min(...n) || Math.max(...n) <= Math.min(...m);
+      }),
+    );
+  const sizeOf = (text: SVGElement | HTMLElement) => parseFloat(text.style.fontSize) / 12.5;
+  const innerBox = (text: Element) => {
+    const [x, y, turn] = numbers(text.getAttribute("transform")!),
+      a = (turn * Math.PI) / 180;
+    const scale = sizeOf(text as SVGElement);
+    return box(0, 0, NAME * scale, CAPS * scale).map(([u, v]): P => [
+      x + u * Math.cos(a) - v * Math.sin(a),
+      y + u * Math.sin(a) + v * Math.cos(a),
+    ]);
+  };
+  /** The boxes a name covers: one along an edge, or slices of the arc it is written on. */
+  const boxes = (text: Element): P[][] => {
+    const on = text.querySelector("textPath");
+    if (!on) return [innerBox(text)];
+    const d = q(`#cl ${on.getAttribute("href")}`)!.getAttribute("d")!;
+    const [x0, y0, r, , , , sweep, x1, y1] = numbers(d);
+    const { cx, cy } = circleOf({ w: 1350, h: 950 });
+    const mid = Math.atan2((y0 + y1) / 2 - cy, (x0 + x1) / 2 - cx),
+      up = sweep ? 1 : -1,
+      base = r - up * Number(text.getAttribute("dy"));
+    const at = (a: number, by: number): P => [cx + by * Math.cos(a), cy + by * Math.sin(a)];
+    const step = NAME / base / 8;
+    return Array.from({ length: 8 }, (_, k) => {
+      const a = mid + (k - 4) * step;
+      return [at(a, base), at(a + step, base), at(a + step, base + up * CAPS), at(a, base + up * CAPS)];
+    });
+  };
+  const nameOf = (label: string) => qa("#cl .sec-l").filter((t) => t.textContent === label);
+
+  beforeEach(async () => {
+    drawn.model = (await vi.importActual<typeof import("./pageModel")>("./pageModel")).pageModels()(
+      innerSectorTasks(),
+      {},
+      [],
+    );
+  });
+  afterEach(() => {
+    drawn.model = null;
+    document.documentElement.style.removeProperty("--fs");
+    vi.restoreAllMocks();
+  });
+
+  const drawAt = async (w: number, h: number, scale: number) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, w, h));
+    document.documentElement.style.setProperty("--fs", String(scale));
+    host = (await mountAsync(<Clusters roleOf={() => undefined} open={open} />)).host;
+  };
+
+  it.each([
+    [1350, 950, 1, 1],
+    [1670, 1080, 1.5, 1.5],
+    [1116, 768, 1.5, 0.95], // no edge has room at 150%, so the name shrinks to fit
+  ])(
+    "writes the name of a sector that does not reach the rim inside its outline, clear of its cells' numbers, at %ix%i and text size %d",
+    async (w, h, scale, least) => {
+      await drawAt(w, h, scale);
+      const names = nameOf("m-509 · 3");
+      expect(names).toHaveLength(1);
+      expect(names[0].querySelector("textPath")).toBeNull(); // no rim name
+      expect(sizeOf(names[0])).toBeGreaterThanOrEqual(least);
+      const name = innerBox(names[0]),
+        sector = drawn.model!.sectors.findIndex((s) => s.name === "m-509"),
+        outline = points(qa("#cl .groups .sector")[sector].getAttribute("d")!);
+      expect(name.filter((p) => !inside(p, outline))).toEqual([]);
+      const cells = qa("#cl .cell-n").map((t) =>
+        box(Number(t.getAttribute("x")), Number(t.getAttribute("y")), DIGITS * scale, CAPS * scale),
+      );
+      expect(cells.filter((c) => meet(c, name))).toEqual([]);
+      // along an edge: beside it, one side of the name runs at the same small distance end to end
+      const gaps = outline.map((a, i) => {
+        const b = outline[(i + 1) % outline.length],
+          far = name.map((p) => Math.abs(side(p, a, b)) / Math.hypot(b[0] - a[0], b[1] - a[1])).sort((m, n) => m - n);
+        return far[1];
+      });
+      expect(Math.min(...gaps)).toBeLessThan(5);
+    },
+  );
+
+  it("writes every rim name whole, and follows a change of the text size", async () => {
+    await drawAt(1116, 768, 1.5);
+    const arcs = qa("#cl .sec-l textPath").map((t) => {
+      const [x0, y0, r, , , , , x1, y1] = numbers(q(`#cl ${t.getAttribute("href")}`)!.getAttribute("d")!);
+      return 2 * r * Math.asin(Math.hypot(x1 - x0, y1 - y0) / (2 * r));
+    });
+    expect(arcs).toHaveLength(7);
+    expect(arcs.filter((a) => a < NAME * 1.5)).toEqual([]); // no letter past the end of its arc
+    const before = q("#cl .sec-l textPath")!.getAttribute("href")!,
+      was = q(`#cl ${before}`)!.getAttribute("d");
+    await act(async () => document.documentElement.style.setProperty("--fs", "1"));
+    expect(q(`#cl ${before}`)!.getAttribute("d")).not.toBe(was);
+  });
+
+  it("leaves out an inner name whose outline has no room for its smallest size", () => {
+    const square = (side: number) => box(side / 2, side, side, side);
+    expect(innerName(square(120), [], "m-509 · 3", 1)?.size).toBe(12.5);
+    expect(innerName(square(75), [], "m-509 · 3", 1)?.size).toBeLessThan(12.5);
+    expect(innerName(square(40), [], "m-509 · 3", 1)).toBeNull();
+  });
+
+  it("leaves out a rim name that would touch a larger sector's", () => {
+    const at = (name: string, angle: number) => ({ name, angle });
+    const names = [at("m-501 · 9", 3.1), at("m-502 · 4", -3.1), at("m-503 · 3", 0)];
+    expect(rimNames(names, 319, 1).map((n) => n.name)).toEqual(["m-501 · 9", "m-503 · 3"]);
+  });
+
+  it("draws no two sector names over each other", async () => {
+    await drawAt(1350, 950, 1);
+    expect(drawn.model!.sectors.map((s) => s.count)).toEqual([48, 12, 11, 6, 3, 3, 3, 3, 2, 2, 2]);
+    const names = qa("#cl .sec-l").map((t) => ({ label: t.textContent, at: boxes(t) }));
+    expect(names).toHaveLength(8);
+    const over = names.flatMap((a, i) =>
+      names
+        .slice(i + 1)
+        .filter((b) => a.at.some((x) => b.at.some((y) => meet(x, y))))
+        .map((b) => `${a.label} over ${b.label}`),
+    );
+    expect(over).toEqual([]);
   });
 });
 

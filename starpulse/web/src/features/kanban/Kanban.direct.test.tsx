@@ -126,7 +126,6 @@ describe("a Kanban opened on a direct task link", () => {
     plan: "",
     notes: "",
     acceptanceCriteria: [],
-    definitionOfDone: [],
   };
   const answering = async (answer: object | null) => {
     const fetcher = vi.fn(async (_url: string) => ({

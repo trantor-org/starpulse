@@ -11,7 +11,6 @@ const skeletons = (html: string) =>
 const carried = {
   ...task,
   acceptanceCriteria: [{ n: 1, text: "A snapshot criterion", checked: true }],
-  definitionOfDone: [{ n: 1, text: "A snapshot DoD item", checked: false }],
 };
 
 describe("the task view while its record is read", () => {
@@ -19,12 +18,11 @@ describe("the task view while its record is read", () => {
     const html = draw({ record: undefined, task: carried });
 
     expect(html).toContain("A snapshot criterion");
-    expect(html).not.toContain("A snapshot DoD item");
     expect(html).toContain("1/1");
     expect(skeletons(html)).toEqual(["Description", "Implementation plan", "Notes"]);
   });
 
-  it("draws a skeleton in description, AC, DoD, plan and notes while the record read is pending, never a dash", () => {
+  it("draws a skeleton in description, criteria, plan and notes while the record read is pending, never a dash", () => {
     const html = draw({ record: undefined });
 
     expect(skeletons(html)).toEqual(["Description", "Acceptance criteria", "Implementation plan", "Notes"]);

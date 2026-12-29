@@ -365,7 +365,7 @@ class TaskOwnedV1(_Api):
         json_schema_extra=_SET,
     )
     definitionOfDone: list[NumberedCriterion] = Field(
-        ..., description="Its definition-of-done checklist, in order; empty when it has none."
+        [], description="Always empty: a definition-of-done item a write sends is one of its `criteria`."
     )
     stateTimes: dict[str, StateTime] = Field(
         ...,

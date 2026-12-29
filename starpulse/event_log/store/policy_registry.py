@@ -8,7 +8,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import _starpulse_board
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, or_, select
 
 from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.values.store_values import PolicyEnd
@@ -153,10 +153,12 @@ class PolicyRegistry:
 
     def find(self, ref: str) -> tuple[PolicyVersion, bool] | None:
         """The policy `ref` names by name or id, its last version where it is archived, and whether it is."""
-        for read, archived in ((self.governing, False), (self.retired, True)):
-            if found := next((each for each in read() if ref in (each.document["name"], each.id)), None):
-                return found, archived
-        return None
+        named = GOVERNING.where(or_(policies.c.name == ref, policies.c.id == ref))
+        with self._engine.connect() as db:
+            if row := db.execute(named).first():
+                return PolicyVersion(row.id, row.hash, row.document), False
+        found = next((each for each in self.retired() if ref in (each.document["name"], each.id)), None)
+        return None if found is None else (found, True)
 
     def running_policies(self) -> list[PolicyVersion]:
         """The governing policies that are on and miss no adapter they require."""
