@@ -302,7 +302,7 @@ def task_read(request: Request) -> Encoded:
 def task_comments_read(request: Request) -> CommentsV1:
     api = seams(request)
     asked = checked_query(CommentListRequestV1, query(request))
-    with api.feed.pinned_rows():
+    with api.feed.one_answer():
         key = located(api.feed, request.path_params["id"])[0]
         return list_comments(asked, api.board, api.feed.uuids([key])[key])
 
@@ -310,7 +310,7 @@ def task_comments_read(request: Request) -> CommentsV1:
 @answers("v1_task_record")
 def task_record_read(request: Request) -> TaskRecordV1:
     api = seams(request)
-    with api.feed.pinned_rows():
+    with api.feed.one_answer():
         key = located(api.feed, request.path_params["id"])[0]
         if (opened := api.board.read_opened(key)) is None:
             raise NoRecord(task=key).refused()

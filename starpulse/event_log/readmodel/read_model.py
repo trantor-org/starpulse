@@ -39,12 +39,13 @@ from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import StoreCardPulls
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
+#: `+?`: see `rows._NAMED`.
 _STUB = (
     f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = tasks.state_id), '') AS state, {epoch_sql('updated_on')} AS updated_on, {epoch_sql('archived_on')} AS archived_on, "
     f"{rows.ARCHIVED_SQL} AS archived, "
     "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key, kind, size, labels, "
     f"{queries.holder_sql('tasks')} AS holder, "
-    f"{queries.dependency_keys('tasks.id')} AS dependencies FROM tasks WHERE key = ? OR id = ?"
+    f"{queries.dependency_keys('tasks.id')} AS dependencies FROM tasks WHERE key = +? OR id = +?"
 )
 #: `_STUB`'s fields that place a task, for many at once, each name bound in one JSON array.
 _PLACES = (

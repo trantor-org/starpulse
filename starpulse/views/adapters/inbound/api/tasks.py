@@ -68,14 +68,14 @@ def _held(request: Request) -> tuple[Api, str]:
 
 @answers("task_moves")
 def moves(request: Request) -> TaskMoves:
-    with seams(request).feed.pinned_rows():  # the task's row is read once, on one connection
+    with seams(request).feed.one_answer():  # the task's row is read once, on one connection
         api, key = _held(request)
         return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
 
 
 def held_spend(request: Request) -> bytes:
     """The spend reply's body for the task the request's path names; 404 for none, 501 with no harness telemetry."""
-    with seams(request).feed.pinned_rows():  # the task's row is read once
+    with seams(request).feed.one_answer():  # the task's row is read once
         api, key = _held(request)
         body, status = task_spend_body(api.services.telemetry, key, api.clock(), api.feed.cell_fields(key))
     if status == 501:  # this server receives no harness telemetry

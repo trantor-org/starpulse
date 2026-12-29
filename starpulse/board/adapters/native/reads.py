@@ -151,7 +151,7 @@ def _opened(
     engine: Callable[[], Engine | None],
 ) -> Callable[[str], tuple[dict[str, Any], dict[str, Any] | None] | None]:
     """A board reader of what one open of a task draws that its card lacks, assembled by one statement: the fields of
-    its record a `FULL` view takes, and its milestone's, None for none; None for a task with no History."""
+    its record a `FULL` view takes with its `sessions`, and its milestone's, None for none; None for a task with no History."""
 
     def read(task: str, /) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
         if (bound := engine()) is None:
@@ -160,7 +160,7 @@ def _opened(
             if (found := rows.opened(db, task)) is None:
                 return None
         milestone = found.pop("milestone")
-        return _assembled(found), stored_milestones.opened(milestone) if milestone else None
+        return _with_sessions(found), stored_milestones.opened(milestone) if milestone else None
 
     return read
 
@@ -175,10 +175,15 @@ def _full(engine: Callable[[], Engine | None]) -> Callable[[str], dict[str, Any]
         with connected(bound) as db:
             if (found := rows.full(db, task)) is None:
                 return None
-        links = [link for row in found.pop("sessions") if (link := session_tasks.link_of(row))]
-        return _assembled(found) | {"sessions": links}
+        return _with_sessions(found)
 
     return read
+
+
+def _with_sessions(found: dict[str, Any]) -> dict[str, Any]:
+    """`_assembled` of a read that also holds the task's session bindings."""
+    links = [link for row in found.pop("sessions") if (link := session_tasks.link_of(row))]
+    return _assembled(found) | {"sessions": links}
 
 
 def _assembled(found: dict[str, Any]) -> dict[str, Any]:

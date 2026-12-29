@@ -584,7 +584,7 @@ class NativeBoard:
 
     def read_opened(self, task: str, /) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
         """What one open of `task` draws that its card lacks, read by one statement: the fields of its record a `FULL`
-        view takes, and its milestone's title, description and specs, None for none; None for a task with no History."""
+        view takes, its `sessions`, and its milestone's title, description and specs, None for none; None for a task with no History."""
         return self._opened(task)
 
     def read_full(self, task: str, /) -> Mapping[str, Any] | None:

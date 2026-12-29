@@ -99,7 +99,11 @@ _CRITERIA_OF = _listing(
 )
 _COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note"), '"n"')
 _FROM = f' FROM "{tasks.name}" WHERE '
-_ONE = f'{_FROM}"key" = :id OR "id" = :id'
+#: The Task bound as `:id`, by its key or its UUID. The `+` keeps its index and hides the value from the planner, which
+#: otherwise weighs it against the index's samples (STAT4) and so prepares the statement again on every run, at 2 to 5
+#: times what the run costs.
+_NAMED = '"key" = +:id OR "id" = +:id'
+_ONE = f"{_FROM}{_NAMED}"
 _WHOLE = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria", {_COMMENTS_OF} AS "_comments"'
 _LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"'
 _TASK_LEAN = f"{_LEAN}{_ONE}"
@@ -162,14 +166,14 @@ _VIEWED = (
     f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )
-#: What one open of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement stepping
-#: one row. Only the columns the record reply holds are read.
-_OPENED = f"SELECT json_object({_VIEWED}, 'milestone', json({_MILESTONE_OF})){_ONE}"
 _SESSIONS_OF = _listing(
     session_tasks, ("session", "harness", "at", "replaces", "model", "effort", "reason"), '"at", "id"'
 )
-#: `_OPENED` for the single `FULL` read: the Task's session bindings in the milestone's place.
+#: What the single `FULL` read of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement
+#: stepping one row. Only the columns the reply holds are read.
 _FULL = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF})){_ONE}"
+#: `_FULL` for one open of a Task, with its milestone.
+_OPENED = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF}), 'milestone', json({_MILESTONE_OF})){_ONE}"
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
@@ -222,20 +226,20 @@ _SPELLINGS_OF = (
     "ORDER BY tried DESC"
 )
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
-_HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+_HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE {_NAMED}'
 #: `_HEAD`'s version beside the holder, which a session row's write changes without moving the version.
-_STANDS = f'SELECT "version", {holder_sql(_TABLE)} AS "holder" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+_STANDS = f'SELECT "version", {holder_sql(_TABLE)} AS "holder" FROM "{tasks.name}" WHERE {_NAMED}'
 _SWAP = f'UPDATE "{tasks.name}" SET "version" = :version WHERE "id" = :uuid AND "version" = :expected'
 #: Where a task stands: what a write's reopen check reads, without its criteria, comments or other columns.
 _PLACE = (
     f'SELECT {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id") AS "state_key",'
     f' (SELECT "key" FROM "{milestones.name}" WHERE "id" = "{tasks.name}"."milestone_id") AS "milestone"'
-    f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+    f' FROM "{tasks.name}" WHERE {_NAMED}'
 )
 #: Whether a Task takes a comment: its key, row, archived flag and lane, without the rest of the row.
 _STANDING = (
     f'SELECT "key", "id", "version", {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}"'
-    f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+    f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE {_NAMED}'
 )
 #: A comment moves only when its Task last changed, who changed it and the position its row is folded to.
 _TOUCH = f'UPDATE "{tasks.name}" SET "updated_on" = :at, "updated_by" = :by, "seq" = :seq WHERE "id" = :uuid'
