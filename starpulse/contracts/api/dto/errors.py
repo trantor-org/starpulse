@@ -670,6 +670,17 @@ class HarnessCannotStart(Conflict):
         return self.reason or f"{self.harness} cannot start a session"
 
 
+class FreezeRefused(Conflict):
+    """A request to freeze a task from the session that holds it."""
+
+    code: Literal["freeze_refused"] = "freeze_refused"
+    task: str
+    reason: str
+
+    def _message(self) -> str:
+        return self.reason
+
+
 class UnfreezeRefused(Conflict):
     """A request to lift a freeze that the freeze does not allow."""
 
@@ -1719,6 +1730,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         StartAwaitsEvent,
         UnknownHarness,
         HarnessCannotStart,
+        FreezeRefused,
         UnfreezeRefused,
         WorkShipped,
         UnclaimableLane,

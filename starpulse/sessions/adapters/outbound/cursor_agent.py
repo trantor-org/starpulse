@@ -125,6 +125,9 @@ class CursorAgentSessions:
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return None  # its transcript does not say who wrote a prompt
 
+    def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
+        return None  # Cursor's transcript names no account
+
     def entrypoint(self, session: str) -> str:
         return "cli" if self.identity().live(session) else ""
 

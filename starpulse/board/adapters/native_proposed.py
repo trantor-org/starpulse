@@ -29,7 +29,8 @@ class Proposals:
 
     def stated(self, state: Mapping[str, Any]) -> dict[str, Any]:
         """The record of the task `state` describes, its status spelled as the board spells it."""
-        record = _record_in({}, "") | dict(state)
+        unfiled: dict[str, Any] = {"risks": None, "lensNotes": None}  # neither is in a task file
+        record = _record_in({}, "") | unfiled | dict(state)
         if status := record.get("status"):
             record["status"] = self.spelled.get(self.spelled.key_of(status) or "", status)
         for field in ("acceptanceCriteria", "definitionOfDone"):

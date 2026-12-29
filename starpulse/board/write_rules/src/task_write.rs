@@ -325,6 +325,10 @@ pub(crate) fn typed(record: &Map<String, Value>) -> Map<String, Value> {
             .filter(|item| counts_merge(item))
             .map(|item| item["text"].clone())
             .collect::<Vec<_>>(),
+        "risk_names": items(record, "risks")
+            .iter()
+            .map(|risk| risk["name"].clone())
+            .collect::<Vec<_>>(),
         "comments": items(record, "comments"),
     });
     typed.as_object().cloned().unwrap_or_default()

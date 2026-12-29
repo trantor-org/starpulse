@@ -193,6 +193,11 @@ class SessionHarness(Protocol):
         """When the user last typed a message in the session, None when not after `since` or the harness does not say."""
         ...
 
+    def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
+        """Which of `accounts` the ended conversation `session` belongs to; None where any may reopen it, and
+        `StartFailedError` when it belongs to none of them."""
+        ...
+
     def entrypoint(self, session: str) -> str:
         """How the session's running process was started, empty when none runs."""
         ...

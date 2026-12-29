@@ -1,4 +1,5 @@
-"""Claude Code's record of the folders an account trusts, which it asks about before a new session's first prompt."""
+"""Claude Code's settings of an account: who is signed in, and the folders it trusts, which it asks about before a new
+session's first prompt."""
 
 import contextlib
 import json
@@ -22,6 +23,14 @@ _LOCK_PAUSE_S = 0.1
 def _settings(env: Mapping[str, str]) -> Path:
     config = env.get("CLAUDE_CONFIG_DIR")
     return Path(config or env.get("HOME") or Path.home()) / ".claude.json"
+
+
+def account_uuid(env: Mapping[str, str]) -> str:
+    """The uuid of the account signed in where `env` selects; empty when its settings name none."""
+    try:
+        return str(json.loads(_settings(env).read_text())["oauthAccount"]["accountUuid"] or "")
+    except OSError, ValueError, KeyError, TypeError:
+        return ""
 
 
 def _trusted(settings: Mapping[str, Any], folder: Path) -> bool:

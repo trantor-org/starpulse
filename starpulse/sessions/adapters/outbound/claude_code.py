@@ -13,6 +13,7 @@ from uuid import uuid4
 
 lazy import psutil
 
+from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log.sessions import claude_sessions
 from starpulse.harness.adapters.outbound.claude import ClaudeHarness
@@ -159,6 +160,15 @@ class ClaudeCodeSessions:
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return claude_sessions.user_wrote_at(self.transcripts, session, since=since)
+
+    def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
+        # Claude Code stops a resume on any other account at a dialog that waits for its user
+        if not (uuid := claude_sessions.owner_uuid(self.transcripts, session)):
+            return None
+        for account in accounts:  # by its own variables alone: a terminal does not take this process's
+            if claude_code_trust.account_uuid(account.env) == uuid:
+                return account
+        raise StartFailedError("its conversation belongs to an account that is not listed or not signed in here")
 
     def entrypoint(self, session: str) -> str:
         return self._entrypoint(session)

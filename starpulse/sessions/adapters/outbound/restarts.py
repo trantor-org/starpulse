@@ -42,16 +42,22 @@ def terminal_reopen(
     typed: bool = False,
 ) -> Callable[[Registration, str], bool]:
     """A resume that reopens the session's conversation through its account's adapter, else in `terminal`, in its folder
-    and on the account its row records, and has `line`, kept in `lines` until then, handed to its inbox; False when
-    nothing opened, as on an account `routes` does not launch. The session reaches StarPulse at its account's
-    `starpulse_url`, else at `server` as its account's machine does. With `typed`, `line` is submitted as the prompt of
-    the session's user instead."""
+    and on the account its row records, else the one its conversation belongs to, and has `line`, kept in `lines` until
+    then, handed to its inbox; False when nothing opened, as on an account `routes` does not launch. The session reaches
+    StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`, `line` is
+    submitted as the prompt of the session's user instead."""
     account_of = _account_of(engine, harness.name, accounts)
-    listed = any(account.harness == harness.name for account in accounts)  # a harness with none runs in the terminal
+    listed = [account for account in accounts if account.harness == harness.name]  # with none it runs in the terminal
+    # this machine's sign-ins say nothing of another's
+    local_accounts = [account for account in listed if not account.ssh_host]
 
     def reopen(registration: Registration, line: str) -> bool:
         session, folder = registration.session, Path(registration.cwd)
-        account = account_of(session)
+        try:
+            account = account_of(session) or (harness.owner(session, local_accounts) if listed else None)
+        except (StartFailedError, OSError) as exc:  # a transcript that cannot be read: `OSError`
+            logger.warning("cannot reopen session %s: %s", session, exc)
+            return False
         route = routes.of(account)
         # an adapter's folder is on the agents' machine, where this one cannot look
         if not route and not (terminal.automatic and (not listed or routes.launches(account)) and folder.is_dir()):

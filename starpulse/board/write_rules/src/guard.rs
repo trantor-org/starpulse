@@ -424,6 +424,22 @@ fn memory_refusal(
     Some(format!("{task}: only the task actor writes `actorMemory`."))
 }
 
+/// The session `by` names as `<harness>:<session>`.
+pub(crate) fn session_of(by: &str) -> &str {
+    by.split_once(':').map_or(by, |(_, session)| session)
+}
+
+/// Why `who` may not freeze `task`, none when they may: a freeze halts its `assignee`, who could never lift its own.
+#[must_use]
+pub fn freeze_refusal(task: &str, assignee: &str, who: &str) -> Option<String> {
+    let holds = who != OPERATOR && !assignee.is_empty() && session_of(who) == assignee;
+    holds.then(|| {
+        format!(
+            "{who} holds {task}, and a freeze halts the session that holds it, which could then never lift it. Park the task instead: `board_park` for a wait on a task or event, `board_ask` for a question to the operator"
+        )
+    })
+}
+
 /// Why `who` may not lift the freeze of `task` made by `by`, none when they may: the operator, the freezer and, for an
 /// agent's freeze, anyone once the task never `started` or the freezing session is `gone`.
 #[must_use]

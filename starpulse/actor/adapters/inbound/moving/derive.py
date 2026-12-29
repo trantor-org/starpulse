@@ -22,7 +22,7 @@ from starpulse.actor.model.move_rules import reads_field, session_field
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.bindings import SESSION_FIELDS
-from starpulse.board.model.claims import freezer_session, unfreeze_refusal
+from starpulse.board.model.claims import freeze_refusal, freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
 from starpulse.contracts.values.task_values import LiftName
 from starpulse.event_log.asks import start_requests
@@ -697,8 +697,8 @@ class DeriveMixin:
 
     def _freeze(self: TaskActor, agent: dict[str, Any], fact: str) -> None:
         """Carry out a request to freeze the task or to lift its freeze, or answer it with one comment when the freeze or
-        its requester forbids it. Freezing is open to the operator and to an agent on a task a session started; lifting it
-        to the operator and the requester the freeze names."""
+        its requester forbids it. Freezing is open to the operator and, on a task a session started, to an agent that does
+        not hold it; lifting it to the operator and the requester the freeze names."""
         name, frozen = agent["id"], agent.get("frozen") or {}
         freezing = reads_field(fact, "requests:freeze")
         if (asked := self._request(agent)) is None:
@@ -712,6 +712,8 @@ class DeriveMixin:
                 f"Freeze refused: {name} was never started, and a freeze is not an intake hold. Put a suggestion in the "
                 "digest, or park a design question in Needs attention (`board_ask`)."
             )
+        elif freezing and (refusal := freeze_refusal(name, agent["assignee"], who)):
+            text = f"Freeze refused: {refusal}."
         elif freezing:
             at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime("%Y-%m-%d %H:%M")
             changes = {"frozen": {"by": who, "at": at, "reason": reason}}

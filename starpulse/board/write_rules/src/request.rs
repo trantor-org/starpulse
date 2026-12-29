@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use starpulse_contracts::task_values::{criteria_kind, proof_kind};
 
 use crate::edit::{OPERATOR, asks};
-use crate::guard::{TASK_ACTOR, unfreeze_refusal};
+use crate::guard::{TASK_ACTOR, freeze_refusal, session_of, unfreeze_refusal};
 
 /// The editable columns, criteria and dependencies of the task keyed `?1` as one JSON array, which the `etag` hashes;
 /// the read model's `EDITABLE_OF_KEY`.
@@ -62,6 +62,8 @@ pub struct Request {
     pub(crate) lists_waits: bool,
     /// When the write was asked for, which stamps what it meets.
     at: String,
+    /// Who asks to freeze the task, none for any other edit.
+    freezer: Option<String>,
     /// Who asks to lift the task's freeze, none for any other edit.
     lift: Option<Lift>,
 }
@@ -82,9 +84,7 @@ impl Lift {
     fn refused(&self, held: &Standing) -> Option<Value> {
         let frozen_by = held.record.get("frozen")?["by"].as_str()?;
         // the freezing session, as `<harness>:<session>` names it; a claude.ai URL ends in the session's bridge id
-        let session = frozen_by
-            .split_once(':')
-            .map_or(frozen_by, |(_, session)| session);
+        let session = session_of(frozen_by);
         let last = session.trim_end_matches('/').rsplit('/').next();
         let gone = self.running.as_ref().is_some_and(|running| {
             !running
@@ -139,6 +139,15 @@ impl Request {
         {
             return Err(
                 json!({ "refused": "proof", "task": held.task, "deed": "approval", "number": read["n"], "proof": proof_kind::SIGN_OFF }),
+            );
+        }
+        if let Some(reason) = self
+            .freezer
+            .as_ref()
+            .and_then(|who| freeze_refusal(held.task, held.holder, who))
+        {
+            return Err(
+                json!({ "refused": "freeze_refused", "task": held.task, "reason": reason }),
             );
         }
         if let Some(refusal) = self.lift.as_ref().and_then(|lift| lift.refused(held)) {
