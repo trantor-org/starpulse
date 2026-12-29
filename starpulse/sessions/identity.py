@@ -1,16 +1,17 @@
 """Whether a session holds a task, by the id the board stored as its holder; the harness adapter says what runs."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.tasks.incident_scope import token
 from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import RunningSession, SessionHarness
 from starpulse.sessions.ports.identity import SessionIdentity
 
-__all__ = ["conversation", "held_tasks", "holds", "running_id", "running_session"]
+__all__ = ["conversation", "halted", "held_tasks", "holds", "running_id", "running_session"]
 
 _identity: SessionIdentity | None = None
 
@@ -88,3 +89,19 @@ def held_tasks(feed: Any, session: str) -> list[dict[str, Any]]:
         for row in feed.open_tasks({"assignee"})
         if holds(row.get("assignee"), session, session if row["id"] in continued else "")
     ]
+
+
+def halted(feed: Any, sessions: Collection[str]) -> set[str]:
+    """Those of `sessions`, each a session id or the `token` its consumer is named by, that hold a frozen task of `feed`,
+    whose freeze halts them: one read of the open tasks, and no other while none is frozen."""
+    frozen = [row for row in feed.open_tasks({"assignee", "frozen"}) if row["frozen"]]
+    if not frozen:
+        return set()
+    continued = {session: session_tasks.continued_by(feed.engine, session) for session in sessions}
+    return {
+        session
+        for session, tasks in continued.items()
+        for row in frozen
+        if session == token(row["assignee"] or "")
+        or holds(row["assignee"], session, session if row["id"] in tasks else "")
+    }

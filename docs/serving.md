@@ -317,7 +317,9 @@ subjects under the `explicit` origin, so a session subscribes explicitly to be w
 session registered with no subject keeps its events on its consumer.
 
 Once a second the bridge lists the consumers with messages waiting and, for each registered session, fetches a batch and
-notifies the session's harness (`starpulse/sessions/ports/notify.py`). Claude Code's adapter
+notifies the session's harness (`starpulse/sessions/ports/notify.py`). A session that holds a frozen task is sent
+nothing: its messages wait on its consumer until the task is unfrozen, and the consumer metrics leave it out. Claude
+Code's adapter
 (`starpulse/sessions/adapters/outbound/claude_code_notify.py`):
 
 - posts one line per event, `<subject>: <event> <task> <data> (<event id>)` (the first 20 data pairs; every key and value

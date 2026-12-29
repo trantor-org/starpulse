@@ -177,10 +177,6 @@ class TaskListedV1(_Api):
         "board's default for its kind and size. Null when neither names one.",
     )
     labels: list[str] = Field(..., description="The labels on it; empty when it has none.")
-    dependencies: list[DependencyV1] | None = Field(
-        None,
-        description="Left out of a `BASIC` list: `GET /api/v1/taskRelations` answers what its tasks wait on.",
-    )
     createdOn: AwareDatetime = Field(..., description="When it was filed.", json_schema_extra=_SET)
     enteredOn: AwareDatetime = Field(..., description="When the Task entered its lane.", json_schema_extra=_SET)
     updatedOn: AwareDatetime = Field(
