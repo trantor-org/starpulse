@@ -84,11 +84,13 @@ class NewCriterion(_Request):
 
 
 def _unshaped[C: TaskEditsV1](changes: C) -> C:
-    refuse_shape(changes.get("labels") or [])
+    if labels := changes.get("labels"):
+        changes["labels"] = [kept for label in labels if (kept := label.strip())]
+        refuse_shape(changes["labels"])
     return changes
 
 
-#: A patch's changes, none of which sets a `kind-` or `size-` label: the fields hold them.
+#: A patch's changes, its labels trimmed as a create's are, none a `kind-` or `size-` one: the fields hold them.
 PatchChanges = Annotated[TaskChanges, AfterValidator(_unshaped)]
 #: `PatchChanges` as `/api/v1` takes them.
 PatchChangesV1 = Annotated[TaskEditsV1, AfterValidator(_unshaped)]

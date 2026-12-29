@@ -7,6 +7,8 @@ import { upper } from "../../shared/upper";
 import type { Saved } from "./adminSettings";
 
 const ROUTE = "/api/v1/accountPick";
+/** How long a save may go unanswered: the next one waits for it, so one never answered would hold every later choice. */
+const SAVE_TIMEOUT_MS = 30_000;
 
 type Patch = Partial<Pick<AccountPickV1, "rule" | "highWaterPercent" | "target">>;
 
@@ -41,7 +43,8 @@ export function useAccountPick(active: boolean) {
 
   const send = async (patch: Patch, made: number) => {
     try {
-      const response = await apiFetch(ROUTE, { method: "PATCH", body: JSON.stringify(patch) });
+      const signal = AbortSignal.timeout(SAVE_TIMEOUT_MS);
+      const response = await apiFetch(ROUTE, { method: "PATCH", body: JSON.stringify(patch), signal });
       if (response.ok) {
         setKept((await response.json()) as AccountPickV1);
         if (patch.target && saves.current === made) setChoosing(false);
