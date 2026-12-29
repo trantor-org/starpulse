@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from sqlalchemy import Engine
@@ -88,13 +88,17 @@ def account_reopen(
             reached, prompt = routes.reached(account, server), line if typed else ""
             if not (command := harness.reopen(session, reached, prompt, agent(session))):
                 return False
+            name = session_name(engine, session)
+            if route.running(name):  # refused before `hold`: the line held is for the one running, and is left to it
+                raise MultiplexerError(f"{name} is already running")
             if not typed:
                 held_lines.hold(lines, harness.name, account.name, session, line)
             issued = hook_rules.issued(session, command, routes.env(account))
             try:
-                route.start(session_name(engine, session), issued, PurePosixPath(registration.cwd))
+                route.start(name, issued, PurePosixPath(registration.cwd))
             except MultiplexerError:
-                held_lines.drop(lines, session)
+                if not typed:
+                    held_lines.drop(lines, session)
                 raise
         except (StartFailedError, MultiplexerError, OSError) as exc:  # a transcript that cannot be read: `OSError`
             logger.warning("cannot reopen session %s: %s", session, exc)
@@ -105,7 +109,7 @@ def account_reopen(
 
 
 def _registration(session: RunningSession) -> Registration:
-    return Registration(session.session, "", "", session.cwd)
+    return Registration(session.session, "", "", session.cwd, config_dir=session.config_dir)
 
 
 @dataclass(frozen=True)
@@ -122,8 +126,16 @@ class HarnessRestarts:
     engine: Engine | None = None
     accounts: Sequence[Account] = ()
     routes: AccountRoutes = AccountRoutes()  # noqa: RUF009 - frozen, and empty
+    config_dir: Callable[[str], str | None] = lambda session: None
+    """The settings folder a session registered from."""
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
+        # the folder is read now: an ended session's registration is gone by its resume
+        if found := self._running(holder, continuation):
+            return replace(found, config_dir=self.config_dir(found.session))
+        return None
+
+    def _running(self, holder: str, continuation: str) -> RunningSession | None:
         if (here := running_session(self.harness, holder, continuation)) or self.engine is None:
             return here
         for session in conversation(holder, continuation):

@@ -139,7 +139,7 @@ the call answers.
 
 The service serves those tools to every session at one endpoint, `/mcp` (stateless streamable HTTP, answered only to a caller on the service's
 host, and refused to a page another site served as a write is). Each request names its caller in the headers `.mcp.json` fills from the environment the board launched the session with: `X-Starpulse-Task`
-(`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`), `X-Starpulse-Session` (`STARPULSE_SESSION`, the id `claude --session-id` was
+(`STARPULSE_TASK`), `X-Starpulse-Worktree` (`STARPULSE_WORKTREE`), `X-Starpulse-Session` (`STARPULSE_LAUNCH`, the id `claude --session-id` was
 given, or the id a resume keeps) and `X-Starpulse-Config-Dir` (`CLAUDE_CONFIG_DIR`). The endpoint reads the task's lane on every request. It reads the Board machine once, for each lane's exits and whether a session works in it, and keeps that until the event log's commit watch sees another Board machine version active, so a new version is served with no restart. A call to an exit tool or API write
 names that session as its writer. A session the board did not launch sends the last alone: it holds no task (the main checkout, a triage or docs session), so it is served every API tool and
 the command tools, no exit tool, and its harness tools are not scoped. A header naming no task of this board, or a worktree that is no absolute path, is ignored: the same session. For a held task, a lane it cannot read lists no exit tools, leaves the scope as it was and says so in `initialize`'s
