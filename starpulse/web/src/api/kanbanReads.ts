@@ -3,6 +3,7 @@
 import type {
   BoardReadV1,
   GraphMachine,
+  MachineDrawing,
   MachineRecord,
   MachinesV1,
   MilestoneV1,
@@ -55,6 +56,7 @@ export const KANBAN_READS = {
   milestones: "/api/v1/milestones",
   machines: "/api/v1/machines",
   machine: "/api/v1/machines/{name}",
+  drawing: "/api/v1/machines/{name}/drawing",
   rows: "/api/v1/machines/{name}/rows",
   sessions: "/api/v1/sessions",
   accounts: "/api/v1/accounts",
@@ -200,6 +202,14 @@ export function kanbanReads(ask: Ask) {
     return read;
   };
 
+  const drawings = new Map<string, Promise<MachineDrawing>>();
+  /** Where the page places the machine `name`, read once a connection; throws when refused. */
+  const drawing = (name: string) => {
+    let read = drawings.get(name);
+    if (!read) drawings.set(name, (read = need<MachineDrawing>(ask, one(KANBAN_READS.drawing, name))));
+    return read;
+  };
+
   /** Reads each machine of `names` not yet read, then each one it hangs off. */
   async function load(names: (string | null | undefined)[]): Promise<void> {
     const wanted = [...new Set(names)].filter((n): n is string => !!n);
@@ -332,7 +342,7 @@ export function kanbanReads(ask: Ask) {
       keyed = milestoneList(ask);
     // each is awaited below; one refused ahead of its turn is not unheard
     for (const read of [everyOpen, related, held, machine]) read.catch(() => {});
-    const { taskPrefix, roles, views } = await held,
+    const { taskPrefix, roles, phaseMachine, views } = await held,
       view = views.kanban,
       path = view?.list.path ?? KANBAN_READS.tasks,
       kept = view?.list.filter;
@@ -417,7 +427,7 @@ export function kanbanReads(ask: Ask) {
           machineTasks: [],
           settled: [],
         },
-        board: { taskPrefix, roles, machines: machines(), layout: [], review: null },
+        board: { taskPrefix, roles, phaseMachine, machines: machines(), layout: [], review: null },
         milestones: null,
         sessions: null,
       },
@@ -433,6 +443,7 @@ export function kanbanReads(ask: Ask) {
     cardOf,
     /** A machine's record as it was read; none for one not read. */
     record: (name: string) => records.get(name),
+    drawing,
     milestones,
     /** The phase rows of a Task that entered the working lane, from its own rows; none when that read fails. */
     entered: async (id: string) => phaseRows(await traceRows(ask, id).catch(() => [])),

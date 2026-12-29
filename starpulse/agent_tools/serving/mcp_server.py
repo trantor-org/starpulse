@@ -8,7 +8,9 @@ exit. FastMCP owns the protocol; `LaneTools` owns the lane.
 
 One endpoint serves every session, over stateless streamable HTTP, so a restart of the service or a rebuilt worktree
 venv leaves nothing for a session to reconnect. Each request names its caller in the headers `.mcp.json` fills from the
-environment the board launched the session with (`Caller`): the task it holds, its worktree and its Claude session.
+environment the board launched the session with (`Caller`): the task it holds, its worktree, its Claude session and the
+settings folder it runs under, which tells its account. Its command steps run, and its worktree is scoped, on that
+account's machine alone; a caller whose account is not known is refused both and told why.
 
 An exit, and a write whose tool takes a `request_key`, is sent under one. While no answer comes the key is kept, so the same call
 made again carries it and the server applies the write once; after an answer the same call is a new write.
@@ -21,14 +23,13 @@ import json
 import logging
 import os
 import re
-import subprocess
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple, NoReturn, cast
 
 import anyio.to_thread
 import httpx2
@@ -46,12 +47,13 @@ from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
 from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+from starpulse.sessions import hook_rules
 from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 lazy from starpulse.agent_tools.board import board_tools
 lazy from starpulse.agent_tools.board.task_writes import start_criteria
 lazy from starpulse.agent_tools.client import api_client
-lazy from starpulse.agent_tools.serving.native_scope import scope, scope_through
+lazy from starpulse.agent_tools.serving.native_scope import scope_through
 lazy from starpulse.agent_tools.serving.openapi_tools import ApiTool, api_tools, missed, send, writer_of
 lazy from starpulse.agent_tools.serving.stopping import STOPPING
 lazy from starpulse.agent_tools.steps import command_steps
@@ -59,7 +61,6 @@ lazy from starpulse.agent_tools.steps.project import Project
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
 lazy from starpulse.contracts.tasks.keys import native_keys
 lazy from starpulse.event_log.state.served_tools import fingerprint
-lazy from starpulse.runtime.config.file import holds_settings
 
 __all__ = [
     "Caller",
@@ -458,11 +459,12 @@ class _LaneProvider(Provider):
 
 class Caller(NamedTuple):
     """Who a request is for: the task its session holds, the worktree it works in and its Claude session; a field the
-    board did not launch the session with is empty."""
+    board did not launch the session with is empty. `config_dir` is as `Registration` holds it."""
 
     task: str | None = None
     worktree: Path | None = None
     session: str = ""
+    config_dir: str | None = None
 
 
 _CALLER_HEADERS = ("x-starpulse-task", "x-starpulse-worktree", "x-starpulse-session")
@@ -475,7 +477,10 @@ def caller_of(headers: Mapping[str, str]) -> Caller:
     Cursor sends `${env:NAME}` as written when the variable is unset, which names nothing."""
     sent = ((headers.get(name) or "").strip() for name in _CALLER_HEADERS)
     task, worktree, session = ("" if value.startswith("${env:") else value for value in sent)
-    return Caller(task or None, Path(worktree) if worktree else None, session)
+    config_dir = headers.get(hook_rules.CONFIG_DIR_HEADER.lower())
+    if config_dir is not None:
+        config_dir = None if config_dir.startswith("${env:") else config_dir.strip()
+    return Caller(task or None, Path(worktree) if worktree else None, session, config_dir)
 
 
 class _Entered(Middleware):
@@ -578,48 +583,60 @@ class _Deliver(BaseModel):
     cwd: str | SkipJsonSchema[None] = Field(None, description=_CWD)
 
 
+#: Answers the adapter of a session's account and the variables its steps are run with there; `MultiplexerError` says why
+#: nothing reaches the session's machine.
+Reach = Callable[[], tuple[Multiplexer, Mapping[str, str]]]
+
+
 def command_tools(
     root: Path | None,
     task: str | None,
-    environ: Mapping[str, str] | None = None,
-    route: Multiplexer | None = None,
+    reach: Reach,
     refused: Callable[[], str] = lambda: "",
 ) -> dict[str, LocalTool]:
     """`command_run`, `command_show` and `deliver` for `root`, the session's folder, and its repository when it is in one;
-    `task` fills `{task}` when a call names none. A step runs in `environ`, its `WORKSPACE` the checkout it runs in.
-    With `route`, `root` and each `cwd` are folders of the machine it reaches, where steps run with `environ` added.
-    Every step is refused while `refused` gives a reason."""
+    `task` fills `{task}` when a call names none. `root` and each `cwd` are folders of the machine `reach` answers, where
+    a step runs with `reach`'s variables added, its `WORKSPACE` the checkout it runs in. A caller nothing reaches is
+    refused with the reason, as is every step while `refused` gives one."""
 
-    def session_root() -> Path | None:
-        """`root`, which on another machine is checked at each call, so a route that is down fails it by its reason."""
-        return None if route and root and not _is_session_folder(root, route) else root
+    def reached() -> tuple[Multiplexer, Mapping[str, str]]:
+        try:
+            return reach()
+        except MultiplexerError as exc:
+            raise api_client.CliError("refused", f"nothing ran: {exc}") from exc
 
-    def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
+    def session_root(route: Multiplexer) -> Path | None:
+        """`root`, checked at each call, so a route that is down fails it by its reason."""
+        return root if root and _is_session_folder(root, route) else None
+
+    def answered(
+        arguments: dict[str, Any], step: Callable[[Path, Multiplexer, Mapping[str, str]], dict[str, Any]]
+    ) -> tuple[dict[str, Any], bool]:
         try:
             if why := refused():
                 raise api_client.CliError("refused", why)
-            mine = session_root()
+            route, environ = reached()
+            mine = session_root(route)
             if not (named := arguments.get("cwd") or mine):
                 raise api_client.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
             directory = Path(named)
             # the session's own folder passes; any other must be a git checkout, of the same repository
-            own = mine and (directory == mine if route else directory.resolve() == mine.resolve())
-            if not own and (
-                route
-                and not directory.is_absolute()
+            if directory != mine and (
+                not directory.is_absolute()
                 or not _repository(directory, route)
                 or mine
                 and not _same_repository(directory, mine, route)
             ):
                 raise api_client.CliError("refused", f"cwd {directory} is no checkout of the repository at {mine}")
-            document = step(directory)
+            document = step(directory, route, environ)
         except api_client.CliError as exc:
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
         return document, document.get("ok") is False and not document["pending"]
 
     def again(arguments: dict[str, Any], name: str = "") -> bool:
         try:
-            directory = arguments.get("cwd") or session_root()
+            route, _ = reached()
+            directory = arguments.get("cwd") or session_root(route)
             return bool(directory) and command_steps.may_call_again(Path(directory), name or arguments["name"], route)
         except api_client.CliError:
             return False
@@ -627,13 +644,13 @@ def command_tools(
     def run(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         return answered(
             arguments,
-            lambda directory: command_steps.run(
+            lambda directory, route, environ: command_steps.run(
                 directory,
                 arguments["name"],
                 task=arguments.get("task") or task,
                 values={k: v if isinstance(v, str) else json.dumps(v) for k, v in arguments.get("args", {}).items()},
                 extra=arguments.get("extra", []),
-                env={**(os.environ if environ is None else environ), "WORKSPACE": str(directory)},
+                env={**environ, "WORKSPACE": str(directory)},
                 answer_within=ANSWER_WITHIN_S,
                 route=route,
             ),
@@ -642,7 +659,7 @@ def command_tools(
     def show(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         return answered(
             arguments,
-            lambda directory: command_steps.show(directory, arguments["name"], arguments.get("cwd"), route),
+            lambda directory, route, _: command_steps.show(directory, arguments["name"], route, arguments.get("cwd")),
         )
 
     def deliver(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -650,9 +667,9 @@ def command_tools(
         return run({**{k: v for k, v in arguments.items() if k in ("task", "cwd")}, "name": "deliver", "args": named})
 
     template = None
-    # a route that is down names none here; each step says why it is down
+    # a caller nothing reaches is named none here; each step says why
     with contextlib.suppress(api_client.CliError):
-        if (mine := session_root()) and (found := command_steps.pr_template(mine, route)):
+        if root and (mine := session_root(route := reached()[0])) and (found := command_steps.pr_template(mine, route)):
             template = found.relative_to(mine).as_posix()
     return {
         "command_run": LocalTool(
@@ -680,39 +697,37 @@ def command_tools(
     }
 
 
-def _git(directory: Path, *args: str, route: Multiplexer | None = None) -> str:
-    """What `git -C directory` prints, on `route`'s machine when it names one, empty when it fails."""
-    command = ["git", "-C", str(directory), *args]
-    if route:  # an adapter merges standard error into the output, so it is dropped there
-        ran = command_steps.asked(route, ["sh", "-c", 'exec "$@" 2>/dev/null', "sh", *command])
-        return "" if ran.exit_code else ran.output.strip()
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
-    return done.stdout.strip()
+def _git(directory: Path, *args: str, route: Multiplexer) -> str:
+    """What `git -C directory` prints on `route`'s machine, empty when it fails."""
+    # an adapter merges standard error into the output, so it is dropped there
+    ran = command_steps.asked(route, ["sh", "-c", 'exec "$@" 2>/dev/null', "sh", "git", "-C", str(directory), *args])
+    return "" if ran.exit_code else ran.output.strip()
 
 
-def _is_session_folder(directory: Path, route: Multiplexer | None = None) -> bool:
+def _is_session_folder(directory: Path, route: Multiplexer) -> bool:
     """Whether a header's `directory` can be its session's root: a folder holding a settings file, or the top of a git
-    checkout, on `route`'s machine when it names one. Any other path is no root."""
-    if not directory.is_absolute():
-        return False
-    if command_steps.holds_project(directory, route) if route else holds_settings(directory):
-        return True
-    top = str(directory if route else directory.resolve())
-    return _git(directory, "rev-parse", "--show-toplevel", route=route) == top
+    checkout, on `route`'s machine. Any other path is no root."""
+    return command_steps.holds_project(directory, route) or (
+        _git(directory, "rev-parse", "--show-toplevel", route=route) == str(directory)
+    )
 
 
-def _repository(directory: Path, route: Multiplexer | None = None) -> str:
+def _repository(directory: Path, route: Multiplexer) -> str:
     """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
     return _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir", route=route)
 
 
-def _same_repository(directory: Path, root: Path, route: Multiplexer | None = None) -> bool:
+def _same_repository(directory: Path, root: Path, route: Multiplexer) -> bool:
     """Whether two checkouts are of one repository: worktrees share a git directory, clones the URL `origin` resolves
     to, as a clone made from a rewritten URL stores it."""
     if _repository(directory, route) == _repository(root, route):
         return True
     origin = _git(directory, "remote", "get-url", "origin", route=route)
     return bool(origin) and origin == _git(root, "remote", "get-url", "origin", route=route)
+
+
+def _unreached(caller: Caller | None = None) -> NoReturn:
+    raise MultiplexerError("no account's machine is reached")
 
 
 def exit_body(tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -806,7 +821,7 @@ def served_fingerprint(document: Mapping[str, Any], board: Mapping[str, LocalToo
     """The digest of every tool the service can serve over the API `document`, whatever the caller, with `board`'s own."""
     every = [(t.name, t.description, t.schema) for t in api_tools(document, True, held=False)]
     # the checkout's own text (`deliver` names its pull request template) is no change to what is served
-    kept = {**command_tools(None, None), **board}
+    kept = {**command_tools(None, None, _unreached), **board}
     return fingerprint([*every, *((name, t.description, t.schema) for name, t in kept.items())])
 
 
@@ -821,8 +836,7 @@ def session_tools(
     document: Callable[[], Mapping[str, Any]],
     search_url: str | None = None,
     lane_in: Callable[[str], str | None],
-    route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
-    address_of: Callable[[Caller], str] = lambda caller: "",
+    account_of: Callable[[Caller], tuple[Account, Multiplexer]] = _unreached,
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
     refused_of: Callable[[Caller], str] = lambda caller: "",
 ) -> LaneTools:
@@ -833,17 +847,15 @@ def session_tools(
     that fingerprint, for every listening session to list its tools again, at the first read of a board after a caller was
     served the stopgap. `reads` holds what the server's other sessions already read, the task prefix, that document and
     the tools built from it; the lane and the checkout are the caller's own, read for it alone. `lane_in` answers a task's lane inside the
-    server's own process. `route_of` answers the adapter of the caller's account, which its worktree is scoped and its
-    command steps run through; a caller it names none for has both on this machine. `address_of` answers StarPulse's
-    address as that account's machine reaches it, `base` when it names none. `machine_of` is
+    server's own process. `account_of` answers the caller's account and its adapter, which its worktree is scoped and its
+    command steps run through, or raises `MultiplexerError` saying why it has none; it is asked at each use, as a claim
+    can give a session its account. `machine_of` is
     `board_tools.records_of_session`'s."""
     reads = reads or Reads()
-    route, named = route_of(caller), caller.worktree
-    if caller.worktree and not _is_session_folder(caller.worktree):
-        caller = caller._replace(worktree=None)
     environ = step_environment(caller, base, service)
     server = api_client.server_url(base, environ)
-    root, task = caller.worktree, caller.task
+    folder = caller.worktree if caller.worktree and caller.worktree.is_absolute() else None
+    task = caller.task
     try:
         prefix = reads.once("prefix", lambda: api_client.read_json(server, "/api/v1/board")["taskPrefix"])
     except api_client.CliError:
@@ -855,15 +867,16 @@ def session_tools(
     elif task is not None:
         task = keys.canonical(task)
     board = board_tools.tools(server, environ, search_url, machine_of=machine_of)
-    if route:  # the far machine has its own environment, so none of the service's goes with a step
-        folder = named if named and named.is_absolute() else None
-        address = address_of(caller)
-        step_env = step_environment(caller, address or base, {})
-        if not address:  # a step's variables beat the machine's, which name its way back
+
+    def reach() -> tuple[Multiplexer, Mapping[str, str]]:
+        account, route = account_of(caller)
+        # that machine has its own environment, so none of the service's goes with a step
+        step_env = step_environment(caller, account.starpulse_url or base, {})
+        if not account.starpulse_url:  # a step's variables beat the machine's, which name its way back
             step_env = {name: value for name, value in step_env.items() if name not in route.exports}
-    else:
-        folder, step_env = root, environ
-    local = {**command_tools(folder, task, step_env, route, partial(refused_of, caller)), **board}
+        return route, step_env
+
+    local = {**command_tools(folder, task, reach, partial(refused_of, caller)), **board}
 
     def read_document() -> Mapping[str, Any]:
         api = document()
@@ -893,10 +906,25 @@ def session_tools(
         return api_client.patch(server, f"/api/v1/tasks/{task}", {**body, "actor": "agent", **writer})
 
     def scoped(allowed: list[str]) -> None:
-        if route and named and named.is_absolute():
-            scope_through(route, PurePosixPath(named), allowed)
-        elif not route and root:
-            scope(root, allowed)
+        if folder:
+            scope_through(reach()[0], PurePosixPath(folder), allowed)
+
+    def project() -> Project:
+        if not folder:
+            return Project()
+        try:
+            return command_steps.load_project(folder, reach()[0])
+        except MultiplexerError as exc:
+            raise api_client.CliError("refused", str(exc)) from exc
+
+    def ask_search(question: str) -> str:
+        if not folder:
+            return ""
+        try:
+            route, step_env = reach()
+        except MultiplexerError as exc:
+            return f"\n\n{command_steps.ASK_SEARCH} did not run: {exc}"
+        return command_steps.ask_search(folder, question, step_env, ASK_SEARCH_SECONDS, route)
 
     return LaneTools(
         task,
@@ -908,11 +936,9 @@ def session_tools(
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
         local,
-        project=partial(command_steps.load_project, root) if root else Project,
+        project=project,
         api_names=lambda: (tool.name for tool in built(True, False)),
-        ask_search=lambda question: (
-            command_steps.ask_search(folder, question, step_env, ASK_SEARCH_SECONDS, route) if folder else ""
-        ),
+        ask_search=ask_search,
     )
 
 
@@ -924,8 +950,7 @@ def mcp_app(
     search_url: str | None = None,
     *,
     lane_in: Callable[[str], str | None],
-    route_of: Callable[[Caller], Multiplexer | None] = lambda caller: None,
-    address_of: Callable[[Caller], str] = lambda caller: "",
+    account_of: Callable[[Caller], tuple[Account, Multiplexer]] = _unreached,
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
     refused_of: Callable[[Caller], str] = lambda caller: "",
 ) -> StarletteWithLifespan:
@@ -933,8 +958,7 @@ def mcp_app(
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
     listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
-    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `route_of`, `address_of`,
-    `machine_of` and `refused_of` are `session_tools`'s."""
+    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `account_of`, `machine_of` and `refused_of` are `session_tools`'s."""
     reads = Reads(activation)
     make = partial(
         session_tools,
@@ -944,8 +968,7 @@ def mcp_app(
         document=document,
         search_url=search_url,
         lane_in=lane_in,
-        route_of=route_of,
-        address_of=address_of,
+        account_of=account_of,
         machine_of=machine_of,
         refused_of=refused_of,
     )

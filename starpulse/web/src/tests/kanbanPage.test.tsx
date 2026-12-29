@@ -160,6 +160,7 @@ const served = (
   "/api/v1/board": {
     taskPrefix: "PROJ",
     roles: LIFECYCLE_ROLES,
+    phaseMachine: null,
     views: {
       kanban: {
         template: "kanban",

@@ -5,7 +5,7 @@
     starpulse init --dir demo --harness cursor --workspace commands
     starpulse init --adapter github --github-organisation acme   # also writes the GitHub adapter's configuration row
 
-The first run writes `.starpulse/starpulse.toml` (the harness, the terminal, the `[workspace]` kind, a native
+The first run writes `.starpulse/starpulse.toml` (the harness, the `[workspace]` kind, a native
 `[board]`, a `[scheduler]` table, the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`, and one
 `[[accounts]]` table per account), `board.yaml`, `.starpulse/board/` and `policies/session-steps.json`, whose rules make
 the workspace and launch the session of a start, nudge and resume sessions, stop a waiting task's session and wake it,
@@ -46,7 +46,6 @@ from starpulse.sessions.workspace import WorkspaceKind
 
 CONFIG = """\
 harness = "HARNESS"
-terminal = "TERMINAL"
 
 [board]
 path = "board"
@@ -104,10 +103,10 @@ remove = ["sh", "{WORKSPACE_SCRIPT.as_posix()}", "remove", "{{folder}}"]
 """
 
 
-def _files(harness: str, terminal: str, workspace: str) -> dict[Path, str]:
+def _files(harness: str, workspace: str) -> dict[Path, str]:
     """The files that are StarPulse's alone, so `init` replaces none of them."""
     commands = WORKSPACE_COMMANDS if workspace == "commands" else ""
-    config = CONFIG.replace("HARNESS", harness).replace("TERMINAL", terminal)
+    config = CONFIG.replace("HARNESS", harness)
     files = {
         SETTINGS: config.replace("KIND", workspace).replace("COMMANDS", commands),
         Path("board.yaml"): MACHINE,
@@ -190,14 +189,12 @@ def _account_table(account: AccountFile, port: int) -> str:
 
 def _say_no_account(harness: str, port: int) -> None:
     """What a `harness` install with no account lacks, and the table that keeps it."""
-    reached = {"adapter": "ssh", "ssh_host": "your-machine"} if harness == "cursor" else {}
-    lost = (
-        f"Cursor's files are not written: they go to an account's machine. Add this to {SETTINGS}, then run "
-        "`starpulse init` again"
-        if harness == "cursor"
-        else f"a session StarPulse starts here exports no telemetry. To keep it, add this to {SETTINGS}"
-    )
-    table = _account_table(AccountFile.model_validate({"harness": harness, "name": "main", **reached}), port)
+    lost = "StarPulse starts no session"
+    if harness == "cursor":
+        lost += " and Cursor's files are not written: they go to an account's machine"
+    lost += f". Add this to {SETTINGS} with your machine's name, then run `starpulse init` again"
+    account = {"harness": harness, "name": "main", "adapter": "ssh", "ssh_host": "your-machine"}
+    table = _account_table(AccountFile.model_validate(account), port)
     print(f"starpulse init: no account, so {lost}\n{table}", file=sys.stderr, end="")
 
 
@@ -210,9 +207,8 @@ def _scaffold(
     store: Path,
 ) -> int:
     """Write the files and the store of a new install."""
-    terminal = harness_setup.found(harness_setup.TERMINALS) or "plain"
     workspace = args.workspace or "none"
-    files = {args.dir / name: text for name, text in _files(harness, terminal, workspace).items()}
+    files = {args.dir / name: text for name, text in _files(harness, workspace).items()}
     # a store left at the root is another install's: a new one beside it would start an empty board
     existing = [str(path) for path in [*files, store, args.dir / DEFAULT_FILE] if path.exists()]
     if existing:
@@ -225,9 +221,8 @@ def _scaffold(
     _write_store(args.dir / PROJECT_DIRECTORY, files[args.dir / POLICY], adapters)
     secrets = ["STARPULSE_TOKEN", *([args.github_secret_env] if "github" in adapters else [])]
     lacks = harness_setup.missing_for_commands(args.dir) if workspace == "commands" else []
-    if not any(account.adapter for account in accounts):  # else sessions run on the accounts' machines
-        print(f"{harness} in {terminal} (`harness` and `terminal` in {SETTINGS} change them)")
-        lacks = harness_setup.missing(harness, terminal) + lacks
+    if accounts and not any(account.adapter for account in accounts):
+        lacks.append(f"no account names an `adapter`, so StarPulse starts no session (`[[accounts]]` in {SETTINGS})")
     for lack in lacks:
         print(f"starpulse init: {lack}", file=sys.stderr)
     written = ", ".join(str(path) for path in [*files, store])

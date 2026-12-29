@@ -47,11 +47,6 @@ def settings_path(directory: Path) -> Path:
     return settings_file(directory) or directory / SETTINGS
 
 
-def holds_settings(directory: Path) -> bool:
-    """Whether `directory` has a settings file, read or refused."""
-    return (directory / SETTINGS).is_file() or (directory / _ROOT_FILE).is_file()
-
-
 def discover(path: Path | None) -> Path | None:
     """`path`, else the working directory's settings file, else None (the defaults). A link named in a `.starpulse/`
     is resolved, so naming the file there reads the paths in it as finding it does."""

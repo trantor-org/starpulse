@@ -14,7 +14,6 @@ const MACHINE = {
   transitions: [],
   children: [],
   parents: [],
-  geometry: { levels: [], review: null },
 };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 /** The 422 of a release newer than the page, which no longer takes a field the page's stream query sends. */
@@ -41,6 +40,7 @@ function server(refusal: object) {
         spelled({
           taskPrefix: "TASK",
           roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] },
+          phaseMachine: null,
           views: {},
         }),
       );

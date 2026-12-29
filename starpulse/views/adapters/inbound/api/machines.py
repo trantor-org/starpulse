@@ -3,8 +3,15 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.views.adapters.inbound.compression import Encoded
-from starpulse.views.application.commands.machines import machine_record, machine_records, record_inputs
+from starpulse.views.application.commands.machines import (
+    machine_drawing,
+    machine_record,
+    machine_records,
+    record_inputs,
+)
+from starpulse.views.application.queries.record_reads_v1 import Machines
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
@@ -29,12 +36,27 @@ def unchanged_record(api: Api, name: str) -> Encoded | None:
     return held[1] if held and held[0] == record_inputs(api.services.machines) else None
 
 
+def held_drawing(api: Api, name: str) -> Encoded:
+    """The encoded drawing of the machine `name`, a retired one's too, built again only when the machines changed; 404
+    for a name none has."""
+    services = api.services
+    inputs = record_inputs(services.machines)  # before the machines, as in `held_record`
+    held = api.machine_drawings.get(name)
+    if held is None or held[0] != inputs:
+        machines = Machines(services.machines, api.feed, services.documents, retired=True)
+        if name not in machines.held and name not in machines.retired:
+            raise NotHere(noun="machine", ref=name).refused()
+        found = encode("v1_machine_drawing", machine_drawing(name, api.feed))
+        held = api.machine_drawings[name] = (inputs, Encoded.of(found))
+    return held[1]
+
+
 def held_records(api: Api, known: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> dict[str, bytes]:
     """The encoded record a list holds of each machine `known` names, beside the definitions it holds for it: those
     whose inputs changed are built again, together."""
     services = api.services
     inputs = record_inputs(services.machines)
     stale = [name for name in known if (held := api.listed_records.get(name)) is None or held[0] != inputs]
-    for name, found in zip(stale, machine_records(stale, known, services.machines, api.feed), strict=True):
+    for name, found in zip(stale, machine_records(stale, known, services.machines), strict=True):
         api.listed_records[name] = (inputs, encode("machine", found))
     return {name: api.listed_records[name][1] for name in known}

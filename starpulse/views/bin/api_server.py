@@ -347,8 +347,7 @@ def serve_page(
         partial(log.signal_version, BOARD_ACTIVATIONS),
         config.task_search_url,
         lane_in=lambda task: feed.lane_of(task)[1],
-        route_of=lambda caller: routes.route_of(log.engine, caller.session),
-        address_of=lambda caller: routes.address_of(log.engine, caller.session, config.accounts),
+        account_of=lambda caller: routes.reaching(log.engine, config.accounts, caller.session, caller.config_dir),
         machine_of=lambda session: routes.machine_of(log.engine, session, config.accounts),
         refused_of=lambda caller: switched.refusal(switched.of(state, caller.session)),
     )

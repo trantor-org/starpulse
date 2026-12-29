@@ -47,7 +47,7 @@ from starpulse.intake.declaration.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
 from starpulse.runtime.config.env import overlay
-from starpulse.runtime.config.file import discover
+from starpulse.runtime.config.file import discover, variable
 from starpulse.runtime.config.model import (
     WORKER_MEMORY_MB,
     AccountFile,
@@ -180,10 +180,6 @@ class Config:
     """The `[board]` table, the native board's settings."""
     database_url: str | None = None
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
-    terminal: str = _DEFAULTS.terminal
-    """Where the built-in starter opens a session: the terminal adapter's name."""
-    terminal_written: bool = False
-    """Whether the config file writes `terminal`, so an account that names no adapter still runs in it."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     repos: tuple[Repo, ...] = ()
@@ -679,6 +675,14 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
         raise ConfigError("[[views]] removed: declare Views under `views:` in the Board file (board.yaml)", ["views"])
     if "triggers" in raw:
         raise ConfigError("[[triggers]] removed in 0.4: start runs from your orchestrator", ["triggers"])
+    from_variable = os.environ.get(variable("terminal"))
+    if "terminal" in raw or from_variable:
+        name = "terminal" if "terminal" in raw else variable("terminal")
+        raise ConfigError(
+            f"{name} removed: name each account's multiplexer in its `adapter`, under [[accounts]] "
+            "(`herdr` with `socket_path`, or `ssh` with `ssh_host`); delete it",
+            [name],
+        )
     for key in raw:
         if key.startswith("event_log_"):
             raise ConfigError(f"{key} removed: no events table is kept to prune or archive", [key])
@@ -702,8 +706,6 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
         harnesses,
         board=board,
         database_url=file.database_url,
-        terminal=file.terminal,
-        terminal_written="terminal" in file.model_fields_set,
         faro_url=file.faro_url,
         task_search_url=file.task_search_url,
         producers=senders,

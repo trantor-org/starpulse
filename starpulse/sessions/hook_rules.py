@@ -1,5 +1,5 @@
 """What a harness's hook input says of its session, as the hook route reads it, the hook and the headers a session's
-hooks and tool calls name themselves with, and the command a terminal opens a session with."""
+hooks and tool calls name themselves with, and the command that opens a session."""
 
 import json
 import shlex
@@ -15,11 +15,17 @@ INBOX_HEADER = "X-Starpulse-Inbox"
 INBOX_TOKEN_HEADER = "X-Starpulse-Inbox-Token"
 #: The header such a hook names its session's `CLAUDE_CODE_ENTRYPOINT` with, which tells a Remote Control session.
 ENTRYPOINT_HEADER = "X-Starpulse-Entrypoint"
-#: The tool server's request headers and the launch variables that fill them.
+#: The header naming the Claude Code settings folder a session runs under, which tells its account; empty for the
+#: default folder, so a session that sends none has not said.
+CONFIG_DIR_HEADER = "X-Starpulse-Config-Dir"
+#: The variable that names a Claude Code session's settings folder.
+CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+#: The tool server's request headers and the session's variables that fill them.
 TOOL_HEADERS = {
     "X-Starpulse-Task": "STARPULSE_TASK",
     "X-Starpulse-Worktree": "STARPULSE_WORKTREE",
     SESSION_HEADER: "STARPULSE_LAUNCH",
+    CONFIG_DIR_HEADER: CONFIG_DIR_VARIABLE,
 }
 
 
@@ -57,11 +63,13 @@ def claude_code_inbox_hook(server: str) -> dict[str, Any]:
     # `-q` ignores a curlrc, which could trace the headers, and no proxy is handed the token. Exit 1 never blocks a turn.
     command = (
         '[ -n "$CLAUDE_CODE_MESSAGING_SOCKET" ] && [ -n "$CLAUDE_CODE_MESSAGING_TOKEN" ] || exit 0\n'
+        "config=${CLAUDE_CONFIG_DIR:+: $CLAUDE_CONFIG_DIR}\n"  # `curl` sends an empty header only as `Name;`
         "curl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 "
         f"--data-binary @- {url} 3<<END || exit 1\n"
         f"{INBOX_HEADER}: $CLAUDE_CODE_MESSAGING_SOCKET\n"
         f"{INBOX_TOKEN_HEADER}: $CLAUDE_CODE_MESSAGING_TOKEN\n"
         f"{ENTRYPOINT_HEADER}: $CLAUDE_CODE_ENTRYPOINT\n"
+        f"{CONFIG_DIR_HEADER}${{config:-;}}\n"
         "END"
     )
     return {"type": "command", "command": command, "timeout": 15}
@@ -94,8 +102,8 @@ _ISSUE_ID = (
 
 
 def issued(session: str, command: Sequence[str], env: Mapping[str, str]) -> list[str]:
-    """The command a terminal runs for `command`: it names the issued id `session` to the process and adds the account's
-    `env`. A shell in the terminal appends to what it inherits there, which under tmux is the server's environment."""
+    """What an adapter runs for `command`: it names the issued id `session` to the process and adds the account's
+    `env`. A shell there appends to what it inherits, which is the multiplexer's environment."""
     account = ["env", *(f"{name}={value}" for name, value in env.items())] if env else []
     return ["sh", "-c", _ISSUE_ID, session, *account, *command]
 

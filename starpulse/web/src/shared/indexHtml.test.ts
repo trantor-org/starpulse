@@ -52,13 +52,14 @@ const RELATIONS = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
 const MILESTONES = "/api/v1/milestones?pageSize=250&filter=closed%3Dfalse";
 /** The reads the Kanban's first cards wait on, in the order the head sends them: three at once, then each as one answers. */
 const CARDS = [OPEN, "/api/v1/board", "/api/v1/machines/board", RELATIONS, MILESTONES];
-/** The reads of the Star Map's first picture the head sends at once, and the one it sends when one of them answers. */
+/** The reads of the Star Map's first picture the head sends at once, and the two it sends as they answer. */
 const STAR = [
   OPEN,
   "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
   "/api/v1/machines?view=FULL&pageSize=25",
 ];
 const BOARD = "/api/v1/board";
+const DRAWING = "/api/v1/machines/board/drawing";
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
@@ -165,16 +166,16 @@ describe("index.html's early reads", () => {
     expect(parsed).toEqual(CARDS);
   });
 
-  it("asks for the Star Map's first picture, three reads at once and the Board's when one of them answers", async () => {
+  it("asks for the Star Map's first picture, three reads at once, then the Board's and its drawing as they answer", async () => {
     const { win, asked } = start();
 
     expect(win.__earlyRead!.name).toBe("star-map");
     // no finished task, milestone or job read is sent ahead of the map's first draw
     expect(asked.map((a) => a.url)).toEqual(STAR);
-    // the Board's is held under its URL from the start, so the page's stream waits on it rather than asking again
-    const board = await win.__earlyRead!.urls![BOARD]!;
-    expect(await board.json()).toBe(`read ${BOARD}`);
-    expect(asked.map((a) => a.url)).toEqual([...STAR, BOARD]);
+    // both are held under their URLs from the start, so the page's stream waits on each rather than asking again
+    const [board, drawing] = await Promise.all([BOARD, DRAWING].map((url) => win.__earlyRead!.urls![url]!));
+    expect([await board!.json(), await drawing!.json()]).toEqual([`read ${BOARD}`, `read ${DRAWING}`]);
+    expect(asked.map((a) => a.url)).toEqual([...STAR, BOARD, DRAWING]);
   });
 
   it.each([

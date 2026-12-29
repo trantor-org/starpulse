@@ -17,7 +17,7 @@ from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, SessionReach
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -64,9 +64,6 @@ class CursorAgentSessions:
         self._created[chat] = time.time()
         return chat
 
-    def trust(self, env: Mapping[str, str], folder: Path) -> None:
-        pass  # its launch passes `--force`
-
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         command = ["sh", "-c", _STATUS]
         done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
@@ -86,7 +83,7 @@ class CursorAgentSessions:
         agent: tuple[str, str | None] | None,
         session: str,
         server: str,
-        hold: Callable[[str], None] | None = None,  # Cursor takes no message: its line is its prompt
+        hold: Callable[[str], None],  # Cursor takes no message: its line is its prompt
         worktree: str = "",
         text: str = "",
     ) -> list[str]:
@@ -102,7 +99,6 @@ class CursorAgentSessions:
     def reopen(
         self,
         session: str,
-        line: Path | None,
         server: str,
         prompt: str = "",
         agent: tuple[str, str | None] | None = None,
@@ -150,12 +146,6 @@ class CursorAgentSessions:
     def stop(self, running: RunningSession) -> None:
         raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is stopped")
 
-    def freeze(self, task: str, running: RunningSession) -> None:
-        raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is frozen")
-
-    def thaw(self, task: str) -> None:
-        raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is thawed")
-
     def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
         raise SessionRefused("Cursor Agent sessions cannot be frozen")
 
@@ -168,7 +158,7 @@ class CursorAgentSessions:
         refresh: Callable[[Registration], bool] | None = None,
         *,
         reopen: Callable[[Registration, str], bool] | None = None,
-        routes: SessionReach = THIS_MACHINE,
+        routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(

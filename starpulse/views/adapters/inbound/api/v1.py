@@ -476,7 +476,13 @@ def board_read(request: Request) -> BoardReadV1:
     ]
     views = declared_views.served(machine.get("views", {}))
     return BoardReadV1.model_validate(
-        {"taskPrefix": board.task_prefix(feed), "roles": feed.roles.wire(), "states": states, "views": views}
+        {
+            "taskPrefix": board.task_prefix(feed),
+            "roles": feed.roles.wire(),
+            "phaseMachine": feed.phase_machine,
+            "states": states,
+            "views": views,
+        }
     )
 
 
@@ -1127,7 +1133,11 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/v1/board",
             board_read,
-            op=Op("Get board", BODIES["v1_board"], description="The board's task prefix, state roles and views"),
+            op=Op(
+                "Get board",
+                BODIES["v1_board"],
+                description="The board's task prefix, state roles, phase machine and views",
+            ),
         ),
         ReadRoute(
             "/v1/doctor",
@@ -1232,11 +1242,13 @@ def routes(api: Api) -> list[ApiRoute]:
                     hook_rules.INBOX_HEADER,
                     hook_rules.INBOX_TOKEN_HEADER,
                     hook_rules.ENTRYPOINT_HEADER,
+                    hook_rules.CONFIG_DIR_HEADER,
                 ),
                 description="A harness posts one hook input, as the harness wrote it. "
                 "A post carrying `X-Starpulse-Inbox-Token`, the token of the inbox socket "
                 "`X-Starpulse-Inbox` names, registers that inbox as the session's, with the "
-                "`CLAUDE_CODE_ENTRYPOINT` `X-Starpulse-Entrypoint` names, and records nothing else. Any other "
+                "`CLAUDE_CODE_ENTRYPOINT` `X-Starpulse-Entrypoint` names, and records nothing else; "
+                "`X-Starpulse-Config-Dir`, the `CLAUDE_CONFIG_DIR` the session runs under and empty for none, names its account. Any other "
                 "post records opened, active or settled from the hook's event and session id. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
                 "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "

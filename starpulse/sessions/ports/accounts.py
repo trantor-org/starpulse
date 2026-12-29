@@ -38,12 +38,11 @@ class AccountDirectory(Protocol):
 class SessionRoutes(Protocol):
     """The adapter that reaches each session's machine."""
 
-    def route_of(self, engine: Engine, session: str) -> Multiplexer | None:
-        """The adapter `session`'s commands run through; None for one opened through none."""
-        ...
-
-    def address_of(self, engine: Engine, session: str, accounts: Sequence[Account]) -> str:
-        """StarPulse's address as the machine of `session`'s account reaches it; "" when that account names none."""
+    def reaching(
+        self, engine: Engine, accounts: Sequence[Account], session: str, config_dir: str | None
+    ) -> tuple[Account, Multiplexer]:
+        """The account of `session` and its adapter, told by its row, else by the settings folder it runs under;
+        `MultiplexerError` when neither tells it or it names no adapter."""
         ...
 
     def hand_line(self, folder: Path, session: str, socket: str, token: str, queue: Callable[[str, str], bool]) -> bool:

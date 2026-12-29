@@ -70,7 +70,12 @@ GET /api/v1/machines/{name}
                    transitions, writers, launches, parents, children, layout, next}`, each state, event row, writer and
                    launch a row with its `id`, `event` or `name`, and `parents` and `children` the links both ways. `skill`
                    is the one its first parent link runs it with (empty when none names one). `etag` is the store's active
-                   version. An unknown name is 404
+                   version. `geometry` is deprecated and on no list: read `machines/{name}/drawing`. An unknown name is 404
+GET /api/v1/machines/{name}/drawing
+                   Where the page places the machine: `{steps, levels, review, skills}`. `steps` is the machine drawn alone, a sun
+                   for each state; `levels` is on the Board's and the phase machine's alone, `review` on the Board's and `skills`
+                   on the phase machine's. `{}` for a machine the Board does not draw. A
+                   retired machine is answered too. An unknown name is 404
 POST /api/v1/machines, PATCH /api/v1/machines/{name}
                    Write a machine in that same shape: `POST` creates it (201; 409 when the name is taken), `PATCH` writes a
                    new version over what it names, with the `etag` read (200; 409 for a missing or stale one or a stranded

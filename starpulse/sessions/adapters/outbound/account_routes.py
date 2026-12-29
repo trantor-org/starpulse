@@ -1,7 +1,11 @@
 """Which multiplexer adapter an account's sessions go through, and whether that route answers.
 
-A session StarPulse opens through an adapter records it on its row as `<adapter>:<name>`, and only such a session is
-asked of the adapter: one a person opened is judged by its harness, as is one on the board's `terminal`.
+Every call to a session's machine goes through the adapter of the account its row names, or, for a session with no such
+row, of the one Claude Code account that sets the settings folder the session says it runs under. A session neither names
+is refused, and nothing runs in its place on StarPulse's own machine.
+
+A session StarPulse opens through an adapter records it on its row as `<adapter>:<name>`, and only such a session is asked
+of the adapter whether it runs: one a person opened is judged by its harness.
 
 A failed call on a route that no longer answers marks its account down, with the reason, until a call on it is good
 again. Nothing retries it on a timer: the next call, or a person's Reconnect, finds it back. The mark is kept in the
@@ -35,7 +39,6 @@ from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiple
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import (
-    THIS_MACHINE,
     Completed,
     Multiplexer,
     MultiplexerError,
@@ -46,23 +49,61 @@ from starpulse.sessions.workspace import HeldSession
 logger = logging.getLogger(__name__)
 
 _DOWN = "accounts.down"
+#: The variable of an account's `env` that names its Claude Code settings folder.
+_CONFIG_DIR = hook_rules.CONFIG_DIR_VARIABLE
 #: A name nothing is started under, so asking whether it runs only tries the route.
 _PROBE = "starpulse-route"
 _REASON_LIMIT = 160
 
 
 def session_name(engine: Engine, session: str) -> str:
-    """The name `session`'s process is opened and closed under, on its account's machine as in a terminal: the one its
+    """The name `session`'s process is opened and closed under on its account's machine: the one its
     row recorded when an adapter opened it, else its task's."""
     if row := session_tasks.opened_by(engine, session):
         return row[2].partition(":")[2]
     return f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
 
 
+def signed_in(accounts: Sequence[Account], config_dir: str | None) -> Account:
+    """The Claude Code account whose sessions run under the settings folder `config_dir`, empty for the harness's default,
+    None for a session that did not say; `MultiplexerError` when settings do not tell which it is."""
+    if config_dir is None:
+        raise MultiplexerError(
+            "the session does not say which Claude Code settings folder it runs under, so its account is not known: "
+            f"send {hook_rules.CONFIG_DIR_HEADER}, empty for the default folder"
+        )
+    asked = PurePosixPath(config_dir) if config_dir else None
+    mine = (account for account in accounts if account.harness == CLAUDE_CODE)
+    found = [a for a in mine if (PurePosixPath(a.env[_CONFIG_DIR]) if a.env.get(_CONFIG_DIR) else None) == asked]
+    if len(found) == 1:
+        return found[0]
+    names = f"sets {_CONFIG_DIR} to {config_dir}" if config_dir else f"leaves {_CONFIG_DIR} unset"
+    if not found:
+        raise MultiplexerError(f"no {CLAUDE_CODE} account under [[accounts]] {names}, as the session does")
+    several = ", ".join(account.name for account in found)
+    raise MultiplexerError(f"more than one account {names}, so the session's is not known: {several}")
+
+
+def told(accounts: Sequence[Account], config_dir: str | None) -> Account | None:
+    """The account `signed_in` tells; None when it tells none."""
+    with suppress(MultiplexerError):
+        return signed_in(accounts, config_dir)
+    return None
+
+
+def _key(harness: str, row: Any, accounts: Sequence[Account], config_dir: Callable[[], str | None]) -> tuple[str, str]:
+    """The `(harness, name)` of the account `row`, a session of `harness`, names, else for a Claude Code one of that
+    `told` by `config_dir`; the name is empty for neither."""
+    name = row.account or ""
+    if not name and harness == CLAUDE_CODE and (account := told(accounts, config_dir())):
+        name = account.name
+    return harness, name
+
+
 @dataclass(frozen=True)
 class Holding:
-    """A session StarPulse opened through an adapter: its harness, every id it has had, oldest first, that adapter and
-    the name it runs under there."""
+    """A session on an account an adapter reaches: its harness, every id it has had, oldest first, that adapter, and the
+    name it runs under there, empty for one StarPulse did not open."""
 
     harness: str
     ids: tuple[str, ...]
@@ -73,14 +114,10 @@ class Holding:
 
 @dataclass(frozen=True)
 class AccountRoutes:
-    """The adapter of each account that names one, keyed by its harness and name.
-
-    An account that names none runs in the board's `terminal` while the config writes that setting, or while no account
-    names an adapter; else it launches nothing.
-    """
+    """The adapter of each account that names one, keyed by its harness and name; an account that names none launches
+    nothing."""
 
     adapters: Mapping[tuple[str, str], Multiplexer] = field(default_factory=dict)
-    terminal_written: bool = True
 
     def of(self, account: Account | None) -> Multiplexer | None:
         return self.adapters.get((account.harness, account.name)) if account else None
@@ -92,13 +129,26 @@ class AccountRoutes:
         named = account.starpulse_url if account else ""
         return (named or (route.reached(server) if route else server)).rstrip("/")
 
-    def task_routes(self, engine: Engine, harness: str, task: str) -> list[Multiplexer]:
-        """Each adapter a `harness` session of `task` was opened through."""
-        if not self.adapters:
-            return []
-        rows = session_tasks.listed(engine, task)
-        opened = dict.fromkeys(row.account for row in rows if row.terminal and row.harness == harness)
-        return [adapter for account in opened if (adapter := self.adapters.get((harness, account)))]
+    def task_routes(
+        self,
+        engine: Engine,
+        accounts: Sequence[Account],
+        harness: str,
+        task: str,
+        config_dir_of: Callable[[str], str | None],
+    ) -> tuple[list[Multiplexer], list[str]]:
+        """The adapter of each account a `harness` session of `task` ran on, told as `holding` tells it, and each such
+        session not ended whose account no adapter reaches."""
+        routes: dict[Multiplexer, None] = {}
+        unreached = []
+        for row in session_tasks.listed(engine, task):
+            if row.harness != harness:
+                continue
+            if route := self.adapters.get(_key(harness, row, accounts, partial(config_dir_of, row.runs))):
+                routes[route] = None
+            elif row.ended_on is None:
+                unreached.append(row.runs)
+        return list(routes), unreached
 
     def env(self, account: Account | None) -> Mapping[str, str]:
         """The variables a session on `account` is opened with: its own, less those its way back gives, unless the
@@ -110,49 +160,52 @@ class AccountRoutes:
             return account.env
         return {name: value for name, value in account.env.items() if name not in route.exports}
 
-    def launches(self, account: Account | None) -> bool:
-        """Whether a session on `account`, or with None on no account, can be opened at all."""
-        return self.of(account) is not None or self.terminal_written or not self.adapters
-
-    def opened(self, engine: Engine, session: str) -> tuple[str, str] | None:
-        """The `(harness, account)` whose adapter `session` was opened through; None for one opened through none."""
-        if not (self.adapters and session and (row := session_tasks.opened_by(engine, session))):
-            return None
-        key = (row[0], row[1])
-        return key if key in self.adapters else None
-
-    def route_of(self, engine: Engine, session: str) -> Multiplexer | None:
-        """The adapter `session` was opened through, which its commands run through too."""
-        key = self.opened(engine, session)
-        return self.adapters[key] if key else None
+    def reaching(
+        self, engine: Engine, accounts: Sequence[Account], session: str, config_dir: str | None
+    ) -> tuple[Account, Multiplexer]:
+        """The account of `session` and its adapter: the one its row names, else the one `signed_in` tells by
+        `config_dir`; `MultiplexerError` when neither is known or it names no adapter."""
+        harness, row = (session_tasks.session_row(engine, session) if session else None) or ("", None)
+        if row and row.account:
+            named = (a for a in accounts if (a.harness, a.name) == (harness, row.account))
+            if (account := next(named, None)) is None:
+                raise MultiplexerError(
+                    f"the session runs on the {harness} account {row.account}, which is not in settings"
+                )
+        elif harness in ("", CLAUDE_CODE):
+            account = signed_in(accounts, config_dir)
+        else:
+            raise MultiplexerError(f"the {harness} session names no account, so the machine it runs on is not known")
+        if (route := self.of(account)) is None:
+            raise MultiplexerError(f"the {account.harness} account {account.name} names no multiplexer adapter")
+        return account, route
 
     def held(
-        self, engine: Engine, task: str, accounts: Sequence[Account], harnesses: Mapping[str, SessionHarness]
+        self,
+        engine: Engine,
+        task: str,
+        accounts: Sequence[Account],
+        harnesses: Mapping[str, SessionHarness],
+        config_dir_of: Callable[[str], str | None],
     ) -> list[HeldSession]:
-        """`task`'s sessions as its workspace reaches them, oldest first: each opened through an adapter there, every
-        other on this machine. Once one was opened through an adapter, a session opened through none whose account
-        names an adapter is left out. A harness's remove runs with its session's account variables."""
+        """`task`'s sessions as its workspace reaches them, oldest first, each through the adapter of its account, told
+        as `holding` tells it, None where no adapter reaches it. Once StarPulse opened one, a session a person opened whose account names an adapter is
+        left out. A harness's remove runs with its session's account variables."""
         rows = session_tasks.listed(engine, task)
         of = {(account.harness, account.name): account for account in accounts}
-        through = [self.adapters.get((row.harness, row.account)) if row.terminal else None for row in rows]
+        launched = any(row.terminal and (row.harness, row.account) in self.adapters for row in rows)
         held = []
-        for row, route in zip(rows, through, strict=True):
-            key = (row.harness, row.account)
-            if any(through) and not route and key in self.adapters:
+        for row in rows:
+            key = _key(row.harness, row, accounts, partial(config_dir_of, row.runs))
+            route = self.adapters.get(key)
+            if launched and route and not row.terminal:
                 continue
             harness, account = harnesses.get(row.harness), of.get(key)
             remove = harness.worktree_remove(row.runs) if harness else []
             if remove and (env := self.env(account)):
                 remove = ["env", *(f"{name}={value}" for name, value in env.items()), *remove]
-            held.append(
-                HeldSession(route, tuple(remove), (row.harness, row.account) if route and row.account else None)
-            )
+            held.append(HeldSession(route, tuple(remove), key if route else None))
         return held
-
-    def address_of(self, engine: Engine, session: str, accounts: Sequence[Account]) -> str:
-        """StarPulse's address as the machine of `session`'s account reaches it; "" when that account names none."""
-        key = self.opened(engine, session)
-        return next((a.starpulse_url for a in accounts if (a.harness, a.name) == key), "")
 
     def hand_line(self, folder: Path, session: str, socket: str, token: str, queue: Callable[[str, str], bool]) -> bool:
         """Write the first line `folder` holds for `session` into the inbox it registered, else give it to `queue`."""
@@ -184,14 +237,13 @@ class AccountRoutes:
             return True
 
     def sessions(self, engine: Engine, harness: str, accounts: Sequence[Account], *, starts: bool) -> SessionReach:
-        """What reaches each session of `harness` on the machine of the account its row records, which starts one there
-        only where `starts`."""
-        if not self.adapters:
-            return THIS_MACHINE
-        named = {account.name: account for account in accounts if account.harness == harness}
+        """What reaches each session of `harness` on its account's machine, as `reaching` tells it, which starts one on the
+        account its row records only where `starts`."""
+        mine = [account for account in accounts if account.harness == harness]
+        named = {account.name: account for account in mine}
 
-        def of(session: str) -> Multiplexer | None:
-            return self.adapters.get((harness, session_tasks.account_of(engine, harness, session)))
+        def of(session: str, config_dir: str | None) -> Multiplexer:
+            return self.reaching(engine, mine, session, config_dir)[1]
 
         def start(session: str, command: Sequence[str], cwd: PurePosixPath) -> bool:
             account = named.get(session_tasks.account_of(engine, harness, session))
@@ -203,15 +255,23 @@ class AccountRoutes:
 
         return SessionReach(of, partial(self.running, engine), start)
 
-    def holding(self, engine: Engine, session: str) -> Holding | None:
-        """The session `session` names, under any of its ids, when it was opened through an adapter; None otherwise."""
-        if not self.adapters or not (opened := session_tasks.opened_row(engine, session)):
+    def holding(
+        self, engine: Engine, accounts: Sequence[Account], session: str, config_dir_of: Callable[[str], str | None]
+    ) -> Holding | None:
+        """The session `session` names, under any of its ids, when an adapter reaches its account: the one its row
+        names, else the one it registered from by `config_dir_of`; None otherwise."""
+        if not self.adapters or not (found := session_tasks.session_row(engine, session)):
             return None
-        harness, row = opened
-        if not (adapter := self.adapters.get((harness, row.account))):
+        harness, row = found
+        if not (adapter := self.adapters.get(_key(harness, row, accounts, partial(config_dir_of, session)))):
             return None
         ids = (row.session, *(row.harness_ids or ()))
-        return Holding(harness, ids, row.ended_on is not None, adapter, row.terminal.partition(":")[2])
+        return Holding(harness, ids, row.ended_on is not None, adapter, (row.terminal or "").partition(":")[2])
+
+    def opened(self, engine: Engine, session: str) -> Holding | None:
+        """The session `session` names, under any of its ids, when StarPulse opened it through an adapter."""
+        found = self.holding(engine, (), session, lambda _session: None)
+        return found if found and found.name else None
 
     def gone(self, engine: Engine, local: Callable[[str], bool]) -> Callable[[str], bool]:
         """Whether a session no longer runs: its adapter's answer, else `local`'s."""
@@ -388,7 +448,6 @@ def watched(
 
 def account_routes(
     accounts: Sequence[Account],
-    terminal_written: bool,
     states: AccountStates,
     way_back: Mapping[str, str],
     exported: Mapping[str, str],
@@ -398,7 +457,7 @@ def account_routes(
     An SSH account's machine reaches `way_back`, StarPulse's addresses, and its sessions are given `exported` too.
     """
     adapters = {(a.harness, a.name): _adapter(a, way_back, exported) for a in accounts if a.adapter}
-    return AccountRoutes(watched(accounts, adapters, states), terminal_written)
+    return AccountRoutes(watched(accounts, adapters, states))
 
 
 def _reach(account: Account) -> str:

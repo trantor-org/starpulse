@@ -34,6 +34,15 @@ describe("instants", () => {
     });
   });
 
+  it("walks neither a drawing's levels nor a record's copy of its drawing, which hold no time and are the largest part of the first reads", () => {
+    const drawing = { levels: [{ states: [{ id: "ready", x: 1 }] }] };
+    const record = { geometry: drawing, archivedOn: "2026-09-21T14:15:50Z" };
+
+    expect(epochs(drawing).levels).toBe(drawing.levels);
+    expect(epochs(record).geometry).toBe(drawing);
+    expect(epochs(record).archivedOn).toBe(1790000150);
+  });
+
   it("holds a time that is already epoch seconds", () => {
     expect(epochs({ at: 1790000150.5 })).toEqual({ at: 1790000150.5 });
   });

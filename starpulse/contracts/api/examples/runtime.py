@@ -152,6 +152,7 @@ BODIES: dict[str, Any] = {
     "BoardReadV1": {
         "taskPrefix": s.PREFIX,
         "roles": _ROLES,
+        "phaseMachine": "work",
         "states": [
             {"id": Lane.READY, "label": "Ready", "ended": False},
             {"id": Lane.DONE, "label": "Done", "ended": True},

@@ -13,7 +13,6 @@ import type {
   Domain,
   GraphMachine,
   JobsModel,
-  MachineRecord,
   Pool,
   Pull,
   RawTask,
@@ -27,7 +26,7 @@ import { apiFetch, holdPlace, inTurn } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
 import { dayBefore, KANBAN_READS, kanbanReads, traceRows } from "./kanbanReads";
-import { one, type Ask } from "./v1";
+import type { Ask } from "./v1";
 import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobReads";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
@@ -128,6 +127,7 @@ export interface Read {
   board: {
     taskPrefix: string;
     roles: Roles;
+    phaseMachine: string | null;
     machines: GraphMachine[];
     layout: BoardLevel[];
     review?: ReviewLevel | null;
@@ -260,6 +260,8 @@ export interface Held {
   settled: Record<string, Settled>;
   done: Record<string, number>;
   roles: Roles;
+  /** The machine whose phases a Task in the working State goes through, as the Board declares it; null when it declares none. */
+  phaseMachine: string | null;
   machines: GraphMachine[];
   layout: BoardLevel[];
   review: ReviewLevel | null;
@@ -307,6 +309,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])),
     roles: read.board.roles,
+    phaseMachine: read.board.phaseMachine,
     machines: read.board.machines,
     layout: read.board.layout,
     review: read.board.review ?? null,
@@ -879,7 +882,8 @@ export function openStream(
     const rounds: Rounds = new Map();
     const loadProgress = coalesced(async () => {
       rephase(held!);
-      const model = await progressRead(own, machines, held!.cards.values(), held!.roles.working, rounds).catch(
+      const { cards, roles, phaseMachine } = held!;
+      const model = await progressRead(own, machines, cards.values(), roles.working, phaseMachine, rounds).catch(
         () => null,
       );
       if (over) return;
@@ -1026,12 +1030,10 @@ export function openStream(
           for (const machine of sunsWanted) {
             if (over || sunsAsked.has(machine)) continue;
             sunsAsked.add(machine);
-            // the list the first read holds carries no such screen: only a machine's own read does
-            void own<MachineRecord>(one(KANBAN_READS.machine, machine)).then(
-              (record) => {
+            void machines.drawing(machine).then(
+              (drawing) => {
                 if (over) return;
-                if (!record) return end();
-                const { steps = [] } = (record.geometry ?? {}) as { steps?: BoardLevel[] };
+                const { steps = [] } = drawing as { steps?: BoardLevel[] };
                 const { suns } = held!;
                 held!.suns = keep(suns, { ...suns, [machine]: steps });
                 fold(held!.suns !== suns);

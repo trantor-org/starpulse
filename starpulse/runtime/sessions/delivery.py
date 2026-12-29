@@ -59,7 +59,6 @@ import re
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from starpulse.board.adapters.holder_idle import gone_id
@@ -87,7 +86,7 @@ from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.adapters.outbound.session_ends import SessionEnds
 from starpulse.sessions.identity import held_tasks, running_id
 from starpulse.sessions.ports.harness import Account, SessionHarness
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach, called_for
+from starpulse.sessions.ports.multiplexer import NO_REACH, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
@@ -365,7 +364,7 @@ def _woke_by(subject: str) -> str:
 
 def running(
     harness: SessionHarness,
-    routes: SessionReach = THIS_MACHINE,
+    routes: SessionReach = NO_REACH,
 ) -> Callable[[str], bool]:
     """Whether the session a consumer is named for runs: as its account's adapter says for one an adapter opened, else as
     its harness lists it."""
@@ -541,7 +540,7 @@ def route(
     waiting: Callable[[str], bool] | None = None,
     hand_over: HandOver | None = None,
     continuation: Callable[[str], str] | None = None,
-    routes: SessionReach = THIS_MACHINE,
+    routes: SessionReach = NO_REACH,
     quiet_checks: Collection[str] = (),
     successor: Callable[[str], tuple[str, str] | None] | None = None,
     task_of: Callable[[str], str | None] | None = None,
@@ -712,11 +711,10 @@ def route(
 def forget_ended(
     registry: Registry,
     harness: SessionHarness,
-    routes: SessionReach = THIS_MACHINE,
+    routes: SessionReach = NO_REACH,
 ) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
-    has lost its directory, so no resume can reach it (a session on an account's machine is resumed through its adapter,
-    wherever its directory is): nothing is delivered to it, and a session that returns
+    on no account an adapter reaches, so nothing can resume it: nothing is delivered to it, and a session that returns
     registers again at its next prompt, where the project's own harness hook registers it. A routed copy whose session
     no longer runs is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
     registration reaches and no process runs."""
@@ -734,7 +732,7 @@ def forget_ended(
             if not (
                 registration
                 and (
-                    (key in wanted and (routes.of(registration.session) or Path(registration.cwd).is_dir()))
+                    (key in wanted and routes.reaches(registration.session, registration.config_dir))
                     or alive(registration.session)  # asked last: it calls the session's machine
                 )
             ):
@@ -748,7 +746,7 @@ def forget_ended(
         for key in kept.keys():
             copy = kept.get(key)
             # `find` reads a copy only once the registration is gone, so until then no account's machine is asked
-            if copy and registry.get(key) and routes.of(copy.session):
+            if copy and registry.get(key) and routes.reaches(copy.session, copy.config_dir):
                 continue
             if not (copy and alive(copy.session)):
                 kept.delete(key)

@@ -1,4 +1,4 @@
-"""What the config says opens a session: each account's multiplexer adapter, else the board's own terminal."""
+"""What the config says opens a session: each account's multiplexer adapter."""
 
 import os
 from collections.abc import Callable
@@ -15,15 +15,9 @@ from starpulse.runtime.config.loading import Config
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
 from starpulse.sessions.adapters.outbound.account_routes import account_routes as routed
 from starpulse.sessions.adapters.outbound.registry import directory
-from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
-from starpulse.sessions.adapters.outbound.terminal.herdr import HerdrTerminal
-from starpulse.sessions.adapters.outbound.terminal.plain import PlainTerminal
-from starpulse.sessions.adapters.outbound.terminal.tmux import TmuxTerminal
+from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_reopen, account_reopens
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Registration
-
-#: The terminal adapter each value of the config's `terminal` names.
-TERMINALS = {"tmux": TmuxTerminal, "plain": PlainTerminal, "herdr": HerdrTerminal}
 
 
 def served(config: Config) -> str:
@@ -46,7 +40,7 @@ def _ways_back(config: Config) -> tuple[dict[str, str], dict[str, str]]:
 def account_routes(config: Config) -> AccountRoutes:
     """Each account's multiplexer adapter, as `config` names it."""
     states = AccountStates(buckets.state(config))
-    return routed(config.accounts, config.terminal_written, states, *_ways_back(config))
+    return routed(config.accounts, states, *_ways_back(config))
 
 
 def gone_ender(config: Config, log: EventLog) -> Callable[[str, str], bool] | None:
@@ -55,8 +49,8 @@ def gone_ender(config: Config, log: EventLog) -> Callable[[str, str], bool] | No
 
 
 def opens_sessions(config: Config) -> bool:
-    """Whether StarPulse opens a session by itself: in the terminal, or through an account's adapter."""
-    return TERMINALS[config.terminal].automatic or any(account.adapter for account in config.accounts)
+    """Whether StarPulse opens a session by itself: whether an account names an adapter."""
+    return any(account.adapter for account in config.accounts)
 
 
 def shown(feed: Callable[[], BoardFeed]) -> Callable[[str], tuple[str | None, str | None]]:
@@ -90,11 +84,9 @@ def reopener(
     None when the config opens no session by itself."""
     if not (config.start_sessions and opens_sessions(config)):
         return None
-    terminal = TERMINALS[config.terminal]()
     lines = directory(base, config.bridge.sessions_dir)
-    return terminal_reopen(
+    return account_reopen(
         harness,
-        terminal,
         log.engine,
         config.accounts,
         served(config),
@@ -102,6 +94,15 @@ def reopener(
         account_routes(config),
         agent=session_model(config, harness.name, log, feed),
     )
+
+
+def restarts(
+    config: Config, harness: SessionHarness, log: EventLog, base: Path, feed: Callable[[], BoardFeed]
+) -> HarnessRestarts:
+    """What restarts a session on its account, on its task's model and effort; it stops none its account's adapter
+    cannot reopen."""
+    reopens = account_reopens(harness, log.engine, config.accounts, account_routes(config))
+    return HarnessRestarts(harness, reopener(config, harness, log, base, feed), opens_sessions(config), reopens)
 
 
 def stale_restart(

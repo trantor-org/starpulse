@@ -210,7 +210,7 @@ class PolicyActions:
     ) -> str:
         """Start `task`'s session by `start` as the rules say: record the launch's facts in order and run each
         `make_workspace` or `launch` rule bound to one, `WORKSPACE_READY` only once a workspace rule ran.
-        `route` reaches the machine of `account` the session starts on, where its workspace is made; None for this one.
+        `route` reaches the machine of `account` the session starts on, where its workspace is made.
         `StartFailedError` when a workspace is not made or no rule launches."""
         stream = self._stream(task)
         row = self._row(stream) or {"id": task, "uuid": stream}  # a task asked for before its row is read

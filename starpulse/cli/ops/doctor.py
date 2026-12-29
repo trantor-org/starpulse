@@ -2,8 +2,8 @@
 
 The checks cover config loading, the server, each configured adapter, the contract between the
 config and the machines' DAG cues (each cued DAG exists and takes the parameter its `[runs.commit]` key names, and each
-`[[repos]]` path is a submodule), and each running policy's session actions against what the harness adapters and the
-terminal can do. A warning (a cued DAG with no `[runs.commit]` `after` key) never fails the run. One failure never stops
+`[[repos]]` path is a submodule), and each running policy's session actions against what the harness and
+multiplexer adapters can do. A warning (a cued DAG with no `[runs.commit]` `after` key) never fails the run. One failure never stops
 the others, so a report names every fault at once.
 """
 
@@ -146,35 +146,29 @@ def _contract(snapshot: dict[str, Any] | str, config: Config | str, probes: Prob
 
 def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) -> list[dict[str, str]]:
     """A failure for each binding of a running policy that cannot work here: no harness adapter has the ability its
-    action needs, or it launches a session and the plain terminal opens none. None while no policy or config was read."""
+    action needs, or it launches a session and no account names an adapter. None while no policy or config was read."""
     if isinstance(policies, str):
         return [_result("rules", False, policies)]
     if policies is None or isinstance(config, str):
         return []
     harnesses = config.session_harnesses()
-    abilities = {ability for harness in harnesses.values() for ability in harness.abilities}
-    nobody = "no harness adapter has"
-    # a freeze halts on the session's own machine: an account's adapter reaches it, whatever this host can freeze
-    if config.accounts:
-        nobody = "no account's adapter declares"
-        abilities.discard(Ability.FREEZE)
-        for account in config.accounts:
-            own = harnesses[account.harness]
-            # the class's list is not cut to what this host can do
-            declarer: Any = type(own) if account.adapter else own
-            abilities |= {Ability.FREEZE} & set(declarer.abilities)
-    # an account's adapter opens sessions too, whatever the terminal is
-    adapted = any(account.adapter for account in config.accounts)
-    manual = config.terminal == "plain" and not adapted
+    adapted = [harnesses[account.harness] for account in config.accounts if account.adapter]
+    # a session is frozen on its account's machine alone
+    abilities = {ability for harness in harnesses.values() for ability in harness.abilities} - {Ability.FREEZE}
+    abilities |= {Ability.FREEZE} & {ability for harness in adapted for ability in harness.abilities}
     found = []
     for policy in (p for p in policies if p["on"] and not p.get("missing")):
         for binding in policy["bindings"]:
             kind = (binding.get("action") or {}).get("kind")
             check = f"rule:{policy['name']}/{binding['name']}"
             if (needed := ACTION_ABILITIES.get(kind)) and needed not in abilities:
-                found.append(_result(check, False, f"{kind} needs the {needed} ability, which {nobody}"))
-            elif kind == "launch" and manual:
-                found.append(_result(check, False, 'launch needs a terminal that opens sessions; "plain" opens none'))
+                found.append(
+                    _result(check, False, f"{kind} needs the {needed} ability, which no account's adapter declares")
+                )
+            elif kind == "launch" and not adapted:
+                found.append(
+                    _result(check, False, "launch needs an account whose `adapter` starts sessions; none has one")
+                )
     return found
 
 

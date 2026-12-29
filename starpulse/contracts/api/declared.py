@@ -11,7 +11,7 @@ from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
 from starpulse.contracts.api._base import REQUEST_ID_MAX, REQUEST_ID_MEANING
 from starpulse.contracts.api.dto.errors import ApiError
-from starpulse.contracts.api.dto.machine_definition import MachineRecord
+from starpulse.contracts.api.dto.machine_definition import MachineDrawing, MachineRecord
 from starpulse.contracts.api.dto.pages import (
     MachineRow,
     TaskMoves,
@@ -141,6 +141,7 @@ BODIES: dict[str, Any] = {
     "v1_machines": MachinesV1,
     "v1_machine": MachineRecord | MachineRow,
     "v1_machine_written": MachineRow,
+    "v1_machine_drawing": MachineDrawing,
     "v1_machine_history": MachineHistoryV1,
     "v1_machine_state_counts": MachineStateCountsV1,
     "v1_machine_rows": MachineRowsV1,

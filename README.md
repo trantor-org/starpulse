@@ -117,8 +117,8 @@ starpulse serve                                 # open http://localhost:8766, th
 ```
 
 `init` writes a board machine with its roles declared, a `[board.actor]` table and a `[scheduler]` table. It sets up the
-harness it finds (`claude`, else `cursor-agent`; `--harness` to choose) in the terminal it finds (`tmux`, else herdr's
-`hc`, else `plain`), and says what is missing. It also creates the store and applies `policies/session-steps.json`
+harness it finds (`claude`, else `cursor-agent`; `--harness` to choose), and says so when no account names a multiplexer
+to start sessions through. It also creates the store and applies `policies/session-steps.json`
 there: a policy that names the board's roles, launches a session once a start finds room, nudges a settled or silent
 session, resumes a lost one, moves a task to Needs attention when a session could not be started or the task actor
 faulted, archives a task an agent asked to archive and, once a task has ended and its sessions have settled, stops them
