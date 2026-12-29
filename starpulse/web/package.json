@@ -2,7 +2,7 @@
   "name": "@starpulse/web",
   "private": true,
   "type": "module",
-  "description": "StarPulse: React HUD over a canvas renderer, built into ../static for starpulse.runtime.server",
+  "description": "StarPulse: React HUD over a canvas renderer, built into ../static for starpulse.runtime.serving.server",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

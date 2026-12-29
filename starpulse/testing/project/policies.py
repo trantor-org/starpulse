@@ -10,10 +10,10 @@ from starpulse.contracts.api.dto.policy_definition import PolicyDocument
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
-from starpulse.runtime import machine_files
-from starpulse.runtime.assembly import GITHUB_MACHINES, documents
-from starpulse.runtime.config import Config, load
-from starpulse.runtime.config_file import settings_path
+from starpulse.runtime.collaborators.assembly import GITHUB_MACHINES, documents
+from starpulse.runtime.config.file import settings_path
+from starpulse.runtime.config.loading import Config, load
+from starpulse.runtime.store import machine_files
 from starpulse.testing.store.event_log import migrated
 from starpulse.views.application.commands.policies import put_policy
 

@@ -59,7 +59,7 @@ lazy from starpulse.agent_tools.steps.project import Project
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
 lazy from starpulse.contracts.tasks.task_keys import native_keys
 lazy from starpulse.event_log.state.served_tools import fingerprint
-lazy from starpulse.runtime.config_file import holds_settings
+lazy from starpulse.runtime.config.file import holds_settings
 
 __all__ = [
     "Caller",

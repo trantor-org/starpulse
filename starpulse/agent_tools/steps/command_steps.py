@@ -19,7 +19,7 @@ from typing import IO, Any
 
 from starpulse.agent_tools.client.api_client import CliError
 from starpulse.agent_tools.steps.project import Project, parse_project
-from starpulse.runtime.config_file import SETTINGS, moved_settings, settings_file
+from starpulse.runtime.config.file import SETTINGS, moved_settings, settings_file
 from starpulse.sessions.ports.multiplexer import Completed, Multiplexer, MultiplexerError
 
 #: What a caller does for a step the project has not mapped.

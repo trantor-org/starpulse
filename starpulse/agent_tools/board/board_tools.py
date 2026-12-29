@@ -37,8 +37,8 @@ lazy from starpulse.harness.model.claude_code_config import ClaudeCode
 lazy from starpulse.machine_engine.adapters import mermaid_import
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_document
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError
-lazy from starpulse.runtime.config import Config, ConfigError, discover, load
-lazy from starpulse.runtime.config_file import SettingsMovedError, from_environment
+lazy from starpulse.runtime.config.file import SettingsMovedError, from_environment
+lazy from starpulse.runtime.config.loading import Config, ConfigError, discover, load
 lazy from starpulse.sessions.adapters.outbound.transcript_records import (
     records_by_task,
     session_records,

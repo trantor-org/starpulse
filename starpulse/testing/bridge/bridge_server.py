@@ -7,7 +7,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from starpulse.runtime.nats_server import ensure_binary, server_command
+from starpulse.runtime.nats_server.server import ensure_binary, server_command
 from starpulse.testing import until
 
 __all__ = ["serving"]

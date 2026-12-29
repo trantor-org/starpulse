@@ -1,4 +1,4 @@
-"""The config blocks the pulls worker is built from or re-reads, in a leaf module so `runtime.closure` names them without
+"""The config blocks the pulls worker is built from or re-reads, in a leaf module so `runtime.supervising.closure` names them without
 importing the worker."""
 
 from collections.abc import Mapping

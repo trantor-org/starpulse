@@ -52,8 +52,10 @@ from starpulse.contracts.api.dto.v1_records import (
     JobItemV1,
     JobsChangeV1,
     JobsV1,
+    MachineHistoryV1,
     MachineRowCountsV1,
     MachineRowsV1,
+    MachineStateCountsV1,
     MachinesV1,
     MilestonesV1,
     MilestoneV1,
@@ -139,6 +141,8 @@ BODIES: dict[str, Any] = {
     "v1_machines": MachinesV1,
     "v1_machine": MachineRecord | MachineRow,
     "v1_machine_written": MachineRow,
+    "v1_machine_history": MachineHistoryV1,
+    "v1_machine_state_counts": MachineStateCountsV1,
     "v1_machine_rows": MachineRowsV1,
     "v1_machine_row_counts": MachineRowCountsV1,
     "v1_machine_transition": TransitionV1,
@@ -234,6 +238,7 @@ TAGS = {
     },
     "Lifecycle": {
         "machines": ("Machines", "The declared lifecycle machines"),
+        "machineStateCounts": ("Machine state counts", "How many things are in each state of each machine"),
         "machineRowCounts": ("Machine row counts", "How many rows sit in each state of each machine"),
         "policies": ("Policies", "Policies, each a named, versioned list of bindings"),
         "roles": ("Roles", "The owner's role list, which machine states name"),
@@ -305,6 +310,8 @@ def path_parameter(name: str, path: str) -> dict[str, Any]:
     parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
     if path.startswith("/api/v1/tasks/"):
         parameter["description"] = _TASK_PARAM
+    elif path == "/api/v1/machines/{name}/history":
+        parameter["description"] = "A machine's name, or `-` for every machine, the Board included (AIP-159)."
     elif path == "/api/v1/machines/{name}/rows":
         parameter["description"] = "A machine's name, or `-` for every machine but the Board's (AIP-159)."
     return parameter

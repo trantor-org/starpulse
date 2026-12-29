@@ -1,5 +1,5 @@
 """`GET /metrics`: the Prometheus text of what this process alone holds. It is no `/api` route: Prometheus scrapes the
-path by its convention. The board's figures are the `contexts` worker's (`runtime.board_figures`).
+path by its convention. The board's figures are the `contexts` worker's (`runtime.workers.board_figures`).
 """
 
 from typing import TYPE_CHECKING

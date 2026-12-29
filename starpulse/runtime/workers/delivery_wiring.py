@@ -1,0 +1,817 @@
+"""The Pulls context's start, from the collaborators `starpulse worker pulls` and `contexts` hand it."""
+
+import logging
+import os
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Mapping
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
+from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
+from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref
+from starpulse.board.adapters.until_events import follow_until_events
+from starpulse.bridge.subjects.account_room import account_room
+from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
+from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
+from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.store_values import Ability, Activity, SessionState
+from starpulse.event_log.asks import link_events, session_end_requests, start_intents, usage_limits
+from starpulse.event_log.asks.incident_requests import follow_requested
+from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
+from starpulse.event_log.asks.usage_limits import follow as follow_limits
+from starpulse.event_log.database.location import project_folder
+from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.wakes.wake import StopEvent
+from starpulse.github.adapters.outbound.forge import GitHubForge
+from starpulse.github.adapters.outbound.forge_reads import GitHubReads
+from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
+from starpulse.github.adapters.outbound.head_reader import GitHubReader
+from starpulse.github.adapters.outbound.installation_token import installation_token
+from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+from starpulse.github.adapters.outbound.local_merges import LocalMerges
+from starpulse.github.adapters.outbound.main_green import MainGreen
+from starpulse.github.adapters.outbound.pin_reader import GitHub
+from starpulse.github.adapters.outbound.pull_conflicts import Conflicts
+from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
+from starpulse.github.adapters.outbound.pull_state import GitHubState
+from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
+from starpulse.github.model.checks import HeadRequired, no_head_checks
+from starpulse.github.ports.cursor import Cursors
+from starpulse.harness.model.harness import SESSION_MACHINES
+from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.pulls.adapters.outbound.card_prs import restate_all, restater, saved
+from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
+from starpulse.pulls.adapters.outbound.pull_links import PullLinks
+from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
+from starpulse.pulls.model.pins import LiveBuild, running_commit
+from starpulse.runtime.collaborators import buckets
+from starpulse.runtime.config.loading import Config
+from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
+from starpulse.runtime.sessions.delivery import session_gone
+from starpulse.runtime.sessions.reopen import TERMINALS, account_routes, opens_sessions, reopener, served
+from starpulse.runtime.workers.incident_owner import owner_creator
+from starpulse.scheduler.model.account_pick import AccountPickSetting
+from starpulse.scheduler.model.full_accounts import FullAccountsSetting
+from starpulse.scheduler.model.harness_setting import HarnessSetting
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
+from starpulse.sessions.adapters.outbound.builtin_start import Rules, builtin_starter
+from starpulse.sessions.adapters.outbound.host import HarnessHost
+from starpulse.sessions.adapters.outbound.registry import Registry, directory
+from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
+
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
+
+if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
+    from starpulse.board.model.board_feed import BoardFeed
+    from starpulse.event_log.log.event_log import EventLog
+    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
+    from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.sessions.ports.harness import SessionHarness, Windows
+lazy from starpulse.event_log.store.policy_registry import follow_written
+lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
+lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
+lazy from starpulse.github.application.commands.ci_trail import CiTrail
+lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
+lazy from starpulse.sessions import identity
+lazy from starpulse.views.application.commands.links import answer_link
+lazy from starpulse.views.application.commands.starts import answer_start
+lazy from starpulse.views.application.commands.switches import answer_switch
+
+_MERGEABLE_TIMEOUT = 10.0
+logger = logging.getLogger(__name__)
+
+
+def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[], None]:
+    """One callback that runs `first` and then `second`."""
+
+    def both() -> None:
+        first()
+        second()
+
+    return both
+
+
+def _pull_reads(cursors: Cursors, token: str | None) -> PullReads:
+    return PullReads(connect_client(lambda: token, caller="delivery_wiring"), cursors)
+
+
+def _reader(cursors: Cursors | None, token: str | None) -> GitHubReader:
+    """A head reader whose required set is the one the pull reads keep in `cursors`, so a merge spends no rules read; with
+    no event log there is nothing kept, so it reads the rules itself."""
+    if cursors is None:
+        return GitHubReader(connect(token, caller="delivery_wiring"))
+    return KeptReader(connect(token, caller="delivery_wiring"), _pull_reads(cursors, token))
+
+
+def _main_green(config: Config, pins: GitHub, cursors: Cursors | None) -> MainGreen | None:
+    if not (config.owner_source and config.board_repo):
+        return None
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    return MainGreen(config.board_repo, pins.head, _reader(cursors, token))
+
+
+def github_pulls(log: EventLog) -> PullStore:
+    """The store of the pull requests `log` holds, read as GitHub reports them, for a caller that may not import the
+    adapter."""
+    from starpulse.github.adapters.outbound.pull_store import GitHubPulls  # it opens the database stack
+
+    return GitHubPulls(log.engine)
+
+
+def task_links(log: EventLog) -> TaskLinks:
+    """The store of the task links `log` holds, for a caller that may not import the adapter."""
+    return TaskLinks(log.engine)
+
+
+def _forge() -> GitHubForge | None:
+    """The forge the policies write to: GitHub as the token the install holds signs in, a merge as the App; none without
+    a token."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        return None
+    as_app = lambda: connect(app_jwt(), caller="policy_forge")  # noqa: E731
+    return GitHubForge(
+        connect(token, caller="policy_forge"),
+        lambda repo: connect(installation_token(as_app, repo), caller="policy_merge"),
+    )
+
+
+def _stranded_checks(
+    pulls: PullStore, cursors: Cursors | None, head_required: HeadRequired
+) -> Callable[[dict[str, Any]], None] | None:
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        return None
+    reader = _reader(cursors, token)
+    return lambda record: settle_checks(pulls, reader, record, time.time(), head_required)
+
+
+def _holder_session_id(harness: SessionHarness, feed: BoardFeed, task: str) -> str:
+    # The id to read the holding conversation under: after a branch only its continuation runs.
+    holder = str((feed.task(task, lean=True) or {}).get("assignee") or "")
+    return (identity.running_id(harness, holder, feed.continuation(task)) or holder) if holder else ""
+
+
+def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
+    """Whether the session holding a task, given its id, reads a finished turn in its transcript now."""
+
+    def ended(name: str) -> bool:
+        session = _holder_session_id(harness, feed, name)
+        return bool(session) and harness.activity(session, time.time())["state"] == Activity.IDLE
+
+    return ended
+
+
+def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], float | None]:
+    """When the background command the session holding a task, given its id, runs last wrote its output."""
+
+    def active_at(name: str) -> float | None:
+        session = _holder_session_id(harness, feed, name)
+        return harness.background_active_at(session) if session else None
+
+    return active_at
+
+
+def _holder_running(
+    harness: SessionHarness,
+    read: Callable[[str], Any] | None,
+    continuation: Callable[[str], str],
+    opened: Callable[[str], bool | None] = lambda session: None,
+    left: Callable[[str], bool] = lambda session: False,
+) -> Callable[[str], bool]:
+    """Whether the session holding a task still runs: never one that `left` it, else `opened` says so for one opened through an account's adapter, or it
+    has a running process here, under the stored holder's id or its `continuation`, read by the harness the task's
+    session runs on, and no command."""
+
+    def running(task: str) -> bool:
+        holder = str(((read(task) if read else None) or {}).get("assignee") or "")
+        if not holder or left(holder):
+            return False
+        if opened(holder):
+            return True
+        # an adapter's stopped is not the last word: a conversation resumed by hand runs outside it
+        return identity.running_id(harness, holder, continuation(task)) is not None
+
+    return running
+
+
+def _incident_publisher(config: Config) -> Callable[[str, bytes], None]:
+    def publish(subject: str, body: bytes) -> None:
+        from starpulse.bridge.publishing.incident_publish import publish_incident  # noqa: PLC0415 - the NATS client loads only for an incident
+
+        publish_incident(config.bridge.port, config.bridge.board, subject, body)
+
+    return publish
+
+
+def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:
+    """Publishes a link, start or session-end answer on its subject as the bridge would, now: the bridge reaches it behind every other
+    event, after the asker stopped waiting. The bridge's own publish of it is then dropped as a duplicate. It is sent on
+    a thread of its own: the connection it opens would hold the next ask behind it."""
+
+    def send(event_id: str, fields: dict[str, Any]) -> None:
+        from starpulse.bridge.publishing.incident_publish import publish_direct  # noqa: PLC0415 - the NATS client loads only for an answer
+        from starpulse.event_log.log.event_log import Entry  # noqa: PLC0415 - the event log opens the database stack
+
+        board = config.bridge.board
+        entry = Entry(0, machine_events.STREAM, event_id, fields, fields["time"])
+        if subject := subject_for(board, entry, lambda key: feed.uuid_of(key) or key):
+            try:
+                publish_direct(
+                    config.bridge.port, subject, payload(entry), event_id, headers_for(board, subject, entry)
+                )
+            except Exception:
+                logger.warning("task actor: %s was not sent ahead of the bridge", event_id, exc_info=True)
+
+    def publish(event_id: str, fields: dict[str, Any]) -> None:
+        threading.Thread(target=send, args=(event_id, fields), name="actor-answer").start()
+
+    return publish
+
+
+def archiving(board: NativeBoard, roles: StateRoles) -> tuple[Callable[..., Any], Callable[..., Any]]:
+    """`board.edit` and `board.judge`, but a status write of `archived` goes through the board's archiver, which the field
+    edit refuses, and is judged as no field change."""
+
+    def edit(name: str, changes: Any, comment: str = "", /, actor: str = "", over: str = "") -> Any:
+        if roles.has(Role.FINAL, roles.key_of(changes.get("status"))):
+            return board.archive(name, comment, actor)
+        return board.edit(name, changes, comment, actor=actor, over=over)
+
+    def judge(name: str, changes: Any, comment: str = "", /, *args: Any, **kwargs: Any) -> Any:
+        return board.judge(
+            name,
+            {} if roles.has(Role.FINAL, roles.key_of(changes.get("status"))) else changes,
+            comment,
+            *args,
+            **kwargs,
+        )
+
+    return edit, judge
+
+
+def _swapped(actor: TaskActor, board: NativeBoard, feed: BoardFeed) -> None:
+    """Hand the task actor what it keeps of the Board machine `board` and `feed` were swapped to."""
+    drawn = feed.machines["board"]
+    actor.board_swapped(board.waits, moves_of(drawn), guards_of(drawn))
+
+
+def _room_freed(actor: Callable[[], TaskActor | None]) -> Callable[[], None]:
+    """The wake for an account's room: the actor is built after the capacity that holds it, so it is read at the wake."""
+
+    def freed() -> None:
+        if (held := actor()) is not None:
+            held.capacity_changed()
+
+    return freed
+
+
+def _no_session(task: str, **_: object) -> str:
+    raise StartFailedError(f"this config starts no session (start_sessions = false), so {task} was not started")
+
+
+def _held(config: Config) -> Callable[[str], set[str]]:
+    """The accounts of a harness that a usage-limit stop still holds as full."""
+    return lambda harness: usage_limits.held(buckets.state(config), harness)
+
+
+def _down(config: Config) -> Callable[[str], dict[str, str]]:
+    """The accounts of a harness whose route does not answer, to the reason."""
+    return lambda harness: AccountStates(buckets.state(config)).down(harness)
+
+
+def _usage(config: Config) -> Callable[[], Mapping[str, Windows]]:
+    """Each usage meter's last posted windows."""
+    return lambda: usage_limits.usage(buckets.state(config))
+
+
+def _launcher(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    feed: BoardFeed,
+    log: EventLog,
+    rules: Rules | None = None,
+) -> Callable[[str], Any]:
+    """Start a task's session on the selected harness."""
+    start = _starter(config, harness, base, feed, log, rules)
+    return lambda task: start(task, harness=selected())
+
+
+def _starter(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    feed: BoardFeed,
+    log: EventLog,
+    rules: Rules | None = None,
+) -> Callable[..., str]:
+    """What starts a task's session on this board's accounts; it refuses every start while `start_sessions` is off."""
+    if not config.start_sessions:
+        return _no_session
+    return builtin_starter(
+        project_folder(base),
+        harness,
+        config.harnesses,
+        terminal=TERMINALS[config.terminal](),
+        accounts=config.accounts,
+        woken=_woken(config),
+        held=_held(config),
+        allow_full=FullAccountsSetting(log).get,
+        log=log,
+        rules=rules,
+        running=account_sessions(log, feed),
+        server=served(config),
+        routes=account_routes(config),
+        down=_down(config),
+        lines=directory(base, config.bridge.sessions_dir),
+        usage=_usage(config),
+        choice=AccountPickSetting(log).get,
+        took=AccountPickSetting(log).took,
+        others=config.session_harnesses(),
+    )
+
+
+def _resumer(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    feed: BoardFeed,
+    dispatch: Callable[..., bool],
+    log: EventLog,
+    rules: Rules | None = None,
+    left: Callable[[str], bool] = lambda session: False,
+) -> Callable[..., None]:
+    """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
+    which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
+    `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
+    `verb`."""
+    start = _starter(config, harness, base, feed, log, rules)
+    # a config that opens no session has none of its own to look for
+    routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
+
+    def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
+        if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
+            raise StartFailedError(f"{task} is running at {session} but was not pinned: the log did not answer")
+
+    def bound_to(task: str) -> session_tasks.Listed | None:
+        """The session last bound to `task` whose row is still open."""
+        open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != SessionState.ENDED]
+        return open_rows[-1] if open_rows else None
+
+    def moved_off(row: session_tasks.Listed) -> bool:
+        """Whether the task of `row` was moved off its session, whose conversation is then never reopened."""
+        return left(row.session) or left(row.runs)
+
+    def ended_last(task: str) -> session_tasks.Listed | None:
+        """The session of `task` that ended last, whose conversation a wake reopens; None while it runs elsewhere, or
+        when its task was moved off it."""
+        rows = [each for each in session_tasks.listed(log.engine, task) if each.ended_on]
+        last = max(rows, key=lambda each: str(each.ended_on), default=None)
+        if last is None or moved_off(last) or identity.current().live(last.runs):
+            return None
+        return last
+
+    def capped(task: str, bound: session_tasks.Listed) -> bool:
+        """Whether `bound` stopped on its account's usage limit: its resume moves the task to another account."""
+        stop = usage_limits.stopped(buckets.state(config)).get(task) or {}
+        return stop.get("session") in (bound.session, bound.runs)
+
+    def close(routes: AccountRoutes, task: str, bound: session_tasks.Listed) -> None:
+        """Close the terminal of `bound`, which can take no turn, for the session that replaces it to take its name."""
+        if not bound.terminal:
+            try:
+                TERMINALS[config.terminal]().close(f"starpulse-{task}")
+            except (OSError, subprocess.SubprocessError) as error:
+                raise StartFailedError(
+                    f"cannot close {task}'s stopped session: {error}. Close terminal starpulse-{task}, then resume the task"
+                ) from error
+        elif adapter := routes.adapters.get((bound.harness, bound.account or "")):
+            adapter.close(bound.terminal.partition(":")[2])
+
+    def holds_already(task: str, holder: str, session: str) -> bool:
+        """Whether `holder`'s conversation runs and is `session`'s. Another that runs keeps the task, so it raises."""
+        continuation = feed.continuation(task) if holder else ""
+        ids = identity.conversation(holder, continuation)
+        if left(holder) or not any(identity.current().live(each) for each in ids):
+            return False
+        if identity.holds(holder, harness.local_id(session), continuation):
+            return True
+        raise StartFailedError(
+            f"{task} is held by running session {holder}, so the session {session} is unpinned. To move the task, stop"
+            f" {holder}, then resume it"
+        )
+
+    def reused(routes: AccountRoutes, task: str, bound: session_tasks.Listed, text: str | None, quiet: bool) -> bool:
+        """Whether `bound` runs, and so took `text` in its inbox and the pin the board may lack. With no `text`, one whose
+        turn has ended is told to resume, unless `quiet`."""
+        runs = routes.running(log.engine, bound.session)
+        if not (identity.current().live(bound.runs) if runs is None else runs):
+            return False
+        agent = feed.task(task, lean=True) or {}
+        holder = str(agent.get("assignee") or "")
+        if holder not in (bound.session, bound.runs) and not holds_already(task, holder, bound.session):
+            pin(task, bound.session, holder, agent.get("state"), bound.harness)
+        if not text and not quiet and bound.state != SessionState.WORKING:
+            text = f"Resume {task}"
+        if text and not session_lines.publish(log, bound.session, text):
+            raise StartFailedError(f"the log did not answer, so {bound.session} was not sent {task}'s lines")
+        return True
+
+    def resume(task: str, text: str | None = None, **asked: str) -> None:
+        # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
+        # its user's own prompt, which no inbox line is
+        replaced: session_tasks.Listed | None = None
+        earlier: session_tasks.Listed | None = None
+        closing: dict[str, Any] = {}
+        if routes is not None and "answer" not in asked:
+            if not (bound := bound_to(task)):
+                earlier = ended_last(task)
+            elif capped(task, bound):
+                replaced, closing = bound, {"closing": partial(close, routes, task, bound)}
+            elif reused(routes, task, bound, text, bool(asked.get("quiet"))):
+                return
+            elif not moved_off(bound):
+                earlier = bound
+        # a start the operator asked for names its own verb, and opens a new session
+        reopen = {"reopen": earlier.runs} if earlier and "verb" not in asked else {}
+        query = {"harness": selected(), "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
+        session = start(task, **query, **closing)
+        agent = feed.task(task, lean=True) or {}
+        holder = str(agent.get("assignee") or "")
+        if holder == session or (earlier and (session, holder) == (earlier.session, earlier.runs)):
+            return  # the start reused the holder's session
+        closed = replaced is not None and holder in (replaced.session, replaced.runs)
+        if not closed and holds_already(task, holder, session):
+            return  # reused too, under its harness id
+        pin(task, session, holder, agent.get("state"), query["harness"])
+
+    return resume
+
+
+def _other_ids(config: Config, harness: SessionHarness) -> dict[str, Callable[[str], str]]:
+    """The `local_id` of each harness but `harness`, whose own instance holds the chats it made."""
+    return {name: other.local_id for name, other in config.session_harnesses().items() if name != harness.name}
+
+
+def _watchable(config: Config, harness: SessionHarness, held: Callable[[str], str | None]) -> Callable[[str], bool]:
+    """Whether the harness that holds a session can watch it locally: the one `held` reads on its row, else Claude Code
+    for a claude.ai URL, which no row is keyed by, else the selected one. No adapter's `local_id` is asked, as Claude
+    Code's claims every id."""
+    adapters = config.session_harnesses()
+
+    def watchable(session: str) -> bool:
+        unrecorded = Harness.CLAUDE_CODE if session.startswith("https://claude.ai/") else harness.name
+        return Ability.WATCH in adapters.get(held(session) or unrecorded, harness).abilities
+
+    return watchable
+
+
+def _woken(config: Config) -> Callable[[str], str | None]:
+    """Takes the reason the actor or the bridge kept for a task's start, for the dispatch to bind the session with."""
+    return lambda task: session_tasks.woken(buckets.state(config), task, config.session.attach_s)
+
+
+def _policy_session(
+    config: Config,
+    harness: SessionHarness,
+    base: Path,
+    selected: Callable[[], str],
+    feed: BoardFeed,
+    log: EventLog,
+    rules: Rules | None = None,
+) -> Callable[..., None]:
+    """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
+    replaces a dead holder."""
+    start = _starter(config, harness, base, feed, log, rules)
+    dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
+
+    def session_start(task: str, verb: str, holder: str) -> None:
+        chosen = selected()
+        session = start(task, harness=chosen, verb=verb)
+        if not dispatch(task, session, holder, False, chosen):
+            raise StartFailedError(f"{task} is running at {session} but was not pinned")
+
+    return session_start
+
+
+def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> HarnessHost:
+    """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
+    bridge = config.bridge
+    routes = account_routes(config)
+    reach = routes.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
+    return HarnessHost(
+        harness,
+        Registry(directory(base, bridge.sessions_dir)),
+        harness.notifier(
+            lambda session, lines: None,
+            reopen=reopener(config, harness, log, base),
+            routes=reach,
+        ),
+        routes=reach,
+        others=_other_ids(config, harness),
+        can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
+        queue=partial(session_lines.publish, log),
+        holding=partial(routes.holding, log.engine),
+        task_routes=partial(routes.task_routes, log.engine, harness.name),
+    )
+
+
+def policy_actions(
+    config: Config,
+    board: NativeBoard,
+    feed: BoardFeed,
+    edit: Any,
+    log: EventLog | None,
+    pulls: PullStore,
+    harness: SessionHarness,
+    base: Path,
+    cursors: Cursors,
+) -> PolicyActions | None:
+    """What the task actor does for a policy's moment, over the log's policies; None for a start with no event log."""
+    if log is None:
+        return None
+    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions  # it opens the database stack
+
+    routes, harnesses = account_routes(config), config.session_harnesses()
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    reads = _pull_reads(cursors, token) if token else None
+    return PolicyActions(
+        log,
+        feed,
+        edit,
+        machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
+        pulls=pulls,
+        state=GitHubState(pulls, reads),
+        cwd=project_folder(base),
+        forge=_forge(),
+        sessions=_host(config, harness, base, log),
+        create=board.create,
+        milestone=board.read_milestone,
+        workspace=config.workspace,
+        decides_starts=config.start_sessions,
+        held=lambda task: routes.held(log.engine, task, config.accounts, harnesses),
+        adapters=routes.adapters,
+    )
+
+
+def start_delivery(
+    config: Config,
+    board: NativeBoard,
+    feed: BoardFeed,
+    log: EventLog,
+    pulls: PullStore,
+    pins: GitHub,
+    stop: StopEvent,
+    *,
+    state: Bucket,
+    after_project: Callable[[], None] | None = None,
+    base: Path | None = None,
+) -> tuple[TaskActor | None, Callable[[], None] | None]:
+    """Start the Pulls context: the task actor, the projection of the pull store to the Board,
+    and the unblock of dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store
+    changed), each None when not started.
+
+    The actor records the lane of each write it makes on `feed` (`BoardFeed.record_written`); `after_project` runs
+    after each set of pull request rows reaches the feed. Raises `ValueError` naming a table the board cannot serve.
+    """
+    # a config can turn the store off, and a task then carries no PR state
+    release = config.release
+    reads_kept = KvCursors(buckets.github_reads(config))
+    live = LiveBuild(release.repo, running_commit) if release and release.settle == "release" else None
+    actor = None
+    if config.task_actor:
+        edit, judge = archiving(board, feed.roles)
+        harness = config.session_harness()
+        routes = account_routes(config)
+        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept)
+        launched = rules.launch if rules else None  # how the built-in starter opens a session
+        # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
+        resume = _resumer(
+            config,
+            harness,
+            base or Path.cwd(),
+            HarnessSetting(log).get,
+            feed,
+            dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config)),
+            log,
+            launched,
+            left=partial(switched.left, state),
+        )
+        died = switched.gone(state, routes.gone(log.engine, session_gone(harness)))
+        actor = TaskActor(
+            feed,
+            pulls,
+            edit,
+            board.waits,
+            moves_of(feed.machines["board"]),
+            judge,
+            config.repos,
+            config.release.settle if config.release else None,
+            pins,
+            config.board_repo,
+            merge_label=config.merge_label,
+            latest=lambda subject, since: last_event_is(log.engine, subject, since),
+            started=lambda task: started(log.engine, task),
+            cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
+            answer_link=lambda ask, relink, beside: answer_link(
+                ask,
+                feed,
+                ReadModel(log.engine),
+                TaskLinks(log.engine),
+                StoredPulls(log.engine),
+                {"github": GitHubAdapter()},
+                GitHubReads(
+                    connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask"),
+                    LogIngest(log),
+                    PullLinks(feed),
+                ),
+                identity.current().live,
+                relink,
+                beside,
+            ),
+            answer_start=lambda ask: answer_start(
+                ask,
+                feed,
+                dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
+                lambda task: started(log.engine, task),
+                identity.current().live,
+                row_of=partial(session_tasks.task_of, log.engine),
+            ),
+            answer_switch=partial(
+                answer_switch,
+                feed=feed,
+                dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
+                started=lambda task: started(log.engine, task),
+                start=_starter(config, harness, base or Path.cwd(), feed, log, launched),
+                opened=partial(session_tasks.opened_by, log.engine),
+                restore=partial(session_tasks.taken, log.engine),
+                close=partial(routes.close_switched, state, AccountStates(state)),
+                state=state,
+            ),
+            latest_sha=lambda subject: last_event_sha(log.engine, subject),
+            read=board.read,
+            memories=feed.actor_memories,
+            idle=IN_PROCESS,
+            resume=resume,
+            session_gone=died,
+            alive=_holder_running(
+                harness,
+                board.read,
+                feed.continuation,
+                partial(routes.running, log.engine),
+                partial(switched.left, state),
+            ),
+            background_at=background_active_at(harness, feed),
+            live=live,
+            main_green=_main_green(config, pins, reads_kept),
+            owner_source=config.owner_source,
+            guards=guards_of(feed.machines["board"]),
+            mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
+            head=LocalMerges(config.github.clones if config.github else {}).heads(
+                GitHubReader(
+                    connect(
+                        os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                        _MERGEABLE_TIMEOUT,
+                        caller="task_actor_head",
+                    )
+                ).head
+            ),
+            forge=GitHubReads(
+                connect(
+                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+                    _MERGEABLE_TIMEOUT,
+                    caller="task_actor_reads",
+                ),
+                LogIngest(log),
+                PullLinks(feed),
+            ),
+            forge_state=GitHubState(pulls),
+            conflicts=Conflicts(LogIngest(log), PullLinks(feed)),
+            checks=_stranded_checks(
+                pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks
+            ),
+            advance=lambda machine, task, event: (
+                machine_events.publish(machine, event, actor=ACTOR, task=task, log=log) is not None
+            ),
+            sequences=config.sequences,
+            awaits=config.awaits,
+            log=log,
+            state=state,
+            publish=_incident_publisher(config),
+            bus_board=config.bridge.board,
+            deployed=(
+                f"starpulse.{config.bridge.board}.deploy.{config.board_fault_deploy}.applied"
+                if config.board_fault_deploy
+                else ""
+            ),
+            answered=_answer_publisher(config, feed),
+            create=owner_creator(board, ACTOR),
+            remember=board.remember,
+            capacity=session_capacity(
+                config.scheduler,
+                log,
+                state,
+                feed,
+                account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
+            ),
+            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched),
+            session_start=_policy_session(
+                config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched
+            ),
+            ask_start=resume,
+            restarts=HarnessRestarts(
+                harness, reopener(config, harness, log, base or Path.cwd()), prompts=opens_sessions(config)
+            )
+            if config.start_sessions
+            else None,
+            policy=rules,
+            alert_prefix=config.alert_owner_prefix,
+            limits=config.session,
+            replaceable=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
+        )
+        # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed
+        follow_until_events(
+            actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop, actor.indexed
+        )
+        # its board judges by the written rules at once, so the write only has to wake the actor, which takes the watches
+        # then; once at the start too, for a write made after the board read them
+        follow_written(log, actor.policy_written, stop)
+        actor.start(stop)
+        feed.on_swapped(partial(_swapped, actor, board, feed))  # after `start`: a swap already made is taken now
+        follow_holder_idle(
+            actor.harness_event,
+            log,
+            state,
+            stop,
+            actor.indexed,
+            actor.working,
+            unstarted=actor.unstarted,
+            closed=actor.closed,
+            parked=actor.parked,
+            startable_since=actor.startable_since,
+            gone=actor.gone_holder,
+            session_gone=died,
+            turn_ended=turn_ended(harness, feed),
+            reviewing=actor.reviewing,
+            replaying=actor.replaying,
+        )
+        follow_waiting(actor.capacity_changed, state, stop)
+        routes.follow_switched(state, AccountStates(state), stop)
+        follow_handed(actor.events_handed, state, stop)
+        follow_restarts(actor.restarts_asked, state, stop)
+        follow_room(actor.capacity_changed, state, stop)
+        follow_failed(actor.touch_failed_starts, state, stop)
+        follow_limits(actor.limit_stopped, state, stop)
+        follow_requested(actor.incidents_requested, state, stop)
+        link_events.follow(actor.link_requested, log, stop)
+        start_intents.follow(actor.start_requested, log, stop)
+        session_end_requests.follow(actor.session_end_requested, log, stop)
+    projected = None
+    if config.pull_requests:
+        pull_requests = PullRequests(
+            feed,
+            pulls,
+            repos=config.repos,
+            pins=pins,
+            trail=StoredTrail(CiTrail(log), pulls) if config.ci else None,
+            published=after_project,
+        )
+        pulls.subscribe(pull_requests.rebuild_soon(stop))  # a save reaches the snapshot soon, behind no lock
+        project = pull_requests.refresh
+        if actor:  # the actor's consumer reads each save, and the pins are read after each projection
+            project = _then(actor.timed_projection(project), actor.pulls_changed)
+        # one projection once the Board replay is done, so it sees every task, then one for each event that changed a
+        # record: the pin walk behind it can take minutes, so it runs on a thread of its own
+        projected = coalesced(stop, project, "pull-project", after=feed.wait_replayed)
+        feed.on_relinked(lambda _: projected())  # a link written or removed changes which pull requests a task reads
+        if log is not None:  # no log, no card rows
+            model = ReadModel(log.engine)
+            restate = restater(feed.changes, model, pulls, feed.cited, feed.delivered)
+            feed.on_relinked(lambda task: restate([task]))  # a link written here may name a pull no save moves again
+            pulls.subscribe_saves(
+                saved(model, restate)
+            )  # the card rows hold each task's pull requests, so a save restates them
+            threading.Thread(
+                target=lambda: (feed.wait_replayed(), restate_all(model, restate)),
+                name="card-prs-backfill",
+                daemon=True,
+            ).start()  # no save or link need ever move a row again, so one left behind is restated here
+    if config.release is not None:
+        if not (feed.roles.waiting and feed.roles.ready):
+            raise ValueError("[release] needs a board that edits tasks and draws waiting and ready lanes")
+    return actor, projected

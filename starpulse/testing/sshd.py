@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from starpulse.runtime.nats_server import listening
+from starpulse.runtime.nats_server.server import listening
 from starpulse.ssh import SshRoute
 from starpulse.testing import until
 from starpulse.testing.server.serve_process import free_port

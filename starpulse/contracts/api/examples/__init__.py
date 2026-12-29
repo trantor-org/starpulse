@@ -75,6 +75,12 @@ _FILTERS = {
         ("named", "One machine", f"name={samples.MACHINE}"),
         ("archived", "Archived machines", "archived=true"),
     ),
+    "/api/v1/machines/{name}/history": (
+        ("ofTask", "What happened to one task", f"taskId={samples.TASK}"),
+        ("now", "Where one task is now", f"taskId={samples.TASK} AND latest=true"),
+        ("since", "What happened since a time", f"occurredOn>={_SINCE}"),
+        ("merged", "Pull requests that merged, with `pull-request` as the path's name", "event=PR_MERGED"),
+    ),
     "/api/v1/machines/{name}/rows": (
         ("open", "Rows of open tasks", "open=true"),
         ("onMachine", "Rows on one machine, with `-` as the path's name", f"machine={samples.MACHINE}"),

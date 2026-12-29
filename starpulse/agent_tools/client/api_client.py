@@ -18,7 +18,7 @@ lazy import httpx2
 from starpulse.contracts.requests.writer import HEADER, writer_name
 from starpulse.event_log.schema.stamps import epochs
 from starpulse.sessions.ports.harness import SessionHarness
-lazy from starpulse.runtime.config import ConfigError, discover, load
+lazy from starpulse.runtime.config.loading import ConfigError, discover, load
 
 __all__ = [
     "CliError",

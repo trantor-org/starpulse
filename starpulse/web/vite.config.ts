@@ -63,7 +63,7 @@ const builtFrom = (): string => {
   }
 };
 
-// Built into ../static, which starpulse.runtime.server serves at the site root. The
+// Built into ../static, which starpulse.runtime.serving.server serves at the site root. The
 // output is gitignored: the repo keeps source, and `pnpm --filter @starpulse/web
 // build` puts the bundle in place. The views the Board does not draw first are
 // chunks the page loads on demand (src/lazyViews.ts).
@@ -74,7 +74,7 @@ export default defineConfig({
     "import.meta.env.BUILT_FROM": JSON.stringify(builtFrom()), // `%BUILT_FROM%` in index.html
   },
   build: { outDir: "../static", emptyOutDir: true },
-  // `pnpm --filter @starpulse/web dev` reads a running starpulse.runtime.server's snapshot.
+  // `pnpm --filter @starpulse/web dev` reads a running starpulse.runtime.serving.server's snapshot.
   server: { proxy: { "/api": "http://127.0.0.1:8766" } },
   // The stylesheet is read for real so a test can hold its scrolling rules (`src/shared/scroll.test.ts`).
   // A cold CI runner transforms every module on the first test of a file, which can pass the 5 s default, and a busy host stretches a test several times over.

@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
-from starpulse.runtime.config import AccountFile
+from starpulse.runtime.config.loading import AccountFile
 from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 

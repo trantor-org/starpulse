@@ -11,7 +11,7 @@ from starpulse.machine_engine.adapters.machine_files import read_document, read_
 from starpulse.machine_engine.model.machine_namespace import definition_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.machine_engine.model.transitions import Table
-from starpulse.runtime.config import Config
+from starpulse.runtime.config.loading import Config
 
 __all__ = ["active", "digests", "document", "hidden", "lanes", "shared_document", "table"]
 

@@ -128,6 +128,7 @@ POST /api/v1/tasks/{id}:switchAccount
                    the dispatch of the new session does not hold, which closes it; 503 (`SWITCH_UNCONFIRMED`) when the actor does not answer in 60
                    seconds, so read the Task's sessions before asking again.
 GET /api/v1/tasks/{id}/rows
+                   Deprecated: read `/api/v1/machines/-/history` with `taskId =` the Task.
                    `{position, rows, nextPageToken, totalSize}`: the Task's row on the Board (machine `board`, a step per
                    lane change, the first `by` the Task's creator) and on each machine, the board's first and then by
                    machine, each with its whole `trail` (steps name `by`, the actor, where one was kept) and

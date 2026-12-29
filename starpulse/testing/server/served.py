@@ -14,8 +14,8 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.harness import DOCUMENT as HARNESS
 from starpulse.machine_engine.model.board_lanes import board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.runtime.adapter_kit import serve, url
-from starpulse.runtime.placed import Placed
+from starpulse.runtime.adapter_kit.kit import serve, url
+from starpulse.runtime.adapter_kit.placed import Placed
 
 __all__ = ["LANES", "Served", "served_board", "served_policies"]
 

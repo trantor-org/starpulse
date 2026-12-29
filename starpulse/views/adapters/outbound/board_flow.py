@@ -13,7 +13,7 @@ while the worker was down is counted, and a replacement worker's counts start at
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
 can never be Done. `park_sources` adds `starpulse_board_needs_attention_tasks{source}` and `open_asks`
-`starpulse_board_open_asks`. `runtime.board_figures` draws these; the follower's process serves the counters
+`starpulse_board_open_asks`. `runtime.workers.board_figures` draws these; the follower's process serves the counters
 (`event_log.metrics.series`)."""
 
 import math

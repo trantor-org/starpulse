@@ -108,7 +108,7 @@ agent tool server (`agent_tools`), the task actor (`actor`),
 the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
 the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,
 and siblings on one line never import each other. `runtime` and `cli` are the only composition roots: no context
-imports them, and `runtime` owns the root config loader (`starpulse/runtime/config.py`) that reads `starpulse.toml` and
+imports them, and `runtime` owns the root config loader (`starpulse/runtime/config/loading.py`) that reads `starpulse.toml` and
 hands each context its typed section, which lives in that context (`[scheduler]` in `scheduler/model/config.py`, for
 one); `cli` reads the same loader. The `store-table-private` contract lets only the event store import its tables, so
 every stream write goes through `EventStore`. The `context-layers` contract keeps each context's
@@ -128,6 +128,12 @@ shapes share), with `api` for the wire bodies and `schemas` for the checked-in J
 `event_log` has a folder for each job and no module of its own beside `__init__.py`: `log` (the event log and its
 streams), `outbox`, `readers`, `wakes`, `asks`, `sessions`, `machines`, `tasks`, `state`, `schema`, `database` and
 `metrics`, beside `store`, `readmodel`, `writer` and `migrations`.
+`runtime` has a folder for each job too: `config` (the root config's shape and its loader), `serving` (the server),
+`supervising` (how `serve` starts, holds and replaces its children), `workers` (each worker's start), `collaborators`
+(the board, feed and buckets those are built from), `sessions`, `store` (the history store's upkeep) and `adapter_kit`.
+A process started on its own has a folder with a `__main__.py`: `nats_server`, `github_listen`, `mcp_listen`,
+`remote_listen` and `claude_code`. Keep those five names: during a deploy the running `serve` starts its child by the
+name its own release had, on the next release's interpreter.
 `pnpm --dir starpulse/web run check` typechecks, lints, checks the format, tests and builds the page.
 Prettier formats the page's TypeScript at 120 columns (`starpulse/web/.prettierrc.json`), and
 `pnpm --dir starpulse/web exec prettier --write src/<file>` formats a file.

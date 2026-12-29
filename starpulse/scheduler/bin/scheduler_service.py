@@ -1,7 +1,7 @@
 """The scheduler's runtime started over a board: the sampler and the dispatch loop, on daemon threads.
 
 `starpulse worker scheduler` starts it as its own process (`starpulse.scheduler.bin.scheduler_worker`), a child `serve` supervises. It is not
-imported at the top of `starpulse.runtime.server`, so the Delivery worker's import closure holds no scheduler module.
+imported at the top of `starpulse.runtime.serving.server`, so the Delivery worker's import closure holds no scheduler module.
 """
 
 import threading

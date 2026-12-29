@@ -552,9 +552,14 @@ machine_events = Table(
     Column("state_id", String(36)),
     Column("machine_version_id", String),
     *machine_constraints(),
-    Index("ix_machine_events_task_id", "task_id", "machine_id", "occurred_on"),
-    Index("ix_machine_events_run", "run", "machine_id", "occurred_on"),
-    Index("ix_machine_events_machine", "machine_id", "occurred_on"),
+    #: The history list finds and counts its entries from these five indexes, without reading the table.
+    #: Counts every event of a machine (`machine_history`).
+    Index("ix_machine_events_every", "machine_id"),
+    Index("ix_machine_events_task_id", "task_id", "machine_id", "occurred_on", "seq"),
+    Index("ix_machine_events_run", "run", "machine_id", "occurred_on", "seq"),
+    Index("ix_machine_events_machine", "machine_id", "occurred_on", "seq", "task_id", "run"),
+    Index("ix_machine_events_event", "machine_id", "event", "occurred_on", "seq", "task_id", "run"),
+    Index("ix_machine_events_state", "machine_id", "state_id", "occurred_on", "seq", "task_id", "run"),
 )
 
 #: The state each entry revision d6f1b9c3a7e2 corrected held before, null for none, which its downgrade puts back. A row

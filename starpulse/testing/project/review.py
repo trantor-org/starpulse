@@ -20,9 +20,9 @@ from starpulse.event_log.database.migrate import migrate
 from starpulse.event_log.database.opening import database_url
 from starpulse.event_log.log.event_log import EventLog, store_engine
 from starpulse.event_log.schema.tables import pull_requests
-from starpulse.runtime.config import load
-from starpulse.runtime.forge_changes import FORGE_CHANGES
-from starpulse.runtime.placed import Placed
+from starpulse.runtime.adapter_kit.placed import Placed
+from starpulse.runtime.collaborators.forge_changes import FORGE_CHANGES
+from starpulse.runtime.config.loading import load
 
 __all__ = ["review_after_push"]
 

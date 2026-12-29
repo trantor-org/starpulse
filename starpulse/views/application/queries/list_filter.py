@@ -3,11 +3,12 @@ reaches. A list keeps the open records; an `archived` term, or a group naming on
 reaches the archived ones too."""
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from starpulse.contracts.api.dto.v1 import InvalidFilter
 from starpulse.contracts.documents.doc_types import TYPES
-from starpulse.contracts.requests.filters import EQUALS, Takes, Term, holds, read_filter
+from starpulse.contracts.requests.filters import EQUALS, ORDERS, Takes, Term, holds, read_filter
 
 #: What a list that keeps its archived records apart says of them.
 _UNARCHIVED = "Archived records are left out unless the filter names `archived`."
@@ -17,6 +18,7 @@ _ARCHIVED = {"archived": Takes(EQUALS, "archived or not", bool)}
 _ROWS_RULE = (
     "`open=false` is refused: the list keeps every row or the open tasks' alone. `OR` joins a field only with itself."
 )
+_HISTORY_RULE = "`open`, `latest` and `final` take `true` alone. `OR` joins a field only with itself, and `occurredOn` with nothing."
 #: What the filter of each list takes, by field.
 TAKES: Mapping[str, Mapping[str, Takes]] = {
     "docs": {
@@ -37,6 +39,16 @@ TAKES: Mapping[str, Mapping[str, Takes]] = {
         "machine": Takes(("=",), "on this machine"),
         "open": Takes(EQUALS, "of open tasks", bool),
     },
+    "history": {
+        "taskId": Takes(("=",), "of this task"),
+        "key": Takes(("=",), "of the thing with this key"),
+        "state": Takes(("=",), "that left it in this state"),
+        "event": Takes(("=",), "of this event"),
+        "occurredOn": Takes(ORDERS, "that happened then", datetime),
+        "latest": Takes(("=",), "that are the newest of their thing in their machine", bool),
+        "final": Takes(("=",), "that left it in a final state", bool),
+        "open": Takes(("=",), "of open tasks", bool),
+    },
     "comments": {"actor": Takes(EQUALS, "written by this actor")},
     "taskRelations": {
         "taskId": Takes(("=",), "of the task that waits or follows"),
@@ -51,6 +63,7 @@ RULES: Mapping[str, str] = {
     "machines": _UNARCHIVED,
     "policies": _UNARCHIVED,
     "rows": f"{_TASK_NAMED} {_ROWS_RULE}",
+    "history": f"{_TASK_NAMED} {_HISTORY_RULE}",
     "taskRelations": _TASK_NAMED,
 }
 

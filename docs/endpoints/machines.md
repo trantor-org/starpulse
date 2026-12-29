@@ -8,7 +8,27 @@ GET /api/v1/machines
                    most 250, or 25 in `FULL`), `pageToken` and `filter`, which compares `name` with `=` or `!=` and reaches
                    retired machines by an `archived` term or by naming them. `type` is `machine`, `phase machine` or
                    `sub-machine`; `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
+GET /api/v1/machines/{name}/history
+                   `{position, history, nextPageToken, totalSize}`: what happened in a machine, the Board included, newest
+                   first, one entry an event: `{machine, key, taskId, from, to, event, by, occurredOn, latest, final}`. A
+                   `name` of `-` reads every machine the server serves (AIP-159). `key` is the task's key, or the thing's own
+                   id where there is no task (`taskId` null). `from` is null when no earlier state is kept, `to` when the
+                   event recorded none, and `by` when no sender was; `latest` marks a thing's newest entry in its machine,
+                   `final` a `to` that ends it. It takes `pageSize` (default 50, at most 100), `pageToken` and `filter`:
+                   `taskId =` a task's UUID or key, `key =`, `state =` (the `to`), `event =`, `occurredOn` (joined by `AND` alone),
+                   `final = true`, `latest = true` and `open = true`, which keeps open tasks'; `OR` joins a field only with itself.
+                   An event of no task keeps only its newest entry, save on the machines whose runs keep a trail, and an
+                   agent session has one entry, where it is now, with no `by`. `totalSize` is an estimate for `latest = true` with
+                   nothing beside it but `final = true` or `occurredOn`, across every machine: it counts the things that
+                   are somewhere now, and a few keep no entry. With `final = true` it can read a few percent high, and more
+                   over events recorded before StarPulse stored an event's state. A machine the server does not serve
+                   is 404
+GET /api/v1/machineStateCounts
+                   `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count, runs}`: how many
+                   things are in each state of each machine but the Board, `runs` those that are no task's. It takes
+                   `pageSize` (at most 500) and `pageToken`
 GET /api/v1/machines/{name}/rows
+                   Deprecated: read `history` with `latest = true`.
                    `{position, rows, nextPageToken, totalSize}`: the rows a machine other than the Board holds, none with a
                    trail. A `name` of `-` reads every such machine's rows in one answer (AIP-159), one machine after
                    another. It takes `pageSize` (default 50, at most 500), `pageToken` and `filter`: `taskId =` a task's
@@ -38,6 +58,7 @@ GET /api/v1/machines/{name}/transitions
                    pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true`
                    does not promise the move is made. An unknown machine or thing is 404
 GET /api/v1/machineRowCounts
+                   Deprecated: read `machineStateCounts`.
                    `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count, runs}` of the rows
                    `machines/-/rows` holds, `runs` those of no Task. It takes `pageSize` (at most 500) and `pageToken`
 GET /api/v1/machines/{name}
