@@ -242,7 +242,10 @@ describe("the Accounts card", () => {
         if (init?.method === "PATCH") {
           if (refuse) return new Response(JSON.stringify({ error: { message: refuse } }), { status: 422 });
           patches.push(JSON.parse(init.body as string));
-          await writing;
+          const givenUp = new Promise<void>((_, fail) =>
+            init.signal?.addEventListener("abort", () => fail(init.signal!.reason)),
+          );
+          await Promise.race([writing, givenUp]);
           kept = { ...kept, ...JSON.parse(init.body as string) };
         }
         return new Response(JSON.stringify(kept));
@@ -353,6 +356,24 @@ describe("the Accounts card", () => {
     await click("Manual target");
     await third.open();
     expect(accounts().textContent).toContain("Pick an account");
+  });
+
+  it("gives up a save the server never answers, says so, and sends the choice made after it", async () => {
+    await reload();
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(limit.signal);
+    writing = gate().shut;
+    await click("Round robin");
+    await click("High water");
+    expect(patches).toEqual([{ rule: "roundRobin" }]);
+
+    writing = Promise.resolve();
+    await act(async () => limit.abort());
+    timeout.mockRestore();
+
+    expect(patches).toEqual([{ rule: "roundRobin" }, { rule: "highWater" }]);
+    expect(pressed()).toEqual(["High water"]);
+    expect(accounts().querySelector(".refusal")?.textContent).toContain("the server did not answer");
   });
 
   it("keeps the rule the server holds when it refuses a change, and says why", async () => {
