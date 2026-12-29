@@ -46,8 +46,9 @@ class SessionRoutes(Protocol):
         """StarPulse's address as the machine of `session`'s account reaches it; "" when that account names none."""
         ...
 
-    def hand_line(self, folder: Path, session: str, socket: str, token: str) -> bool:
-        """Write the first line `folder` holds for `session` into the inbox it registered; True when one was."""
+    def hand_line(self, folder: Path, session: str, socket: str, token: str, queue: Callable[[str, str], bool]) -> bool:
+        """Write the first line `folder` holds for `session` into the inbox it registered, else give it to `queue`; True
+        when one was written."""
         ...
 
     def machine_of(

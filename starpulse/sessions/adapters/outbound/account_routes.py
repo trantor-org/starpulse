@@ -151,9 +151,9 @@ class AccountRoutes:
         key = self.opened(engine, session)
         return next((a.starpulse_url for a in accounts if (a.harness, a.name) == key), "")
 
-    def hand_line(self, folder: Path, session: str, socket: str, token: str) -> bool:
-        """Write the first line `folder` holds for `session` into the inbox it registered."""
-        return held_lines.hand(folder, self.adapters, session, socket, token)
+    def hand_line(self, folder: Path, session: str, socket: str, token: str, queue: Callable[[str, str], bool]) -> bool:
+        """Write the first line `folder` holds for `session` into the inbox it registered, else give it to `queue`."""
+        return held_lines.hand(folder, self.adapters, session, socket, token, queue)
 
     def machine_of(
         self, engine: Engine, session: str, accounts: Sequence[Account]

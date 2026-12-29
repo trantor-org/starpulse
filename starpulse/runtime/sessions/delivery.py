@@ -167,7 +167,9 @@ def line_for(event: Event) -> Line:
         return Line(event.subject, event.subject)
     data = fields.get("data")
     if fields.get("machine") == session_lines.MACHINE and isinstance(data, dict):
-        return Line(event.subject, str(data.get("text") or ""))
+        text = str(data.get("text") or "")
+        # every line to a session shares one subject, and only the newest of a subject is sent
+        return Line(f"{event.subject}.{hashlib.sha256(text.encode()).hexdigest()[:16]}", text)
     # a move's time tells two send-backs to one lane apart
     keys = (*_FIELDS, "time") if event.subject.endswith(".moved") else _FIELDS
     pairs = [(key, fields[key]) for key in keys if fields.get(key)]
@@ -642,7 +644,7 @@ def route(
             if resuming:
                 remember()
                 keep_heard()
-            reason = ", ".join(dict.fromkeys(_woke_by(line.subject) for line in lines))
+            reason = ", ".join(dict.fromkeys(_woke_by(event.subject) for event in sent))
             taken = None
             try:
                 if resuming and hand_over is not None:

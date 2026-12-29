@@ -263,7 +263,7 @@ def serve_page(
         report_session=report_session,
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         register_inbox=host.inbox_registration(
-            config, base, routes, partial(inbox.record, path, config.bridge), report_session
+            config, base, log, routes, partial(inbox.record, path, config.bridge), report_session
         ),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=answers.ask if config.task_actor else None,
