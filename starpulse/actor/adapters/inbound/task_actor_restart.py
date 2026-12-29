@@ -261,7 +261,9 @@ class RestartMixin:
                     self._memory.keep(name, resumed=None)  # no resume of this actor's: the holder's end is a new loss
                 return False
             if start_requests.transient(str(error)):
-                logger.warning("task actor: %s has no live session and its resume is tried again: %s", name, error)
+                logger.warning(
+                    "task actor: %s has no live session and its resume (%s) is tried again: %s", name, cause, error
+                )
                 self._deadlines.cancel(_STARTED + name)  # `again` arms its own
                 with self._lock:
                     self._memory.keep(name, resumed=None)

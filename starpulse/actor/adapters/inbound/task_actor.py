@@ -43,7 +43,7 @@ it reads; what two concerns read is in `task_actor_shared` or set up here.
 import threading
 import time
 from collections import Counter, deque
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -72,7 +72,7 @@ from starpulse.actor.adapters.inbound.task_actor_session_rows import SessionRows
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, read_in_pass
 from starpulse.actor.adapters.inbound.task_actor_start import StartMixin
 from starpulse.actor.adapters.inbound.task_actor_startup import StartupMixin
-from starpulse.actor.adapters.inbound.task_actor_threads import Ends, Hooks, Pressure, Retries
+from starpulse.actor.adapters.inbound.task_actor_threads import Hooks, Pressure, Retries
 from starpulse.actor.adapters.inbound.task_actor_until_event import UntilEventMixin
 from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
@@ -104,9 +104,6 @@ if TYPE_CHECKING:  # annotation only
 __all__ = ["ACTOR", "TaskActor", "guards_of", "moves_of"]
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
-#: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
-#: caps its hook runs under.
-_ENDERS = 4
 
 
 def _ignore(*_args: str) -> None:
@@ -211,8 +208,6 @@ class TaskActor(
         memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
         idle: Callable[[str, str], bool | None] | Literal["in-process"] | None = None,
         resume: Callable[..., None] | None = None,
-        end: Callable[[str, str], bool] | None = None,
-        end_lanes: Collection[str] = frozenset(),
         session_gone: Callable[[str], bool] = lambda _session: False,
         background_at: Callable[[str], float | None] = lambda _task: None,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
@@ -256,12 +251,8 @@ class TaskActor(
         self._policy = policy
         self._read = read_in_pass(read, lambda: self._memory.landed)
         self._idle = self._holder_wake if idle == IN_PROCESS else idle
-        #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.
-        self._end = end
-        self._end_lanes = frozenset(end_lanes) | {feed.roles.keyed(lane) for lane in end_lanes}
         #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
         self._session_gone = session_gone
-        self._endings = Ends()
         #: Every task's memory in one read, each one kept and not yet written in place of its record's.
         self._memories = (lambda: self._memory.over(memories)) if memories else None
         #: The writes of a pass held under the lock land once it lets go (`TimedLock`'s `released`).
@@ -333,7 +324,6 @@ class TaskActor(
         self._forge_state = forge_state
         #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
         self._state = state
-        self._endings.launched = self._kept_ends()
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._ask_start = ask_start  # the start `POST /api/v1/tasks/{id}:start` handed over: the actor launches it
         self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
@@ -392,6 +382,8 @@ class TaskActor(
     def start(self, stop: StopEvent) -> threading.Thread:
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         self._halted = stop
+        if self._policy is not None:
+            self._policy.stopping = stop
         self.close_cut_off_runs()  # before a moment or a waiting start is handed, so only a stopped run is open
         if self._state is not None:
             switched.recover(self._state)  # before a switch is heard, so only a stopped actor's marks are left
@@ -401,8 +393,6 @@ class TaskActor(
             from starpulse.event_log.readers import moments  # the server imports no database stack until a store opens
 
             moments.follow(self.policy_moment, self._log, stop)  # a moment raised from here on touches the actor
-        if self._timed_lanes or self._idle is not None or self._end is not None or isinstance(self._watches, Watches):
+        if self._timed_lanes or self._idle is not None or isinstance(self._watches, Watches):
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
-        if self._end is not None:
-            self._endings.start(_ENDERS)
         return thread

@@ -94,9 +94,9 @@ container. A command in it stops, naming the folder, when its user cannot write 
 [`compose.yaml`](../compose.yaml) is the documented way to run it.
 `ci/run.sh build` proves a clean install of it: on a Docker network with no way out, in an empty folder holding only
 harness settings, it runs `init`, `serve`, a task create and a dispatch through a published port, until the dispatched
-session is linked to the task. It also runs `compose.yaml` on a folder by the test's own user, which must not be root,
-and so needs Docker Compose. It needs `git`, `pnpm`, `uv`, a Rust toolchain, a Docker daemon and the network (the
-build downloads the image's parts). It builds the image once, and the tests run against it at the same time. Each run
+session is linked to the task. It fails when a file in the image holds the home path of the account that built it. It
+also runs `compose.yaml` on a folder by the test's own user, which must not be root, and so needs Docker Compose. It
+needs `git`, `pnpm`, `uv`, a Rust toolchain, a Docker daemon and the network (the build downloads the image's parts). It builds the image once, and the tests run against it at the same time. Each run
 tags its image for itself and removes it, save under a name `FIRST_INSTALL_IMAGE` gives, which it leaves in place.
 With `KEPT_CARGO_TARGET` set, a build of a new checkout keeps each crate whose sources `CARGO_TARGET_DIR` was built
 from: set it only where no hand-run `cargo` writes that directory.

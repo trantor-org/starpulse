@@ -6,7 +6,14 @@ from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, _lint_record, logger
 from starpulse.actor.model import derivation
-from starpulse.actor.model.effects import CLOSE_MILESTONE, PIN_ASSIGNEE, RECORD_RELEASE, REQUEST_START, TELL_HOLDER
+from starpulse.actor.model.effects import (
+    CLOSE_MILESTONE,
+    PIN_ASSIGNEE,
+    RECORD_RELEASE,
+    REQUEST_START,
+    SEND_HELD,
+    TELL_HOLDER,
+)
 from starpulse.board.adapters.milestone_machine import CLOSED, MILESTONE
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import start_requests
@@ -33,8 +40,8 @@ class EffectsMixin:
         """Run the effects of the move of `name` that landed in `target`, in the order its row names them: the lag of a
         release out of a wait, whose session only a policy's `wake` starts, then the pin of a dispatch, the launch of a
         session, the answer or the return it tells its holder, then the close of its milestone and, on a move to Done or
-        Archived, the release of a task waiting on that milestone. The move itself, its comment and its dependencies are
-        the write's own."""
+        Archived, the release of a task waiting on that milestone, then the event lines held while it was parked. The
+        move itself, its comment and its dependencies are the write's own."""
         if RECORD_RELEASE in effects and heard_at is not None:
             lag = max(0.0, self._wall() - heard_at)
             self.metrics.park_release.observe(lag)
@@ -67,6 +74,8 @@ class EffectsMixin:
                 self._close_milestone(name, milestone)
             if settled:
                 self.milestone_settled(milestone, name)
+        if SEND_HELD in effects and not answer:  # an answer's own path sends them
+            self._send_held(name)
 
     def _release_holder(self: TaskActor, name: str, target: str) -> None:
         """Tell the holder of a task released out of its wait to start: a task released to work is held busy until the hook

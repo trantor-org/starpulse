@@ -190,6 +190,7 @@ class PolicyActions:
         )
         self._ends_seen: set[str] = set()  # by teardown key, so only an end's first moment can count it as early
         self._waking: set[str] = set()  # wake runs being told, so a later moment wakes nobody twice
+        self.stopping = threading.Event()  # set once the server stops: a moment then begins no further binding's action
         self.decides_starts = decides_starts  # whether `launch` makes the board's starts, so each waits for room
 
     def launch(
@@ -417,6 +418,8 @@ class PolicyActions:
                 continue
             if action["kind"] == "merge_pull_requests" and meeting is not None:
                 asked.update((record["repo"], record["number"]) for record in meeting)
+            if self.stopping.is_set():  # it could be cut off midway: the unacked moment is handed to the next start
+                raise Raced("the server is stopping")
             event_id = f"policy:{source}:{name}:{binding['name']}"
             run = self._runs.open(
                 key=event_id,

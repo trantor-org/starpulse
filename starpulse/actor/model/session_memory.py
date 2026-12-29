@@ -35,8 +35,6 @@ class Moved(NamedTuple):
     changes: dict[str, Any]
     #: Work on the task, which lifts a failed start's mark.
     works: bool
-    #: The stop of a session an end kept busy: the end is carried out now.
-    ends_closed: bool
     #: The turn a Stop hook blocked too often, which the actor parks; None for any other.
     looped: int | None
 
@@ -74,10 +72,9 @@ def _turn_changes(kept: Mapping[str, Any], event: str, works: bool, blocked: boo
     return changes, looped
 
 
-def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = False, ends: bool = False) -> Moved | None:
+def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = False) -> Moved | None:
     """What harness `event`, which happened `at`, changes of the memory `kept`, None for a wake older than the session's
-    newest stop, settle or end. `blocked` is a settle whose turn a hook kept going; `ends` says the actor ends the
-    sessions of closed lanes."""
+    newest stop, settle or end. `blocked` is a settle whose turn a hook kept going."""
     if event in AT_WORK and at < kept.get("quiet", 0.0):
         return None
     changes: dict[str, Any] = {}
@@ -88,9 +85,6 @@ def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = Fal
     works = event in AT_WORK and not reopening
     if event in QUIETED or event == derivation.SESSION_ENDED:
         changes["quiet"] = max(at, kept.get("quiet", at))
-    ends_closed = event == STOPPED and ends and "entered_end" in kept and "stop_end" not in kept
-    if ends_closed:
-        changes["stop_end"] = True  # the session an end kept busy stopped: the end is its turn's, as a settle is
     if event in WOKE and "slot_wanted" in kept:
         changes["slot_wanted"] = None  # a holder seen working waits for no slot
     if event != derivation.SESSION_DISPATCHED:  # a session sent to the task says nothing of the one at work
@@ -104,7 +98,7 @@ def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = Fal
             ).seq  # it answers the end held for it: no later read finds that
         changes.update(resumed=None, release_due=None, revive=None, restarting=None, ending=None, stuck=None)
         changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
-    return Moved(changes, works, ends_closed, looped)
+    return Moved(changes, works, looped)
 
 
 def repeated(kept: Mapping[str, Any], event: str, session: str, at: float, rebind: bool) -> bool:

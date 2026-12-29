@@ -344,7 +344,7 @@ export function kanbanReads(ask: Ask) {
     hold(await machine);
     // a refused milestone read leaves its name off the cards until `later` asks again
     await milestoneKeys(ask, open.items, keyed).catch(() => {});
-    // the task list's own links are not read: the relations hold them
+    // the task list names no links: the relations hold them
     const waits = waitsOf(relations.items);
     const cardsOf = (items: TaskListedV1[]) => items.map((t) => cardOf({ ...t, dependencies: waits.get(t.key) ?? [] }));
 

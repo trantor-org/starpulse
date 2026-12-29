@@ -7,31 +7,9 @@ import { Outcome } from "./Outcome";
 import { clockHm, type ClockMode } from "../../shared/clock";
 import type { KeepMode, KeepView } from "../../shared/boardKeep";
 import type { BoardKeepStore } from "./boardKeep";
+import { Seg } from "./Seg";
 import { Preview } from "./theme/Preview";
 import { upper } from "../../shared/upper";
-
-/** A row of exclusive choices, one pressed. */
-function Seg<T extends string>({
-  label,
-  value,
-  options,
-  onPick,
-}: {
-  label: string;
-  value: T;
-  options: readonly (readonly [T, string])[];
-  onPick: (v: T) => void;
-}) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map(([v, name]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onPick(v)}>
-          {name}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** The time of the example beside the Clock choice, written as the choice writes every time on the page. */
 const sample = (clock: "24" | "12") => clockHm(Date.now() / 1000, clock);
@@ -97,19 +75,21 @@ function BoardCard({ store }: { store: BoardKeepStore }) {
 }
 
 /**
- * `scheduler` and `theme` draw the Scheduler and Theme cards: each card is its own
- * feature, so App hands them in, `scheduler` with the clock it is to show. The left column holds the settings, the right the Preview
- * and the Theme card under it at the same width.
+ * `scheduler`, `accounts` and `theme` draw the Scheduler, Accounts and Theme cards, which AdminPage hands in, the first
+ * two with the clock they are to show. The left column holds the settings, the right the Preview and the Theme card
+ * under it at the same width.
  */
 export function Admin({
   store,
   board,
   scheduler,
+  accounts,
   theme,
 }: {
   store: AdminStore;
   board: BoardKeepStore;
   scheduler: (clock: ClockMode) => ReactNode;
+  accounts: (clock: ClockMode) => ReactNode;
   theme?: ReactNode;
 }) {
   const { scale, motion, opensOn, density, clock } = useSyncExternalStore(store.subscribe, store.get);
@@ -225,6 +205,7 @@ export function Admin({
           </section>
           <BoardCard store={board} />
           {scheduler(clock)}
+          {accounts(clock)}
         </div>
         <div className="col">
           <Preview scale={scale} compact={upper(density) === "COMPACT"} motion={motion} />

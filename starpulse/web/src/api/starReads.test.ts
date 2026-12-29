@@ -25,6 +25,11 @@ describe("a qa row's lens states", () => {
     expect(lensStates(trail, LENSES, QA)).toEqual({ ux: "PASS", ui: "running", code: "CHANGES" });
   });
 
+  it("gives a verdict recorded after a lens failed the round to the lens the round stood at", () => {
+    const trail = [step("ux", "ROUND_STARTED"), step("ui_failed", "FOUND"), step("code_failed", "PASSED")];
+    expect(lensStates(trail, LENSES, QA)).toEqual({ ux: "CHANGES", ui: "PASS", code: "queued" });
+  });
+
   it("forgets the verdicts of an earlier round", () => {
     const trail = [step("ux", "ROUND_STARTED"), step("ui", "PASSED"), step("ux", "ROUND_STARTED")];
     expect(lensStates(trail, LENSES, QA)).toEqual({ ux: "queued", ui: "queued", code: "queued" });
@@ -54,7 +59,10 @@ const RECORDS: Record<string, object> = {
     geometry: { levels: [{ name: "in-progress", branches: [{ machine: "mitigate" }], edges: [] }] },
     children: [{ machine: "qa", state: "qa" }],
   }),
-  qa: record("qa", { states: [state("ux", true), state("ux_dirty"), state("done", false, true)], starMap: QA }),
+  qa: record("qa", {
+    states: [state("ux", true), state("ux_dirty"), state("ux_failed"), state("done", false, true)],
+    starMap: QA,
+  }),
 };
 const summary = (id: string, st: string, over: object = {}) => ({
   id,

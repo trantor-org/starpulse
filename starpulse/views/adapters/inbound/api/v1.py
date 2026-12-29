@@ -392,7 +392,7 @@ def spend_read(request: Request) -> SpendListV1:
 @answers("v1_task_spend_records")
 def task_spend_records(request: Request) -> TaskSpendRecordListV1:
     api = seams(request)
-    asked = checked_query(TaskSpendRecordListRequestV1, query(request))
+    asked = checked_query(TaskSpendRecordListRequestV1, viewed(request))
     groups = _parsed(asked.filter, _TASK_SPEND_FIELDS)
     if api.services.telemetry is None:
         raise Unimplemented(error="this server collects no harness telemetry").refused()
@@ -845,7 +845,8 @@ def routes(api: Api) -> list[ApiRoute]:
                         TaskChangeV1,
                     ),
                 ),
-                description="A page of the tasks a filter keeps, in the BASIC or FULL view",
+                description="A page of the tasks a filter keeps, in the BASIC or FULL view. A BASIC task leaves out "
+                "`dependencies`: a task's own read holds them, and `GET /api/v1/taskRelations` those of many.",
                 takes=task_filter.TAKES,
                 rule=task_filter.RULE,
                 most=MAX_TASKS,

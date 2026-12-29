@@ -181,8 +181,8 @@ export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, ta
   state: taskState ?? null,
 });
 
-/** A listed task as a card draws one, its links from its own answer or from its relations. */
-export type CardTask = Omit<TaskListedV1, "dependencies"> & { dependencies?: Waited[] };
+/** A listed task as a card draws one, its links from its change or its relations; a list names none. */
+export type CardTask = Omit<TaskListedV1, "dependencies"> & { dependencies?: Waited[] | null };
 
 /** A listed task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
 export function cardOfV1(task: CardTask): GqlTask {

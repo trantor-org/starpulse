@@ -5,12 +5,11 @@ reaches a reader through it. Each field is the fact a machine event of the `pull
 """
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["Verdict", "card", "full", "verdict_said"]
+__all__ = ["Verdict", "card", "verdict_said"]
 
 
 class Verdict(BaseModel):
@@ -75,15 +74,4 @@ def card(record: Mapping[str, Any], url: str) -> dict[str, Any]:
         "delivered": None,
         "mergeSha": verdict.merge_commit or None,
         "mergedOn": verdict.merged_at or None,
-    }
-
-
-def full(record: Mapping[str, Any], url: str) -> dict[str, Any]:
-    """A pull request in full: its `card` plus the head and the merge."""
-    verdict = Verdict.model_validate(record["verdict"])
-    return card(record, url) | {
-        "headSha": verdict.head,
-        "headBranch": verdict.branch,
-        "mergeCommit": verdict.merge_commit or None,
-        "mergedAt": datetime.fromisoformat(verdict.merged_at).timestamp() if verdict.merged_at else None,
     }

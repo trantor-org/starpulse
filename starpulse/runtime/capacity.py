@@ -63,12 +63,12 @@ def session_capacity(
     return Capacity(state, limits, LocalProbe(config.cpu_excluded_groups), holders, room, order, log.holding)
 
 
-def account_sessions(log: EventLog, feed: BoardFeed, harness: str) -> Callable[[], dict[str, str]]:
-    """Each task holding a slot with a live `harness` session, to the account it runs on; one whose row names no account
-    counts for the board alone. A Ready task's session is launched and not yet claimed; a task past In Progress or
-    waiting holds no slot."""
+def account_sessions(log: EventLog, feed: BoardFeed) -> Callable[[str], dict[str, str]]:
+    """Each task holding a slot with a live session of the harness asked, to the account it runs on; one whose row names
+    no account counts for the board alone. A Ready task's session is launched and not yet claimed; a task past In
+    Progress or waiting holds no slot."""
 
-    def running() -> dict[str, str]:
+    def running(harness: str) -> dict[str, str]:
         slots = {t["id"] for t in feed.scheduled_tasks() if t["state"] in (feed.roles.ready, feed.roles.working)}
         # oldest first, so the last unended row of a task wins; a claim can end a row bound after the one it reopens
         live = {row.key: row for row in session_tasks.listed(log.engine, None) if row.ended_on is None}
@@ -88,7 +88,7 @@ def account_seams(config: Config, log: EventLog, feed: BoardFeed) -> tuple[Accou
         AccountStates(buckets.state(config)),
         routes,
         abilities,
-        live=lambda harness: account_sessions(log, feed, harness)(),
+        live=account_sessions(log, feed),
         usage=lambda: usage_limits.usage(buckets.state(config)),
     )
     return accounts, routes

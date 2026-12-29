@@ -22,7 +22,7 @@ refusal names the one item that was refused.
 1. Call `board_tasks` with `filter` set to `state=<column>`; narrow it with `AND labels:<label>`, `AND assignee=<name>` or
    `AND milestoneId=<m-N>`. Each item names its `key`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
-   has not completed: read its `dependencies`.
+   has not completed: `board_task` names its `dependencies`, which a listed task leaves out.
 3. Read the task with `board_task` for its `description`, `criteria` and `rel.pullRequests` before starting.
 
 Done when you can name the task and why nothing it depends on is open.

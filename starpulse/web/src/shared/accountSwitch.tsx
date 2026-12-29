@@ -9,7 +9,7 @@ import { clockHm, type ClockMode } from "./clock";
 import { upper } from "./upper";
 
 /** The rules Admin picks the next account by, in its words. */
-const RULES: Record<string, string> = {
+export const RULES: Record<string, string> = {
   CLOSESTREFRESH: "Closest refresh",
   HIGHWATER: "High water",
   ROUNDROBIN: "Round robin",
@@ -25,12 +25,15 @@ export function downWords({ downReason, downSince }: AccountV1, clock: ClockMode
 }
 
 /** What a held Task tells of the account it is on. */
-interface Held {
+export interface Held {
   id: string;
   lane: string;
   frozen?: unknown;
   downAccount?: AccountV1 | null;
 }
+
+/** What tells an account from the rest: two harnesses may each have one of a name. */
+export const accountKey = (a: AccountV1) => `${a.harness}/${a.name}`;
 
 /** The down accounts holding any of `tasks`, the longest down first. A switch moves neither a Task in the `waiting`
  *  lane nor a frozen one, so those are only counted. */
@@ -38,7 +41,7 @@ export function downAccounts(tasks: Held[], waiting: Roles["waiting"]) {
   const found = new Map<string, Down & { held: number }>();
   for (const { id, lane, frozen, downAccount: account } of tasks) {
     if (!account) continue;
-    const key = `${account.harness}/${account.name}`;
+    const key = accountKey(account);
     const down = found.get(key) ?? { account, tasks: [], held: 0 };
     down.held += 1;
     if (lane !== waiting && !frozen) down.tasks.push(id);
@@ -48,7 +51,7 @@ export function downAccounts(tasks: Held[], waiting: Roles["waiting"]) {
 }
 
 /** One outage of one account, so what was said of an earlier one is not said of the next. */
-const outage = (a: AccountV1) => `${a.harness}/${a.name}/${a.downSince}`;
+const outage = (a: AccountV1) => `${accountKey(a)}/${a.downSince}`;
 
 /** Asks for `task`'s session to move to another account; "" when it moved, else why not. */
 async function postSwitch(task: string): Promise<string> {
@@ -96,8 +99,9 @@ export interface Down {
   tasks: string[];
 }
 
-/** `clock` writes the times. `home` is what takes the focus once the pressed button is gone, its Tasks all moved. */
-export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | null) {
+/** `clock` writes the times. `home` is what takes the focus once the pressed button is gone, its Tasks all moved. `done`
+ *  is called once a switch or reconnect has ended, however it ended. */
+export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | null, done?: () => void) {
   const [offers, setOffers] = useState<Record<string, Offer>>({});
   const [asking, setAsking] = useState<string | null>(null);
   const [rule, setRule] = useState("");
@@ -137,6 +141,7 @@ export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | nu
       ? `Switched ${moved} of ${taskCount(tasks.length)}. ${tasks.length - moved} not switched: ${why}`
       : `No Task switched: ${why}`;
     set(account, { note: why ? said : "" });
+    done?.();
   };
 
   return {
@@ -153,6 +158,7 @@ export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | nu
       set(account, { busy: "reconnect" });
       const up = await postReconnect(account.name);
       set(account, { note: up ? "" : "Tried just now: still down" });
+      done?.();
     },
     /** The confirm box of the account asked about, over the Tasks `down` holds for it now. */
     box: (down: Down[]) => {

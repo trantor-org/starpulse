@@ -103,6 +103,29 @@ describe("the page's first tree", () => {
     expect([...host.querySelectorAll("h3")].map((h) => h.textContent)).not.toContain("Recent");
   });
 
+  it.each([
+    { set: "one link", links: [{ text: "Build machines", url: "https://machines.example.com" }] },
+    { set: "no link", links: undefined },
+  ])("ends the list of views with the links the config names, each opening a new tab: $set", ({ links }) => {
+    vi.stubGlobal("__boot", { links });
+    act(() => root.render(<App />));
+    act(() => held.store!.set({ tree: { states: ["ready"], subs: {}, children: {} } }));
+    frame();
+
+    const entries = [...host.querySelectorAll("#nav .views:not(.admin-sec) > :not(h3)")];
+    expect(entries.map((e) => e.textContent)).toEqual([
+      "Kanban",
+      "Star Map",
+      "Clusters",
+      "Jobs",
+      ...(links ? ["Build machines ↗"] : []),
+    ]);
+    const opened = [...host.querySelectorAll<HTMLAnchorElement>("#nav .views a")];
+    expect(opened.map((a) => [a.getAttribute("href"), a.target])).toEqual(
+      links ? [["https://machines.example.com", "_blank"]] : [],
+    );
+  });
+
   it("asks the Star Map for each machine's rows counted once a search is typed", async () => {
     held.wantCounts = vi.fn();
     act(() => root.render(<App />));

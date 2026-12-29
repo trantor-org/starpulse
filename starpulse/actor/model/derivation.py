@@ -329,45 +329,6 @@ def unready(facts: TaskFacts, agent: Agent) -> str | None:
     return "; ".join(parts) or None
 
 
-def closed_lane(facts: TaskFacts, name: str, end_lanes: Collection[str]) -> str | None:
-    """The lane `name` sits in when it is one where its holder's session ends once idle (`end_lanes`), else None. An
-    archived task has no lean record, so the archive names its lane."""
-    agent = facts.task(name)
-    lane = agent["state"] if agent else facts.roles.final if facts.is_archived(name) else None
-    return lane if lane in end_lanes else None
-
-
-#: How long after the operator last wrote to a session it is kept, answered or not.
-OPERATOR_WINDOW_S = 30 * 60
-
-
-def session_kept(
-    facts: TaskFacts,
-    name: str,
-    end_lanes: Collection[str],
-    idle: bool,
-    operator_at: float | None,
-    now: float,
-    parked_at: float | None = None,
-) -> tuple[str, float | None]:
-    """Why `name`'s session, `idle` or mid-turn and last written to by the operator at `operator_at`, is kept at `now`,
-    and when the operator window keeping it ends; `("", None)` ends it. A session that parked its own task at
-    `parked_at`, after the operator's last message, is not kept: the conversation the window protects is over."""
-    if closed_lane(facts, name, end_lanes) is None:
-        return "its lane does not close a session", None
-    if (facts.task(name) or {}).get("frozen"):
-        return "its session is halted by the task's freeze", None
-    if not idle:
-        return "its session is mid-turn", None
-    if (
-        operator_at is not None
-        and (parked_at or 0.0) <= operator_at
-        and (until := operator_at + OPERATOR_WINDOW_S) > now
-    ):
-        return f"the operator messaged it under {OPERATOR_WINDOW_S // 60} min ago", until
-    return "", None
-
-
 def _pull_proof(facts: TaskFacts, agent: Agent, proved: list[str]) -> str:
     """How the pull requests `proved` of a task ended, each with its page, and the cited ones that prove nothing."""
     parts = []

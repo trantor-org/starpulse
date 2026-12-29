@@ -52,7 +52,7 @@ def gone_ender(
     config: Config, log: EventLog, command: Callable[[str, str], bool] | None
 ) -> Callable[[str, str], bool] | None:
     """What ends the sessions of a task the scheduler found gone: its accounts' adapters and `command`."""
-    return account_routes(config).ender(log.engine, command, idle_only=False)
+    return account_routes(config).ender(log.engine, command)
 
 
 def opens_sessions(config: Config) -> bool:

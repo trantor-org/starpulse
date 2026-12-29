@@ -47,9 +47,9 @@ def _qa(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> d
 
 
 def _lenses(machines: Mapping[str, Mapping[str, Any]], qa: Mapping[str, str] | None) -> list[str]:
-    """The lenses of the qa machine, in the order it awaits them: each state that is neither final nor a `_dirty` wait."""
+    """The lenses of the qa machine, in order: each state that is neither final nor a `_dirty` or `_failed` wait."""
     states = machines[qa["machine"]]["states"] if qa else ()
-    return [s["id"] for s in states if not s.get("final") and not s["id"].endswith("_dirty")]
+    return [s["id"] for s in states if not s.get("final") and not s["id"].endswith(("_dirty", "_failed"))]
 
 
 def _inputs(

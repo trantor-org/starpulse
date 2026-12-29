@@ -45,19 +45,14 @@ class QueriesMixin:
         }
 
     def closed(self: TaskActor) -> list[str]:
-        """The open tasks in an `end_lanes` lane but Ready, and, when `archived` is one, the tasks archived from any lane in
-        the last day (by archive time, which an edit to an archived task never moves), whose holders `follow_holder_idle`
-        checks for a settle while down, so a move into the lane that the actor missed still ends the session."""
-        ready = self._feed.roles.ready
+        """The open tasks in the waiting and done lanes and the tasks archived in the last day (by archive time, which an
+        edit to an archived task never moves), whose holders `follow_holder_idle` checks for an end while down."""
+        roles = self._feed.roles
         with self._lock:
             open_ = [
-                agent["id"]
-                for agent in self._feed.open_tasks(())
-                if agent["state"] in self._end_lanes and agent["state"] != ready
+                agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.waiting, roles.done)
             ]
-            return open_ + (
-                sorted(self._feed.archived_today_ids()) if self._feed.roles.final in self._end_lanes else []
-            )
+            return open_ + sorted(self._feed.archived_today_ids())
 
     def unstarted(self: TaskActor) -> list[str]:
         """The open tasks in the ready lane, whose dispatch `follow_holder_idle` replays when the actor was down for it."""
@@ -66,16 +61,14 @@ class QueriesMixin:
             return [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] == roles.ready]
 
     def answered_since(self: TaskActor, name: str, at: float) -> bool:
-        """Whether the holder was nudged, or its closed-lane end launched, at or after `at`: a settle then (the Stop hook's
-        second turn, which ends before the first settle's nudge returns) is answered by that nudge, and a second would wake
-        the session twice; a settle before an end is answered by it, the busy session it kept settling again once idle. A
-        nudge answers only an In Progress task and an end only any other: an end launched late for a lane the task has
-        left answers none of its working settles. The kept times answer across a restart."""
+        """Whether the holder of an In Progress task was nudged at or after `at`: a settle then (the Stop hook's second
+        turn, which ends before the first settle's nudge returns) is answered by that nudge, and a second would wake the
+        session twice. The kept time answers across a restart."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            working = agent is not None and agent["state"] == self._feed.roles.working
-            answered = self._memory.of(name).get("nudged") if working else self._endings.launched.get(name)
-            return (answered or 0.0) >= at
+            if agent is None or agent["state"] != self._feed.roles.working:
+                return False
+            return (self._memory.of(name).get("nudged") or 0.0) >= at
 
     def _woke(self: TaskActor, name: str) -> bool:
         """Whether `name`'s holder is at work: this actor heard a wake after its last settle or end, which the read model

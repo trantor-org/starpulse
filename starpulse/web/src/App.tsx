@@ -339,7 +339,7 @@ export function App() {
       </Kept>
       <Kept name="admin" on={view === "admin"}>
         <Suspense fallback={null}>
-          <AdminPage store={admin} theme={theme} board={board} />
+          <AdminPage store={admin} theme={theme} board={board} hud={hud} />
         </Suspense>
       </Kept>
       {!held && <div ref={tip} id="tip" />}
@@ -463,6 +463,9 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
     </>
   );
 }
+
+/** The links to other pages the config names, which the server writes into the page. */
+const outsideLinks = () => (globalThis as { __boot?: { links?: { text: string; url: string }[] } }).__boot?.links ?? [];
 
 function NavigatorBody({
   hud,
@@ -623,6 +626,19 @@ function NavigatorBody({
           <span className="t">Jobs</span>
           <span className="n">{hud.dags.length || ""}</span>
         </button>
+        {outsideLinks().map(({ text, url }) => (
+          <a
+            key={`${text} ${url}`}
+            className="node"
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            title={text}
+            aria-label={`${text}, opens in a new tab`}
+          >
+            <span className="t">{text} ↗</span>
+          </a>
+        ))}
       </section>
       {view !== "admin" && view !== "clusters" && (
         <section className="away has-x search">

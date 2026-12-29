@@ -21,7 +21,7 @@ from typing import Any
 from sqlalchemy import Engine
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.contracts.values.store_values import AccountState, SessionState
+from starpulse.contracts.values.store_values import AccountState
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -234,25 +234,20 @@ class AccountRoutes:
         if self.adapters:
             states.follow(partial(self.close_switched, state, states), stop)
 
-    def ender(
-        self, engine: Engine, command: Callable[[str, str], bool] | None, *, idle_only: bool = True
-    ) -> Callable[[str, str], bool] | None:
-        """What ends a task's sessions: each adapter one was opened through closes it, and `command`, the config's
-        `[bridge] end`, runs as it does with no adapter. With `idle_only` a session mid-turn is left to the end its settle
-        runs; without it, as for a session the scheduler found gone, it is closed all the same."""
+    def ender(self, engine: Engine, command: Callable[[str, str], bool] | None) -> Callable[[str, str], bool] | None:
+        """What ends the sessions of a task the scheduler found gone, mid-turn or not: each adapter one was opened through
+        closes it, and `command`, the config's `[bridge] end`, runs as it does with no adapter."""
         if not self.adapters:
             return command
 
         def end(task: str, lane: str = "") -> bool:
-            closed = self._close(engine, task, idle_only)
+            closed = self._close(engine, task)
             return (command is None or command(task, lane)) and closed
 
         return end
 
-    def _close(self, engine: Engine, task: str, idle_only: bool) -> bool:
+    def _close(self, engine: Engine, task: str) -> bool:
         rows = [row for row in session_tasks.listed(engine, task) if row.terminal]
-        if idle_only and any(row.state in (SessionState.WORKING, SessionState.STOPPED) for row in rows):
-            return True
         closed = True
         for harness, account, terminal in {(row.harness, row.account, row.terminal) for row in rows if row.terminal}:
             if adapter := self.adapters.get((harness, account)):

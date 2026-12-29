@@ -304,7 +304,7 @@ def _scheduler_start(
         FullAccountsSetting(log).get,
         log,
         rules,
-        account_sessions(log, feed, harness.name),
+        account_sessions(log, feed),
         served(config),
         account_routes(config),
         _down(config),
@@ -312,6 +312,7 @@ def _scheduler_start(
         usage=_usage(config),
         choice=AccountPickSetting(log).get,
         took=AccountPickSetting(log).took,
+        others=config.session_harnesses(),
     )
 
 
@@ -364,7 +365,7 @@ def _builtin(
         allow_full=FullAccountsSetting(log).get,
         log=log,
         rules=rules,
-        running=account_sessions(log, feed, harness.name),
+        running=account_sessions(log, feed),
         server=served(config),
         routes=account_routes(config),
         down=_down(config),
@@ -372,6 +373,7 @@ def _builtin(
         usage=_usage(config),
         choice=AccountPickSetting(log).get,
         took=AccountPickSetting(log).took,
+        others=config.session_harnesses(),
     )
 
 
@@ -705,9 +707,7 @@ def start_delivery(
             memories=feed.actor_memories,
             idle=IN_PROCESS,
             resume=resume,
-            end=routes.ender(log.engine, harness.end_with(config.bridge.end)),
             session_gone=switched.gone(state, routes.gone(log.engine, session_gone(harness))),
-            end_lanes=frozenset(config.bridge.end_lanes),
             alive=_holder_running(
                 harness,
                 board.read,

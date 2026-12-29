@@ -94,6 +94,8 @@ class Services:
     """The display and theme choices Admin keeps for every device."""
     faro_url: str | None = None
     """The collector the served page is told to send its web vitals and timings to; None tells it none."""
+    links: tuple[Mapping[str, str], ...] = ()
+    """The links the served page draws after its views, each a `text` and a `url`."""
     contract: Callable[[], dict[str, Any]] | None = None
     ready: Callable[[], dict[str, Any]] | None = None
     pulls: StoredPulls | None = None

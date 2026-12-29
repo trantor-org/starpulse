@@ -235,7 +235,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
       ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done")),
     ].map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 }));
   if (path === "/api/v1/taskRelations")
-    return Response.json(spelled(v1Relations(tasks.position, v1Tasks(tasks.position, tasks.items.map(summary)).tasks)));
+    return Response.json(spelled(v1Relations(tasks.position, tasks.items.map(summary))));
   if (path === "/api/v1/tasks") {
     const filter = new URLSearchParams(query).get("filter") ?? "";
     const found = filter.startsWith("completedOn")
@@ -1347,7 +1347,7 @@ describe("openStream", () => {
     };
     const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);

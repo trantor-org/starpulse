@@ -42,11 +42,13 @@ V1_FIELDS = _fields(
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
 )
-#: Its list form (`TaskListedV1`): no `etag`, and of the Start Criteria the open event waits alone. Both are large text
-#: that no list reader uses, so a page does not build them.
-V1_LISTED = tuple(
+#: A Task as its change stream sends it (`TaskStreamedV1`): no `etag`, and of the Start Criteria the open event waits alone.
+#: Both are large text that no reader of a stream or a list uses, so neither builds them.
+V1_STREAMED = tuple(
     (key, "openWaits" if name == "startCriteria" else name, nested) for key, name, nested in V1_FIELDS if name != "etag"
 )
+#: A Task as a list answers it (`TaskListedV1`): no dependencies, which are slow to build and `/api/v1/taskRelations` answers.
+V1_LISTED = tuple(field for field in V1_STREAMED if field[1] != "dependencies")
 #: The fields only the feed holds, of those `_card_field` draws; SQL writes the rest of a selection.
 _HELD = frozenset({"awaiting", "blockedReason", "pauseReason"})
 #: The fields the feed draws from a Task's kind, size and holder.
@@ -116,12 +118,12 @@ class SummaryMethods(ViewMethods):
         return cards
 
     def announced(self, changes: list[Change]) -> list[Change]:
-        """`changes` with each Task one that lacks it carrying `listed`: the Task's card as a list shows it and what a
-        filter reads beyond the card, so no stream reads the store to send it."""
+        """`changes` with each Task one that lacks it carrying `listed`: the Task's `V1_STREAMED` and what a filter reads
+        beyond the card, so no stream reads the store to send it."""
         lacking = {data["id"] for kind, data in changes if outdated(kind, data)}
         if not lacking:
             return changes
-        cards, _ = self.summary_rows(Selection(ids=lacking), len(lacking), shape=V1_LISTED)
+        cards, _ = self.summary_rows(Selection(ids=lacking), len(lacking), shape=V1_STREAMED)
         facts = self._read_model.filter_facts(lacking)
         listed = {card["key"]: facts[card["key"]] | {"card": card} for card in map(from_json, cards)}
         return [

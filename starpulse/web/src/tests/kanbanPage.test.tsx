@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoveStore } from "../features/kanban/move";
 import { StartStore } from "../features/kanban/start";
+import { AccountsCard } from "../features/admin/AccountsCard";
 import { ADMIN_DEFAULTS } from "../features/admin/adminPrefs";
 import { boardFeed, type BoardFeed } from "../render/boardFeed";
 import { HudStore } from "../render/hud";
@@ -191,7 +192,7 @@ function v1Read(url: string, reads: Record<string, unknown>) {
   const held = (key: string) => (reads[key] as { items: { key?: string; id?: string }[] } | undefined)?.items ?? [];
   if (path === "/api/v1/taskRelations") {
     const every = [...held("/api/v1/tasks?limit=250"), ...held("/api/v1/tasks?completeTime=&limit=250")];
-    return v1Relations(7, v1Tasks(7, every).tasks);
+    return v1Relations(7, every);
   }
   if (path === "/api/v1/sessions")
     return { position: 7, sessions: held("/api/v1/sessions").map(v1Session), nextPageToken: "" };
@@ -421,6 +422,34 @@ describe("the Kanban page", () => {
     expect(asked.slice(before)).toEqual([]);
   });
 
+  it("changes an account's row in Admin as account events arrive, with no further read", async () => {
+    const { health, accounts, asked } = server(served([summary("in_progress", "pending", 300)]));
+    const hud = start();
+    const Card = () => {
+      const { accounts: listed, cards, roles } = useSyncExternalStore(hud.subscribe, hud.get);
+      return <AccountsCard accounts={listed} tasks={cards} waiting={roles.waiting} clock="24" />;
+    };
+    const admin = createRoot(host.appendChild(document.createElement("div")));
+    admin.render(<Card />);
+    const rows = () => [...host.querySelectorAll("#accounts .acct")].map((row) => [row.className, row.textContent]);
+    const main = { name: "main", harness: "claude-code", liveSessions: 1, state: "up" };
+    health.send(HEALTH);
+    await until(() => expect(card("in_progress")).toBeTruthy());
+    accounts.send(main);
+    const up = [["row acct", "mainclaude-code1 session"]];
+    await until(() => expect(rows()).toEqual(up));
+    const before = asked.length;
+
+    accounts.send({ ...main, state: "down", downReason: "no socket", downSince: "2026-01-02T14:31:00Z" });
+    const down = "mainclaude-code1 sessionDown since 07:31 · no socketTry to reconnect";
+    await until(() => expect(rows()).toEqual([["row acct down", down]]));
+    accounts.send(main);
+    await until(() => expect(rows()).toEqual(up));
+
+    expect(asked.slice(before)).toEqual([]);
+    admin.unmount();
+  });
+
   it("takes no links from the task list, waits on at most three reads, and draws a task that changed between two answers", async () => {
     // PROJ-1 took its second wait at 7: the relations were read before it, at 6, and the task list after it
     const cards = [
@@ -429,7 +458,7 @@ describe("the Kanban page", () => {
       summary("in_progress", "pending", 300, "PROJ-3"),
     ];
     const RELATIONS = "/api/v1/taskRelations?pageSize=1000&filter=done%3Dfalse";
-    const one = v1Relations(6, v1Tasks(6, [summary("ready", "pending", 200, "PROJ-1", ["PROJ-2"])]).tasks);
+    const one = v1Relations(6, [summary("ready", "pending", 200, "PROJ-1", ["PROJ-2"])]);
     const { tasks, health, asked } = server({ ...served(cards), [RELATIONS]: one });
     let waiting = 0,
       most = 0;

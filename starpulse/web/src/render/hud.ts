@@ -3,7 +3,7 @@
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import { BOARD, type Path, type Tree } from "./levels";
 import type { DagData } from "../features/dags/dagsModel";
-import type { KanbanDerived, Pool, Roles } from "../api";
+import type { AccountV1, KanbanDerived, Pool, Roles } from "../api";
 
 export interface BoardState {
   id: string;
@@ -37,6 +37,8 @@ export interface HudState {
   pools: Pool[];
   /** The Board's tasks as the Kanban view draws them, and the Board states' names. */
   cards: KanbanTask[];
+  /** Each account in settings as the stream last sent it, which Admin's Accounts card lists. */
+  accounts: AccountV1[];
   /** The Kanban's derived values of its cards; none while the page reads the Star Map's view. */
   derived?: KanbanDerived | null;
   /** How many tasks each milestone has completed off the Board. */
@@ -65,6 +67,7 @@ export class HudStore {
     moving: [],
     pools: [],
     cards: [],
+    accounts: [],
     milestoneDone: {},
     doneCount: 0,
     names: {},

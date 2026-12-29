@@ -58,4 +58,3 @@ class NoticesMixin:
         """Run the notices already queued, then join the notifiers; a stop calls it."""
         deadline = time.monotonic() + _NOTICE_JOIN_S
         self._hooks.end(deadline)
-        self._endings.end(deadline)  # after the notifiers, which queue ends

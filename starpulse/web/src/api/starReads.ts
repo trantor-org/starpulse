@@ -123,6 +123,9 @@ interface State {
 }
 type Step = { state: string; event: string };
 
+/** A qa state that waits on a lens after an earlier one objected or timed out, named for that lens with a suffix. */
+const WAIT = /_(dirty|failed)$/;
+
 /** Each lens's state in a row's last round: the label of the event a step recorded for the lens its row stood at, else running once the lens's start event is recorded, else queued. */
 export function lensStates(trail: readonly Step[], lenses: readonly string[], qa: Round): Record<string, string> {
   const last = trail.findLastIndex((s) => s.event === qa.round);
@@ -133,7 +136,7 @@ export function lensStates(trail: readonly Step[], lenses: readonly string[], qa
       step = trail[i]!,
       running = qa.starts[step.event];
     if (running && upper(states[running]) === "QUEUED") states[running] = "running";
-    const lens = before.state.replace(/_dirty$/, ""); // the lens a verdict is for is the one the round stood at
+    const lens = before.state.replace(WAIT, ""); // the lens a verdict is for is the one the round stood at
     if (step.event in qa.labels && lens in states) states[lens] = qa.labels[step.event]!;
   }
   return states;
@@ -176,7 +179,7 @@ export async function progressRead(
   };
   const lenses = qa
     ? (machines.record(qa.machine)!.states as unknown as State[])
-        .filter((s) => !s.final && !s.id.endsWith("_dirty"))
+        .filter((s) => !s.final && !WAIT.test(s.id))
         .map((s) => s.id)
     : [];
   const tasks = await Promise.all(

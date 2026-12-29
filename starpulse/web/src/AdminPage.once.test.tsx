@@ -41,7 +41,8 @@ const load = async () => {
   const { boot } = await import("./boot");
   const { AdminPage } = await import("./AdminPage");
   const held = boot(vi.fn());
-  await act(async () => root.render(<AdminPage store={held.admin} theme={held.theme} board={held.board} />));
+  const hud = { accounts: [], cards: [], roles: {} };
+  await act(async () => root.render(<AdminPage store={held.admin} theme={held.theme} board={held.board} hud={hud} />));
   await act(async () => {
     for (let i = 0; i < 8; i++) await Promise.resolve();
   });

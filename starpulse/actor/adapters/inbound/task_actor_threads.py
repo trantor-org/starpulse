@@ -1,9 +1,9 @@
-"""The threads, queues and timers the task actor runs its hooks, ends and retries on: plumbing, no memory of a task."""
+"""The threads, queues and timers the task actor runs its hooks and retries on: plumbing, no memory of a task."""
 
 import queue
 import threading
 import time
-from collections import Counter, defaultdict, deque
+from collections import deque
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
@@ -70,42 +70,6 @@ class Hooks:
             for _ in threads:
                 self._tasks.put(None)
         for thread in threads:
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
-
-
-class Ends:
-    """The ends of closed-lane sessions: each waits for its reap for seconds to minutes, so it never holds a hook thread."""
-
-    def __init__(self) -> None:
-        #: The failed ends each closed-lane task's `reap:` deadline has run again, cleared by an end that succeeds.
-        self.retries: dict[str, int] = {}
-        #: When each task's closed-lane end last launched, as the `state` bucket keeps it.
-        self.launched: dict[str, float] = {}
-        #: Per task, how often it left its closed lane: an end queued before one is skipped when it runs.
-        self.cancelled: Counter[str] = Counter()
-        self.turns: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
-        self._runs: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
-        self._threads: list[threading.Thread] = []
-
-    def start(self, count: int) -> None:
-        for _ in range(count):
-            self._threads.append(threading.Thread(target=self._serve, name="task-actor-ends", daemon=True))
-            self._threads[-1].start()
-
-    def put(self, run: Callable[[], None]) -> None:
-        self._runs.put(run)
-
-    def empty(self) -> bool:
-        return self._runs.empty()
-
-    def _serve(self) -> None:
-        while (run := self._runs.get()) is not None:
-            run()
-
-    def end(self, deadline: float) -> None:
-        for _ in self._threads:
-            self._runs.put(None)
-        for thread in self._threads:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
 
