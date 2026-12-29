@@ -52,7 +52,7 @@ from starpulse.contracts.events.adapter_records import CloudEvent, LinkRequest, 
 from starpulse.contracts.requests.refusals import InvalidBody
 from starpulse.event_log.asks import link_events, session_end_requests, start_intents
 from starpulse.event_log.log.events import STREAM
-from starpulse.history.adapters.outbound import sieve
+from starpulse.event_log.metrics import sieve
 from starpulse.intake.declaration import Kept, project
 from starpulse.intake.declaration.stored import FIELDS, SHARED
 from starpulse.machine_engine.model.runner import fields_read

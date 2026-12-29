@@ -6,15 +6,14 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.shared import BOARD, HOLDER_RESUME, _run_left, logger
 from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
-from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict
 from starpulse.contracts.values.state_values import MachineState
-from starpulse.history.adapters.outbound import sieve
-from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, landed
+from starpulse.event_log.metrics import sieve
+from starpulse.history.model.liveness import HARNESS
+from starpulse.pulls.ports.stored_pulls import PULL_URL, FollowedPulls, landed
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 #: The deliver states after its pull request opened.
 _DELIVERED = frozenset({MachineState.PR_OPENED, MachineState.PR_READY})
@@ -29,7 +28,7 @@ def _run_ended(delivery: Mapping[str, Any]) -> bool:
 class PullReadsMixin:
     def _init_pull_reads(
         self,
-        store: PullStore,
+        store: FollowedPulls,
         awaits: Sequence[str],
         owner_source: str,
     ) -> None:
@@ -194,7 +193,7 @@ class PullReadsMixin:
         placed = (
             (machine, each["state"], at)
             for machine in sorted(self._feed.machines)
-            if machine not in (BOARD, HARNESS_MACHINE)
+            if machine not in (BOARD, HARNESS)
             and (each := self._feed.machine_task(machine, name))
             and (at := self._last_step(each)) is not None
         )

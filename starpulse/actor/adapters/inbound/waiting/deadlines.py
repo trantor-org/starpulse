@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import shared
+from starpulse.actor.adapters.inbound.reading.pull_reader import AWAITS
 from starpulse.actor.adapters.inbound.shared import (
     _LEASE,
     _PHASE,
@@ -16,10 +17,9 @@ from starpulse.actor.adapters.inbound.shared import (
     _WINDOW,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.board.model import start_criteria
 from starpulse.event_log.sessions import activity as session_activity
-from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
+from starpulse.history.model.liveness import HARNESS
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -94,9 +94,13 @@ class DeadlinesMixin:
         one that claims its task mid-turn reports no start of its own."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            placed = self._feed.machine_task(HARNESS_MACHINE, name)
+            placed = self._feed.machine_task(HARNESS, name)
             last = ((placed or {}).get("trail") or [{}])[-1]
-            if agent is None or agent["state"] != self._feed.roles.working or last.get("event") != DISPATCHED:
+            if (
+                agent is None
+                or agent["state"] != self._feed.roles.working
+                or last.get("event") != derivation.SESSION_DISPATCHED
+            ):
                 return
             if self._state is not None and session_activity.entry(self._state, name)["at"] > last["at"]:
                 return

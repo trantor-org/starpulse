@@ -47,6 +47,7 @@ lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitH
 lazy from starpulse.github.adapters.outbound.pull_store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.receiving.consume import dead_letter_metrics
+lazy from starpulse.pulls.ports.stored_pulls import PULL_URL
 lazy from starpulse.sessions import identity
 
 __all__ = ["declared", "documents", "follow_board", "history_store"]
@@ -75,7 +76,7 @@ def own_pull_merged(log: EventLog, agent: Mapping[str, Any]) -> bool:
     """Whether a pull request `agent` owns has merged; the scheduler reads it through `runtime`, as no context imports another.
 
     Asked of every Ready task on every tick, so it reads only the rows of the pull requests `agent` delivers."""
-    from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, merged  # only the scheduler worker needs them
+    from starpulse.pulls.adapters.outbound.pull_requests import merged  # only the scheduler worker needs them
 
     if not agent["delivered"]:
         return False

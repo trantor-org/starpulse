@@ -12,7 +12,7 @@ from typing import Any
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.task_keys import TaskKeys
 
-__all__ = ["CLAUDE_CODE", "QUIETED", "Signal", "claimed", "main_thread_source", "signal_of", "trails"]
+__all__ = ["CLAUDE_CODE", "QUIETED", "Signal", "claimed", "main_thread_source", "signal_of", "trails", "waiting"]
 
 CLAUDE_CODE = Harness.CLAUDE_CODE.value
 _MAIN_THREAD = "repl_main_thread"
@@ -28,6 +28,12 @@ def trails(event: str, at: float, quieted: float | None, ended: float | None = N
     if ended is not None and at < ended and event in _TRAILING | QUIETED:
         return True
     return event in _TRAILING and quieted is not None and at < quieted
+
+
+def waiting(data: dict[str, Any] | None) -> bool:
+    """Whether a settle's background tasks include a running one: its session waits on that task, which is no idle, and the
+    next settle, after the task ends and its notice wakes the session, is the one that judges it."""
+    return any(task.get("status") == "running" for task in (data or {}).get("background_tasks") or ())
 
 
 def main_thread_source(query_source: str) -> str:

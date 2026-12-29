@@ -9,11 +9,11 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation, session_memo
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.actor.model.move_rules import session_field
 from starpulse.actor.model.session_memory import BLOCKED_STOPS, ROW_EVENTS, STARTED
-from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model import start_criteria
 from starpulse.contracts.values.task_values import AskCase, LiftName
 from starpulse.event_log.asks import usage_limits
-from starpulse.history.adapters.outbound import sieve
+from starpulse.event_log.metrics import sieve
+from starpulse.history.model.liveness import HARNESS
 lazy from starpulse.sessions.identity import conversation, holds
 
 if TYPE_CHECKING:  # annotation only
@@ -305,7 +305,7 @@ class SessionRowsMixin:
         name = data["id"]
         if not self._memory.has(name, "busy"):
             return
-        if data.get("machine") != HARNESS_MACHINE:
+        if data.get("machine") != HARNESS:
             self._settle_busy_hold(name)
         elif (data.get("agent") or {}).get("state") == "active":  # the session works again, so a settle will follow
             self._memory.keep(name, busy=None)

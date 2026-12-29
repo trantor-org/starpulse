@@ -7,8 +7,8 @@ from starpulse.actor.adapters.inbound.shared import logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import start_criteria
 from starpulse.event_log.tasks.incident_scope import alert_subject, wait_key
-from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.model.pins import Pins
+from starpulse.pulls.ports.stored_pulls import stored_pull
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -212,7 +212,7 @@ class UntilEventMixin:
         agent = self._feed.held(name, lean=True)
         if agent is None:
             return commit
-        records = [record for url in agent["prs"] if (record := pull_record(self._store, url))]
+        records = [record for url in agent["prs"] if (record := stored_pull(self._store, url))]
         latest = sorted(records, key=lambda record: record["verdict"]["merged_at"] or "", reverse=True)
         return next((sha for record in latest if (sha := record["verdict"]["merge_commit"])), None)
 

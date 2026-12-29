@@ -4,7 +4,7 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from starpulse.machine_engine.adapters.machine_files import load_machine, validate
+    from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE, load_machine, validate
     from starpulse.machine_engine.adapters.mermaid_import import Diagram, Edge, draft_machine, dump, parse
     from starpulse.machine_engine.model.compiled import (
         Compiled,
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 #: Each name and the module that defines it. They load on first use, so importing one submodule of the context does not
 #: load the schema validator, the state-machine library or the database stack the others need.
 _EXPORTS = {
+    "DEFAULT_SLE": ("starpulse.machine_engine.adapters.machine_files", "DEFAULT_SLE"),
     "load_machine": ("starpulse.machine_engine.adapters.machine_files", "load_machine"),
     "validate": ("starpulse.machine_engine.adapters.machine_files", "validate"),
     "Diagram": ("starpulse.machine_engine.adapters.mermaid_import", "Diagram"),
@@ -83,6 +84,7 @@ _EXPORTS = {
 }
 
 __all__ = [
+    "DEFAULT_SLE",
     "Accepted",
     "Bypass",
     "Compiled",

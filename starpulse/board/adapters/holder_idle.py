@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import psutil
 from sqlalchemy import Engine
 
-from starpulse.contracts.sessions.signals import CLAUDE_CODE
+from starpulse.contracts.sessions.signals import CLAUDE_CODE, waiting
 from starpulse.event_log.log import events
 from starpulse.event_log.log.events import STREAM as MACHINE_STREAM
 from starpulse.event_log.log.lane_events import STREAM as LANE_STREAM
@@ -33,10 +33,6 @@ DISPATCHED = "SESSION_DISPATCHED"
 FEEDBACK = "FEEDBACK"
 STOPPED = "SESSION_STOPPED"  # a turn's end, which trails a settle and says nothing of whether the session is idle
 logger = logging.getLogger(__name__)
-
-
-class HolderUnreachable(ValueError):
-    """The idle hook's resume reached no session: a retry on the next settle wakes no one, and none may come."""
 
 
 def _task_of(entry: Entry, event: str) -> str | None:
@@ -147,12 +143,6 @@ def _newest_starts(engine: Engine, tasks: Sequence[str], until: float) -> dict[s
         if starts and (session := str((starts[-1].get("data") or {}).get("session") or "")):
             found[task_id] = (session, starts[-1]["at"])
     return found
-
-
-def waiting(data: dict[str, Any] | None) -> bool:
-    """Whether a settle's background tasks include a running one: its session waits on that task, which is no idle, and the
-    next settle, after the task ends and its notice wakes the session, is the one that judges it."""
-    return any(task.get("status") == "running" for task in (data or {}).get("background_tasks") or ())
 
 
 def blocked(data: dict[str, Any] | None) -> bool:

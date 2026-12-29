@@ -18,22 +18,19 @@ An answer the record holds while its verdict still reads unknown is bounded the 
 the verdict is due within `JUDGE_BOUND_S`, and past it the answer is told to the task actor, which stops waiting on it.
 """
 
-import logging
 import math
 import threading
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
+from starpulse.actor.adapters.inbound.shared import logger
 from starpulse.contracts.values.pull_values import CheckResult, ChecksVerdict, Conflict, ProposalState
-from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
-from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.verdicts import Verdicts
 from starpulse.pulls.ports.forge import ForgeReads, ForgeState, PullMissing, Version
+from starpulse.pulls.ports.stored_pulls import PULL_URL, FollowedPulls, stored_pull
 
 __all__ = ["AWAITS", "CHECKS_AWAIT", "CI_BOUND_S", "JUDGED", "JUDGE_AWAIT", "JUDGE_BOUND_S", "PullReader"]
-
-logger = logging.getLogger("starpulse.pulls.adapters.inbound.task_actor")
 
 #: Seconds before a read that gave no answer (GitHub still computing, or unreachable) is asked again.
 RETRY_S = 30.0
@@ -64,7 +61,7 @@ class PullReader:
 
     def __init__(
         self,
-        store: PullStore,
+        store: FollowedPulls,
         *,
         checks: Callable[[dict[str, Any]], None] | None,
         mergeable: Callable[[str, int], str | None],
@@ -167,10 +164,10 @@ class PullReader:
 
     def _stored_version(self, url: str) -> Version:
         assert self._state is not None  # only a wait the forge's state armed asks
-        return self._state.version(pull_record(self._store, url, detailed=True) or {})
+        return self._state.version(stored_pull(self._store, url, detailed=True) or {})
 
     def _verdict_lapsed(self, url: str) -> bool:
-        record = pull_record(self._store, url)
+        record = stored_pull(self._store, url)
         if not (record and record["state"] == "OPEN" and record["verdict"]["conflict"] == Conflict.UNKNOWN):
             return False  # it ended, or the event arrived
         if (held := self._unheard.get(url)) is None or held[0] != self._stored_version(url):
@@ -180,7 +177,7 @@ class PullReader:
 
     def record(self, url: str) -> dict[str, Any] | None:
         """The pull request's stored record, its mergeability the forge's answer for the head and base it is on."""
-        record = pull_record(self._store, url)
+        record = stored_pull(self._store, url)
         if (state := self._state) is None:
             return record
         if (
@@ -199,7 +196,7 @@ class PullReader:
                 self._settled[url] = (held[0], None, 0.0)
                 self._unanswered.pop((url, held[0]), None)
             return record
-        detailed = pull_record(self._store, url, detailed=True) or record
+        detailed = stored_pull(self._store, url, detailed=True) or record
         if not state.asked(detailed) or state.undelivered(detailed):
             self._read_ended(url, record["repo"], record["number"])
         version = state.version(detailed)
@@ -329,7 +326,7 @@ class PullReader:
                 self._settled[url] = (held[0], None, 0.0)  # no wait runs for the answer now: a reopen reads it
 
     def _checks_lapsed(self, url: str) -> bool:
-        record = pull_record(self._store, url)
+        record = stored_pull(self._store, url)
         if record and self._checks and self._unsettled(record):  # else the end event arrived
             self._missed("checks", f"the checks of {url}")
             heads, held = self._checked.get(url, (None, None))
@@ -363,7 +360,7 @@ class PullReader:
             if failed:
                 self._checked[url] = self._heads(record), (None, self._clock() + RETRY_S)
                 self._later(RETRY_S, self._hand_in, url, "checks retry")  # no PR event may follow to derive again
-            elif read_back := pull_record(self._store, url):  # the head and required names the read stored
+            elif read_back := stored_pull(self._store, url):  # the head and required names the read stored
                 moved = self._checks_of(read_back) != self._checks_of(record)
                 if read_back["verdict"]["draft"] and moved and read_back["verdict"]["checks"] != ChecksVerdict.PASSED:
                     self._checked.pop(url, None)  # a later posted pass reads the draft again

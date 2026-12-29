@@ -58,6 +58,7 @@ from starpulse.actor.adapters.inbound.moving.facts import ActorFacts
 from starpulse.actor.adapters.inbound.moving.notices import NoticesMixin
 from starpulse.actor.adapters.inbound.moving.phases import PhasesMixin
 from starpulse.actor.adapters.inbound.moving.write import WriteMixin
+from starpulse.actor.adapters.inbound.reading.pull_reader import PullReader
 from starpulse.actor.adapters.inbound.reading.pull_reads import PullReadsMixin
 from starpulse.actor.adapters.inbound.reading.queries import QueriesMixin
 from starpulse.actor.adapters.inbound.remembering.index import Index, Watching
@@ -76,11 +77,13 @@ from starpulse.actor.adapters.inbound.waiting.criteria import CriteriaMixin
 from starpulse.actor.adapters.inbound.waiting.deadlines import DeadlinesMixin
 from starpulse.actor.adapters.inbound.waiting.incident import IncidentMixin
 from starpulse.actor.adapters.inbound.waiting.milestone_links import MilestoneLinksMixin
+from starpulse.actor.adapters.inbound.waiting.unblock import PinGate
 from starpulse.actor.adapters.inbound.waiting.until_event import UntilEventMixin
+from starpulse.actor.adapters.outbound.task_memory import TaskMemory
 from starpulse.actor.model.derivation import StartFailure
 from starpulse.actor.model.lane_moves import moves_of
 from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
-from starpulse.board.adapters.lane_requests import LaneRequests
+from starpulse.actor.ports.board_reads import LaneRequestReads
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
@@ -88,16 +91,13 @@ from starpulse.event_log.sessions import switched
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.deadlines import Deadlines
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.pulls.adapters.inbound.pull_reader import PullReader
-from starpulse.pulls.adapters.inbound.task_memory import TaskMemory
-from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
 from starpulse.pulls.ports.forge import ForgeReads, ForgeState
+from starpulse.pulls.ports.stored_pulls import FollowedPulls
 
 if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.application.commands.policy_actions import PolicyActions
     from starpulse.event_log.log.event_log import EventLog
-    from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
     from starpulse.sessions.ports.harness import SessionRestarts
 
@@ -183,7 +183,7 @@ class TaskActor(
     def __init__(
         self,
         feed: BoardFeed,
-        store: PullStore,
+        store: FollowedPulls,
         edit: Callable[..., Written],
         waits: Mapping[str, Mapping[str, str]],
         moves: Mapping[tuple[str, str], str],
@@ -214,7 +214,7 @@ class TaskActor(
         awaits: Sequence[str] = (),
         log: EventLog | None = None,
         state: Bucket | None = None,
-        requests: LaneRequests | None = None,
+        requests: LaneRequestReads | None = None,
         capacity: Capacity | None = None,
         launch: Callable[[str], object] | None = None,
         session_start: Callable[..., None] | None = None,

@@ -2,8 +2,8 @@
 
 from typing import TYPE_CHECKING, Any
 
+from starpulse.actor.adapters.outbound.task_memory import digest
 from starpulse.actor.model.derivation import SessionEvent
-from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

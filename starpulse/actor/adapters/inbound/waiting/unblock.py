@@ -15,14 +15,11 @@ once the running build's commit contains the merge commit (`PinGate._built`); a 
 """
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo, UnreadPins, as_linked, link
-
-if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.ports.stored_pulls import PULL_URL, FollowedPulls
 
 
 class PinGate:
@@ -32,7 +29,7 @@ class PinGate:
     def __init__(
         self,
         feed: BoardFeed,
-        store: PullStore,
+        store: FollowedPulls,
         repos: Sequence[Repo] = (),
         pin_rule: str | None = None,
         pins: Pins | None = None,

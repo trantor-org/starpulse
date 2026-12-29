@@ -16,13 +16,13 @@ from starpulse.actor.adapters.inbound.shared import (
     one_pass,
 )
 from starpulse.actor.adapters.inbound.waiting.milestone_links import LINKED
+from starpulse.actor.adapters.outbound.task_memory import digest
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model import met as criteria
 from starpulse.actor.model.move_rules import reads_field, watches_field
 from starpulse.board.model import start_criteria
 from starpulse.board.model.bindings import Watches
-from starpulse.history.adapters.outbound import sieve
-from starpulse.pulls.adapters.inbound.task_memory import digest
+from starpulse.event_log.metrics import sieve
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

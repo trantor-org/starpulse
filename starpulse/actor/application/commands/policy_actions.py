@@ -22,12 +22,12 @@ from uuid import uuid4
 from prometheus_client import Counter, generate_latest
 from sqlalchemy import select
 
-from starpulse.board.adapters.milestone_machine import TASKLESS
-from starpulse.board.adapters.task_links import TaskLinks
+from starpulse.actor.ports.board_reads import TaskLinkReads
 from starpulse.board.model.acceptance import ADD_CRITERION
 from starpulse.board.model.bindings import policy_of, tokens
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, attention_ask
+from starpulse.board.model.milestone_moves import TASKLESS
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.events.adapter_records import StartFailedError
@@ -48,11 +48,11 @@ from starpulse.event_log.store.action_runs import HELD_KINDS, SETTLE_KINDS, Acti
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
-from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.decision import LAUNCH_STEPS, Running, Skip, compiled, decide, matching, told
 from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, task_hooks, transition
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
+from starpulse.pulls.ports.stored_pulls import CitedPulls
 from starpulse.sessions.ports.multiplexer import Multiplexer
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 from starpulse.sessions.workspace import (
@@ -144,7 +144,8 @@ class PolicyActions:
         edit: Callable[..., Written] | None,
         *,
         machines: Mapping[str, Mapping[str, Any]],
-        pulls: PullStore | None = None,
+        pulls: CitedPulls,
+        links: TaskLinkReads,
         state: ForgeState | None = None,
         cwd: Path | None = None,
         forge: Forge | None = None,
@@ -161,14 +162,14 @@ class PolicyActions:
         self._editor = edit
         self._machines = machines
         self._read_model = ReadModel(log.engine)
-        self._pulls = pulls if pulls is not None else PullStore(log.engine)
+        self._pulls = pulls
         self._state = state
         self._ran = command_run(cwd)
         self._forge = forge
         self._sessions = sessions
         self._create = create
         self._milestone = milestone
-        self._links = TaskLinks(log.engine)
+        self._links = links
         self._policies = PolicyRegistry(log.engine)
         self._runs = ActionRuns(log.engine)
         project = (cwd or Path.cwd()).resolve()
