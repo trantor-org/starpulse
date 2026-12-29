@@ -1266,6 +1266,9 @@ and `PATCH` changes what it names:
 - `roundRobin`: each account in turn, in listed order, skipping one that takes no session.
 - `manualTarget`: `target`, and no other. When it cannot take the session the start is refused.
 
+The rule picks for a new session. A resume that reopens a task's conversation keeps the account it ran on, whatever the
+rule, `manualTarget` included.
+
 An account is full when a window of its posted usage is at 99%, a usage-limit stop still holds it, or its `session_limit`
 is reached. Admin's `fullAccounts` lets one that is full by its posted usage take a session: under `manualTarget` the
 target, else one only when no account has room. An account that is down takes none under any rule, whatever

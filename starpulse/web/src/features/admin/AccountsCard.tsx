@@ -23,7 +23,10 @@ const CHOICES: readonly (readonly [string, string])[] = [
   ["highWater", "The first account listed until its usage reaches the mark, then the next"],
   ["closestRefresh", "Room first, then the weekly window that resets soonest"],
   ["roundRobin", "Each account in turn, skipping one that is full or down"],
-  ["manualTarget", "Always the account you pick; nothing starts while it is full or down"],
+  [
+    "manualTarget",
+    "New sessions always on the account you pick, none while it is full or down; a reopened conversation keeps its own account",
+  ],
 ];
 const OPTIONS = CHOICES.map(([rule]) => [rule, RULES[upper(rule)]] as const);
 
@@ -100,12 +103,13 @@ function useFigures(accounts: AccountV1[], active: boolean) {
     told.current = accounts;
   }, [accounts]);
   const read = useCallback(async () => {
+    const asked = told.current; // an account sent while the server answers is newer than the answer
     try {
       const response = await apiFetch("/api/v1/accounts");
       if (!response.ok) return;
       const listed = (await response.json()) as { accounts: AccountV1[] };
       const now = new Map(listed.accounts.map((a) => [accountKey(a), a]));
-      setFigures(new Map(told.current.map((a) => [a, now.get(accountKey(a)) ?? a])));
+      setFigures(new Map(asked.map((a) => [a, now.get(accountKey(a)) ?? a])));
     } catch {
       // the figures the stream sent stay
     }
