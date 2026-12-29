@@ -109,11 +109,11 @@ class Delivery:
         return self._stuck
 
     def once(self) -> None:
-        """One pass. A consumer with events waiting and no route whose session `running` says runs and `held` says an open
-        task names as holder is stuck, on every pass until it registers: its holder is live and will never be told. A
-        session its task replaced is no one's to tell. A session `halted` picks from the waiting ones takes
-        nothing, and a post to it would hold this thread until its timeout: its events wait for the thaw, looked for
-        each ack wait, and it is not stuck."""
+        """One pass. A consumer whose events wait is stuck while `held` says an open task names its session as holder and
+        its handler cannot take them, or it has no route and `running` says it runs: that holder is live and is not told.
+        Any other session, such as one its task replaced, is no one's to tell. A session `halted` picks from the waiting
+        ones takes nothing, and a post to it would hold this thread until its timeout: its events wait for the thaw,
+        looked for each ack wait, and it is not stuck."""
         stuck: list[str] = []
         waiting = self._mailbox.waiting()
         halted = self._halted(waiting) if waiting else ()
@@ -140,7 +140,8 @@ class Delivery:
                 raise
             except Exception:  # noqa: BLE001 — one session's failure never stops delivery to the rest
                 logger.exception("delivery: session %s failed", name)
-            stuck.append(name)
+            if self._held(name):
+                stuck.append(name)
             self._deadlines.arm(name, self._clock() + ack_wait)
         self._stuck = stuck
 
