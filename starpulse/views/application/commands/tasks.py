@@ -73,7 +73,7 @@ from starpulse.contracts.api.dto.results import (
     Reopened,
     Restored,
 )
-from starpulse.contracts.api.dto.task_fields import TaskEditsV1
+from starpulse.contracts.api.dto.task_fields import IGNORED, TaskEditsV1
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer
@@ -277,8 +277,8 @@ def _not_editable(task: str, etag: str | None, fields: Mapping[str, Any]) -> Ref
 
 def record_fields(changes: Mapping[str, Any]) -> dict[str, Any]:
     """The `changes` that set a record field. `appendNotes` is none: it adds to the notes as they are when the write
-    lands, so no etag guards it."""
-    apart = (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE)
+    lands, so no etag guards it. An `IGNORED` field sets nothing."""
+    apart = (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE, *IGNORED)
     return {field: value for field, value in changes.items() if field not in apart}
 
 
