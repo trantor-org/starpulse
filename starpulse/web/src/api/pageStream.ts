@@ -97,7 +97,7 @@ export type GqlTask = Pick<
       | "skill"
       | "awaiting"
       | "worked"
-      | "timeBudget"
+      | "size"
     >
   > & {
     /** When the task was last written: `taskWrites` holds it, never the card. */
@@ -148,6 +148,7 @@ export interface Read {
   /** Every harness's sessions, which the Kanban's cards say what their holders do from: null until they are read; a Star Map read has none. */
   sessions?: SessionV1[] | null;
   kindPaths?: Held["kindPaths"];
+  timeBudgets?: Held["timeBudgets"];
 }
 
 /** The page's label for each checks verdict. */
@@ -273,6 +274,8 @@ export interface Held {
   review: ReviewLevel | null;
   /** The phases each kind's Tasks take, in order, by kind; absent until a Kanban read holds them. */
   kindPaths?: Record<string, string[]>;
+  /** The seconds a Task is meant to take in the working lane, by kind then size; absent until a Kanban read holds them. */
+  timeBudgets?: Record<string, Record<string, number>>;
   /** Each traced task's lane path as its trace read brought it: every lane it entered, oldest first. */
   lanePaths: Record<string, NonNullable<RawTask["trail"]>>;
   /** Each machine's runs of no Task, counted by the server; absent until a search asks. */
@@ -538,6 +541,7 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     milestones: held.milestones,
     sessions: held.sessions,
     accounts: held.accounts,
+    timeBudgets: held.timeBudgets,
   };
 }
 
@@ -849,6 +853,7 @@ export function openStream(
         next.milestones = rest.milestones;
         next.sessions = rest.sessions;
         next.kindPaths = rest.kindPaths;
+        next.timeBudgets = rest.timeBudgets;
         next.machines = keep(next.machines, machines.machines(), (m) => m.name);
       } catch {
         return end();

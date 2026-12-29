@@ -162,7 +162,7 @@ export function machineOf(record: MachineRecord): GraphMachine {
 }
 
 /** What fills in behind the first cards. */
-type Later = Pick<Read, "milestones" | "sessions" | "kindPaths"> & {
+type Later = Pick<Read, "milestones" | "sessions" | "kindPaths" | "timeBudgets"> & {
   rows: GqlRow[];
   cards: GqlTask[];
   settled: GqlSettled[];
@@ -399,6 +399,8 @@ export function kanbanReads(ask: Ask) {
         rows: lines,
         sessions: sessions.items,
         kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [upper(kind.key), kind.path])),
+        // a refused read leaves them unread, so no card is judged by a budget that is not its own
+        timeBudgets: kinds?.items && Object.fromEntries(kinds.items.map((kind) => [upper(kind.key), kind.timeBudgets])),
         cards: cardsOf(found),
         settled: gone.map((t) => settledOfV1(t, t.enteredOn)),
       };

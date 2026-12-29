@@ -182,7 +182,8 @@ def _edit_all(edits: Sequence[BatchPatchV1], onto: Onto) -> tuple[int, list[tupl
     """Make each of `edits` as `edit_task_v1` makes one, all of them as one write: the batch's status, and for each in
     order its task and what its answer says beside the record. A refused one is raised, naming its position, and none
     lands."""
-    tasks = [onto.feed.locate(edit.task)[0] for edit in edits]
+    located = onto.feed.locate_many([edit.task for edit in edits])
+    tasks = [located[edit.task][0] for edit in edits]
     _each_once(tasks)
     with _ITEM_EDIT_WRITES.holding(edit.requestId for edit in edits if edit.requestId) as kept:
         # an item answered before is neither written again nor judged against the etag its own write moved

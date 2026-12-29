@@ -115,6 +115,7 @@ describe("a card's total time in its lane", () => {
     ...card("TASK-9"),
     lane,
     worked: { seconds, stays },
+    timeBudget: null,
     entered: t0 - open,
   });
   const shown = (t: KanbanTask) => show({ ...hud, names: { in_progress: "In Progress" }, cards: [t] });

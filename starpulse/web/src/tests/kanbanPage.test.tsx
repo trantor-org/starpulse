@@ -614,6 +614,35 @@ describe("the Kanban page", () => {
     );
   });
 
+  it("judges a working Task's time by the budget its kind answers for its size", async () => {
+    const working = (id: string, size: number) => ({
+      ...summary("in_progress", "pending", AT - 60, id),
+      stateTime: { seconds: 1500, stays: 1 },
+      kind: "execute",
+      size,
+    });
+    const kind = {
+      key: "execute",
+      label: "Execute",
+      retired: false,
+      path: ["start"],
+      timeBudgets: { 3: 1200, 5: 3600 },
+    };
+    const cards = [working("PROJ-1", 3), working("PROJ-2", 5), working("PROJ-3", 8)];
+    const { health } = server({ ...phased(cards), "/api/v1/taskKinds": { items: [kind], version: 1 } });
+    start();
+    health.send(HEALTH);
+
+    const time = (id: string) => {
+      const drawn = card("in_progress", id)?.querySelector(".worked");
+      return [drawn?.className, drawn?.getAttribute("title")];
+    };
+    const told = "In Progress 26m in total over 2 stays";
+    await until(() => expect(time("PROJ-1")).toEqual(["worked warm", `${told}, budget 20m`]));
+    expect(time("PROJ-2")).toEqual(["worked", `${told}, budget 1h 0m`]);
+    expect(time("PROJ-3")).toEqual(["worked warm", told]);
+  });
+
   it("reads a Task's phase rows as it enters the working lane, and takes nothing the change says for another context", async () => {
     const { tasks, health } = server(phased([summary("ready", "pending", 200)]));
     start();

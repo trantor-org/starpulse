@@ -63,7 +63,7 @@ export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & {
   today?: boolean;
   incident_parks?: IncidentPark[];
   worked?: StateTime;
-  timeBudget?: number | null;
+  size?: number | null;
   phaseOnly?: boolean;
 };
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
@@ -82,6 +82,8 @@ export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags",
   sessions?: SessionV1[] | null;
   /** Each account as the Kanban's stream last sent it. */
   accounts?: AccountV1[];
+  /** The seconds a task is meant to take in the working lane, by kind then size; absent until the Kanban has read them. */
+  timeBudgets?: Record<string, Record<string, number>>;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;
   tied?: TiedJob[];
   /** Each machine's runs of no Task, counted by the server; absent until a search asks. */

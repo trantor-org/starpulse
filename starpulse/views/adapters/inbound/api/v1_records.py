@@ -231,7 +231,8 @@ def _role_routes(api: Api) -> list[ApiRoute]:
 
 @answers("v1_task_kinds")
 def kind_list(request: Request) -> TaskKindListV1:
-    return read_kinds(seams(request).services.policy_registry)
+    api = seams(request)
+    return read_kinds(api.services.policy_registry, api.feed.time_budgets)
 
 
 @answers("v1_task_types")
@@ -245,8 +246,8 @@ def _list_routes(api: Api) -> list[ApiRoute]:
 
     def kinds(request: Request) -> object:
         body = model_body(request, TaskKindListWriteV1)
-        phases = api.feed.phase_machine
-        return apply_kinds(body, services.documents, services.machines, phases, services.policy_registry)
+        feed, registry = api.feed, services.policy_registry
+        return apply_kinds(body, services.documents, services.machines, feed.phase_machine, registry, feed.time_budgets)
 
     def types(request: Request) -> object:
         return apply_types(model_body(request, KeyedListWriteV1), services.policy_registry)
@@ -259,7 +260,7 @@ def _list_routes(api: Api) -> list[ApiRoute]:
                 "List task kinds",
                 BODIES["v1_task_kinds"],
                 bare=NoPolicyStore,
-                description="The owner's task kinds and each kind's path",
+                description="The owner's task kinds, each with its path and time budgets",
             ),
         ),
         WriteRoute(

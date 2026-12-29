@@ -105,7 +105,7 @@ BODIES: dict[str, Any] = {
     "PolicyPatchV1": {"etag": s.ETAG, "on": False},
     "KeyedListV1": {"items": _ROLES, "version": 4},
     "KeyedListWriteV1": {"items": [{"key": "operator", "label": "Operator"}]},
-    "TaskKindListV1": {"items": [_KIND | {"retired": False}], "version": 4},
+    "TaskKindListV1": {"items": [_KIND | {"retired": False, "timeBudgets": {"3": 1800}}], "version": 4},
     "TaskKindListWriteV1": {"items": [_KIND]},
 }
 

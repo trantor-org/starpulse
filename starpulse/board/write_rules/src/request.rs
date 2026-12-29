@@ -19,7 +19,10 @@ const EDITABLE: &str = r#"SELECT json_array("tasks"."title", "tasks"."type", "ta
 /// The etag of the task keyed `key`, none for a task no row holds. It hashes the values written compactly, as the read
 /// model's `etag_of` does.
 pub(crate) fn etag(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    let editable: Option<String> = db.query_row(EDITABLE, [key], |row| row.get(0)).optional()?;
+    let editable: Option<String> = db
+        .prepare_cached(EDITABLE)?
+        .query_row([key], |row| row.get(0))
+        .optional()?;
     Ok(editable.map(|editable| {
         let values: Value = serde_json::from_str(&editable).unwrap_or_default();
         let digest = Sha256::digest(values.to_string().as_bytes());

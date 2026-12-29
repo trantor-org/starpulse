@@ -111,6 +111,8 @@ def _named(field: str) -> str:
         return f'{ARCHIVED_SQL} AS "archived"'
     if field == "milestone":
         return f"coalesce({_milestone_key()}, '') AS \"milestone\""
+    if field == "assignee":  # the live holder: a session that replaced the claimed one may not have claimed the Task
+        return f'{holder_sql(_T)} AS "assignee"'
     if field in ("state_key", "previous_key"):
         return f'{_key_of(_column(field.replace("_key", "_id")))} AS "{field}"'
     if field in ("state", "previous"):

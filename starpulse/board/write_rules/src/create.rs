@@ -1104,15 +1104,13 @@ pub fn raise(
     events: Vec<(i64, &str, Value)>,
 ) -> rusqlite::Result<()> {
     // every write of a version adds a row: one of each policy's holds its document
-    let documents = db.query_map(
-        "SELECT v.document FROM policies p JOIN policy_versions v ON v.id = \
-         (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1)",
+    let on: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM policies p JOIN policy_versions v ON v.id = \
+         (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1) \
+         WHERE json_extract(v.document, '$.on'))",
         bound![],
-        |row| row.get::<String>(0),
+        |row| row.get(0),
     )?;
-    let on = documents.iter().any(|text| {
-        serde_json::from_str::<Value>(text).is_ok_and(|document| truthy(&document["on"]))
-    });
     let version = events.last().map_or(0, |event| event.0);
     for (version, kind, payload) in events.into_iter().filter(|_| on) {
         let mut fields =

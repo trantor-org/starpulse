@@ -13,6 +13,10 @@ _PATH = "The phases this kind takes through the lifecycle machine, in order."
 
 class TaskKindV1(KeyedItemV1):
     path: list[str] = Field(description=_PATH)
+    timeBudgets: dict[str, float] = Field(
+        description="Seconds a task of this kind is meant to take in the working lane, by its size; a size the board "
+        "sets none for is absent."
+    )
 
 
 class TaskKindListV1(_Api):

@@ -72,10 +72,11 @@ def declared_phases(
     return {_OPENING, *drawn.get("states", ())}
 
 
-def read_kinds(registry: PolicyRegistry | None) -> TaskKindListV1:
-    """The kind list and its version; 503 where the server keeps no store."""
+def read_kinds(registry: PolicyRegistry | None, budgets: Callable[[str], dict[str, float]]) -> TaskKindListV1:
+    """The kind list, each kind with its `budgets`, and its version; 503 where the server keeps no store."""
     items, version = _held(registry).lists.kinds()
-    return TaskKindListV1(items=[TaskKindV1(**item) for item in items], version=version)
+    kinds = [TaskKindV1(**item, timeBudgets=budgets(item["key"])) for item in items]
+    return TaskKindListV1(items=kinds, version=version)
 
 
 def read_types(registry: PolicyRegistry | None) -> KeyedListV1:
@@ -97,6 +98,7 @@ def apply_kinds(
     machines: MachineStore | None,
     phase_machine: str | None,
     registry: PolicyRegistry | None,
+    budgets: Callable[[str], dict[str, float]],
 ) -> TaskKindListV1:
     """Make the list `request` holds the kind list and answer it; 422 for a new or changed path naming an undeclared
     phase, and 409 when it drops a kind an open task or a governing policy names."""
@@ -115,7 +117,7 @@ def apply_kinds(
             raise UndeclaredPhase(kind=kind.key, phase=unknown).refused()
     _refuse_dropped(held, "kind", listed, {kind.key for kind in request.items})
     _applied(lambda lists: lists.put_kinds([kind.model_dump() for kind in items]), held.lists)
-    return read_kinds(held)
+    return read_kinds(held, budgets)
 
 
 def apply_types(request: KeyedListWriteV1, registry: PolicyRegistry | None) -> KeyedListV1:

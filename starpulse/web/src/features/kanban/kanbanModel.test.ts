@@ -1012,6 +1012,12 @@ describe("a card's lane total", () => {
     ]);
   });
 
+  it("leaves In Progress uncoloured until its budget is read", () => {
+    const unread = { ...task("PROJ-1", "in_progress", "", 0, 100), worked: { seconds: 7200, stays: 1 } };
+
+    expect(laneTotal(unread, 100, LIFECYCLE_ROLES)).toEqual({ text: "2h 0m", stays: 2, tone: "" });
+  });
+
   it.each(["ready", "waiting", "review", "verifying", "needs_attention"])(
     "never colours %s nor names a budget there",
     (lane) => {
