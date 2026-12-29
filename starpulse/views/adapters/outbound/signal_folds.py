@@ -105,10 +105,11 @@ class SpendNorm:
             else:
                 named = spend_norms.appended(engine, self._seq)
             named |= {task for task, at in spent.items() if self._spent.get(task) != at}  # at first, every one
-            lacking = sorted(spend_norms.unrecorded(engine))
-            # in batches: the first pass over a large store has more records to write than the writer takes at once
-            for first in range(0, max(len(lacking), 1), _BATCH):
-                self._keep(named if not first else set(), lacking[first : first + _BATCH])
+            weighed, lacking = sorted(named), sorted(spend_norms.unrecorded(engine))
+            # in batches: the first pass over a large store has more to write than the writer takes at once
+            for first in range(0, max(len(weighed), len(lacking), 1), _BATCH):
+                batch = slice(first, first + _BATCH)
+                self._keep(set(weighed[batch]), lacking[batch])
             self._seq, self._spent = newest, spent
 
     def _keep(self, named: set[str], lacking: Sequence[str]) -> None:

@@ -1,14 +1,22 @@
 """Room and launches: admission, policy starts, usage limits and the queue of tasks waiting for room."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_owner import waits_on_its_sender
-from starpulse.actor.adapters.inbound.task_actor_shared import _ASK, _LAUNCH, _RETRY, _ROOM, BLOCKED, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    _ASK,
+    _LAUNCH,
+    _RETRY,
+    _ROOM,
+    _WINDOW,
+    BLOCKED,
+    logger,
+)
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
@@ -21,6 +29,7 @@ from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log import lane_events
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.state.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -42,6 +51,10 @@ def _past_slots(row: dict[str, Any], refused: tuple[str, str]) -> bool:
 
 def _clock_label(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M %Z")
+
+
+#: The map of the `state` bucket keeping when each operator window that holds a stop ends, for the next start.
+_WINDOWS = "task-actor.windows"
 
 
 class StartMixin:
@@ -282,7 +295,15 @@ class StartMixin:
             try:
                 # The task may have moved while this waited its turn or was retried: act on it as it stands now.
                 if fresh := policy.resolve(entry):
-                    policy.run(entry, fresh, self.policy_start, self.policy_move, self.policy_sleep, self.policy_wake)
+                    policy.run(
+                        entry,
+                        fresh,
+                        self.policy_start,
+                        self.policy_move,
+                        self.policy_sleep,
+                        self.policy_wake,
+                        self.policy_keeps,
+                    )
             except Exception as error:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
@@ -291,6 +312,60 @@ class StartMixin:
             self._queue(moment[0]["id"], ack)
 
         self.queued(moment[0]["id"], act)
+
+    def policy_keeps(
+        self: TaskActor, name: str, sessions: Collection[str], wrote: Callable[[float], float | None]
+    ) -> bool:
+        """Whether the operator's last message keeps `name`'s `sessions` from a policy's sleep or stop, which the
+        window's end then carries out. `wrote` answers when they last wrote, after the time it is given."""
+        now = self._wall()
+        written = wrote(now - derivation.OPERATOR_WINDOW_S)
+        with self._lock:
+            parked = self._memory.of(name).get("parked_by")
+        own = bool(parked) and str(parked[0]).rpartition(":")[2] in sessions
+        until = derivation.window_end(written, float(parked[1]) if own else None, now)
+        if until is None:
+            return False
+        if self._deadlines.due(_WINDOW + name) != until:
+            self._deadlines.arm(_WINDOW + name, until)  # first: it holds though the bucket refuses the entry
+            if self._state is not None:
+                keep_entry(self._state, _WINDOWS, name, until)
+        return True
+
+    def _window_ended(self: TaskActor, name: str) -> None:
+        """The operator window on `name`'s sessions ended: carry out the stops it held, unless a later message holds
+        them again. With no `name`, read the windows a start could not."""
+        if not name:
+            self._rearm_windows()
+            return
+        if (policy := self._policy) is None:
+            return
+
+        def act() -> None:
+            try:
+                policy.carry_out_owed(
+                    name, self.policy_start, self.policy_move, self.policy_sleep, self.policy_wake, self.policy_keeps
+                )
+                if self._state is not None and self._deadlines.due(_WINDOW + name) is None:
+                    keep_entry(self._state, _WINDOWS, name, None)
+            except Exception as error:
+                if isinstance(error, Raced) or locked(str(error)):
+                    raise  # `queued` runs it again
+                # its entry stays, so the next start carries it out
+                logger.exception("task actor: the stops %s's operator window held raised", name)
+
+        self.queued(name, act)
+
+    def _rearm_windows(self: TaskActor) -> None:
+        """Arm each operator window the last stop cut off; one that ended while the actor was down fires at once."""
+        if self._policy is None or self._state is None:
+            return
+        try:
+            for name, until in load_map(self._state, _WINDOWS).items():
+                self._deadlines.arm(_WINDOW + name, until)
+        except Unavailable:
+            logger.warning("task actor: the operator windows were not read, and are read again", exc_info=True)
+            self._deadlines.arm(_WINDOW, self._wall() + self._deadlines.retry)
 
     def policy_sleep(self: TaskActor, name: str, holder: str) -> None:
         """A policy's `sleep` is about to stop `holder`: its end is no loss of `name`'s holder, however late it is heard."""

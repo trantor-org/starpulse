@@ -245,6 +245,7 @@ writer, under a `requestId`: no route is added for a tool. A session that holds 
 the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
 (where the operator wrote as `citation`, a message id or turn that nothing checks, their own `words`, never an agent's, the `choice` they name,
 `archive`, `redeliver`, `wait` or `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused. `approves` (`n`, `text`) names a `sign-off` criterion their words approve, with the text the operator read: the criterion is met with the citation and words as its evidence, and one that reads differently now is refused.
+On a task in the waiting lane, an answer whose choice is `redeliver` or `other` also clears the task's open event and milestone waits and asks the task actor for the ready lane; while a dependency is open the task stays, waiting on it alone.
 `board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the typed `ask` object the board stores; a call with one option is refused before it is sent. It may also take `signOff`, the number of an open `sign-off` criterion: until that criterion is approved or struck, an answer keeps the task in Needs attention, the task actor telling its holder or starting a session. A number that names no open sign-off criterion is refused.
 
 ## Migrating the store

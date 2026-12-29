@@ -68,6 +68,8 @@ class RecordsMixin:
                 kept["reopen_summary"] = None
             elif left in closed:  # the summary it closed on proves nothing again
                 kept["reopen_summary"] = (agent.get("final_summary") or "").strip()
+            if agent["state"] != roles.waiting:  # read from the lane itself: a late lane event would drop a newer park
+                kept["parked_by"] = None
             if left == roles.waiting:  # a task filed into the milestone from now on is not one it waits on
                 kept[LINKED] = None
             # a restart wanted in one stay In Progress is not the next's, nor is what held the task in the lane it left

@@ -43,7 +43,7 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import tasks as session_tasks
-from starpulse.event_log.store.action_runs import SETTLE_KINDS, ActionRuns
+from starpulse.event_log.store.action_runs import HELD_KINDS, SETTLE_KINDS, ActionRuns
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
@@ -85,6 +85,9 @@ _LAUNCH_FACTS = (
 
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
+
+#: Whether the operator's last message keeps a task's sessions: (task, their ids, when it was written after a time).
+Keeps = Callable[[str, Collection[str], Callable[[float], float | None]], bool]
 
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
@@ -263,22 +266,53 @@ class PolicyActions:
         moves: Callable[[str, str, str, str, bool, Said], bool],
         sleeps: Callable[[str, str], None],
         wakes: Callable[[str, Callable[[], None]], None],
+        keeps: Keeps,
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
         start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake, said),
         `sleeps` hears which session is about to be stopped to sleep: (task, holder), and `wakes` how a task's kept
-        session is woken: (task, what ends the wake)."""
+        session is woken: (task, what ends the wake). `keeps` says whether the operator's last message holds a stop."""
         running = self._policies_on()
         task, raised, pull = moment
         if not running.policies:
-            self._sleep_and_wake(task, starts, sleeps, wakes)
+            self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
             return
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
-            self._raise(source, hook, task, running, pull, starts, moves, depth)
-        self._tear_down(task, running, starts, moves)
-        self._sleep_and_wake(task, starts, sleeps, wakes)
+            self._raise(source, hook, task, running, pull, starts, moves, depth, keeps)
+        self._stop_held(task, starts, keeps)
+        self._tear_down(task, running, starts, moves, keeps)
+        self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
+
+    def carry_out_owed(
+        self,
+        name: str,
+        starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
+        sleeps: Callable[[str, str], None],
+        wakes: Callable[[str, Callable[[], None]], None],
+        keeps: Keeps,
+    ) -> None:
+        """Carry out the stop, teardown, sleep and wake the task `name` is still owed, each callback as `run` takes it."""
+        if not (task := self._row(self._stream(name))):
+            return
+        self._stop_held(task, starts, keeps)
+        if (running := self._policies_on()).policies:
+            self._tear_down(task, running, starts, moves, keeps)
+        self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
+
+    def _stop_held(self, task: Mapping[str, Any], starts: Callable[[str, str, str], None], keeps: Keeps) -> None:
+        """Carry out `task`'s stops and workspace removals that waited on the operator's last message, once `keeps` holds
+        none of its sessions and none is working."""
+        if not (uuid := task.get("uuid")) or not (runs := self._runs.waiting(uuid, *HELD_KINDS)):
+            return
+        if self._working(uuid) or self._kept(task["id"], uuid, keeps):
+            return
+        if stops := runs.get("stop"):
+            self._end(stops, self._session({"kind": "stop"}, task, starts))
+        if removals := runs.get("remove_workspace"):
+            self._end(removals, self._workspace("remove_workspace", task))
 
     def has_wake_rule(self) -> bool:
         """Whether a running policy wakes a session: with none, a task's release from waiting starts no session."""
@@ -290,14 +324,22 @@ class PolicyActions:
         starts: Callable[[str, str, str], None],
         sleeps: Callable[[str, str], None],
         wakes: Callable[[str, Callable[[], None]], None],
+        keeps: Keeps,
     ) -> None:
-        """Carry out `task`'s waiting `sleep` and `wake` runs. A sleep stops the task's sessions once none is working, and
-        a wake waits for that stop."""
+        """Carry out `task`'s waiting `sleep` and `wake` runs. A sleep stops the task's sessions once none is working and
+        `keeps` holds none, and a wake waits for that stop. A wake to work or Review while a sleep is held ends that sleep."""
         if not (uuid := task.get("uuid")) or not (runs := self._runs.waiting(uuid, *SETTLE_KINDS)):
             return
-        if due_sleeps := runs.get("sleep"):
+        if due_sleeps := runs.get("sleep", []):
             if self._working(uuid):
                 return
+            if self._kept(task["id"], uuid, keeps):
+                roles = self._feed.roles
+                if "wake" not in runs or roles.keyed(task["state"]) not in (roles.working, roles.review):
+                    return
+                self._end(due_sleeps, None, "the task went back to work before its session slept")
+                due_sleeps = []
+        if due_sleeps:
             holder = str(task.get("assignee") or "")
             sleeps(task["id"], holder)  # before the stop, whose end may be heard any time
             failed: str | None = "the stop raised"
@@ -317,9 +359,10 @@ class PolicyActions:
         running: Running,
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
+        keeps: Keeps,
     ) -> None:
-        """Raise `TEARDOWN` for a moment's task that has ended with no session working, or count its end as early. The
-        end and the settle each raise a moment, so the second one finds both; the run's key names the end, so each rule
+        """Raise `TEARDOWN` for a moment's task that has ended with no session working or held by `keeps`, or count its
+        end as early. The end and the settle each raise a moment, so the second one finds both; the run's key names the end, so each rule
         acts once on it. An end is no step of a chain, so `MAX_CHAIN` never drops its teardown."""
         if not _ended(task) or not (uuid := task.get("uuid")):
             return
@@ -328,7 +371,10 @@ class PolicyActions:
             return
         key = f"teardown:{uuid}:{ended}"
         if not self._working(uuid):
-            self._raise(key, TEARDOWN, task, running, None, starts, moves, 0)
+            if self._kept(task["id"], uuid, keeps):
+                self._ends_seen.add(key)
+                return
+            self._raise(key, TEARDOWN, task, running, None, starts, moves, 0, keeps)
         elif key not in self._ends_seen:  # a session that wakes on an end already seen is not early
             self._early_ends.inc()
         self._ends_seen.add(key)
@@ -336,6 +382,18 @@ class PolicyActions:
     def _working(self, uuid: str) -> bool:
         """Whether a session of the task `uuid` has not settled."""
         return any(each.state == SessionState.WORKING for each in session_tasks.listed(self._log.engine, uuid))
+
+    def _kept(self, name: str, uuid: str, keeps: Keeps) -> bool:
+        """Whether the operator's last message to a session of the task `name` that has not ended keeps it."""
+        found = session_tasks.listed(self._log.engine, uuid)
+        if (host := self._sessions) is None or not (live := [s for s in found if s.state != SessionState.ENDED]):
+            return False
+        wrote_at = host.user_wrote_at
+
+        def wrote(since: float) -> float | None:
+            return max((at for s in live if (at := wrote_at(s.runs, since)) is not None), default=None)
+
+        return keeps(name, {each for s in live for each in (s.session, s.runs)}, wrote)
 
     def _policies_on(self) -> Running:
         """The governing policies that are on, read from the store again only after a policy write: each moment of every
@@ -401,6 +459,7 @@ class PolicyActions:
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
         depth: int,
+        keeps: Keeps,
     ) -> None:
         conditions = running.conditions
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
@@ -432,6 +491,8 @@ class PolicyActions:
             )
             if run is None:  # it ended before this moment was handed again
                 continue
+            if action["kind"] in HELD_KINDS and task.get("uuid") and self._kept(task["id"], task["uuid"], keeps):
+                continue  # `_stop_held` carries it out
             handed: list[tuple[str, str, str]] = []
 
             def start(*ask: str, handed: list = handed) -> None:

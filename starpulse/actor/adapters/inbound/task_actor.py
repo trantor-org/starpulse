@@ -393,6 +393,8 @@ class TaskActor(
             from starpulse.event_log.readers import moments  # the server imports no database stack until a store opens
 
             moments.follow(self.policy_moment, self._log, stop)  # a moment raised from here on touches the actor
-        if self._timed_lanes or self._idle is not None or isinstance(self._watches, Watches):
+        self._rearm_windows()
+        timed = self._timed_lanes or self._policy is not None or self._idle is not None
+        if timed or isinstance(self._watches, Watches):
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
         return thread

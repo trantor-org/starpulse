@@ -184,6 +184,10 @@ class SessionHarness(Protocol):
         """Whether the user's last action in the session was to stop it; False where the harness records no stop."""
         ...
 
+    def user_wrote_at(self, session: str, since: float) -> float | None:
+        """When the user last typed a message in the session, None when not after `since` or the harness does not say."""
+        ...
+
     def entrypoint(self, session: str) -> str:
         """How the session's running process was started, empty when none runs."""
         ...

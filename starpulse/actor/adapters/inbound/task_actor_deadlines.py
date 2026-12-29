@@ -13,6 +13,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     _ROOM,
     _SILENT,
     _STARTED,
+    _WINDOW,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
@@ -76,6 +77,9 @@ class DeadlinesMixin:
         if name == _ROOM:
             self._room_armed = False
             self.capacity_changed()
+            return
+        if name.startswith(_WINDOW):
+            self._window_ended(name.removeprefix(_WINDOW))
             return
         if name.startswith(_SILENT):
             self._hear_silence(name.removeprefix(_SILENT))

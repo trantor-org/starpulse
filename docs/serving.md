@@ -1715,6 +1715,12 @@ session, and its release waits for no session room. A task moved out of the wait
 nudge for that move. The end of a session heard while its task waits is no lost session. Nor is the end of the session a
 `sleep` stopped, however late it is heard, unless that session started or took a prompt since.
 
+A message the user typed in a session keeps it for 30 minutes: a `sleep`, a `stop`, a `remove_workspace` and the
+`teardown` of an ended task wait until then, across a restart too, and a later message starts the 30 minutes
+again. A session that asked for its own task's move to the waiting lane after that message is not kept. A `wake`
+of a task back at work ends a `sleep` that still waits. The harness's transcript on this machine says who typed a prompt, so a Cursor
+session, or one on another machine, is never kept.
+
 A `wake` gives a Review or working-lane task its session from the session-start service, which reuses the live one or
 starts one on the task's profile. For the working lane, a start's return does not prove a session
 started: when `[session] attach_s` (300 s, the start bound) passes with no `SESSION_STARTED` and no session at work, the actor resumes the task again, whatever work is left (a start that fails because the board did
