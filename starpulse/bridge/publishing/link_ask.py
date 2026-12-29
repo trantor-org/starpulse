@@ -1,5 +1,5 @@
-"""An ask of the task actor (link a pull request to its task, adopt a session as its holder, or end a task's session), and
-the wait for the actor's answer."""
+"""An ask of the task actor (link a pull request to its task, or adopt a session as its holder), and the wait for the
+actor's answer."""
 
 import asyncio
 import json
@@ -11,9 +11,9 @@ from nats.errors import Error as NatsError
 from starpulse.bridge.following import ingest
 from starpulse.bridge.publishing.publisher import Unavailable, log_nats_error
 from starpulse.contracts.events.adapter_records import CloudEvent
-from starpulse.event_log.asks import link_events, session_end_requests, start_intents
+from starpulse.event_log.asks import link_events, start_intents
 
-__all__ = ["WAIT_S", "ask", "session_end"]
+__all__ = ["WAIT_S", "ask"]
 
 #: How long the actor has to answer before the ask is unconfirmed.
 WAIT_S = 10.0
@@ -22,7 +22,6 @@ _SERVER_S = 5.0
 _LINK = (link_events.EVENT, (link_events.WRITTEN, link_events.REFUSED))
 _UNLINK = (link_events.UNREQUESTED, (link_events.REMOVED, link_events.REFUSED))
 _START = (start_intents.EVENT, (start_intents.ADOPTED, start_intents.REFUSED))
-_SESSION_END = (session_end_requests.EVENT, (session_end_requests.END, session_end_requests.KEEP))
 
 
 def ask(
@@ -48,15 +47,6 @@ def start(
     """Publish the start intent `data` (the `task` and the `session` that starts it) as producer `source` and return the
     answer naming it: its event (`start_intents.ADOPTED` or `REFUSED`) and data. Raises as `ask` does."""
     return _send(url, board, token, source, data, wait_s, _START)
-
-
-def session_end(
-    url: str, board: str, token: str, source: str, data: dict[str, Any], *, wait_s: float = WAIT_S
-) -> tuple[str, dict[str, Any]]:
-    """Publish the signal that a task's session looks ready to end (the `task`, `idle` and, once the operator wrote,
-    `operator_at`) as producer `source` and return the answer naming it: its event (`session_end_requests.END` or `KEEP`)
-    and data, whose `reason` and `until` say why it is kept and for how long. Raises as `ask` does."""
-    return _send(url, board, token, source, data, wait_s, _SESSION_END)
 
 
 def _send(

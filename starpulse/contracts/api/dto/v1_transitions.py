@@ -18,7 +18,9 @@ class TransitionRequestV1(_Request):
         None, description="The state it should lead to: needed when the event leads to several from where the thing is."
     )
     comment: str | None = Field(
-        None, description="Why, kept as a comment on the task. Only a move of the Board's machine takes one."
+        None,
+        description="Why, kept as a comment on the task; the operator's wakes the session that runs the task. A run no "
+        "task holds takes none.",
     )
     requestId: RequestId = None
 

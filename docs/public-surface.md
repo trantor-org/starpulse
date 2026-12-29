@@ -290,17 +290,7 @@ longer confirms, and answers `start-adopted` on `starpulse.<board>.task.<uuid>.<
 confirm the session, or the board refuses the write that makes the session the holder; `start-adopted` means the task
 already names it. A resent intent is adopted once the holder's session ended.
 
-Only a rule of the owner's policy ends a task's session. A program that finds a session that looks ready to end can ask: it
-publishes a `session-end-requested` CloudEvent to the bridge's ingest, which appends it to `task:session-ends`
-(`SessionEndRequest`). Its data fields are:
-
-- `task`: the task key whose session it is.
-- `idle`: a boolean, true for a finished turn or a bare shell and false while the session is mid-turn.
-- `operator_at`: when the operator last wrote to the session, in epoch seconds; absent when they never did.
-
-The task actor answers on `starpulse.<board>.task.<uuid>.<event>`, naming the `request` (the CloudEvent id):
-`session-keep` with its `reason`, always, since no signal ends a session.
-A signal appended while the actor was down gets no answer, and no answer means keep.
+Only a rule of the owner's policy ends a task's session.
 
 ## Versioning
 
