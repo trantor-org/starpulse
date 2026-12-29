@@ -258,7 +258,16 @@ _WHOLE = select(
     task_uuid.key_of(session_tasks.c.task_id).label("task"),
     *(
         session_tasks.c[name]
-        for name in ("session", "harness_ids", "state", "settled_on", "ended_on", "account", "terminal")
+        for name in (
+            "session",
+            "harness_ids",
+            "state",
+            "settled_on",
+            "ended_on",
+            "account",
+            "terminal",
+            "dispatched_on",
+        )
     ),
 ).where(session_tasks.c.harness == bindparam("harness"), session_tasks.c.session == bindparam("session"))
 
