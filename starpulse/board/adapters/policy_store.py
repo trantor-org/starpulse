@@ -89,19 +89,22 @@ def held(url: str) -> Policy | None:
 def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) -> Callable[[], T]:
     """A reader of what `load` makes of the policies that govern `log`'s store now, loaded again only after a policy
     write by any process; `started` while the store holds no write. A written rule `load` refuses keeps the last ones."""
-    seen: tuple[object, ...] = ()  # what a store holding no policy reads
-    held_now = started
+    # The revision and what was loaded at it, set as one, so a slower reader never leaves older rules under a newer
+    # revision. A store holding no policy reads `()`.
+    held_now: tuple[tuple[object, ...], T] = ((), started)
     revision = kept(log)
 
     def read() -> T:
-        nonlocal seen, held_now
+        nonlocal held_now
+        seen, rules = held_now
         if (version := revision()) != seen:
             try:
-                held_now = load(_bound(PolicyRegistry(log.engine)))
+                rules = load(_bound(PolicyRegistry(log.engine)))
             except ValueError:  # only another write can change the answer, so this version is not loaded again
                 logger.exception("policy: the written rules do not load; the board keeps the rules it had")
-            seen = version
-        return held_now
+                rules = held_now[1]  # another reader may have loaded newer ones meanwhile
+            held_now = (version, rules)
+        return rules
 
     return read
 
