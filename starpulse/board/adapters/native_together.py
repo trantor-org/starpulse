@@ -4,22 +4,13 @@ batch is composed from the committed rows, so it reads nothing an earlier one of
 
 import contextlib
 from collections.abc import Generator
-from typing import Any
 
 from starpulse.board.adapters.task_history import TaskHistory
 from starpulse.board.adapters.task_view import TaskView
+from starpulse.board.model.writes import Unmade
 from starpulse.event_log.machines import held as held_reads
 from starpulse.event_log.writer import client
 from starpulse.event_log.writer.writes import Write, WriteTogether
-
-
-class Unmade(Exception):
-    """The store's writer refused a write of the batch's request `request`, so none of the batch landed: `refused` is the
-    wait it refuses, or `invalid` why it refuses the write."""
-
-    def __init__(self, request: int, refused: dict[str, Any] | None, invalid: dict[str, Any] | None) -> None:
-        super().__init__(request)
-        self.request, self.refused, self.invalid = request, refused, invalid
 
 
 class Together:

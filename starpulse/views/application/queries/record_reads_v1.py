@@ -9,7 +9,7 @@ from typing import Any
 from pydantic.alias_generators import to_camel
 
 from starpulse.actor.model.lane_moves import unread
-from starpulse.board.adapters.native import NativeBoard
+from starpulse.board import NativeBoard
 from starpulse.board.model.bindings import policy_of, waits_of
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.declared import PAGE_SIZE

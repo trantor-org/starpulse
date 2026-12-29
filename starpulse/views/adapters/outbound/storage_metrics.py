@@ -5,13 +5,8 @@ import sqlite3
 import stat
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-
-from sqlalchemy import Engine
-
-from starpulse.board.adapters import native_docs
-from starpulse.board.adapters.native_doc_index import DocIndex
 
 #: A walk of the Board is thousands of stats; a scrape past this span reads the last one while the next walk runs.
 CACHE_S = 60.0
@@ -115,7 +110,12 @@ class Held[T]:
 
     def refresh_if_due(self) -> None:
         with self._lock:
-            if not self._span or self._held is None or self._refreshing or time.monotonic() - self._held[0] < self._span:
+            if (
+                not self._span
+                or self._held is None
+                or self._refreshing
+                or time.monotonic() - self._held[0] < self._span
+            ):
                 return
             threading.Thread(target=self._refresh, name="storage-metrics", daemon=True).start()
             self._refreshing = True  # only a started thread holds it, and it clears it under this lock
@@ -130,14 +130,13 @@ class Held[T]:
                 self._refreshing = False
 
 
-
-def docs_exposition(board: Path, engine: Engine) -> str:
-    """`starpulse_docs` per doc type: the open docs on the Board."""
+def docs_exposition(counts: Mapping[str, int]) -> str:
+    """`starpulse_docs` per doc type: the open docs on the Board, as `counts` holds them."""
     return "\n".join(
         [
             "# HELP starpulse_docs Open docs on the Board by type.",
             "# TYPE starpulse_docs gauge",
-            *(f'starpulse_docs{{type="{kind}"}} {count}' for kind, count in sorted(native_docs.counts(DocIndex(board, engine)).items())),
+            *(f'starpulse_docs{{type="{kind}"}} {count}' for kind, count in sorted(counts.items())),
             "",
         ]
     )

@@ -8,38 +8,21 @@ write is lost. The Board's Rust rules make every write, in the store's writer or
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
+from starpulse.board.model.task_links import DeliveredElsewhere, StoredLink
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.schema.tables import from_stored, task_links
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import PutTaskLink, RemoveTaskLink
 
-__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref"]
+__all__ = ["TaskLinks", "cite_by_ref"]
 
 WRITER = "task-actor"
-
-
-@dataclass(frozen=True)
-class StoredLink:
-    task: str
-    role: str
-    ref: str
-    requested_by: str
-    at: float
-
-
-class DeliveredElsewhere(Exception):
-    """The pull request already delivers another task, named by its UUID."""
-
-    def __init__(self, task: str) -> None:
-        super().__init__(task)
-        self.task = task
 
 
 class TaskLinks:

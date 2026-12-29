@@ -19,8 +19,8 @@ from starpulse.event_log.metrics import series
 from starpulse.event_log.readers import readers
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.history.adapters.outbound.history import HistoryStore
 from starpulse.history.model.spend import Weight, spent_profile
+from starpulse.history.ports.task_history import TaskStays
 from starpulse.views.adapters.outbound import slice_outliers
 
 __all__ = ["SliceMetrics"]
@@ -39,7 +39,7 @@ class SliceMetrics:
     def __init__(
         self,
         events: EventLog,
-        history: HistoryStore,
+        history: TaskStays,
         titled: Callable[[Collection[str]], Mapping[str, Mapping[str, Any]]],
         settled_lanes: Collection[str],
         *,

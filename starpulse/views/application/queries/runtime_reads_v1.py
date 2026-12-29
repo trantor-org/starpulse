@@ -22,7 +22,7 @@ from starpulse.contracts.api.dto.v1_records import (
 )
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.runs.adapters.outbound.run_history import stored_bodies
+from starpulse.runs.ports.jobs import StoredJobs
 from starpulse.views.application.queries.jobs_read import changed_jobs, read_job, read_job_list
 from starpulse.views.application.queries.list_filter import list_filter
 from starpulse.views.application.queries.machine_rows import (
@@ -43,15 +43,15 @@ _ROW_PLACE = TypeAdapter(tuple[str, str, str])
 _RUN_LISTS = ("active", "failed", "closed")
 
 
-def list_jobs(asked: RecordsRequestV1, feed: BoardFeed, position: Callable[[], int]) -> JobsV1:
+def list_jobs(asked: RecordsRequestV1, feed: BoardFeed, stored: StoredJobs, position: Callable[[], int]) -> JobsV1:
     list_filter("jobs", asked.filter)
     at = position()  # before the jobs, so a subscription from it misses no change
-    listed = read_job_list(feed)
+    listed = read_job_list(feed, stored)
     dags = sorted(listed["dags"], key=lambda dag: dag["name"])
     size = size_of(MAX_JOBS[asked.view], asked.pageSize)
     page, token = following_of([((dag["name"],), dag) for dag in dags], size, asked.pageToken, asked.filter, NAMED)
     if asked.view == "FULL":
-        bodies = stored_bodies(feed.engine, time.time(), [dag["name"] for dag in page])
+        bodies = stored.stored_bodies(feed.engine, time.time(), [dag["name"] for dag in page])
         held = {body["name"]: job_body(body) for body in bodies}
         jobs = _full_jobs([held[dag["name"]] for dag in page], feed)
     else:
@@ -63,9 +63,9 @@ def list_jobs(asked: RecordsRequestV1, feed: BoardFeed, position: Callable[[], i
     )
 
 
-def one_job(name: str, view: str, feed: BoardFeed) -> JobItemV1:
+def one_job(name: str, view: str, feed: BoardFeed, stored: StoredJobs) -> JobItemV1:
     """The job `name` (`<instance>/<workflow>`) in `view`; a 404 for none."""
-    if not (found := read_job(feed, name)["dags"]):
+    if not (found := read_job(feed, stored, name)["dags"]):
         raise NotHere(noun="job", ref=name).refused()
     if view == "FULL":
         return _full_jobs([job_body(found[0])], feed)[0]

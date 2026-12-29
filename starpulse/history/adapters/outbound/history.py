@@ -60,7 +60,7 @@ from starpulse.history.adapters.outbound.completed_spend import (
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
 )
-from starpulse.history.adapters.outbound.stays import of_tasks as task_stays
+from starpulse.history.application.queries.stays import of_tasks as task_stays
 from starpulse.history.model.spend import delivery_progress, time_in_phases, waited_before_start, worked_at_finish
 from starpulse.machine_engine.model.transitions import Table as Transitions
 

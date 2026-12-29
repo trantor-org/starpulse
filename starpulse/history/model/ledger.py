@@ -30,7 +30,7 @@ points to count; an unbound session's are not kept.
 """
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
@@ -39,7 +39,13 @@ from starpulse.contracts.sessions.signals import Signal, signal_of
 from starpulse.history.model.steps import NO_SKILL, Owned, owned_of, profile_totals, session_totals
 from starpulse.history.model.traces import cases_of
 
-__all__ = ["Folded", "apply", "cost_of", "given", "steps_of"]
+__all__ = ["SPENT", "Counting", "Folded", "apply", "cost_of", "given", "steps_of"]
+
+#: The map of the `state` bucket whose entries name each task a fold added spend to, at the time it did: a reader that
+#: keeps a task's sum follows it.
+SPENT = "metrics.spent"
+#: What the series count when a fold moves a session: the `cost` result counted before and now, and the `calls` ones.
+Counting = Callable[[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, dict[str, Any]], None]
 
 _EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "StrReplace"}
 _CALLS = {"tool", "skill", "decision"}

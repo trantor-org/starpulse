@@ -16,6 +16,7 @@ __all__ = [
     "OPERATOR",
     "TASK_ACTOR",
     "LaneRequest",
+    "Unmade",
     "Written",
     "awaited",
     "awaiting",
@@ -251,6 +252,15 @@ def request_settled() -> int | None:
 class Raced(RuntimeError):
     """A write that failed for a lost race (the database locked, or the task edited after it was judged): the operation
     that raised it runs again, judged anew, and what waits on it stays unacked until it has."""
+
+
+class Unmade(Exception):
+    """The store's writer refused a write of the batch's request `request`, so none of the batch landed: `refused` is the
+    wait it refuses, or `invalid` why it refuses the write."""
+
+    def __init__(self, request: int, refused: dict[str, Any] | None, invalid: dict[str, Any] | None) -> None:
+        super().__init__(request)
+        self.request, self.refused, self.invalid = request, refused, invalid
 
 
 def locked(text: str) -> bool:

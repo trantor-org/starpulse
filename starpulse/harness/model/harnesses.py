@@ -14,11 +14,19 @@ from typing import Any
 # lazy: an editable install finds this module only with the checkout on the path, which `python -I` drops
 lazy import _starpulse_harness
 
-__all__ = ["Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses"]
+__all__ = ["CannotStart", "Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses"]
 
 
 class HarnessError(ValueError):
     """The harness file is not one the view or a session start can run from."""
+
+
+class CannotStart(HarnessError):
+    """The harness the scheduler would be left on, `chosen`, starts no session."""
+
+    def __init__(self, chosen: str) -> None:
+        super().__init__(f"the selected harness must be one that can start sessions, not {chosen!r}")
+        self.chosen = chosen
 
 
 @dataclass(frozen=True)

@@ -8,8 +8,7 @@ from starlette.requests import Request
 
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.results import Accepted
-from starpulse.runs.adapters.inbound.ingest import MAX_BATCH_BODY
-from starpulse.runs.adapters.inbound.temporal_completion import completion
+from starpulse.runs.model.config import MAX_BATCH_BODY
 from starpulse.views.adapters.inbound.api.answering import seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import pushed, returned
@@ -21,11 +20,11 @@ def grafana(request: Request) -> Accepted | None:
 
 
 def temporal_completion(request: Request) -> Accepted | None:
-    events = seams(request).services.events
-    if events is None:
+    completion = seams(request).services.temporal_completion
+    if completion is None:
         return None
     answered = pushed(
-        request, lambda auth, _raw: completion(events, auth, request.headers, request.query_params), MAX_BATCH_BODY
+        request, lambda auth, _raw: completion(auth, request.headers, request.query_params), MAX_BATCH_BODY
     )
     return Accepted.model_validate(answered)
 

@@ -26,6 +26,17 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client
 from starpulse.runtime.serving.listen import listen_options
 from starpulse.runtime.supervising.memory import watch
+lazy from starpulse.board.adapters.holder_idle import dispatcher, teller
+lazy from starpulse.board.adapters.kept_views import board_keeps
+lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
+lazy from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
+lazy from starpulse.history.application.queries import stays
+lazy from starpulse.pulls.adapters.outbound.card_prs import restater
+lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
+lazy from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
+lazy from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
+lazy from starpulse.runs.adapters.inbound.temporal_completion import completion
+lazy from starpulse.runs.application.queries import stored_jobs
 lazy from starpulse.runtime.collaborators import buckets, event_stream
 lazy from starpulse.runtime.serving import events as serve_events
 lazy from starpulse.runtime.serving.readiness import readiness
@@ -33,6 +44,8 @@ lazy from starpulse.runtime.sessions.mail import collector
 lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.workers import metrics_listen
 lazy from starpulse.runtime.workers.contexts import contexts_of
+lazy from starpulse.scheduler.adapters.remote import Remote
+lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 logger = logging.getLogger(__name__)
 
@@ -150,11 +163,25 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             account_seams=capacity.account_seams,
             inbox_registration=capacity.inbox_registration,
             collector=collector,
+            stored_pulls=StoredPulls,
+            restater=restater,
+            run_events=CloudEventsIngest,
+            temporal_completion=completion,
+            jobs=stored_jobs,
+            stays=stays,
+            board_keeps=board_keeps,
+            notice_webhook=notice_webhook,
+            kept_harnesses=HarnessSettings,
+            scheduler=Remote,
+            dispatcher=dispatcher,
+            teller=teller,
+            restarts=HarnessRestarts,
             attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,
             probes=doctor.LIVE,
             static=wiring.STATIC,
             forge_machines=GITHUB_MACHINES,
+            milestone_machines=MILESTONE_MACHINES,
             discover=discover,
             listen_fd_env=LISTEN_FD_ENV,
             predecessor_gone=go_event,

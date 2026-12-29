@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.actor.model.derivation import FIELDS
-from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
+from starpulse.board.model.milestone_moves import TASKLESS
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.contracts.api.dto.errors import (
     BindingFilesOnTask,
@@ -98,22 +98,21 @@ def _stored(request: PolicyDocument) -> dict[str, Any]:
     return stored
 
 
-def accepted_machines(known: Documents, forge_machines: Mapping[str, Mapping[str, Any]]) -> Documents:
-    """The machines StarPulse accepts events for: the `known` ones beside those it ships, the milestone's, a launch's
-    and the `forge_machines`."""
-    return {**_declared({**forge_machines, **MILESTONE_MACHINES, **SESSION_MACHINES}), **known}
+def accepted_machines(known: Documents, shipped_machines: Mapping[str, Mapping[str, Any]]) -> Documents:
+    """The machines StarPulse accepts events for: the `known` ones beside the `shipped_machines` and a launch's."""
+    return {**_declared({**shipped_machines, **SESSION_MACHINES}), **known}
 
 
 def _alone_known(
     documents: Callable[[], Documents] | None,
     machines: MachineStore | None,
-    forge_machines: Mapping[str, Mapping[str, Any]],
+    shipped_machines: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
     """What this process alone knows of what a policy may name: the machines declared and shipped, the names its code
     holds, and whether it holds a machine store."""
     return {
         "storeless": machines is None,
-        "machines": accepted_machines(documents() if documents else {}, forge_machines),
+        "machines": accepted_machines(documents() if documents else {}, shipped_machines),
         "adapters": list(CATALOG),
         "fields": list(changes_raised(FIELD_NAMES)),
         "taskless": list(TASKLESS),
@@ -172,7 +171,7 @@ def put_policy(
     documents: Callable[[], Documents] | None,
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
-    forge_machines: Mapping[str, Mapping[str, Any]],
+    shipped_machines: Mapping[str, Mapping[str, Any]],
     report_overlaps: bool = False,
 ) -> str:
     """Make the policy `request` holds the version of `name` that governs, creating the policy where there is none; 422,
@@ -182,7 +181,7 @@ def put_policy(
         _held(registry),
         {"kind": "put", "name": name},
         _stored(request),
-        declared=_alone_known(documents, machines, forge_machines),
+        declared=_alone_known(documents, machines, shipped_machines),
         report_overlaps=report_overlaps,
     )
 
@@ -196,14 +195,14 @@ def create_policy(
     documents: Callable[[], Documents] | None,
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
-    forge_machines: Mapping[str, Mapping[str, Any]],
+    shipped_machines: Mapping[str, Mapping[str, Any]],
     report_overlaps: bool = False,
 ) -> str:
     """Add the policy `request` holds, as `put_policy` stores it, and answer its name; 409 when one of that name
     governs."""
     registry = _held(registry)
     made = _document(request.model_dump(exclude_unset=True))
-    declared = _alone_known(documents, machines, forge_machines)
+    declared = _alone_known(documents, machines, shipped_machines)
     with PATCH_LOCK:  # a machine write checks the governing rules before it lands
         return _written(registry, {"kind": "create"}, _stored(made), declared=declared, report_overlaps=report_overlaps)
 
@@ -214,14 +213,14 @@ def edit_policy(
     documents: Callable[[], Documents] | None,
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
-    forge_machines: Mapping[str, Mapping[str, Any]],
+    shipped_machines: Mapping[str, Mapping[str, Any]],
     report_overlaps: bool = False,
 ) -> str:
     """Write the fields `edit` names over the governing version of `ref` and answer the policy's name; 404 for an
     archived one, 409 for an `etag` sent that is not the governing version's."""
     registry = _held(registry)
     given = edit.model_dump(exclude_unset=True, exclude={"etag"})
-    declared = _alone_known(documents, machines, forge_machines)
+    declared = _alone_known(documents, machines, shipped_machines)
     with PATCH_LOCK:
         return _rewritten(registry, {"kind": "edit", "of": ref, "etag": edit.etag}, given, declared, report_overlaps)
 
@@ -239,12 +238,12 @@ def restore_policy(
     documents: Callable[[], Documents] | None,
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
-    forge_machines: Mapping[str, Mapping[str, Any]],
+    shipped_machines: Mapping[str, Mapping[str, Any]],
     report_overlaps: bool = False,
 ) -> str:
     """Make the last version of the archived policy `ref` govern again and answer its name; 409 for one that is not
     archived, 422 for one whose bindings the machines no longer hold."""
     registry = _held(registry)
-    declared = _alone_known(documents, machines, forge_machines)
+    declared = _alone_known(documents, machines, shipped_machines)
     with PATCH_LOCK:
         return _rewritten(registry, {"kind": "restore", "of": ref}, None, declared, report_overlaps)

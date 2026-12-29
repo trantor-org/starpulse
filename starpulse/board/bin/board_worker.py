@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
-from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
+from starpulse.board.adapters.kept_views import board_keeps
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.bin.blocks import BoardConfig, board_built_blocks
@@ -26,6 +26,7 @@ from starpulse.event_log.database.opening import database_url
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel.changes import Changes
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.state.display_settings import DisplaySettings
 from starpulse.event_log.wakes.wake import StopEvent
 
 logger = logging.getLogger(__name__)

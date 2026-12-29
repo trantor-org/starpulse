@@ -15,8 +15,6 @@ from starpulse.runs.model.config import Producer
 
 #: The largest event body accepted: a run event is a few hundred bytes, so this only stops a sender filling memory.
 MAX_BODY = 64 * 1024
-#: The largest CloudEvents batch accepted: `MAX_BATCH` events of a few hundred bytes each, with room for long keys.
-MAX_BATCH_BODY = 1024 * 1024
 
 
 def tokens(instances: Iterable[Producer], environ: Mapping[str, str]) -> dict[str, str]:

@@ -32,6 +32,7 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
+lazy from starpulse.history.application.queries import stays
 lazy from starpulse.runtime.collaborators import buckets
 lazy from starpulse.runtime.sessions import reopen as session_reopen
 lazy from starpulse.runtime.sessions import reports
@@ -245,6 +246,7 @@ def default_starters(
         state = buckets.state(config)
         folds = SignalFolds(
             log,
+            stays,
             feed.titled,
             phase_machine=feed.phase_machine,
             counted_once_since=config.analytics.counted_once_since,
@@ -262,7 +264,7 @@ def default_starters(
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
         flow = BoardFlow(log, store, feed.titled, feed.roles)
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
-        norm = SpendNorm(log, state, feed.phase_machine)
+        norm = SpendNorm(log, stays, state, feed.phase_machine)
         threading.Thread(target=norm.follow, args=(own,), name="spend-norm", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 

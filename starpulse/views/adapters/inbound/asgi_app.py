@@ -85,7 +85,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.history.adapters.outbound.history import HistoryStore
+    from starpulse.history.ports.task_history import TaskRecords
 
 
 logger = logging.getLogger(__name__)
@@ -829,7 +829,7 @@ def page_app(
     feed: BoardFeed,
     snapshots: Snapshots,
     static: Path,
-    history: HistoryStore,
+    history: TaskRecords,
     board: NativeBoard,
     services: Services = Services(),
     clock: Callable[[], float] = time.time,

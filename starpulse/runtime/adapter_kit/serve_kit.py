@@ -10,17 +10,19 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
-from starpulse.board.adapters.display_settings import DisplaySettings
+from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
 from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state.display_settings import DisplaySettings
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.github.adapters.outbound.pull_store import check_standings
 from starpulse.history.adapters.outbound.history import HistoryStore
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.runs.application.queries import stored_jobs
 from starpulse.runtime.adapter_kit.placed import Placed
 from starpulse.runtime.adapter_kit.placed import assembled as placed_assembled
 from starpulse.runtime.adapter_kit.stored_snapshot import stored_snapshots
@@ -117,7 +119,8 @@ def serve(
     (static / "index.html").write_text("<!doctype html>")
     (static / "assets" / "index-abc123.js").write_text("")
     (tmp_path / "secret.txt").write_text("")
-    services.setdefault("forge_machines", GITHUB_MACHINES)
+    services.setdefault("shipped_machines", {**GITHUB_MACHINES, **MILESTONE_MACHINES})
+    services.setdefault("jobs", stored_jobs)
     drawn = None if feed else Placed()
     served = feed or drawn.draw()
     machines = feed.machines if feed else {}

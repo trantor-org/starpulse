@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
-from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
+from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref
 from starpulse.board.adapters.until_events import follow_until_events
@@ -32,6 +32,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions.dispatched import started
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.github.adapters.outbound.forge import GitHubForge

@@ -11,8 +11,7 @@ from typing import Any, NamedTuple
 
 from pydantic_core import to_json
 
-from starpulse.board.adapters.native_together import Unmade
-from starpulse.board.model.writes import AGENT, ANONYMOUS, OPERATOR, answering, handing
+from starpulse.board.model.writes import AGENT, ANONYMOUS, OPERATOR, Unmade, answering, handing
 from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created, Parked

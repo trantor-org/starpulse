@@ -18,6 +18,7 @@ from starpulse.event_log.log.lane_events import STREAM as LANE_STREAM
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.tables import BOARD_MACHINE
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions.dispatched import DISPATCHED, HARNESS_MACHINE
 from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:
@@ -25,11 +26,9 @@ if TYPE_CHECKING:
     from starpulse.event_log.log.event_log import Entry, EventLog
     from starpulse.event_log.state.bucket import Bucket
 
-HARNESS_MACHINE = "harness"
 SETTLED = "SESSION_SETTLED"
 STARTED = "SESSION_STARTED"
 ENDED = "SESSION_ENDED"
-DISPATCHED = "SESSION_DISPATCHED"
 FEEDBACK = "FEEDBACK"
 STOPPED = "SESSION_STOPPED"  # a turn's end, which trails a settle and says nothing of whether the session is idle
 logger = logging.getLogger(__name__)
@@ -107,15 +106,6 @@ def dispatcher(
         return True
 
     return dispatch
-
-
-def started(engine: Engine, task_id: str) -> bool:
-    """Whether a session was ever dispatched to `task_id`: the dispatch its session's binding records, or, for a session
-    whose transcript the dispatch found no id for, the dispatch its harness row's steps still hold."""
-    if session_tasks.started(engine, task_id):
-        return True
-    task = ReadModel(engine).machine_task(HARNESS_MACHINE, task_id)
-    return task is not None and any(step["event"] == DISPATCHED for step in task["trail"])
 
 
 #: Seconds before the newest event kept ahead of a boot within which a session's end is the host going down: past

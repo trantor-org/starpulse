@@ -27,8 +27,9 @@ from starpulse.runs.model import job_rows, run_events
 from starpulse.runs.model.rows import UNSETTLED
 lazy from starpulse.event_log.log.event_log import EventLog
 lazy from starpulse.event_log.wakes.wake import StopEvent
-lazy from starpulse.runs.adapters.outbound import keys_of, node, run_history
+lazy from starpulse.runs.adapters.outbound import keys_of, node
 lazy from starpulse.runs.adapters.outbound.resync import follow_resync
+lazy from starpulse.runs.application.queries.stored_jobs import unsettled
 
 #: How many closed runs, failed and of any status, each listing asks for; the server answers newest first.
 RECENT_LIMIT = 100
@@ -436,9 +437,7 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
     naming the instance (`follow_resync`), which every run event pushed under the instance's name sends
     (`CloudEventsIngest.write`): a start its starter posts, a close the server's completion callback."""
     instance = getattr(runs, "instance", None) or ""
-    poller = Poller(
-        runs, get, url, keys_of(runs), held=lambda: {run for _, run in run_history.unsettled(log.engine, instance)}
-    )
+    poller = Poller(runs, get, url, keys_of(runs), held=lambda: {run for _, run in unsettled(log.engine, instance)})
     one_read = threading.Lock()
 
     def relist() -> None:

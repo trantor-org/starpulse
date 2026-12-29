@@ -10,35 +10,37 @@ from pydantic_core import to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1_records import JobRowV1
-from starpulse.runs.adapters.outbound.run_history import job_list, listed_jobs, stored_job, stored_job_names
+from starpulse.runs.ports.jobs import StoredJobs
 from starpulse.views.model.job_rows import job_rows
 
 
-def read_job_names(feed: BoardFeed) -> dict[str, Any]:
+def read_job_names(feed: BoardFeed, jobs: StoredJobs) -> dict[str, Any]:
     """The `dags`, `domains`, `cues`, `pools` and `error` of the jobs, each of the `dags` holding only its `name`, for a
     read that needs no run."""
-    return {"dags": [{"name": name} for name in stored_job_names(feed.engine)], **feed.jobs_beside()}
+    return {"dags": [{"name": name} for name in jobs.stored_job_names(feed.engine)], **feed.jobs_beside()}
 
 
-def read_listed_jobs(feed: BoardFeed, now: float | None = None, names: Collection[str] | None = None) -> dict[str, Any]:
+def read_listed_jobs(
+    feed: BoardFeed, jobs: StoredJobs, now: float | None = None, names: Collection[str] | None = None
+) -> dict[str, Any]:
     """What `read_job_names` answers, its `dags` those the jobs list holds at `now` (the clock's when none): active or run
     in the last day, without their ended runs; with `names`, only those it names (`<instance>/<workflow>`)."""
-    return {"dags": listed_jobs(feed.engine, time.time() if now is None else now, names), **feed.jobs_beside()}
+    return {"dags": jobs.listed_jobs(feed.engine, time.time() if now is None else now, names), **feed.jobs_beside()}
 
 
-def read_job_list(feed: BoardFeed) -> dict[str, Any]:
+def read_job_list(feed: BoardFeed, jobs: StoredJobs) -> dict[str, Any]:
     """`read_listed_jobs` with the name of every workflow, listed or not, and in `tied` each unlisted one the Board's
     writers or cues name: a launch draws from its machine alone, so it needs no job."""
     beside, board = feed.jobs_beside(), feed.machines["board"]
     tied = {writer["actor"] for writers in board.get("writers", {}).values() for writer in writers}
     tied |= {cue["dag"] for cue in beside["cues"]}
-    listed, quiet, names = job_list(feed.engine, time.time(), tied)
+    listed, quiet, names = jobs.job_list(feed.engine, time.time(), tied)
     return {"dags": listed, **beside, "workflows": names, "tied": quiet}
 
 
-def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:
+def read_job(feed: BoardFeed, jobs: StoredJobs, name: str) -> dict[str, Any]:
     """What `read_job_names` answers, its `dags` the one job `name`, listed or not, with its last day's figures."""
-    return {"dags": stored_job(feed.engine, time.time(), name), **feed.jobs_beside()}
+    return {"dags": jobs.stored_job(feed.engine, time.time(), name), **feed.jobs_beside()}
 
 
 def _drawn(row: Mapping[str, Any]) -> bytes:
@@ -54,13 +56,14 @@ class JobRows:
     while the page would draw nothing new. A standby writer's changes are not stored, so until `stored` is set it
     remembers no row as announced."""
 
-    def __init__(self, feed: BoardFeed, stored: threading.Event | None = None) -> None:
+    def __init__(self, feed: BoardFeed, jobs: StoredJobs, stored: threading.Event | None = None) -> None:
         self._feed = feed
+        self._jobs = jobs
         self._stored = stored
         self._announced: dict[str, bytes] = {}
 
     def __call__(self, name: str) -> dict[str, Any] | None:
-        listed = read_listed_jobs(self._feed, names=(name,))
+        listed = read_listed_jobs(self._feed, self._jobs, names=(name,))
         if not (found := job_rows(listed["dags"], listed["domains"])):
             return None
         row = JobRowV1.model_validate(found[0]).model_dump(mode="json", by_alias=True)
