@@ -87,17 +87,7 @@ export type GqlTask = Pick<
   Partial<
     Pick<
       RawTask,
-      | "impact"
-      | "urgency"
-      | "tier"
-      | "source"
-      | "type"
-      | "workable"
-      | "description"
-      | "skill"
-      | "awaiting"
-      | "worked"
-      | "size"
+      "impact" | "urgency" | "source" | "type" | "workable" | "description" | "skill" | "awaiting" | "worked" | "size"
     >
   > & {
     /** When the task was last written: `taskWrites` holds it, never the card. */

@@ -199,7 +199,7 @@ describe("editing one section at a time", () => {
     expect((await wrote(fetcher)).changes).toEqual({ plan: "1. Write the test\n2. Ship it", planReason: "scope grew" });
   });
 
-  it("edits the title and Details with their own bars, Details as kind, size, area, tier, model, effort and milestone selects", async () => {
+  it("edits the title and Details with their own bars, Details as kind, size, area, model, effort and milestone selects", async () => {
     const fetcher = stubWriter();
     const host = taskView({ milestones: ["m-89", "m-90"] });
 
@@ -212,7 +212,6 @@ describe("editing one section at a time", () => {
       "Kind",
       "Size",
       "Area",
-      "Tier",
       "Model",
       "Effort",
       "Milestone",
@@ -226,31 +225,6 @@ describe("editing one section at a time", () => {
 
     expect((await wrote(fetcher)).changes).toEqual({ milestone: "m-90" });
     expect(q(host, ".toast")?.textContent).toBe("✓ Saved details");
-  });
-
-  it("draws the derived tier in the slot priority had, and the Select offers only the regression override, saved like the other Details selects", async () => {
-    const fetcher = stubWriter();
-    const host = taskView({ record: { ...props().record!, tier: "bug" } });
-    const rows = [...host.querySelectorAll(".tvrail .props tr")].map((tr) => tr.children[0].textContent);
-
-    expect(rows).not.toContain("priority");
-    expect(rows.indexOf("tier")).toBe(rows.indexOf("model") - 1);
-    expect(inRail(host)).toContainEqual(["tier", "bug"]);
-
-    click(pen(host, "details"));
-    const tier = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Tier"]')!;
-    expect([...tier.options].map((o) => [o.value, o.textContent])).toEqual([
-      ["", "derived"],
-      ["regression", "regression"],
-    ]);
-    expect(tier.value).toBe("");
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(tier, "regression");
-      tier.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await key("Enter", { ctrlKey: true });
-
-    expect((await wrote(fetcher)).changes).toEqual({ tier: "regression" });
   });
 
   const inRail = (host: HTMLElement) =>
@@ -334,7 +308,6 @@ describe("editing one section at a time", () => {
       ["kind", "execute"],
       ["size", "5"],
       ["area", "starpulse"],
-      ["tier", "bug"],
       ["model", "standard"],
       ["effort", "high"],
       ["type", "story"],
@@ -363,6 +336,26 @@ describe("editing one section at a time", () => {
     await key("Enter", { ctrlKey: true });
 
     expect((await wrote(fetcher)).changes).toEqual({ size: 8, labels: ["area-starpulse", "needs-review", "audit"] });
+  });
+
+  it("marks and unmarks a regression as a label, sending only the labels", async () => {
+    const marked = [...labelled.labels, "regression"];
+    const adding = stubWriter();
+    const plain = taskView({ record: labelled });
+    click(pen(plain, "details"));
+    typeLabel(plain, "regression");
+    await key("Enter", { ctrlKey: true });
+
+    expect((await wrote(adding)).changes).toEqual({ labels: marked });
+
+    const removing = stubWriter();
+    const host = taskView({ record: { ...labelled, labels: marked } });
+    expect(inRail(host)).toContainEqual(["labels", "follow-upneeds-reviewregression"]);
+    click(pen(host, "details"));
+    click(q(host, 'button[aria-label="Remove regression"]'));
+    await key("Enter", { ctrlKey: true });
+
+    expect((await wrote(removing)).changes).toEqual({ labels: labelled.labels });
   });
 
   it("details: the label rule shows as the label is typed, and an invalid one is neither added nor saved", async () => {

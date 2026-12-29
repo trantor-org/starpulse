@@ -35,7 +35,8 @@
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the spend against the norm that completed tasks
   settled with in the last 30 days, a row per task with a norm, oldest completion first.
 - `GET /api/v1/tasks/{id}/workspace`: the task's workspace record; 404 for a task with none.
-- `GET /api/v1/actionRuns` (`pageSize`, `pageToken`, `filter`): a page of the runs of policy actions, newest first.
+- `GET /api/v1/actor/history` (`pageSize`, `pageToken`, `filter`): a page of what the task actor did, newest first;
+  `GET /api/v1/actionRuns` is its older path.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
@@ -72,7 +73,8 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.stream import StreamEventV1
 from starpulse.contracts.api.dto.task.record import TaskRecordV1
 from starpulse.contracts.api.dto.v1.accounts import AccountsV1, AccountV1
-from starpulse.contracts.api.dto.v1.action_runs import ActionRunListRequestV1, ActionRunListV1
+from starpulse.contracts.api.dto.v1.action_runs import ActionRunListV1
+from starpulse.contracts.api.dto.v1.actor_history import ActorHistoryRequestV1, ActorHistoryV1
 from starpulse.contracts.api.dto.v1.judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.contracts.api.dto.v1.records import AlertOwnerTaskListRequestV1
 from starpulse.contracts.api.dto.v1.sessions import SessionReportV1
@@ -232,14 +234,16 @@ _SPEND_FIELDS = {"taskId": Takes(("=",), "of this task, open or finished"), **_T
 _TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
 
 
-_ACTION_RUN_FIELDS = {
+_ACTOR_HISTORY_FIELDS = {
     "taskId": Takes(COMPARISONS, "on this task"),
     "policy": Takes(COMPARISONS, "of this policy"),
     "rule": Takes(COMPARISONS, "of this rule"),
-    "kind": Takes(COMPARISONS, "of this kind of action", (*ACTION_KINDS, ACTOR_FAULT)),
+    "action": Takes(COMPARISONS, "of this kind of action", (*ACTION_KINDS, ACTOR_FAULT)),
     "outcome": Takes(COMPARISONS, "with this outcome", tuple(map(str, ActionOutcome))),
     "startedOn": Takes(_TIMED, "started then", datetime),
 }
+#: The same fields under the names the deprecated `actionRuns` takes.
+_ACTION_RUN_FIELDS = {"kind" if name == "action" else name: takes for name, takes in _ACTOR_HISTORY_FIELDS.items()}
 
 
 class _Wrote(NamedTuple):
@@ -421,20 +425,34 @@ def task_spend_list(request: Request) -> TaskSpendListV1:
     return TaskSpendListV1.model_validate({"items": rows, "nextPageToken": token, "totalSize": total})
 
 
+@answers("v1_actor_history")
+def actor_history_read(request: Request) -> ActorHistoryV1:
+    entries, paging = _actor_entries(request, _ACTOR_HISTORY_FIELDS, "action")
+    return ActorHistoryV1.model_validate({"history": entries} | paging)
+
+
 @answers("v1_action_runs")
 def action_run_list(request: Request) -> ActionRunListV1:
-    api = seams(request)
-    asked = checked_query(ActionRunListRequestV1, query(request))
-    groups = _parsed(asked.filter, _ACTION_RUN_FIELDS)
+    entries, paging = _actor_entries(request, _ACTION_RUN_FIELDS, "kind")
+    return ActionRunListV1.model_validate({"items": entries} | paging)
+
+
+def _actor_entries(
+    request: Request, takes: dict[str, Takes], action_field: str
+) -> tuple[list[dict[str, Any]], dict[str, str | int]]:
+    """The entries asked for, each naming what was done under `action_field`, with the next token and the total."""
+    asked = checked_query(ActorHistoryRequestV1, query(request))
+    groups = _parsed(asked.filter, takes)
     after = page_place(asked.pageToken, asked.filter, NAMED)[0] if asked.pageToken else None
     size = min(asked.pageSize or PAGE_SIZE, _MAX_SIZE)
-    rows, total = ActorHistory(api.history.engine).page(groups, after, size + 1)  # one past: whether another follows
+    history = ActorHistory(seams(request).history.engine)
+    rows, total = history.page(groups, after, size + 1)  # one past: whether another follows
     token = page_token((rows[size - 1]["id"],), asked.filter) if len(rows) > size else ""
-    items = [
+    entries = [
         {
             "id": row["id"],
             "taskId": row["task_id"],
-            "kind": row["kind"],
+            action_field: row["kind"],
             "policy": row["policy"],
             "policyVersion": row["policy_version"],
             "rule": row["rule"],
@@ -445,7 +463,7 @@ def action_run_list(request: Request) -> ActionRunListV1:
         }
         for row in rows[:size]
     ]
-    return ActionRunListV1.model_validate({"items": items, "nextPageToken": token, "totalSize": total})
+    return entries, {"nextPageToken": token, "totalSize": total}
 
 
 @answers("v1_board")
@@ -1068,13 +1086,27 @@ def routes(api: Api) -> list[ApiRoute]:
             ),
         ),
         ReadRoute(
+            "/v1/actor/history",
+            actor_history_read,
+            frozenset(ActorHistoryRequestV1.model_fields),
+            op=Op(
+                "List actor history",
+                BODIES["v1_actor_history"],
+                description="A page of what the task actor did, newest first",
+                takes=_ACTOR_HISTORY_FIELDS,
+                rule=f"`taskId` takes a key or an id. {_TEXT_RULE}",
+                most=_MAX_SIZE,
+            ),
+        ),
+        ReadRoute(
             "/v1/actionRuns",
             action_run_list,
-            frozenset(ActionRunListRequestV1.model_fields),
+            frozenset(ActorHistoryRequestV1.model_fields),
             op=Op(
                 "List action runs",
                 BODIES["v1_action_runs"],
-                description="A page of the runs of policy actions, newest first",
+                deprecated=True,
+                description="A page of the runs of policy actions, newest first; `GET /api/v1/actor/history` replaces it",
                 takes=_ACTION_RUN_FIELDS,
                 rule=f"`taskId` takes a key or an id. {_TEXT_RULE}",
                 most=_MAX_SIZE,

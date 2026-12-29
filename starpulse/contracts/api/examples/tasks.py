@@ -303,6 +303,24 @@ BODIES: dict[str, Any] = {
         "nextPageToken": "",
         "totalSize": 1,
     },
+    "ActorHistoryV1": {
+        "history": [
+            {
+                "id": "8412",
+                "taskId": s.TASK_ID,
+                "action": "send_message",
+                "policy": s.POLICY,
+                "policyVersion": 3,
+                "rule": "tell-the-holder",
+                "outcome": ActionOutcome.DONE,
+                "reason": None,
+                "startedOn": s.ENTERED,
+                "endedOn": s.ENTERED,
+            }
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
     "ActionRunListV1": {
         "items": [
             {

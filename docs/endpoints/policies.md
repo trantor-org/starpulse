@@ -94,9 +94,14 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
 DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
                    Archive a policy, keeping its versions (404 with none), and restore it under the same `id`. A `reason`
                    the `DELETE` sends is its `archiveReason` until it is restored
+GET /api/v1/actor/history
+                   `{history, nextPageToken, totalSize}`: what the task actor did, newest first, each `{id, taskId,
+                   action, policy, policyVersion, rule, outcome, reason, startedOn, endedOn}`; `policy`, `policyVersion`
+                   and `rule` are null for an entry of no policy, such as an `actor_fault` or `start_fault` the task actor
+                   kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken`
+                   and `filter`, which compares `taskId` (a key or an id), `policy`, `rule`, `action`, `outcome` and
+                   `startedOn`
 GET /api/v1/actionRuns
-                   `{items, nextPageToken, totalSize}`: the runs of policy actions, newest first, each `{id, taskId,
-                   kind, policy, policyVersion, rule, outcome, reason, startedOn, endedOn}`; `policy`, `policyVersion` and `rule` are
-                   null for a run of no policy, such as an `actor_fault` or `start_fault` run the task actor kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken` and `filter`, which compares
-                   `taskId` (a key or an id), `policy`, `rule`, `kind`, `outcome` and `startedOn`
+                   Deprecated: read `/api/v1/actor/history`. The same entries under `items`, with `action` named `kind`
+                   in each and in the `filter`
 ```

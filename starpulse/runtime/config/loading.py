@@ -196,8 +196,6 @@ class Config:
     """The policy the scheduler runs under (`[scheduler]`); every key is optional, so no block is the defaults."""
     faro_url: str | None = None
     """The Faro collector the page sends its web vitals and timings to; none: it sends nothing."""
-    links: tuple[Mapping[str, str], ...] = ()
-    """The links the page draws after its views, each a `text` and a `url` (`[[links]]`)."""
     task_search_url: str | None = None
     """The task search `board_search` asks; none: the tool is not listed."""
     alert_owner_prefix: str | None = None
@@ -707,7 +705,6 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
         terminal=file.terminal,
         terminal_written="terminal" in file.model_fields_set,
         faro_url=file.faro_url,
-        links=tuple(link.model_dump() for link in file.links),
         task_search_url=file.task_search_url,
         producers=senders,
         start_sessions=file.start_sessions,

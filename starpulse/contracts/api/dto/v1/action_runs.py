@@ -4,10 +4,10 @@ from datetime import datetime
 
 from pydantic import Field
 
-from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api._base import _Api
 from starpulse.contracts.values.store_values import ActionOutcome
 
-__all__ = ["ActionRunListRequestV1", "ActionRunListV1", "ActionRunV1"]
+__all__ = ["ActionRunListV1", "ActionRunV1"]
 
 
 class ActionRunV1(_Api):
@@ -34,11 +34,3 @@ class ActionRunListV1(_Api):
     items: list[ActionRunV1] = Field(description="This page's runs; empty when the filter keeps none.")
     nextPageToken: str = Field(description="Empty on the last page.")
     totalSize: int = Field(description="How many runs the filter keeps, over every page.")
-
-
-class ActionRunListRequestV1(_Request):
-    """The query of `GET /api/v1/actionRuns`."""
-
-    pageSize: int | None = Field(None, ge=1)
-    pageToken: str = ""
-    filter: str = ""

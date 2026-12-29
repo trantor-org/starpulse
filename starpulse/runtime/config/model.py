@@ -286,17 +286,6 @@ class RepoFile(_Table):
         return path
 
 
-class LinkFile(_Table):
-    """One `[[links]]` table."""
-
-    model_config = ConfigDict(title="[[links]]")
-
-    text: str = Field(min_length=1, description="What the link says; the page draws ↗ after it.")
-    url: str = Field(
-        pattern=r"^https?://[^/?#:\s]", description="The address it opens: an absolute `http` or `https` URL."
-    )
-
-
 class MemoryFile(_Table):
     """One `[worker_memory.<context>]` table."""
 
@@ -700,13 +689,6 @@ class ConfigFile(_Table):
         description=(
             "The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path "
             "on the page's own origin that a proxy forwards. Unset: the page sends nothing."
-        ),
-    )
-    links: list[LinkFile] = Field(
-        default=[],
-        description=(
-            "Links to other pages, one per `[[links]]` table, drawn in this order after the last view in the page's list "
-            "of views. Each opens in a new tab. Unset: the list holds the views alone."
         ),
     )
     task_search_url: Text | None = Field(

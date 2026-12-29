@@ -68,8 +68,6 @@ export interface TaskRecord {
   model?: CreateRequestV1["model"];
   effort?: CreateRequestV1["effort"];
   priority: string;
-  /** The board's tier (`regression`, `bug`, `standard` or `decide`), derived from the type and kind unless the task stores `regression`; empty on a task the board has not read. */
-  tier?: string;
   /** The fields a task holds beside its labels, each null when it names none. */
   kind?: RawTask["kind"];
   size?: RawTask["size"];
@@ -516,7 +514,7 @@ export const SECTION_FIELDS: Record<Section, TaskField[]> = {
   acceptanceCriteria: ["acceptanceCriteria"],
   plan: ["plan"],
   notes: ["notes"],
-  details: ["kind", "size", "model", "effort", "tier", "labels", "milestone"],
+  details: ["kind", "size", "model", "effort", "labels", "milestone"],
 };
 
 /** How a section is named in its ✎ label and in the toast that confirms its save. */
@@ -562,11 +560,6 @@ export function editKey(key: string, ctrl: boolean, meta: boolean): EditAction |
 }
 
 export const PRIORITIES = ["High", "Medium", "Low"];
-/** The tier a task stores, each with the label its Select draws: blank derives it from the type and kind. */
-export const TIERS: [string, string][] = [
-  ["", "derived"],
-  ["regression", "regression"],
-];
 
 /** The values the Details selects offer for the size, model and effort fields (doc-3051 D4); the kind's are the owner's list. */
 export const FIELD_VALUES: { [F in "size" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
@@ -619,7 +612,6 @@ export interface TaskDetail {
   state: string;
   assignee: string;
   milestone: string | null;
-  tier: string;
   type: string;
   kind: TaskRecord["kind"];
   size: TaskRecord["size"];
@@ -712,7 +704,6 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
     model: d.model,
     effort: d.effort,
     priority: "",
-    tier: d.tier,
     kind: d.kind,
     size: d.size,
     labels: d.labels,

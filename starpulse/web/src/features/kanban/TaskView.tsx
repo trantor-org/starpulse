@@ -37,7 +37,6 @@ import {
   LABEL_RULE,
   repoBase,
   SECTION_NAMES,
-  TIERS,
   approveCriterion,
   ciHistory,
   closesOnKey,
@@ -1050,7 +1049,6 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
   model: (task.model || null) as TaskRecord["model"],
   effort: (task.effort || null) as TaskRecord["effort"],
   priority: "",
-  tier: "",
   labels: task.labels,
   milestone: task.milestone,
   description: "",
@@ -1766,20 +1764,6 @@ export function TaskView(p: TaskViewProps) {
                     />
                   ) : (
                     area || "—"
-                  ),
-                )}
-                {row(
-                  "tier",
-                  live ? (
-                    <Select
-                      {...fp("tier", "details")}
-                      label="Tier"
-                      value={upper(draft.tier) === "REGRESSION" ? "regression" : ""}
-                      options={TIERS}
-                      onChange={(value) => change("tier", value)}
-                    />
-                  ) : (
-                    lower(draft.tier) || "standard"
                   ),
                 )}
                 {row("model", live ? pick("model") : lower(draft.model) || "—")}
