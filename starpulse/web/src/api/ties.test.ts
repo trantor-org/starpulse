@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { GraphMachine } from ".";
 import { deriveTies } from "./ties";
 
 type Sub = { state: string; machine: string; when?: string };
@@ -19,6 +20,12 @@ const flow = (
     },
   }) as never;
 
+const derive = (flows: { machine: GraphMachine }[]) =>
+  deriveTies(
+    flows as never,
+    flows.map((f) => f.machine),
+  );
+
 describe("deriveTies", () => {
   const flows = [
     flow("board", {
@@ -32,19 +39,19 @@ describe("deriveTies", () => {
     flow("scheduler"),
   ];
 
-  it("takes the Board's first submachine as the In Progress machine, and nests a machine under the one that enters it, else under In Progress", () => {
-    const d = deriveTies(flows);
+  it("takes the Board's first submachine as the In Progress machine, and nests a machine under the one that enters it, and one no machine declares nowhere", () => {
+    const d = derive(flows);
 
     expect([d["in-progress"], d.triage, d.evals, d.auditing].map((m) => [m.parent, m.chain])).toEqual([
       [null, []],
       ["in-progress", []],
       ["triage", ["triage"]],
-      ["in-progress", []],
+      [null, []],
     ]);
   });
 
   it("lists a declared tie before a DAG launch's, each with where it enters", () => {
-    const d = deriveTies(flows);
+    const d = derive(flows);
 
     expect(d.triage.ties).toEqual([
       { kind: "declared", machine: "in-progress", state: "pr", dag: null, when: "a PR is open" },
@@ -54,7 +61,7 @@ describe("deriveTies", () => {
   });
 
   it("nothing nests without an In Progress machine", () => {
-    const d = deriveTies([flow("board"), flow("triage")]);
+    const d = derive([flow("board"), flow("triage")]);
 
     expect([d.triage.parent, d.triage.chain]).toEqual([null, []]);
   });
@@ -67,7 +74,7 @@ describe("deriveTies", () => {
       flow("b", { submachines: [{ state: "x", machine: "a" }] }),
     ];
 
-    const d = deriveTies(loop);
+    const d = derive(loop);
 
     expect([d.a.parent, d.b.parent]).toEqual(["in-progress", "a"]);
   });

@@ -93,6 +93,4 @@ export type Snapshot = With<With<WireSnapshot, "flows", FlowSnapshot[]>, "dags",
   timeBudgets?: Record<string, Record<string, number>>;
   lanePaths?: Record<string, NonNullable<RawTask["trail"]>>;
   tied?: TiedJob[];
-  /** Each machine's runs of no Task, counted by the server; absent until a search asks. */
-  run_totals?: Record<string, number>;
 };

@@ -41,9 +41,9 @@ export const sunName = (sun: Pick<BoardPlace, "lines">) =>
     .join(" ");
 
 /**
- * Which machines open where, from a Board snapshot. The Board's sub-flows open
- * under their states; every other lifecycle machine is a skill a delivery
- * session runs, so it joins the state of the Board's first sub-flow.
+ * Which machines open where, from a Board snapshot: a machine opens only where a
+ * machine file declares it as a submachine. One declared by a step machine, which
+ * has no level, joins the state of the Board's first sub-flow.
  */
 export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "steps">): Tree {
   const board = snap.flows.find((f) => f.name === "board")?.machine;
@@ -66,14 +66,13 @@ export function tree(snap: Pick<Snapshot, "graphs" | "flows" | "steps">): Tree {
         (t.children[f.name] ??= []).push({ state: link.state, machine: link.machine, when: link.when });
         inner.add(link.machine);
       }
-  const primary = board?.submachines?.[0]?.state,
-    ip = snap.flows.find((f) => f.parent === null)?.name;
-  if (primary && ip && t.subs[primary]?.[0] === ip) {
+  const { state: primary, machine: ip } = board?.submachines?.[0] ?? {};
+  if (primary && ip && snap.flows.some((f) => f.name === ip && f.parent === null)) {
     t.ipState = primary;
     t.chains = Object.fromEntries(snap.flows.flatMap((f) => (f.parent && f.chain ? [[f.name, f.chain]] : [])));
     t.linked = [...new Set((t.children[ip] ?? []).map((c) => c.machine))];
+    for (const f of snap.flows) if (f.parent && !inner.has(f.name)) t.subs[primary].push(f.name);
   }
-  if (primary) for (const g of snap.graphs) if (g !== "board" && g !== "runs" && !inner.has(g)) t.subs[primary].push(g);
   return t;
 }
 
@@ -103,8 +102,9 @@ export function pathTo(t: Tree, flow: string, host?: string): Path | null {
     const top: Path = [...BOARD, { kind: "state", id: at }];
     if (t.subs[at][0] === flow || t.linked?.includes(flow)) return top;
     if (chain) {
-      const above = chain.at(-1);
-      return [...((above && pathTo(t, above, at)) || top), { kind: "machine", flow }];
+      const above = chain.at(-1),
+        up = above ? pathTo(t, above, at) : top;
+      if (up) return [...up, { kind: "machine", flow }];
     }
   }
   for (const [state, subs] of Object.entries(t.subs))

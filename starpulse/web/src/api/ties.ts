@@ -27,10 +27,11 @@ export function stepMachines(machines: GraphMachine[]): string[] {
 
 /**
  * Each machine but the Board's `ties` (where it is entered from: declared by a `Submachine` on another machine's state, or a DAG launch,
- * declared ones first), `parent` (the machine its leading declared tie enters it from, else the In Progress machine) and `chain` (the
- * machines above it, outermost first), by machine name. With no In Progress machine nothing nests.
+ * declared ones first), `parent` (the machine its leading declared tie enters it from, the In Progress machine for one that only a machine
+ * of `all` missing from `flows` declares, null for one none does) and `chain` (the machines above it, outermost first), by machine name.
+ * With no In Progress machine nothing nests.
  */
-export function deriveTies(flows: Flow[]): Record<string, Derived> {
+export function deriveTies(flows: Flow[], all: Pick<GraphMachine, "name" | "submachines">[]): Record<string, Derived> {
   const machines = new Map(flows.filter((f) => f.name !== "board").map((f) => [f.name, f]));
   const board = flows.find((f) => f.name === "board")?.machine;
   const first = board?.submachines?.[0]?.machine;
@@ -72,7 +73,11 @@ export function deriveTies(flows: Flow[]): Record<string, Derived> {
 
   const up = new Map<string, string | null>([...machines.keys()].map((n) => [n, null]));
   if (ip !== null) {
+    const linked = new Set(
+      all.filter((m) => m.name !== "board").flatMap((m) => (m.submachines ?? []).map((l) => l.machine)),
+    );
     for (const name of machines.keys()) {
+      if (!linked.has(name)) continue;
       const origin = of(name).find((t) => upper(t.kind) !== "DAG")?.machine;
       up.set(name, origin && origin !== name && machines.has(origin) && origin !== ip ? origin : ip);
     }

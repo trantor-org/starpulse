@@ -71,16 +71,13 @@ const ROWS_PAGE = 500;
 /** A machine row as `/api/v1` answers it: a task's own rows hold their trails, a machine's none. */
 export type RowV1 = MachineRowV1 & Partial<Pick<TaskRowV1, "trail" | "finishedRounds">>;
 
-/** A session's id, which never names a run: the server's own test of one (`title_of`). */
-const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** A v1 row as the page holds one, its id the row's key: tied to that Task unless it is a run of none, and named by the key, or by its machine where the key is a session's id. */
+/** A v1 row as the page holds one, its id and title the row's key: tied to that Task unless it is a row of none. */
 export function rowOfV1({ key, taskId, activeOn, trail, ...row }: RowV1) {
   return {
     ...row,
     id: key,
     task: taskId ? key : null,
-    title: SESSION.test(key) ? row.machine : key,
+    title: key,
     model: "",
     active: activeOn,
     ...(trail && { trail: trail.map(({ occurredOn, ...step }) => ({ ...step, at: occurredOn })) }),

@@ -16,7 +16,6 @@ const push = vi.hoisted(() => ({
   },
   wantTrace: null as unknown as (t: string) => void,
   wantRows: null as unknown as (m: string[]) => void,
-  wantCounts: null as unknown as () => void,
   wantSuns: null as unknown as (m: string) => void,
 }));
 
@@ -28,7 +27,6 @@ vi.mock("../api/pageStream", async (original) => ({
       close: vi.fn(),
       wantJobs: vi.fn(),
       wantRows: push.wantRows,
-      wantCounts: push.wantCounts,
       view: vi.fn(),
       wantProgress: vi.fn(),
       wantSuns: push.wantSuns,
@@ -115,7 +113,6 @@ describe("the Star Map's later reads", () => {
     push.handlers = null;
     push.wantTrace = vi.fn();
     push.wantRows = vi.fn();
-    push.wantCounts = vi.fn();
     push.wantSuns = vi.fn();
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
@@ -165,13 +162,6 @@ describe("the Star Map's later reads", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(vi.mocked(push.wantRows).mock.calls).toEqual([[["ci"]]]);
     expect(vi.mocked(push.wantSuns).mock.calls).toEqual([["ci"]]);
-    r.stop();
-  });
-
-  it("asks for the rows counted, and for no machine's rows, when a search is shown", async () => {
-    const r = await open();
-    r.wantCounts();
-    expect([vi.mocked(push.wantCounts).mock.calls, vi.mocked(push.wantRows).mock.calls]).toEqual([[[]], []]);
     r.stop();
   });
 

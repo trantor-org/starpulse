@@ -123,13 +123,13 @@ const tasks = [
 const hostOf = (t: { host: object }) => (t.host as { id: string }).id;
 
 describe("a machine's states", () => {
-  const S = sky([], undefined, [
+  const S = sky([task("PROJ-1", null), task("PROJ-2", null)], undefined, [
     { ...task("PROJ-1", null), task: "PROJ-1", state: "fix_verified" },
     { ...task("PROJ-2", null), task: "PROJ-2", state: "unheard-of" },
   ]);
   const scene = build({ ...S, W: 1920, H: 1080 }, { kind: "machine", flow: "cr-triage" });
 
-  it("are one sun each with its count under its name, each run round the state it is in and one in no drawn state round the first", () => {
+  it("are one sun each with its count under its name, each task round the state it is in and one in no drawn state round the first", () => {
     expect(Object.keys(scene.galaxies)).toEqual(suns.steps["cr-triage"][0].states.map((q) => q.id));
     expect(scene.galaxies.fix_verified).toMatchObject({ name: "Fix Verified", n: 1 });
     // its count stands under its name, 0 included, and an empty sun has no orbit ring

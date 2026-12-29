@@ -339,13 +339,20 @@ describe("the In Progress level", () => {
   describe("the screens below it", () => {
     const CI = [...IN_PROGRESS, { kind: "machine", flow: "ci" } as const];
     const screen = (...states: ReturnType<typeof place>[]) => [{ ...PROGRESS.layout[0], states, paths: [], edges: [] }];
-    /** The Board of `snap` beside a ci machine of its own, with that machine's screen read. */
+    /** The Board of `snap` with a ci machine declared under In Progress, and that machine's screen read. */
     const board = (): Snapshot => {
-      const sky = snap("in_progress:build") as Snapshot;
+      const sky = snap("in_progress:build") as Snapshot,
+        [lanes, ...inner] = sky.flows,
+        ci = { state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "" },
+        submachines = [...lanes.machine.submachines!, ci];
       return {
         ...sky,
         graphs: [...sky.graphs, "ci"],
-        flows: [...sky.flows, { name: "ci", agents: [], machine: machine(["opened", "running"]) }] as never,
+        flows: [
+          { ...lanes, machine: { ...lanes.machine, submachines } },
+          ...inner,
+          { name: "ci", agents: [], machine: machine(["opened", "running"]) },
+        ] as never,
         suns: { ci: screen(place("opened", "Opened", 250, 320), place("running", "Running", 750, 320)) } as never,
       };
     };

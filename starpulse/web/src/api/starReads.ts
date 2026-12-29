@@ -17,22 +17,10 @@ import {
 } from "./v1";
 import { upper } from "../shared/upper";
 
-/** How many rows each machine holds, a read the Star Map alone makes. */
-const ROW_COUNTS = "/api/v1/machineRowCounts";
-
 /** The whole rows of `machines`, over all their pages, as the page holds a row; throws when a page is refused. */
 export async function wholeRows(ask: Ask, machines: readonly string[]): Promise<GqlRow[]> {
   const filter = machines.map((name) => `machine = "${name}"`).join(" OR ");
   return (await listedRows(ask, one(KANBAN_READS.rows, "-"), filter)).items;
-}
-
-/** How many runs of no Task each machine holds, the rows the first read leaves out; throws when the read is refused. */
-export async function runTotals(ask: Ask): Promise<Record<string, number>> {
-  const url = `${ROW_COUNTS}?pageSize=500`;
-  const { items } = await listed<{ machine: string; runs: number }>(ask, url, "counts");
-  const totals: Record<string, number> = {};
-  for (const { machine, runs } of items) totals[machine] = (totals[machine] ?? 0) + runs;
-  return totals;
 }
 
 type Machines = ReturnType<typeof kanbanReads>;
