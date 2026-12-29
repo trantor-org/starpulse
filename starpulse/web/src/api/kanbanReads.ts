@@ -398,9 +398,10 @@ export function kanbanReads(ask: Ask) {
         milestones: outline ?? [],
         rows: lines,
         sessions: sessions.items,
-        kindPaths: Object.fromEntries((kinds?.items ?? []).map((kind) => [upper(kind.key), kind.path])),
+        kindPaths: Object.fromEntries((kinds?.taskKinds ?? []).map((kind) => [upper(kind.key), kind.path])),
         // a refused read leaves them unread, so no card is judged by a budget that is not its own
-        timeBudgets: kinds?.items && Object.fromEntries(kinds.items.map((kind) => [upper(kind.key), kind.timeBudgets])),
+        timeBudgets:
+          kinds?.taskKinds && Object.fromEntries(kinds.taskKinds.map((kind) => [upper(kind.key), kind.timeBudgets])),
         cards: cardsOf(found),
         settled: gone.map((t) => settledOfV1(t, t.enteredOn)),
       };

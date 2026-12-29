@@ -605,7 +605,7 @@ describe("the Kanban page", () => {
   it("draws a working Task that made no phase move in the first phase of its kind's path", async () => {
     const fresh = { ...summary("in_progress", "pending", AT - 60, "PROJ-2"), kind: "execute" };
     const path = { key: "execute", label: "execute", retired: false, path: ["start", "build", "deliver"] };
-    const { health } = server({ ...phased([fresh]), "/api/v1/taskKinds": { items: [path], version: 1 } });
+    const { health } = server({ ...phased([fresh]), "/api/v1/taskKinds": { taskKinds: [path], version: 1 } });
     start();
     health.send(HEALTH);
 
@@ -629,7 +629,7 @@ describe("the Kanban page", () => {
       timeBudgets: { 3: 1200, 5: 3600 },
     };
     const cards = [working("PROJ-1", 3), working("PROJ-2", 5), working("PROJ-3", 8)];
-    const { health } = server({ ...phased(cards), "/api/v1/taskKinds": { items: [kind], version: 1 } });
+    const { health } = server({ ...phased(cards), "/api/v1/taskKinds": { taskKinds: [kind], version: 1 } });
     start();
     health.send(HEALTH);
 

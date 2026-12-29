@@ -141,6 +141,7 @@ The OpenAPI document is the one FastAPI generates from the routes the app mounts
 route needs no regenerate or commit: the running app builds it on the first read of `/api/openapi` and keeps it. CI's
 `static-checks` job generates it and runs `redocly lint` on it (which file and which rules: `starpulse/web/redocly.yaml`).
 On `/api/v1` paths that config adds the naming, paging, no-PUT and refusal-shape rules in [`ci/openapi_rules.mjs`](../ci/openapi_rules.mjs).
+One refuses a list that answers its records as `items`, unless that name is deprecated beside the new one.
 Its fixed-value rule reads the whole document: a value is `UPPER_SNAKE_CASE`, and the lowercase exceptions are `kept`
 under `v1/upper-case-values` in `redocly.yaml`. A name of a thing is added there; a new value set is uppercase.
 `ci/test_openapi_rules.py` runs that lint, so it needs the page's dependencies installed.

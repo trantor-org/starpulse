@@ -43,8 +43,6 @@ from starpulse.contracts.api.dto.v1_records import (
     JobsChangeV1,
     JobsStreamRequestV1,
     JobsV1,
-    KeyedListV1,
-    KeyedListWriteV1,
     MachinePatchV1,
     MachineRowCountsV1,
     MilestoneCreateRequestV1,
@@ -56,8 +54,12 @@ from starpulse.contracts.api.dto.v1_records import (
     PolicyV1,
     RecordRequestV1,
     RecordsRequestV1,
+    RoleListV1,
+    RoleListWriteV1,
     RowCountsRequestV1,
     RowsRequestV1,
+    TaskTypeListV1,
+    TaskTypeListWriteV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import View
 from starpulse.contracts.api.dto.v1_transitions import (
@@ -217,7 +219,7 @@ def policy_read(request: Request) -> PolicyV1:
 
 
 @answers("v1_roles")
-def role_list(request: Request) -> KeyedListV1:
+def role_list(request: Request) -> RoleListV1:
     return read_roles(seams(request).services.machines)
 
 
@@ -225,7 +227,7 @@ def _role_routes(api: Api) -> list[ApiRoute]:
     store = api.services.machines
 
     def patched(request: Request) -> object:
-        return apply_roles(model_body(request, KeyedListWriteV1), store)
+        return apply_roles(model_body(request, RoleListWriteV1), store)
 
     answered = BODIES["v1_roles"]
     return [
@@ -238,7 +240,7 @@ def _role_routes(api: Api) -> list[ApiRoute]:
             "/v1/roles",
             ("PATCH",),
             returned("v1_roles", patched),
-            op=Op("Update role list", answered, KeyedListWriteV1, description="Apply the owner's role list whole"),
+            op=Op("Update role list", answered, RoleListWriteV1, description="Apply the owner's role list whole"),
         ),
     ]
 
@@ -250,7 +252,7 @@ def kind_list(request: Request) -> TaskKindListV1:
 
 
 @answers("v1_task_types")
-def type_list(request: Request) -> KeyedListV1:
+def type_list(request: Request) -> TaskTypeListV1:
     return read_types(seams(request).services.policy_registry)
 
 
@@ -264,7 +266,7 @@ def _list_routes(api: Api) -> list[ApiRoute]:
         return apply_kinds(body, services.documents, services.machines, feed.phase_machine, registry, feed.time_budgets)
 
     def types(request: Request) -> object:
-        return apply_types(model_body(request, KeyedListWriteV1), services.policy_registry)
+        return apply_types(model_body(request, TaskTypeListWriteV1), services.policy_registry)
 
     return [
         ReadRoute(
@@ -300,7 +302,7 @@ def _list_routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "Update task type list",
                 BODIES["v1_task_types"],
-                KeyedListWriteV1,
+                TaskTypeListWriteV1,
                 description="Apply the owner's task types whole",
             ),
         ),

@@ -4,7 +4,7 @@ import json
 from functools import cache
 from typing import Annotated, Any, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
+from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, ValidationInfo
 from pydantic_core import from_json, to_json
 
 from starpulse.contracts.requests.refusals import Sent as _Api
@@ -33,6 +33,29 @@ def board_value(field: str) -> AfterValidator:
 def _same(model: type[BaseModel], name: str, **settings: Any) -> Any:
     """A field of these `settings` described as `model` describes its field `name`."""
     return Field(**settings, description=model.model_fields[name].description)
+
+
+def _old_items(name: str) -> Any:
+    """The `items` a list still answers beside its records' own `name`, deprecated and optional."""
+    return Field(default_factory=list, deprecated=True, description=f"The same records as `{name}`, which replaces it.")
+
+
+def _or_items(name: str) -> Any:
+    """The `name` a list is applied under, which a body may still call `items`; one naming both is refused."""
+    return Field(validation_alias=AliasChoices(name, "items"), description="The whole list, in its order.")
+
+
+def _takes_items(name: str) -> ConfigDict:
+    """The settings of a write whose `name` is `_or_items`: its schema shows both names, the old one deprecated."""
+
+    def described(schema: dict[str, Any]) -> None:
+        fields = schema["properties"]
+        old = {"deprecated": True, "description": f"The old name of `{name}`: a body names one of the two."}
+        fields["items"] = fields[name] | {"title": "Items"} | old
+        # a body that names neither is refused as one that lacks `name`
+        schema["required"] = [each for each in schema["required"] if each != name]
+
+    return ConfigDict(json_schema_extra=described)
 
 
 class _Request(_Api):

@@ -4,9 +4,8 @@ from typing import Self
 
 from pydantic import Field, model_validator
 
-from starpulse.contracts.api._base import RequestId, _Api, _Request
-from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedItemWriteV1
-from starpulse.contracts.values.spelling import clash
+from starpulse.contracts.api._base import RequestId, _Api, _old_items, _or_items, _Request, _takes_items
+from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedItemWriteV1, distinct_keys
 
 _PATH = "The phases this kind takes through the lifecycle machine, in order."
 
@@ -22,7 +21,8 @@ class TaskKindV1(KeyedItemV1):
 class TaskKindListV1(_Api):
     """The owner's task kinds: the listed ones in their order, then the dropped ones."""
 
-    items: list[TaskKindV1] = Field(description="The kinds; empty when none was ever applied.")
+    taskKinds: list[TaskKindV1] = Field(description="The kinds; empty when none was ever applied.")
+    items: list[TaskKindV1] = _old_items("taskKinds")
     version: int = Field(description="One more after each apply.")
 
 
@@ -33,14 +33,11 @@ class TaskKindWriteV1(KeyedItemWriteV1):
 class TaskKindListWriteV1(_Request):
     """The task kinds as they are applied: whole, in their order."""
 
-    items: list[TaskKindWriteV1]
+    model_config = _takes_items("taskKinds")
+    taskKinds: list[TaskKindWriteV1] = _or_items("taskKinds")
     requestId: RequestId = None
 
     @model_validator(mode="after")
     def _keys(self) -> Self:
-        keys = [item.key for item in self.items]
-        if len(set(keys)) != len(keys):
-            raise ValueError("a list names a key once")
-        if pair := clash(keys):
-            raise ValueError(f"{pair[0]} and {pair[1]} read as one name: keep one")
+        distinct_keys(self.taskKinds)
         return self

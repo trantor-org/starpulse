@@ -226,7 +226,7 @@ describe("the Accounts card", () => {
           posts.push(url);
           return new Response("{}");
         }
-        if (url === "/api/v1/accounts") return new Response(JSON.stringify(spelled({ items: ACCOUNTS })));
+        if (url === "/api/v1/accounts") return new Response(JSON.stringify(spelled({ accounts: ACCOUNTS })));
         if (url !== "/api/v1/accountPick") return new Response("{}", { status: 503 });
         if (init?.method === "PATCH") {
           if (refuse) return new Response(JSON.stringify({ error: { message: refuse } }), { status: 422 });

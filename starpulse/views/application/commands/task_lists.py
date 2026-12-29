@@ -10,7 +10,7 @@ import _starpulse_board
 from starpulse.contracts.api.dto.errors import ListNameInUse, NoPolicyStore, UndeclaredPhase
 from starpulse.contracts.api.dto.policy_definition import Binding
 from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
-from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1
+from starpulse.contracts.api.dto.v1_records import KeyedItemV1, TaskTypeListV1, TaskTypeListWriteV1
 from starpulse.contracts.values.spelling import spelled
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -76,13 +76,14 @@ def read_kinds(registry: PolicyRegistry | None, budgets: Callable[[str], dict[st
     """The kind list, each kind with its `budgets`, and its version; 503 where the server keeps no store."""
     items, version = _held(registry).lists.kinds()
     kinds = [TaskKindV1(**item, timeBudgets=budgets(item["key"])) for item in items]
-    return TaskKindListV1(items=kinds, version=version)
+    return TaskKindListV1(taskKinds=kinds, items=kinds, version=version)
 
 
-def read_types(registry: PolicyRegistry | None) -> KeyedListV1:
+def read_types(registry: PolicyRegistry | None) -> TaskTypeListV1:
     """The type list and its version; 503 where the server keeps no store."""
-    items, version = _held(registry).lists.types()
-    return KeyedListV1(items=[KeyedItemV1(**item) for item in items], version=version)
+    stored, version = _held(registry).lists.types()
+    types = [KeyedItemV1(**item) for item in stored]
+    return TaskTypeListV1(taskTypes=types, items=types, version=version)
 
 
 def _applied(put: Callable[[TaskLists], None], lists: TaskLists) -> None:
@@ -107,7 +108,7 @@ def apply_kinds(
     listed = held.lists.kinds()[0]
     stored = {item["key"]: item["path"] for item in listed}
     items = [
-        kind.model_copy(update={"path": [spelled(phase, phases) for phase in kind.path]}) for kind in request.items
+        kind.model_copy(update={"path": [spelled(phase, phases) for phase in kind.path]}) for kind in request.taskKinds
     ]
     for kind in items:
         # a path as stored names nothing new, so a board that declares fewer phases can still edit its list
@@ -115,15 +116,15 @@ def apply_kinds(
             unknown := next((phase for phase in kind.path if phase not in phases), None)
         ):
             raise UndeclaredPhase(kind=kind.key, phase=unknown).refused()
-    _refuse_dropped(held, "kind", listed, {kind.key for kind in request.items})
+    _refuse_dropped(held, "kind", listed, {kind.key for kind in request.taskKinds})
     _applied(lambda lists: lists.put_kinds([kind.model_dump() for kind in items]), held.lists)
     return read_kinds(held, budgets)
 
 
-def apply_types(request: KeyedListWriteV1, registry: PolicyRegistry | None) -> KeyedListV1:
+def apply_types(request: TaskTypeListWriteV1, registry: PolicyRegistry | None) -> TaskTypeListV1:
     """Make the list `request` holds the type list and answer it; 409 when it drops a type an open task or a governing
     policy names."""
     held = _held(registry)
-    _refuse_dropped(held, "type", held.lists.types()[0], {item.key for item in request.items})
-    _applied(lambda lists: lists.put_types([item.model_dump() for item in request.items]), held.lists)
+    _refuse_dropped(held, "type", held.lists.types()[0], {item.key for item in request.taskTypes})
+    _applied(lambda lists: lists.put_types([item.model_dump() for item in request.taskTypes]), held.lists)
     return read_types(held)

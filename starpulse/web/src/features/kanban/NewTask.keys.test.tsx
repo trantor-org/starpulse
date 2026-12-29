@@ -23,7 +23,7 @@ describe("the New task form's keys", () => {
     ];
     vi.stubGlobal("fetch", async (url: string) =>
       url === "/api/v1/taskKinds"
-        ? Response.json(spelled({ items: kinds, version: 2 }))
+        ? Response.json(spelled({ taskKinds: kinds, version: 2 }))
         : new Response(JSON.stringify(spelled({ error: "the board is read-only" })), { status: 409 }),
     );
     act(() => root.render(<NewTaskAction lane="To Do" milestones={[]} created={() => {}} />));
