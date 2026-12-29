@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, Field
 
-from starpulse.contracts.requests.refusals import Sent as _Api
+from starpulse.contracts.api._base import _Api, _old_items
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.store_values import Ability, AccountState
 
@@ -48,4 +48,5 @@ class AccountV1(_Api):
 class AccountsV1(_Api):
     """The accounts in settings, in the order listed."""
 
-    items: list[AccountV1] = Field(description="Every account; empty when settings name none.")
+    accounts: list[AccountV1] = Field(description="Every account; empty when settings name none.")
+    items: list[AccountV1] = _old_items("accounts")

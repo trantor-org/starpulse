@@ -571,7 +571,7 @@ describe("openStream", () => {
     const s = server({ ...READ, tasks: { ...READ.tasks, items } });
     const account = { name: "second", harness: "claude-code", liveSessions: 0, state: "down" };
     const post: typeof s.post = async (url, init) =>
-      url === "/api/v1/accounts" ? Response.json(spelled({ items: [account] })) : s.post(url, init);
+      url === "/api/v1/accounts" ? Response.json(spelled({ accounts: [account] })) : s.post(url, init);
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(0);

@@ -19,7 +19,7 @@ export function useKinds(wanted = true): { kinds: [string, string][]; retry: (()
         if (!answer.ok) throw new Error(`${answer.status}`);
         const list = (await answer.json()) as TaskKindListV1;
         if (!current) return;
-        setKinds(list.items.filter((i) => !i.retired).map((i) => [i.key, i.label]));
+        setKinds(list.taskKinds.filter((k) => !k.retired).map((k) => [k.key, k.label]));
         setFailed(false);
       })
       .catch(() => current && setFailed(true));

@@ -29,7 +29,7 @@ describe("the New task form", () => {
     const answers = [
       async () => new Response("", { status: 500 }),
       async () => Promise.reject(new TypeError("offline")),
-      async () => Response.json(spelled({ items: [{ key: "weld", label: "Weld", retired: false }], version: 1 })),
+      async () => Response.json(spelled({ taskKinds: [{ key: "weld", label: "Weld", retired: false }], version: 1 })),
     ];
     vi.stubGlobal("fetch", () => answers.shift()!());
     const { host } = await mountAsync(

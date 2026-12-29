@@ -171,17 +171,18 @@ fn moved(store: &impl Store, row: &Row, from: &str, to: &str) -> Result<(), Stop
     store.queue(MOVES_STREAM, &format!("move:{}", row.event_id), &entry)
 }
 
-/// The newest row a task or run holds on a machine, the later of its newest by task and by run: its stored state.
-fn newest(store: &impl Store, key: &str, machine: &str) -> Result<Option<Read>, Stop> {
+/// The last row recorded of a task or run on a machine, by task or by run: its stored state. An event may arrive after
+/// one timed later, and the `machine_tasks` row takes events as they arrive, so arrival (`seq`) orders them, not time.
+fn last_recorded(store: &impl Store, key: &str, machine: &str) -> Result<Option<Read>, Stop> {
     let one = |column: &str, value: &str| {
         format!(
-            "SELECT * FROM (SELECT occurred_on, seq, state_id FROM machine_events WHERE {column} = {value} \
-             AND machine_id = (SELECT id FROM machines WHERE name = ?2) ORDER BY occurred_on DESC, seq DESC LIMIT 1)"
+            "SELECT * FROM (SELECT seq, state_id FROM machine_events WHERE {column} = {value} \
+             AND machine_id = (SELECT id FROM machines WHERE name = ?2) ORDER BY seq DESC LIMIT 1)"
         )
     };
     let sql = format!(
         "SELECT s.key FROM ({} UNION ALL {}) e LEFT JOIN machine_states s ON s.id = e.state_id \
-         ORDER BY e.occurred_on DESC, e.seq DESC LIMIT 1",
+         ORDER BY e.seq DESC LIMIT 1",
         one("task_id", NAMED),
         one("run", "?1"),
     );
@@ -189,29 +190,29 @@ fn newest(store: &impl Store, key: &str, machine: &str) -> Result<Option<Read>, 
     Ok(rows.into_iter().next())
 }
 
-/// Each `(event, stored state)` of a task or run on a machine, oldest first.
+/// Each `(event, stored state)` of a task or run on a machine, first recorded first.
 fn steps(store: &impl Store, key: &str, machine: &str) -> Result<Vec<Read>, Stop> {
     store.rows(
         &format!(
             "SELECT e.event, s.key FROM machine_events e LEFT JOIN machine_states s ON s.id = e.state_id \
              WHERE (e.task_id = {NAMED} OR e.run = ?1) AND e.machine_id = (SELECT id FROM machines WHERE name = ?2) \
-             ORDER BY e.occurred_on, e.seq"
+             ORDER BY e.seq"
         ),
         &[Some(key), Some(machine)],
     )
 }
 
-/// The state the newest row of `key` leaves it in; a row recorded before states were kept is placed by its path.
+/// The state the last recorded row of `key` leaves it in; a row recorded before states were kept is placed by its path.
 fn before(
     store: &impl Store,
     drawn: &dyn Drawn,
     key: &str,
     machine: &str,
 ) -> Result<Option<String>, Stop> {
-    let Some(newest) = newest(store, key, machine)? else {
+    let Some(last) = last_recorded(store, key, machine)? else {
         return Ok(None);
     };
-    if let Some(stored) = newest.into_iter().next().flatten() {
+    if let Some(stored) = last.into_iter().next().flatten() {
         return Ok(Some(stored));
     }
     steps(store, key, machine)?

@@ -2,8 +2,9 @@
 
 ```text
 GET /api/v1/accounts
-                   {items: each `[[accounts]]` row with its adapter, reach, meter, limit, live sessions, usage, abilities
-                   and `state`, `up` or `down` with `downReason` and `downSince`}
+                   {accounts: each `[[accounts]]` row with its adapter, reach, meter, limit, live sessions, usage, abilities
+                   and `state`, `up` or `down` with `downReason` and `downSince`}; `items`, the deprecated name of
+                   `accounts`, holds the same records
 POST /api/v1/accounts/{name}:reconnect
                    Try the account's route now and answer the account, up or still down; an account no adapter reaches is
                    marked up; 404 for a name settings do not list
@@ -22,5 +23,6 @@ GET /api/v1/admin, PATCH /api/v1/admin
                    record, with an `etag` over every setting but `pauses`
 GET /api/v1/admin/adapters, GET /api/v1/admin/adapters/{name}, PATCH /api/v1/admin/adapters/{name}
                    Every adapter the server knows, enabled or not, with its settings, and a change of one: `enabled`,
-                   `settings` or both, naming what changes, with an `etag` over the two
+                   `settings` or both, naming what changes, with an `etag` over the two. The list is `{adapters, total}`;
+                   `items`, the deprecated name of `adapters`, holds the same records
 ```

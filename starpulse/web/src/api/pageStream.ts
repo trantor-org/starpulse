@@ -901,11 +901,11 @@ export function openStream(
     const fold = (changed: boolean) => void (changed && hand());
     // the stream says nothing of an account that left settings, so one carried over is dropped once the list lacks it
     if (carried)
-      void own<{ items: AccountV1[] }>(KANBAN_READS.accounts).then(
+      void own<{ accounts: AccountV1[] }>(KANBAN_READS.accounts).then(
         (list) => {
           if (over || !list) return;
           const before = held!.accounts ?? [];
-          held!.accounts = before.filter((a) => list.items.some((b) => sameAccount(a, b)));
+          held!.accounts = before.filter((a) => list.accounts.some((b) => sameAccount(a, b)));
           fold(held!.accounts.length < before.length);
         },
         () => {},

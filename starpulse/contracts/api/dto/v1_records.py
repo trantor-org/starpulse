@@ -1,6 +1,7 @@
 """Docs, milestones, machines, policies, jobs and machine rows as `/api/v1` answers them: camelCase names, a time ending
 in `On`, and each list's records under the resource's name."""
 
+from collections.abc import Sequence
 from functools import partial
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
@@ -8,7 +9,7 @@ from uuid import UUID
 from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import RequestId, _Api, _Request, _same
+from starpulse.contracts.api._base import RequestId, _Api, _old_items, _or_items, _Request, _same, _takes_items
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobItem
 from starpulse.contracts.api.dto.machine_definition import (
@@ -612,10 +613,19 @@ class KeyedItemV1(_Api):
     retired: bool = Field(description="Dropped from the list and kept for history.")
 
 
-class KeyedListV1(_Api):
-    """An owner's list: the listed items in their order, then the dropped ones."""
+class RoleListV1(_Api):
+    """The owner's roles: the listed ones in their order, then the dropped ones."""
 
-    items: list[KeyedItemV1] = Field(description="The list's items; empty when none was ever applied.")
+    roles: list[KeyedItemV1] = Field(description="The roles; empty when none was ever applied.")
+    items: list[KeyedItemV1] = _old_items("roles")
+    version: int = Field(description="One more after each apply.")
+
+
+class TaskTypeListV1(_Api):
+    """The owner's task types: the listed ones in their order, then the dropped ones."""
+
+    taskTypes: list[KeyedItemV1] = Field(description="The types; empty when none was ever applied.")
+    items: list[KeyedItemV1] = _old_items("taskTypes")
     version: int = Field(description="One more after each apply.")
 
 
@@ -624,21 +634,44 @@ class KeyedItemWriteV1(_Request):
     label: str = Field(min_length=1)
 
 
-class KeyedListWriteV1(_Request):
-    """An owner's list as it is applied: whole, in its order."""
+def distinct_keys(listed: Sequence[KeyedItemWriteV1]) -> list[str]:
+    """The keys of `listed`, a `ValueError` when it names one twice or two that read as one name."""
+    keys = [item.key for item in listed]
+    if len(set(keys)) != len(keys):
+        raise ValueError("a list names a key once")
+    if pair := clash(keys):
+        raise ValueError(f"{pair[0]} and {pair[1]} read as one name: keep one")
+    return keys
 
-    items: list[KeyedItemWriteV1]
+
+def _unflagged(listed: Sequence[KeyedItemWriteV1]) -> None:
+    if flagged := next((key for key in distinct_keys(listed) if key in ("initial", "final")), None):
+        raise ValueError(f"{flagged} is what a state's flag gives it, so no list names it")
+
+
+class RoleListWriteV1(_Request):
+    """The roles as they are applied: whole, in their order."""
+
+    model_config = _takes_items("roles")
+    roles: list[KeyedItemWriteV1] = _or_items("roles")
     requestId: RequestId = None
 
     @model_validator(mode="after")
     def _keys(self) -> Self:
-        keys = [item.key for item in self.items]
-        if len(set(keys)) != len(keys):
-            raise ValueError("a list names a key once")
-        if pair := clash(keys):
-            raise ValueError(f"{pair[0]} and {pair[1]} read as one name: keep one")
-        if flagged := next((key for key in keys if key in ("initial", "final")), None):
-            raise ValueError(f"{flagged} is what a state's flag gives it, so no list names it")
+        _unflagged(self.roles)
+        return self
+
+
+class TaskTypeListWriteV1(_Request):
+    """The task types as they are applied: whole, in their order."""
+
+    model_config = _takes_items("taskTypes")
+    taskTypes: list[KeyedItemWriteV1] = _or_items("taskTypes")
+    requestId: RequestId = None
+
+    @model_validator(mode="after")
+    def _keys(self) -> Self:
+        _unflagged(self.taskTypes)
         return self
 
 

@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from starpulse.contracts.api._base import RequestId, _Api, _Request
+from starpulse.contracts.api._base import RequestId, _Api, _old_items, _Request
 from starpulse.contracts.api.dto.adapters import AdapterConfig
 from starpulse.contracts.api.dto.admin import AccountPick, Admin
 from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, DeadlineExceeded, Gone, Unavailable
@@ -269,7 +269,8 @@ class AdapterConfigV1(AdapterConfig):
 class AdapterConfigsV1(_Api):
     """Every adapter the server knows, by name."""
 
-    items: list[AdapterConfigV1] = Field(description="Every adapter, one never configured included.")
+    adapters: list[AdapterConfigV1] = Field(description="Every adapter, one never configured included.")
+    items: list[AdapterConfigV1] = _old_items("adapters")
     total: int = Field(description="How many adapters there are.")
 
 

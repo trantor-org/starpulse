@@ -103,8 +103,8 @@ function useFigures(accounts: AccountV1[], active: boolean) {
     try {
       const response = await apiFetch("/api/v1/accounts");
       if (!response.ok) return;
-      const { items } = (await response.json()) as { items: AccountV1[] };
-      const now = new Map(items.map((a) => [accountKey(a), a]));
+      const listed = (await response.json()) as { accounts: AccountV1[] };
+      const now = new Map(listed.accounts.map((a) => [accountKey(a), a]));
       setFigures(new Map(told.current.map((a) => [a, now.get(accountKey(a)) ?? a])));
     } catch {
       // the figures the stream sent stay

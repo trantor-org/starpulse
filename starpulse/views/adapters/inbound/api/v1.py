@@ -474,7 +474,8 @@ def ready(request: Request) -> ReadyReport:
 @answers("v1_accounts")
 def accounts(request: Request) -> AccountsV1:
     kept = seams(request).services.accounts
-    return AccountsV1.model_validate({"items": kept.records() if kept else []})
+    listed = kept.records() if kept else []
+    return AccountsV1.model_validate({"accounts": listed, "items": listed})
 
 
 def reconnect_account(request: Request) -> AccountV1:

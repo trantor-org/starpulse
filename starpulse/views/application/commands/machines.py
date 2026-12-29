@@ -18,7 +18,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.errors import RoleInUse as RoleInUseRefusal
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.results import MachineAccepted, MachineRetired
-from starpulse.contracts.api.dto.v1_records import KeyedItemV1, KeyedListV1, KeyedListWriteV1, MachinePatchV1
+from starpulse.contracts.api.dto.v1_records import KeyedItemV1, MachinePatchV1, RoleListV1, RoleListWriteV1
 from starpulse.event_log.machines.machine_store import MachineStore, MissingMachine, RefusedRetire, RoleInUse
 from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks, active_documents, active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -220,17 +220,18 @@ def delete_machine(name: str, store: MachineStore | None, reason: str | None = N
     return MachineRetired(machine=name)
 
 
-def read_roles(store: MachineStore | None) -> KeyedListV1:
+def read_roles(store: MachineStore | None) -> RoleListV1:
     """The owner's role list, which machine states name, and its version; 503 where the server keeps no store."""
-    items, version = _held(store).roles()
-    return KeyedListV1(items=[KeyedItemV1(**item) for item in items], version=version)
+    stored, version = _held(store).roles()
+    roles = [KeyedItemV1(**role) for role in stored]
+    return RoleListV1(roles=roles, items=roles, version=version)
 
 
-def apply_roles(request: KeyedListWriteV1, store: MachineStore | None) -> KeyedListV1:
+def apply_roles(request: RoleListWriteV1, store: MachineStore | None) -> RoleListV1:
     """Make the list `request` holds the role list and answer it; 409 when it drops a role a live state, an open task or a
     policy names."""
     try:
-        _held(store).put_roles([item.model_dump() for item in request.items])
+        _held(store).put_roles([role.model_dump() for role in request.roles])
     except RoleInUse as error:
         raise RoleInUseRefusal(error=str(error)).refused() from error
     return read_roles(store)

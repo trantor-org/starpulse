@@ -55,8 +55,6 @@ _POLICY: dict[str, Any] = {
     "etag": s.ETAG,
 }
 
-_ROLES = [{"key": "operator", "label": "Operator", "retired": False}]
-_TYPES = [{"key": "feature", "label": "Feature", "retired": False}]
 _KIND = {"key": "execute", "label": "Execute", "path": ["build", "qa", "review"]}
 
 VIEWS: dict[str, dict[str, Any]] = {
@@ -124,23 +122,21 @@ BODIES: dict[str, Any] = {
     "PoliciesV1": {"policies": [_POLICY], "nextPageToken": "", "totalSize": 1},
     "PolicyCreateV1": {"name": s.POLICY, "on": True, "bindings": [_BINDING]},
     "PolicyPatchV1": {"etag": s.ETAG, "on": False},
-    "KeyedListV1": {"items": _ROLES, "version": 4},
-    "KeyedListWriteV1": {"items": [{"key": "operator", "label": "Operator"}]},
-    "TaskKindListV1": {"items": [_KIND | {"retired": False, "timeBudgets": {"3": 1800}}], "version": 4},
-    "TaskKindListWriteV1": {"items": [_KIND]},
+    "RoleListV1": {"roles": [{"key": "operator", "label": "Operator", "retired": False}], "version": 4},
+    "RoleListWriteV1": {"roles": [{"key": "operator", "label": "Operator"}]},
+    "TaskKindListV1": {"taskKinds": [_KIND | {"retired": False, "timeBudgets": {"3": 1800}}], "version": 4},
+    "TaskKindListWriteV1": {"taskKinds": [_KIND]},
+    "TaskTypeListV1": {"taskTypes": [{"key": "feature", "label": "Feature", "retired": False}], "version": 4},
+    "TaskTypeListWriteV1": {"taskTypes": [{"key": "feature", "label": "Feature"}]},
 }
 
 _REASON = {"archiveReason": s.ARCHIVE_REASON}
 _ARCHIVED = _REASON | {"archivedOn": s.UPDATED}
 
-#: The task types' list shares its models with the roles' list, so it names its own items; an archive call answers the
-#: record archived.
+#: An archive call answers the record archived.
 OWN: dict[tuple[str, str], Any] = {
     ("delete_api_v1_docs_id", "200"): _DOC | _ARCHIVED,
     ("delete_api_v1_milestones_id", "200"): _MILESTONE | _ARCHIVED,
     ("delete_api_v1_machines_name", "200"): _MACHINE_ROW | _REASON,
     ("delete_api_v1_policies_name", "200"): _POLICY | _REASON,
-    ("get_api_v1_taskTypes", "200"): {"items": _TYPES, "version": 4},
-    ("patch_api_v1_taskTypes", "200"): {"items": _TYPES, "version": 5},
-    ("patch_api_v1_taskTypes", "request"): {"items": [{"key": "feature", "label": "Feature"}]},
 }

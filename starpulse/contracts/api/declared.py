@@ -52,7 +52,6 @@ from starpulse.contracts.api.dto.v1_records import (
     JobItemV1,
     JobsChangeV1,
     JobsV1,
-    KeyedListV1,
     MachineRowCountsV1,
     MachineRowsV1,
     MachinesV1,
@@ -60,6 +59,8 @@ from starpulse.contracts.api.dto.v1_records import (
     MilestoneV1,
     PoliciesV1,
     PolicyV1,
+    RoleListV1,
+    TaskTypeListV1,
 )
 from starpulse.contracts.api.dto.v1_sessions import SessionHookAnswerV1, SessionMessagesV1
 from starpulse.contracts.api.dto.v1_tasks import (
@@ -144,9 +145,9 @@ BODIES: dict[str, Any] = {
     "v1_machine_transitions": AllowedTransitionsV1,
     "v1_policies": PoliciesV1,
     "v1_policy": PolicyV1,
-    "v1_roles": KeyedListV1,
+    "v1_roles": RoleListV1,
     "v1_task_kinds": TaskKindListV1,
-    "v1_task_types": KeyedListV1,
+    "v1_task_types": TaskTypeListV1,
     "v1_jobs": JobsV1,
     "v1_job": JobBodyV1 | JobItemV1,
     "v1_jobs_change": JobsChangeV1,
