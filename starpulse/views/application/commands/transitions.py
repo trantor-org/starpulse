@@ -33,7 +33,7 @@ from starpulse.event_log.schema.stamps import iso
 from starpulse.machine_engine.model.runner import block_holds
 from starpulse.machine_engine.model.state_roles import READY, WORKING
 from starpulse.machine_engine.model.transitions import Table
-from starpulse.views.application.commands.guard import held_task
+from starpulse.views.application.commands.guard import held_fields, held_task
 from starpulse.views.application.commands.phases import phase_end
 from starpulse.views.application.commands.tasks import Onto, asked_move, located
 from starpulse.views.application.commands.tasks_v1 import actor_of, move_task_v1
@@ -241,17 +241,17 @@ def allowed_transitions(
 ) -> tuple[str, list[AllowedTransitionV1]]:
     """Where the thing `key` names is, as `machine/key/state`, and the events the machine declares from there, each
     judged for the header's `writer`."""
-    actor = actor_of(writer)
     with feed.pinned_rows():  # the task's row is read once
         thing = _found(machine, key, feed, kinds)
         moves = feed.moves_of(thing.key) if machine == BOARD else {}
-        rows = [_judged(thing, edge, actor, moves, feed) for edge in thing.edges]
+        rows = [_judged(thing, edge, writer, moves, feed) for edge in thing.edges]
     return f"{machine}/{thing.key}/{thing.state}", rows
 
 
 def _judged(
-    thing: _Thing, edge: _Edge, actor: str, moves: Mapping[str, dict[str, Any]], feed: BoardFeed
+    thing: _Thing, edge: _Edge, writer: str, moves: Mapping[str, dict[str, Any]], feed: BoardFeed
 ) -> AllowedTransitionV1:
+    actor = actor_of(writer)
     refused = _unsent(thing, edge.event, actor, feed) or _unplaced(thing, edge.event) or _off_path(thing, edge.event)
     if refused is not None:
         return _row(edge, Move(allowed=False, reason=str(refused.model.error)))
@@ -260,9 +260,23 @@ def _judged(
     if (raw := moves.get(edge.to)) is None:
         return _row(edge, Move(allowed=False, reason=f"{edge.event} leaves the task in {edge.to}"))
     move = Move.read(raw)
-    if actor in (AGENT, ANONYMOUS) and asked_move(feed.roles, thing.state, edge.to):
+    asks = actor in (AGENT, ANONYMOUS)
+    if asks and (asked_move(feed.roles, thing.state, edge.to) or _closes(thing, edge, writer, feed)):
         move = move.model_copy(update={"writers": ()})  # the task actor makes it, so only the rules judge the session
     return _row(edge, move.for_actor(actor))
+
+
+def _closes(thing: _Thing, edge: _Edge, writer: str, feed: BoardFeed) -> bool:
+    """Whether the move is a close that the machine lets the session `writer` names, by its role, make with a reason."""
+    allowed, session = feed.roles.policy.get("close_with_reason", ()), writer.rpartition(":")[2]
+    if edge.to != feed.roles.resting_end:
+        return False
+    if "anyone" in allowed:
+        return True
+    if not (allowed and session):
+        return False
+    held = (held_fields(feed, thing.key) or {}).get("assignee") == session
+    return ("holder" if held else "non_holder") in allowed
 
 
 def _row(edge: _Edge, move: Move) -> AllowedTransitionV1:

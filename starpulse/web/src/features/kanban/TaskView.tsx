@@ -1218,12 +1218,14 @@ export function TaskView(p: TaskViewProps) {
   const waited = { dependencies: waits ?? [], pending: !!p.reading || (!waits && !linksRead.failed) };
   // a change the stream carried is newer than the links read, which the card's stand in for until they land
   useSyncExternalStore(streamedLinks.subscribe, streamedLinks.version, streamedLinks.version);
-  const ownLinks = streamedLinks.of(p.task.id) ?? (waits && linksOf(waits));
+  const streamed = streamedLinks.of(p.task.id);
+  const ownLinks = streamed ?? (waits && linksOf(waits));
   const links = ownLinks ?? p.task;
   const linked = { ...p.task, dependencies: links.dependencies, parks: links.parks };
   const deps = dependencyRows(p.tasks, linked, follows, waited, holders);
-  // the card's links leave out the finished ones, so a refused read is always said until the task's own are known
-  const waitsUnread = linksRead.failed && !ownLinks;
+  // the card's links leave out the finished ones and an earlier read's may be old, so a refused read is always said
+  // until the stream carries the task's own
+  const waitsUnread = linksRead.failed && !streamed;
   // what it holds is worth a note only where the cards' own links draw no row either
   const holdsUnread = linksRead.failed && !deps.holds.length;
   // neither the stream nor a card says what it follows, so only an answered read does
