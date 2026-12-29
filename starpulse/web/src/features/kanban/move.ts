@@ -5,7 +5,7 @@ import { refusalOf } from "../../api/refusal";
 import type { Move, RuleBreak } from "../../api";
 import type { AllowedTransitionV1, AllowedTransitionsV1 } from "../../api/types.gen";
 import type { KanbanTask } from "./kanbanModel";
-import { fetchTransitions, transitionsUrl } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, fetchTransitions, transitionsUrl } from "./taskViewModel";
 import { upper } from "../../shared/upper";
 
 /** How long a taken move may wait for the task actor to make it before the card returns. */
@@ -242,9 +242,10 @@ export async function postMove(
   const changed = { ok: false, reason: `${task} changed since it was opened`, skill: "" } as const;
   let response: Response;
   try {
+    const signal = AbortSignal.timeout(DETAIL_TIMEOUT_MS); // the reads alone: a write given up may still have landed
     const [held, listed] = await Promise.all([
-      fetcher(`/api/v1/tasks/${key}?view=BASIC`),
-      fetcher(transitionsUrl(task)),
+      fetcher(`/api/v1/tasks/${key}?view=BASIC`, { signal }),
+      fetcher(transitionsUrl(task), { signal }),
     ]);
     response = held.ok ? listed : held;
     if (response.ok) {
