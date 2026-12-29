@@ -140,6 +140,7 @@ class Runtime:
         if self.loop is not None:
             body["inFlight"] = self.loop.in_flight()
             body["next"], body["blockedBy"] = self.loop.outlook()
+            body["launching"] = self.loop.launching()
             body["sessionsByHarness"] = by
             body["gateHistory"] = self.loop.gate_history(GATE_HISTORY_SERVED)
             body["needsOperator"] = self.loop.needs_operator()

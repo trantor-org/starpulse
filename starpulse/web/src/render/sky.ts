@@ -89,8 +89,6 @@ export interface Sky {
   lanePaths?: Snapshot["lanePaths"];
   /** How many tasks each milestone has completed, over every settled task, not only the recent ones in `settled`. */
   milestoneDone: Record<string, number>;
-  /** How many tasks were archived since local midnight: archived tasks leave the board, so the final state's day count reads this, not a dot. */
-  archivedToday: number;
   /** Each machine's runs of no Board task, counted by the server; absent until a search asks. */
   runTotals?: Record<string, number>;
   /** The day's arrivals on each starting and terminal Board state: tasks created, or settled there, since local midnight. */
@@ -318,7 +316,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     settled: snap.settled,
     lanePaths: snap.lanePaths,
     milestoneDone: snap.milestone_done ?? {},
-    archivedToday: snap.archived_today ?? 0,
     runTotals: snap.run_totals,
     today: arrivals(board, snap.settled, since),
     reading: !!snap.reading,
@@ -331,19 +328,15 @@ export const stale = (sky: Pick<Sky, "board" | "now" | "keeps">, a: RawTask): bo
   a.entered < keptSince((sky.keeps ?? KEEPS_DEFAULT).starmap, sky.now, (sky.keeps ?? KEEPS_DEFAULT).timezone) &&
   !!sky.board.machine.states.find((s) => s.id === a.state)?.final;
 
-/** The tasks archived today, counted on the final state when that is not the Done state: an archived task leaves the board, so no dot draws it, and it never counts as Done. */
-const archivedHere = (sky: Sky, sid: string) =>
-  sid === sky.roles.final && sid !== sky.roles.done ? sky.archivedToday : 0;
-
-/** How many tasks arrived on a daily Board state since local midnight: the dots drawn there, and on the final state the tasks archived. */
-export const todayCount = (sky: Sky, sid: string) => (sky.today[sid] ?? []).length + archivedHere(sky, sid);
+/** How many tasks arrived on a daily Board state since local midnight. */
+export const todayCount = (sky: Sky, sid: string) => (sky.today[sid] ?? []).length;
 
 /** A Board state's count: a starting state's is the day's arrivals alone, as it is a concept no task stays in; any other's is the tasks in it,
  * and on a terminal state those that entered it since local midnight and the day's arrivals there not already in it. */
 export function stateCount(sky: Sky, sid: string): number {
   if (sky.board.machine.states.find((s) => s.id === sid)?.initial) return sky.today[sid]?.length ?? 0;
   const here = new Set(sky.board.agents.filter((a) => a.state === sid && !stale(sky, a)).map((a) => a.id));
-  return here.size + (sky.today[sid] ?? []).filter((t) => !here.has(t.id)).length + archivedHere(sky, sid);
+  return here.size + (sky.today[sid] ?? []).filter((t) => !here.has(t.id)).length;
 }
 
 /** How a Board state's count reads: `n`, or on a starting or terminal state `N today`, with every task drawn first when some did not arrive today. */

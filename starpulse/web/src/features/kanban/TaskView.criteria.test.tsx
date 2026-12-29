@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { saveTask, type Item } from "./taskViewModel";
-import { detailOf, props, record } from "../../tests/taskViewFixtures";
+import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { v1Detail } from "../../tests/v1Answers";
 import { mount } from "../../tests/mount";
 import { spelled } from "../../tests/spelled";
@@ -214,6 +214,52 @@ describe("approving a sign-off", () => {
     await vi.waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toMatchObject({ changes: { approve: { n: 2, text: reworded.text } } });
     await vi.waitFor(() => expect(row(host, 2).querySelector('[role="alert"]')).toBeNull());
+  });
+
+  const pressMerge = (host: HTMLElement) =>
+    act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "Merge when ready")!.click());
+  const inReview = () =>
+    mount(
+      <TaskView
+        {...props({
+          ...{ lane: "review", task: { ...task, lane: "review" }, now: NOW },
+          record: { ...record, acceptanceCriteria: [signOff] },
+        })}
+      />,
+    ).host;
+
+  it("draws a sign-off as approved once Merge when ready approved it, with no button left to press", async () => {
+    const met = { ...signOff, checked: true, evidence: { by: "operator", at: wire(NOW) } };
+    const writes = board([new Response(JSON.stringify(spelled({ etag: "e1" })))], met);
+    const host = inReview();
+
+    pressMerge(host);
+
+    await vi.waitFor(() => expect(line(host, 2)?.textContent).toContain("Approved by operator · just now"));
+    expect(host.querySelector('.announce[role="status"]')?.textContent).toBe("Approved by operator · just now");
+    expect(approveButton(host, 2)).toBeUndefined();
+    expect(writes).toHaveLength(1);
+  });
+
+  it("says to read a sign-off that changed before Merge when ready approves its new text", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const reworded = { ...signOff, text: "The checkout screen is drawn" };
+    const writes = board([refused(409, "stale", "STALE_EDIT"), new Response("{}")], reworded);
+    const host = inReview();
+
+    pressMerge(host);
+
+    await vi.waitFor(() =>
+      expect([...host.querySelectorAll(".editrefusal")].map((e) => e.textContent)).toContain(
+        "Save refused. A sign-off changed since you opened the task. Read it again, then press again.",
+      ),
+    );
+    expect(row(host, 2).textContent).toContain(reworded.text);
+
+    pressMerge(host);
+
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({ changes: { approvals: [{ n: 2, text: reworded.text }] } });
   });
 
   it("empties the announcement for the next approval, so the same words are heard again", async () => {

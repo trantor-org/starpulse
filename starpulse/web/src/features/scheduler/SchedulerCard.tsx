@@ -44,10 +44,14 @@ const why = (next: NextPick) => (upper(next.verdict) === "STARTING" ? "starting"
 
 const blockText = (b: Block) => [b.name, " ", b.use, "/", b.limit, b.count === null ? "" : " ×" + b.count].join("");
 
-/** The next pick as text: green when it starts, yellow with what it waits on. */
-function Next({ on, next }: { on: boolean; next: NextPick | null }) {
+/** The next pick as text: green when it starts, yellow with what it waits on; with none, the picked tasks still launching. */
+function Next({ on, next, launching }: { on: boolean; next: NextPick | null; launching: string[] }) {
   if (!on) return <div className="nx none">Paused: nothing starts</div>;
-  if (!next) return <div className="nx none">Nothing eligible</div>;
+  if (!next) {
+    const [first, ...more] = launching;
+    const starting = `Starting ${first}${more.length ? ` and ${more.length} more` : ""}`;
+    return <div className="nx none">{first ? starting : "Nothing eligible"}</div>;
+  }
   return (
     <div className={`nx ${next.verdict}`}>
       <b className="id">{next.task}</b>
@@ -308,7 +312,7 @@ export function SchedulerCard({
       </section>
     );
   }
-  const { on, dimensions, inFlight, next, harness, pauses, fullAccounts } = current;
+  const { on, dimensions, inFlight, next, launching, harness, pauses, fullAccounts } = current;
   // the Sessions dimension also counts slots held for starts not yet running
   const running =
     current.sessionsByHarness[harness]?.use ??
@@ -434,7 +438,7 @@ export function SchedulerCard({
           <div className="lb">Next pick</div>
           <div className="hint">The Ready task scheduler starts next, or what it waits on</div>
         </div>
-        <Next on={on} next={next} />
+        <Next on={on} next={next} launching={launching} />
       </div>
       {on && current.blockedBy.length > 0 && (
         <div className="row">

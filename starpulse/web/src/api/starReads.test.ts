@@ -181,7 +181,7 @@ describe("the Star Map's read", () => {
     expect(read.tasks.items.map((t) => [t.id, t.milestone?.key])).toEqual([["PROJ-3", "m-1"]]);
   });
 
-  it("draws a task finished an hour ago with and without an archive time, and counts neither as archived today", async () => {
+  it("draws a task finished an hour ago with and without an archive time, the archived one settled as done", async () => {
     const hourAgo = Date.now() / 1000 - 3600;
     const ended = (key: string, archiveTime: number | null) =>
       summary(key, "done", { completeTime: hourAgo, archiveTime });
@@ -189,9 +189,8 @@ describe("the Star Map's read", () => {
     const { ask: none } = fake({ archivedOn: [ended("PROJ-2", hourAgo)] });
     const read = await whole(async <T>(url: string) => (url.includes("archivedOn") ? none<T>(url) : ask<T>(url)));
 
-    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([["PROJ-2", hourAgo]]);
+    expect(read.tasks.settled.map((s) => [s.id, s.state, s.at])).toEqual([["PROJ-2", "done", hourAgo]]);
     expect(read.tasks.items.map((t) => t.id)).toEqual(["PROJ-3"]);
-    expect(read.tasks.archivedToday).toBe(0);
   });
 
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {

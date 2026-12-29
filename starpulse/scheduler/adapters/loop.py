@@ -551,6 +551,19 @@ class Loop:
         tasks = self._feed.scheduled_tasks()
         return [{"task": t["id"], "title": t["title"]} for t in tasks if t["state"] == self._lane and needs_operator(t)]
 
+    def launching(self) -> list[dict[str, str]]:
+        """The picks still in the eligible lane whose session is launching, oldest first: the task actor takes a pick's
+        waiting row back once its start is answered or failed. One held for want of room names its `dimension` and
+        launches nothing, and a pick that takes no `slot` is the actor's own start of an alert's owner task."""
+        agents = self._open_agents()
+        picks = [
+            (row["at"], task)
+            for task, row in self._waiting().items()
+            if row["verb"] == "pick" and row["slot"] and not row["dimension"]
+            if task in agents and agents[task]["state"] == self._lane
+        ]
+        return [{"task": task} for _, task in sorted(picks)]
+
     def in_flight(self) -> list[dict[str, Any]]:
         """Every live session holding an In Progress task, oldest first, for the `scheduler` query: the loop's runs, its
         stopped runs the sessions cap still counts (`_held_outside`, whatever their age), and the sessions it did not track (a stopped one included, within `STALE_S` of its last event), whose address is unknown (`url` is empty) and whose start is the harness machine's

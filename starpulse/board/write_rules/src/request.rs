@@ -20,8 +20,8 @@ pub struct Request {
     pub(crate) working: Option<String>,
     /// The stored ask the answer in hand names.
     ask: Value,
-    /// The sign-off criterion the edit approves, `{n, text}`, and the words it was approved in.
-    approve: Option<Value>,
+    /// The sign-off criteria the edit approves, each `{n, text}`, and the words they were approved in.
+    approve: Vec<Value>,
     /// Whether the edit itself approves, which is the operator's alone, not an answer's words.
     own_approval: bool,
     said: Map<String, Value>,
@@ -108,7 +108,7 @@ impl Request {
     /// What the edit of `held` may add, or why it is refused: the answer, then the proofs, the final summary and the
     /// approval. `answer` is the operator's answer the edit records and `approves` whether the edit itself approves.
     pub(crate) fn checked(&self, held: &Standing, answered: bool) -> Result<Allowed, Value> {
-        if let Some(read) = &self.approve
+        if let Some(read) = self.approve.first()
             && self.own_approval
             && held.actor != OPERATOR
         {
@@ -289,26 +289,25 @@ impl Request {
         old: &[Value],
         met: &mut Map<String, Value>,
     ) -> Result<(), Value> {
-        let Some(read) = &self.approve else {
-            return Ok(());
-        };
-        let found = old.iter().find(|item| {
-            item["n"] == read["n"]
-                && item["text"] == read["text"]
-                && proof_of(item).0 == proof_kind::SIGN_OFF
-        });
-        let Some(item) = found else {
-            return Err(json!({
-                "refused": "stale_approval",
-                "acceptanceCriteria": held.record.get("acceptanceCriteria"),
-            }));
-        };
-        if !resolved(item) {
-            let mut stamped = json!({ "by": OPERATOR, "at": self.at });
-            for (key, value) in &self.said {
-                stamped[key] = value.clone();
+        for read in &self.approve {
+            let found = old.iter().find(|item| {
+                item["n"] == read["n"]
+                    && item["text"] == read["text"]
+                    && proof_of(item).0 == proof_kind::SIGN_OFF
+            });
+            let Some(item) = found else {
+                return Err(json!({
+                    "refused": "stale_approval",
+                    "acceptanceCriteria": held.record.get("acceptanceCriteria"),
+                }));
+            };
+            if !resolved(item) {
+                let mut stamped = json!({ "by": OPERATOR, "at": self.at });
+                for (key, value) in &self.said {
+                    stamped[key] = value.clone();
+                }
+                met.insert(item["n"].to_string(), stamped);
             }
-            met.insert(item["n"].to_string(), stamped);
         }
         Ok(())
     }

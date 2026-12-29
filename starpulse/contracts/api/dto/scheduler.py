@@ -72,6 +72,12 @@ class SchedulerNext(_Api):
     )
 
 
+class SchedulerLaunch(_Api):
+    """A task the scheduler picked whose session has not started yet."""
+
+    task: str = Field(description="The task's key.")
+
+
 class SchedulerPause(_Api):
     """A harness whose admission is paused until `until` after a usage or credit limit."""
 

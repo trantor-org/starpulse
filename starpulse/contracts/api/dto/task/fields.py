@@ -189,6 +189,8 @@ class Changes(_Described, total=False):
     answer: OperatorAnswer
     #: The operator's approval of a sign-off criterion, named as the page read it.
     approve: Approval
+    #: The operator's approval of several sign-off criteria in one write, each named as the page read it.
+    approvals: list[Approval]
     frozen: FrozenRequest | None
 
 

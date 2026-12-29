@@ -78,6 +78,12 @@ class Capacity:
                 self._sending.discard(task)
                 self._reserved.add(task)
 
+    def hold(self, task: str, dimension: str) -> None:
+        """Name the full `dimension` on `task`'s waiting pick, unless it was admitted and is being sent."""
+        with self._asking:
+            if task not in self._sending | self._reserved:
+                start_requests.mark_held(self._state, task, dimension)
+
     def release(self, task: str) -> bool:
         """Give back the slot held for `task`, whose start did not go on; whether one was held."""
         with self._asking:  # not between `sent` taking the task out of one set and putting it in the other

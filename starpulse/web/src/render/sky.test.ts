@@ -1,18 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
-import {
-  countOn,
-  countText,
-  HOUR,
-  hosted,
-  merge,
-  Moves,
-  onMachine,
-  stale,
-  stateCount,
-  todayCount,
-  TRAVEL,
-} from "./sky";
+import { countOn, countText, HOUR, hosted, merge, Moves, onMachine, stale, stateCount, TRAVEL } from "./sky";
 import type { Machine, RawTask, Snapshot } from "../api";
 import { setTaskPrefix } from "../api/taskPrefix";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
@@ -241,21 +229,6 @@ describe("the sky", () => {
     base.settled = { "PROJ-99": { state: "completed", at: 1200, created: 10, title: "shipped", model: "" } };
 
     expect(stateCount(merge(base, 1000), "completed")).toBe(51);
-  });
-  it("adds the tasks archived today to the final state's count and leaves the Done state's count alone", () => {
-    const base = snap(5000, [], []);
-    base.flows[0].machine.states.push({ id: "completed", name: "completed", initial: false, final: true });
-    base.roles = LIFECYCLE_ROLES;
-    base.archived_today = 3;
-    base.settled = { "PROJ-99": { state: "completed", at: 1200, created: 10, title: "shipped", model: "" } };
-    const sky = merge(base, 1000);
-
-    expect([
-      sky.archivedToday,
-      stateCount(sky, "completed"),
-      todayCount(sky, "completed"),
-      stateCount(sky, "done"),
-    ]).toEqual([3, 4, 4, 0]);
   });
   it("reads a starting or terminal state's count as the day's, saying how many it holds when some did not arrive today", () => {
     expect([countText(5), countText(4, 4), countText(6, 4), countText(0, 0)]).toEqual([

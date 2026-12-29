@@ -2,8 +2,7 @@
 // In Progress level is worked out from. The page counts the rows and works out the steps itself (`render/sky.ts`).
 import type { BoardLevel, BoardReadV1, ProgressLayout, ProgressModel, RawTask, ReviewLevel, TaskListedV1 } from ".";
 import { KANBAN_READS, kanbanReads, tasksUrl, traceRows } from "./kanbanReads";
-import { midnight } from "../render/sky";
-import type { GqlRow, Read } from "./pageStream";
+import { archivedLane, type GqlRow, type Read } from "./pageStream";
 import {
   UNFINISHED,
   finishedIn,
@@ -38,17 +37,6 @@ export async function runTotals(ask: Ask): Promise<Record<string, number>> {
 
 type Machines = ReturnType<typeof kanbanReads>;
 
-/** How many of `archived` the map counts as archived today: a Done Task takes an archive time too when it leaves the Board,
- *  and is not the Archived lane's. */
-function archivedToday(
-  archived: readonly { state: string; archivedOn?: number | null }[],
-  roles: BoardReadV1["roles"],
-) {
-  const today = midnight();
-  return archived.filter((t) => t.state === roles.final && t.state !== roles.done && (t.archivedOn ?? 0) >= today)
-    .length;
-}
-
 /**
  * The Board as the Star Map draws it; throws when a read is refused. `read` is its first picture: the open Tasks, their
  * machine rows, every machine and the Board, which index.html's head asks by the same URLs. `later`, called once that
@@ -72,15 +60,17 @@ export async function starRead(
   // without its machine the page would draw no task and call the Board live
   if (!geometry) throw new Error("no answer: the board's machine");
 
-  /** The Board over the open Tasks and `finished`, `archived` being those the archive read named. */
+  /** The Board over the open Tasks and `finished`, `archived` being those in the Archived lane. */
   const boardOf = (position: number, finished: TaskListedV1[], archived: TaskListedV1[]): Read => ({
     tasks: {
       position,
       // a done Task no one archived is still on the Board, as a card; an archived one only settles by the sun
       items: [...open.items, ...finished.filter((t) => !t.archivedOn)].map(machines.cardOf),
-      settled: finished.filter((t) => t.archivedOn).map((t) => settledOfV1(t, t.completedOn)),
+      settled: [
+        ...finished.filter((t) => t.archivedOn).map((t) => settledOfV1(t, t.completedOn)),
+        ...archived.map((t) => settledOfV1(t, t.archivedOn)),
+      ],
       milestoneDone: [],
-      archivedToday: archivedToday(archived, board.roles),
       machineTasks: rows.items,
     },
     board: {
@@ -101,10 +91,13 @@ export async function starRead(
     const listedKeys = new Set(open.items.map((t) => t.key));
     const named = finishedIn([...completed.items, ...archived.items], listedKeys, board.roles.done);
     const finished = [...new Map(named.map((t) => [t.key, t])).values()];
-    await milestoneKeys(ask, [...open.items, ...finished], keyed);
+    // a Done Task takes an archive time too when it leaves the Board, and is not the Archived lane's
+    const lane = archivedLane(board.roles);
+    const dropped = archived.items.filter((t) => t.state === lane && !listedKeys.has(t.key));
+    await milestoneKeys(ask, [...open.items, ...finished, ...dropped], keyed);
     // the oldest of the reads: a change one of them lacks is replayed, and one it holds folds to nothing
     const position = Math.min(open.position, rows.position, completed.position, archived.position);
-    return boardOf(position, finished, archived.items);
+    return boardOf(position, finished, dropped);
   }
 
   return { read: boardOf(Math.min(open.position, rows.position), [], []), later };

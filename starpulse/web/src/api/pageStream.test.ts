@@ -42,7 +42,6 @@ describe("the phase a working Task is in, from its machine rows", () => {
           })),
           settled: [],
           milestoneDone: [],
-          archivedToday: 0,
           machineTasks: rows.map((r) => ({ ...r, id: r.task })),
         },
         board: {

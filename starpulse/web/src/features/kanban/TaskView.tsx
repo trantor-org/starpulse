@@ -56,6 +56,7 @@ import {
   MERGE_LABEL,
   metCount,
   onScrim,
+  openSignOff,
   postComment,
   proofLine,
   resolved,
@@ -726,7 +727,7 @@ function Criterion({ item, name, open, now, phone, approve, approving, approvalR
   const proof = upper(item.proof) === "EVENT" || upper(item.proof) === "SIGN_OFF" ? lower(item.proof) : "";
   const { text, link } = proof && !strike ? linkOf(item.text) : { text: item.text, link: "" };
   const proofText = proof && proofLine(item, now);
-  const signable = upper(proof) === "SIGN_OFF" && !resolved(item);
+  const signable = openSignOff(item);
   const label = proof && <span className="proof">{proof}</span>;
   const refusalReason = approvalRefusal?.n === item.n && approvalRefusal.reason;
   return (
@@ -1331,22 +1332,29 @@ export function TaskView(p: TaskViewProps) {
   const flagged = base.labels.includes(MERGE_LABEL);
   const [flagging, setFlagging] = useState(false);
   const refusal = useRef<HTMLDivElement>(null);
-  /** Ask for the merge, or take the request back: its own write of the labels alone, so an edit in progress stays open with what was typed. */
+  /** Ask for the merge, approving every open sign-off in the same write, or take the request back, which leaves an approval standing. No other field is written, so an edit in progress stays open with what was typed. */
   const toggleMerge = async () => {
     if (unavailable || !canEdit) return;
     const toggled = (labels: string[]) =>
       flagged ? labels.filter((label) => label !== MERGE_LABEL) : [...new Set([...labels, MERGE_LABEL])];
     const next = { ...base, labels: toggled(base.labels) };
+    const signOffs = flagged ? [] : base.acceptanceCriteria.filter(openSignOff);
     setWriting(true);
     setFlagging(true);
     setWriteRefusal(null);
-    const result = await saveTask(p.task.id, base, next, {}, undefined, "", roles);
+    setApproved("");
+    const result = await saveTask(p.task.id, base, next, {}, undefined, "", roles, signOffs);
+    // the board says who approved each and when, so the approved task is read again
+    const reread = result.ok && signOffs.length ? await fetchRecord(p.task.id, undefined, roles) : null;
     setWriting(false);
     setFlagging(false);
     if (result.ok) {
-      setBase(result.record);
-      setDraft((record) => ({ ...record, labels: toggled(record.labels) }));
-      p.onSaved?.(result.record, result.changed);
+      const saved = reread ?? result.record;
+      setBase(saved);
+      setDraft((mine) => rebased(saved, base, { ...mine, labels: toggled(mine.labels) }));
+      p.onSaved?.(saved, result.changed);
+      const met = reread?.acceptanceCriteria.find((c) => c.n === signOffs[0].n);
+      if (met) setApproved(proofLine(met, p.now));
     } else if ("reason" in result) {
       const { fresh } = result;
       if (fresh) {

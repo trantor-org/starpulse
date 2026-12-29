@@ -89,6 +89,8 @@ const SNAP = {
 
 /** The colour stops of every gradient made since the last reset: a traced route's are drawn at 0.95. */
 const stops: string[] = [];
+/** Every fill style set since the last reset. */
+const fills: unknown[] = [];
 const routeStops = () => stops.filter((c) => c.endsWith("0.95)"));
 function stubContext(cv: HTMLCanvasElement) {
   const store: Record<string, unknown> = {};
@@ -101,7 +103,7 @@ function stubContext(cv: HTMLCanvasElement) {
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       return () => {};
     },
-    set: (_, p: string, v) => ((store[p] = v), true),
+    set: (_, p: string, v) => (p === "fillStyle" && fills.push(v), (store[p] = v), true),
   }) as unknown as CanvasRenderingContext2D;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
 }
@@ -248,6 +250,34 @@ describe("the Star Map's later reads", () => {
       "needs_attention → in_progress",
       "in_progress → review",
       "review → done",
+    ]);
+    r.stop();
+  });
+
+  it("draws a task archived today in its model's colour, and opens it when its dot is clicked", async () => {
+    const at = Math.floor(Date.now() / 1000),
+      ids = ["ready", "archived"],
+      board = machine(ids);
+    const sky = lanes({
+      flows: [
+        {
+          name: "board",
+          agents: [],
+          machine: { ...board, states: board.states.map((s) => ({ ...s, final: s.id === "archived" })) },
+        },
+      ],
+      layout: [{ ...SNAP.layout![0], states: ids.map((id, i) => place(id, 250 + 500 * i)) }],
+      settled: { "TASK-9": { state: "archived", at, created: at - 500, title: "Dropped", model: "deep" } },
+    });
+    fills.length = 0;
+    const { r, panel } = await trace(sky, { ...sky, lanePaths: { "TASK-9": [step("archived", at)] } }, "TASK-9");
+    const { rgba, tierColor } = await import("./draw");
+
+    expect(tierColor("deep")).not.toBe(tierColor("standard"));
+    expect(fills).toContain(rgba(tierColor("deep"), 0.8));
+    expect([panel.classList.contains("open"), panel.querySelector("h2")!.textContent]).toEqual([
+      true,
+      "TASK-9 — Dropped",
     ]);
     r.stop();
   });

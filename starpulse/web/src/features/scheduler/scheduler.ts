@@ -88,6 +88,8 @@ export interface SchedulerState {
   inFlight: InFlight[] | null;
   /** The pick the loop would admit next, null when the server names none. */
   next: NextPick | null;
+  /** The picked tasks whose session is still launching, oldest pick first; empty when none is or the server does not serve it. */
+  launching: string[];
   /** Every gate holding admission back now with its use and limit; empty when none does or the server does not serve it. */
   blockedBy: Block[];
   /** Harnesses whose admission is paused until `until`; empty when none are. */
@@ -239,7 +241,7 @@ function harnessOptions(body: unknown): HarnessOption[] {
   });
 }
 
-/** The card's state from an answer, or null when the answer is not a scheduler status. `inFlight`, `next`, `pauses`, `sessionsByHarness`, `sessionCap` and `capacityLimits` are additive: absent is fine, present must hold. */
+/** The card's state from an answer, or null when the answer is not a scheduler status. `inFlight`, `next`, `launching`, `pauses`, `sessionsByHarness`, `sessionCap` and `capacityLimits` are additive: absent is fine, present must hold. */
 function parse(body: unknown): SchedulerState | null {
   const status = body as {
     enabled?: unknown;
@@ -249,6 +251,7 @@ function parse(body: unknown): SchedulerState | null {
     dimensions?: unknown;
     inFlight?: unknown;
     next?: unknown;
+    launching?: unknown;
     blockedBy?: unknown;
     pauses?: unknown;
     sessionsByHarness?: unknown;
@@ -269,6 +272,13 @@ function parse(body: unknown): SchedulerState | null {
   if (status.next !== undefined && status.next !== null) {
     next = pick(status.next);
     if (!next) return null;
+  }
+  let launching: string[] = [];
+  if (status.launching !== undefined) {
+    if (!Array.isArray(status.launching)) return null;
+    const rows = status.launching.map((raw) => (isRecord(raw) && typeof raw.task === "string" ? raw.task : null));
+    if (rows.some((task) => task === null)) return null;
+    launching = rows as string[];
   }
   let blockedBy: Block[] = [];
   if (status.blockedBy !== undefined) {
@@ -299,6 +309,7 @@ function parse(body: unknown): SchedulerState | null {
     dimensions: dimensions as Dimension[],
     inFlight,
     next,
+    launching,
     blockedBy,
     pauses,
     sessionsByHarness: byHarness,
@@ -334,6 +345,7 @@ function fromChange(change: Record<string, unknown>): Record<string, unknown> {
   return {
     ...change,
     inFlight: change.inFlight ?? undefined,
+    launching: change.launching ?? undefined,
     blockedBy: change.blockedBy ?? undefined,
     pauses: change.pauses ?? undefined,
     sessionsByHarness: rows ? Object.fromEntries(rows.map(({ harness, ...use }) => [harness, use])) : undefined,

@@ -1178,6 +1178,7 @@ scheduler setting publishes one. `status` holds:
   "dimensions": [{"name": "cpu", "use": 35.0, "limit": 80.0}],
   "inFlight": [{"task": "TASK-1", "title": "First", "model": "standard", "started": "2026-09-01T23:56:40Z", "url": "https://claude.ai/code/session_01"}],
   "next": {"task": "TASK-2", "title": "Second", "verdict": "waits", "reason": "cpu", "priority": "high/low"},
+  "launching": [{"task": "TASK-4"}],
   "pauses": [{"harness": "claude-code", "until": "2026-09-02T10:20:00Z", "reason": "usage limit"}],
   "sessionsByHarness": [{"harness": "claude-code", "use": 1.0, "limit": 3.0}],
   "needsOperator": [{"task": "TASK-3", "title": "Choose the store"}],
@@ -1208,7 +1209,7 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
 - `sessions` counts the tasks with an active harness session; with a dispatch loop it counts the selected harness's `inFlight` sessions that are active, so a session stopped between a reply and its next tool result frees its slot.
 - `review` sums the `size-N` labels of the tasks in `review_lane`; a task without one counts 3.
 
-`inFlight`, `next`, `pauses` and `needsOperator` come from the dispatch loop, so a server that runs none leaves them out.
+`inFlight`, `next`, `launching`, `pauses` and `needsOperator` come from the dispatch loop, so a server that runs none leaves them out.
 
 - `inFlight` lists every live session holding an In Progress task, oldest first, each with its task, title, agent
   model, start time (ISO 8601) and session address (`url`); it is `[]` when none runs. It includes the
@@ -1222,6 +1223,9 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
   whatever room the host has. While a harness pause holds, it `waits` with `reason` `<harness> <pause reason>`, such as `<harness> usage limit`. It is
   `null` before the first sample or with no workable task in the eligible lane. Reading it logs no decision. Its `priority`
   names the Priority matrix cell the task ranked by (`high/low`, or `default`).
+- `launching` lists the tasks the loop picked that are still in the eligible lane while their sessions launch, oldest pick
+  first. A task leaves it once its session starts or its start fails. A pick held for want of room is not in it, nor is the task actor's own start of an alert's owner task. It is
+  `[]` when none is launching.
 - `pauses` lists each harness whose admission is paused until `until` after a usage or credit-limit
   start, with `reason` `usage limit`, or an hour after a start halted on a missing binary, with `reason` `start halted: <the
   refusal, which names the path>`. The key is absent when none are paused.
@@ -1250,7 +1254,8 @@ to at or over it, or back, logs one `StarPulse scheduler: <dimension> is full|fr
 
 StarPulse Admin's Scheduler card shows it: the switch with **On** or **Paused**, a meter per dimension (amber from
 80% of its limit, red past it, dimmed while the switch is off), the next pick as text (its task, title and `starting`
-in green or `waits: <reason>` in yellow, or **Nothing eligible**), the count of sessions in flight (the selected
+in green or `waits: <reason>` in yellow, or, with no next pick, `Starting TASK-1 and 3 more` for the
+`launching` tasks and **Nothing eligible** when there are none), the count of sessions in flight (the selected
 harness's `sessionsByHarness` use, else the Sessions dimension's, else the length of `inFlight`), the session cap row, the CPU and memory limit rows, and the quiet hours row. A click on the switch sends the
 `PATCH` with no dialog, and a refusal shows its reason under the switch. The card reads `next` from the same body when it
 carries it, and shows no pick without it. It reads once when Admin opens and follows the `scheduler`

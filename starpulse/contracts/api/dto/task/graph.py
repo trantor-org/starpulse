@@ -14,6 +14,7 @@ from starpulse.contracts.api.dto.scheduler import (
     SchedulerDimension,
     SchedulerGateRow,
     SchedulerHarnessSessions,
+    SchedulerLaunch,
     SchedulerNext,
     SchedulerOperatorTask,
     SchedulerPause,
@@ -215,6 +216,11 @@ class SchedulerChange(_Api):
     )
     next: SchedulerNext | None = Field(
         None, description="The task it would start next, or what the first in line waits on; null when none is in line."
+    )
+    launching: list[SchedulerLaunch] | None = Field(
+        None,
+        description="The tasks it picked that are still ready while their sessions launch, oldest pick first; null when "
+        "the server runs no dispatch loop.",
     )
     pauses: list[SchedulerPause] | None = Field(
         None, description="Each harness it starts nothing on for now; null when none is paused."
