@@ -331,6 +331,11 @@ fn frozen_refusal(earlier: Option<&str>, front: &str, actor: &str) -> PyResult<O
 }
 
 #[pyfunction]
+fn freeze_refusal(task: &str, assignee: &str, who: &str) -> Option<String> {
+    guard::freeze_refusal(task, assignee, who)
+}
+
+#[pyfunction]
 fn unfreeze_refusal(task: &str, by: &str, who: &str, started: bool, gone: bool) -> Option<String> {
     guard::unfreeze_refusal(task, by, who, started, gone)
 }
@@ -560,6 +565,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,
+        wrap_pyfunction!(freeze_refusal, module)?,
         wrap_pyfunction!(unfreeze_refusal, module)?,
         wrap_pyfunction!(written, module)?,
         wrap_pyfunction!(stop_entries, module)?,

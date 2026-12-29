@@ -36,6 +36,7 @@ from starpulse.contracts.api.dto.errors import (
     DatabaseLocked,
     EmptyPatch,
     FinalSummaryMissing,
+    FreezeRefused,
     HeldByAnother,
     MoveRequestRefused,
     NoDispatchEvents,
@@ -489,6 +490,8 @@ def writer_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusa
             return StrikeLost(**{key: answer[key] for key in ("task", "number", "numbers")}).refused()
         case "proof_unaccepted":
             return ProofUnaccepted(machine=answer["machine"], event=answer["event"]).refused()
+        case "freeze_refused":
+            return FreezeRefused(task=task, reason=answer["reason"]).refused()
         case "unfreeze_refused":
             return UnfreezeRefused(task=task, reason=answer["reason"]).refused()
         case "final_summary":
@@ -627,11 +630,14 @@ def _archive_one(
 
 def _freeze_requested(request: TaskPatchRequest, task: str, who: Who, onto: Onto) -> FreezeRequested:
     """Record a request that the task actor freeze `task`, or lift its freeze (`frozen` None): the actor alone writes
-    `frozen`. The writer refuses a lift that is not the caller's to ask."""
+    `frozen`. The writer refuses a freeze from the session that holds the task, and a lift that is not the
+    caller's to ask."""
     feed, freeze = onto.feed, request.changes["frozen"]
     by = OPERATOR if who.actor == OPERATOR else who.created_by
     checks = _checks(request, feed, who, onto.accepted)
-    if freeze is None:
+    if freeze is not None:
+        checks["freezer"] = by
+    else:
         started = by != OPERATOR and onto.started(task)  # the operator lifts any freeze
         # listed only for a lift it may decide: anyone lifts the freeze of a task that never started
         running = sorted(onto.running()) if started and onto.running is not None else None

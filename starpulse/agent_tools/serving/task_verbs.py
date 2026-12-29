@@ -211,7 +211,8 @@ def verb_tools(held: bool) -> list[ApiTool]:
         ),
         _verb(
             "board_freeze",
-            "Freeze the task in its lane with the reason, or lift its freeze.",
+            "Freeze a task you do not hold, in its lane, with the reason, or lift its freeze. A freeze halts the "
+            "holder, so the board refuses one of the task you hold: park it with board_park or board_ask.",
             _Freeze,
             _freeze,
             held=held,

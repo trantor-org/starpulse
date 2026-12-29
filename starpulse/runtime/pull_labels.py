@@ -23,7 +23,8 @@ def pull_labeller(
     is left alone. A delivery the pull request's labels now (`labels_on`) contradict is a late one and changes nothing.
     A task edited meanwhile is read again here, since a redelivery would run behind a later label event and undo it. A
     refused edit dead-letters the delivery once every other task has been written. The label is not added to a task with
-    a sign-off criterion that is not struck through, whose merge is the operator's."""
+    a sign-off criterion that is not struck through, whose merge is the operator's, nor where it breaks a rule of the
+    board, which refuses the task actor nothing."""
 
     def write(task: str, added: bool) -> Written | None:
         judged = board.judge(task, {}, "", TASK_ACTOR)  # names the version the labels are read over
@@ -33,6 +34,10 @@ def pull_labeller(
             return None
         kept = [held for held in record["labels"] if held != merge_label]
         changes = {"labels": [*kept, merge_label] if added else kept}
+        if added:
+            beside = board.judge(task, changes, "", TASK_ACTOR, over=judged.version)
+            if not (beside.ok or beside.transient):
+                return None
         return board.edit(task, changes, "", actor=TASK_ACTOR, over=judged.version)
 
     def labelled(repository: str, number: int, label: str, added: bool) -> None:

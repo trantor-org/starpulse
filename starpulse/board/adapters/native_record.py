@@ -752,6 +752,7 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "unchecked_word_criteria": [item["text"] for item in unchecked if worded(item)],
         "sign_off_criteria": [item["text"] for item in items if signs_off(item)],
         "merge_criteria": [item["text"] for item in items if counts_merge(item)],
+        "risk_names": [risk["name"] for risk in record.get("risks") or []],
         "comments": [item["text"] for item in record.get("comments") or []],
     }
 

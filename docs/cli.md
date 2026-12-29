@@ -238,7 +238,7 @@ The task writes an agent makes most are six verb tools beside `board_edit`, whos
 (`starpulse.agent_tools.serving.task_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
-`board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
+`board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)` (a freeze of the task the caller holds is refused, since it would halt the caller); a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
 fields (under 1,500 characters), and a call is one `PATCH /api/v1/tasks/{id}` whose body holds only what the tool writes and the
 writer, under a `requestId`: no route is added for a tool. A session that holds a task names none (a session on no task names
 `task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over its `etag`, and records `evidence` as

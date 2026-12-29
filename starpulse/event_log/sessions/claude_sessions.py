@@ -34,6 +34,7 @@ __all__ = [
     "session_activity_of",
     "last_turn",
     "listed_turns",
+    "owner_uuid",
     "live_process",
     "live_session",
     "live_socket",
@@ -302,6 +303,24 @@ def user_wrote_at(root: Path, session: str, *, since: float, size: int = TAIL_BY
             size *= 8
     except OSError:  # removed since it was listed
         return None
+
+
+def owner_uuid(root: Path, session: str) -> str:
+    """The uuid of the account `session`'s conversation belongs to, as its transcript last says; empty when it says
+    none, `OSError` when it cannot be read."""
+    if (path := transcript_path(root, session)) is None:
+        return ""
+    for size in (TAIL_BYTES, path.stat().st_size):  # it is written again as the session runs, so mostly near the end
+        for line in reversed(tail(path, size)):
+            if '"session-owner"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("type") == "session-owner":
+                return str(entry.get("accountUuid") or "")
+    return ""
 
 
 def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str, str]:
