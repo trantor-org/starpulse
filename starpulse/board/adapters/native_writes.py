@@ -61,6 +61,7 @@ from starpulse.board.model.writes import (
     park_request,
     wait_refusal,
 )
+from starpulse.contracts.tasks.tiers import OVERRIDE
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
@@ -725,9 +726,11 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
     frontmatter: dict[str, Any] = {"id": task, "uuid": item_uuid.mint(), "title": title, "status": status}
     keys = ("labels", "milestone", "dependencies", "priority", "impact", "urgency", "created_by")
     frontmatter |= {key: details[key] for key in keys if key in details}
-    if tier := _tier(str(details.get("tier") or "")):
-        others = [label for label in details.get("labels") or () if label != tier]
-        frontmatter |= {"tier": tier, "labels": [*others, tier]}  # the label alone decides the tier
+    labels = details.get("labels") or []
+    if _tier(str(details.get("tier") or "")) and OVERRIDE not in labels:
+        frontmatter["labels"] = labels = [*labels, OVERRIDE]
+    if OVERRIDE in labels:  # the label alone decides the tier
+        frontmatter["tier"] = OVERRIDE
     frontmatter |= {_FRONT_KEYS[field]: details[field] for field in _FRONT_KEYS if field in details}
     text = "\n"
     if description := details.get("description"):
