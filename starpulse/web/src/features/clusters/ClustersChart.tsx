@@ -5,15 +5,13 @@ import {
   middle,
   numberOf,
   ownOf,
-  pixels,
   sectorName,
   type Placed,
   type Point,
   type Scope,
-  type Shape,
   type Stage,
 } from "./clustersModel";
-import { innerName, numberBox, reachesRim, rimNames } from "./sectorNames";
+import { innerName, numberBox, numberFits, reachesRim, rimNames } from "./sectorNames";
 import type { Frame } from "./morph";
 
 /** The tokens a sector's hue is taken from, in the order the sectors come; an incident sector is drawn in `--fail`. */
@@ -38,8 +36,6 @@ function sky(stage: Stage) {
 const path = (points: readonly Point[]) => `M${points.map((p) => p.join(" ")).join("L")}Z`;
 /** The star's radius: it grows with the tasks the task holds. */
 const starSize = (held: number) => Math.min(7, 1.6 + Math.sqrt(held) * 1.3);
-/** The own cell's area, in pixels, below which its number is left out. */
-const LABEL_AREA = 900;
 /** How far a star sits above, and its number below, the middle of its cell. */
 const RISE = 9;
 
@@ -95,13 +91,17 @@ export function ClustersChart({
     arc,
     stage.fs,
   );
-  const numbered = (shape: Shape) => pixels(ownOf(shape), r) > LABEL_AREA;
+  /** Whether a cell's number is drawn: it fits the cell's own outline, in pixels, at its place below the middle. */
+  const numbered = (id: string, own: readonly Point[]) => {
+    const [x, y] = middle(own);
+    return numberFits(numberOf(id), [x, y + RISE], own, stage.fs);
+  };
   const inner = named.flatMap(({ s, i }) => {
     if (reachesRim(s.polygon)) return [];
     const numbers = scope.drawn.flatMap(({ cell, sector }) => {
-      const shape = frame.shapes.get(cell.id)!;
-      if (sector !== s || !numbered(shape)) return [];
-      const [x, y] = middle(ownOf(shape).map(at));
+      const own = ownOf(frame.shapes.get(cell.id)!).map(at);
+      if (sector !== s || !numbered(cell.id, own)) return [];
+      const [x, y] = middle(own);
       return [numberBox(numberOf(cell.id), [x, y + RISE], stage.fs)];
     });
     const place = innerName(outline(s).map(at), numbers, label(s), stage.fs);
@@ -191,7 +191,7 @@ export function ClustersChart({
               r={starSize(cell.held)}
               filter="url(#cl-glow)"
             />
-            {numbered(shape) && (
+            {numbered(cell.id, own) && (
               <text className="cell-n" x={x} y={y + RISE} textAnchor="middle">
                 {numberOf(cell.id)}
               </text>

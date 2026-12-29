@@ -124,15 +124,6 @@ export function middle(polygon: readonly Point[]): Point {
 /** A task's own cell: the piece of its group that is the task itself when it holds others, else its whole outline. */
 export const ownOf = (shape: Shape): readonly Point[] => shape.own ?? shape.polygon;
 
-/** The area an outline covers once drawn at `scale` pixels to the unit. */
-export function pixels(polygon: readonly Point[], scale: number): number {
-  const twice = polygon.reduce((sum, [x0, y0], i) => {
-    const [x1, y1] = polygon[(i + 1) % polygon.length];
-    return sum + (x0 * y1 - x1 * y0);
-  }, 0);
-  return Math.abs(twice / 2) * scale * scale;
-}
-
 /** A sector as the page names it: the number of its largest root when that names it, else its milestone. */
 export const sectorName = (s: ClusterSector) => (s.name === s.id ? numberOf(s.id) : s.name);
 

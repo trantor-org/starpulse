@@ -288,6 +288,11 @@ class SessionV1(_Api):
         None, description="When it last finished a turn and went idle; null when it never has."
     )
     endedOn: AwareDatetime | None = Field(None, description="When it ended; null while it has not.")
+    stopsOn: AwareDatetime | None = Field(
+        None,
+        description="When StarPulse will stop this session, unless something keeps it open first; null when no stop is "
+        "planned.",
+    )
     lastHeardOn: AwareDatetime | None = Field(None, description="Never filled: no session holds it.")
     account: str | None = Field(
         None, description="The name of the harness account it runs on; null when none was recorded."

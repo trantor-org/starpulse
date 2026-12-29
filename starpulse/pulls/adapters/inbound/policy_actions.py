@@ -87,8 +87,9 @@ _LAUNCH_FACTS = (
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
 
-#: Whether the operator's last message keeps a task's sessions: (task, their ids, when it was written after a time).
-Keeps = Callable[[str, Collection[str], Callable[[float], float | None]], bool]
+#: Whether the operator's last message keeps a task's sessions: (task, their ids, when it was written after a time,
+#: whether what it holds back will stop them).
+Keeps = Callable[[str, Collection[str], Callable[[float], float | None], bool], bool]
 
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
@@ -308,7 +309,7 @@ class PolicyActions:
         none of its sessions and none is working."""
         if not (uuid := task.get("uuid")) or not (runs := self._runs.waiting(uuid, *HELD_KINDS)):
             return
-        if self._working(uuid) or self._kept(task["id"], uuid, keeps):
+        if self._working(uuid) or self._kept(task["id"], uuid, keeps, stops="stop" in runs):
             return
         if stops := runs.get("stop"):
             self._end(stops, self._session({"kind": "stop"}, task, starts))
@@ -334,9 +335,10 @@ class PolicyActions:
         if due_sleeps := runs.get("sleep", []):
             if self._working(uuid):
                 return
-            if self._kept(task["id"], uuid, keeps):
-                roles = self._feed.roles
-                if "wake" not in runs or roles.keyed(task["state"]) not in (roles.working, roles.review):
+            roles = self._feed.roles
+            back = "wake" in runs and roles.keyed(task["state"]) in (roles.working, roles.review)
+            if self._kept(task["id"], uuid, keeps, stops=not back):
+                if not back:
                     return
                 self._end(due_sleeps, None, "the task went back to work before its session slept")
                 due_sleeps = []
@@ -372,7 +374,8 @@ class PolicyActions:
             return
         key = f"teardown:{uuid}:{ended}"
         if not self._working(uuid):
-            if self._kept(task["id"], uuid, keeps):
+            stops = any(binding["action"]["kind"] == "stop" for *_, binding in self._bound(TEARDOWN, task))
+            if self._kept(task["id"], uuid, keeps, stops=stops):
                 self._ends_seen.add(key)
                 return
             self._raise(key, TEARDOWN, task, running, None, starts, moves, 0, keeps)
@@ -384,8 +387,9 @@ class PolicyActions:
         """Whether a session of the task `uuid` has not settled."""
         return any(each.state == SessionState.WORKING for each in session_tasks.listed(self._log.engine, uuid))
 
-    def _kept(self, name: str, uuid: str, keeps: Keeps) -> bool:
-        """Whether the operator's last message to a session of the task `name` that has not ended keeps it."""
+    def _kept(self, name: str, uuid: str, keeps: Keeps, *, stops: bool) -> bool:
+        """Whether the operator's last message to a session of the task `name` that has not ended keeps it. `stops` is
+        whether what waits on that will stop the session."""
         found = session_tasks.listed(self._log.engine, uuid)
         if (host := self._sessions) is None or not (live := [s for s in found if s.state != SessionState.ENDED]):
             return False
@@ -394,7 +398,7 @@ class PolicyActions:
         def wrote(since: float) -> float | None:
             return max((at for s in live if (at := wrote_at(s.runs, since)) is not None), default=None)
 
-        return keeps(name, {each for s in live for each in (s.session, s.runs)}, wrote)
+        return keeps(name, {each for s in live for each in (s.session, s.runs)}, wrote, stops)
 
     def _policies_on(self) -> Running:
         """The governing policies that are on, read from the store again only after a policy write: each moment of every
@@ -492,7 +496,8 @@ class PolicyActions:
             )
             if run is None:  # it ended before this moment was handed again
                 continue
-            if action["kind"] in HELD_KINDS and task.get("uuid") and self._kept(task["id"], task["uuid"], keeps):
+            uuid, stops = task.get("uuid"), action["kind"] == "stop"
+            if action["kind"] in HELD_KINDS and uuid and self._kept(task["id"], uuid, keeps, stops=stops):
                 continue  # `_stop_held` carries it out
             handed: list[tuple[str, str, str]] = []
 

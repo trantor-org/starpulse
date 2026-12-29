@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from starpulse.board.bin.board_worker import Followers
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions.planned_stops import PlannedStops
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store import run_errors
 from starpulse.event_log.wakes.wake import StopEvent
@@ -30,7 +31,10 @@ def feed_followers(state: Bucket, harnesses: Mapping[str, SessionHarness]) -> Fo
         threading.Thread(target=log.run_on_wake, args=errors, name="run-errors", daemon=True).start()
 
     def sessions(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
-        SessionChanges(SessionStates(log.engine, harnesses), log, feed.publish).follow(stop)
+        stops = PlannedStops(state)
+        changes = SessionChanges(SessionStates(log.engine, harnesses, stops.all), log, feed.publish)
+        changes.follow(stop)
+        stops.follow(stop, changes.replan)
 
     return Followers(
         pulls=pulls,

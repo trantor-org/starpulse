@@ -62,6 +62,7 @@ TIME_FIELDS = frozenset(
         "settledOn",
         "started",
         "startedOn",
+        "stopsOn",
         "until",
         "updatedOn",
         "updated_at",
