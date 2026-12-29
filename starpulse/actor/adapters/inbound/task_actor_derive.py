@@ -543,9 +543,19 @@ class DeriveMixin:
             if reads_field(fact, *_FREEZES):
                 self._freeze(agent, fact)
             return _Choice.HELD
+        parked = (
+            reads_field(fact, "requests:wait", "open_dependencies")
+            and agent["state"] == self._feed.roles.working
+            and target == self._feed.roles.waiting
+        )
+        # kept before the move, which a policy's sleep can follow at once
+        if parked and (wanted := self._request(agent)) is not None:
+            self._memory.keep(name, parked_by=[wanted.by, self._wall()])
         if self._write_row(agent, row, observed, digest):
             self._after_move(name, row)
             return _Choice.MOVED
+        if parked:
+            self._memory.keep(name, parked_by=None)
         # not tried: a transient refusal owes the next pass, which judges the move anew with no later fact
         return None if self._was_tried(name, sent) else _Choice.HELD
 

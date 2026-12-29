@@ -329,6 +329,19 @@ def unready(facts: TaskFacts, agent: Agent) -> str | None:
     return "; ".join(parts) or None
 
 
+#: How long after the operator last wrote to a session it is kept, answered or not.
+OPERATOR_WINDOW_S = 30 * 60
+
+
+def window_end(operator_at: float | None, parked_at: float | None, now: float) -> float | None:
+    """When the window that keeps a session after the operator's message at `operator_at` ends, None when none keeps it
+    at `now`. A session that parked its own task at `parked_at`, after that message, is not kept: the conversation the
+    window protects is over."""
+    if operator_at is None or (parked_at or 0.0) > operator_at:
+        return None
+    return until if (until := operator_at + OPERATOR_WINDOW_S) > now else None
+
+
 def _pull_proof(facts: TaskFacts, agent: Agent, proved: list[str]) -> str:
     """How the pull requests `proved` of a task ended, each with its page, and the cited ones that prove nothing."""
     parts = []

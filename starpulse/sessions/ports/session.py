@@ -20,6 +20,10 @@ class SessionHost(Protocol):
         """Whether `session`'s harness can watch it, without which it is never replaced."""
         ...
 
+    def user_wrote_at(self, session: str, since: float) -> float | None:
+        """When the user last typed a message in `session`, None when not after `since` or the host cannot tell."""
+        ...
+
     def message(self, session: str, text: str) -> None:
         """Post `text` to the live session's inbox."""
         ...

@@ -78,7 +78,7 @@ from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.contracts.tasks.operator_ask import unasked
-from starpulse.contracts.values.task_values import CriteriaKind, Gate, ProofKind
+from starpulse.contracts.values.task_values import Choice, CriteriaKind, Gate, ProofKind
 from starpulse.event_log.writer import client as writer_client
 from starpulse.machine_engine.model.runner import bars
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, WAITING, WORKING, StateRoles
@@ -939,6 +939,26 @@ def _commented(request: TaskPatchRequest, task: str, onto: Onto) -> Edited | Non
     return _edit_reply(task, {}, written)
 
 
+def _releasing(request: TaskPatchRequest, task: str, onto: Onto) -> TaskPatchRequest:
+    """`request`, or, for one that only answers on a Waiting task with an open event or milestone wait, the edit that also
+    clears those waits and asks for the ready lane. An open dependency still holds the task, so that edit asks no move;
+    a `wait` or `archive` choice releases nothing."""
+    changes, feed = request.changes, onto.feed
+    if changes.keys() != {_ANSWER} or request.move_to is not None:
+        return request
+    if changes[_ANSWER]["choice"] in (Choice.WAIT, Choice.ARCHIVE):
+        return request
+    held = held_fields(feed, task)
+    if held is None or held["state"] != feed.roles.meant(WAITING):
+        return request
+    etag = request.etag or feed.etag(task)  # read ahead of the waits, so one written since refuses the edit
+    if not start_criteria.waits((onto.board.read(task) or {}).get("startCriteria") or []):
+        return request
+    ready = None if open_dependencies(feed, held) else feed.roles.meant(READY)
+    released = {"changes": {**changes, "startCriteria": []}, "move_to": ready, "etag": etag}
+    return request.model_copy(update=released)
+
+
 def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
@@ -961,6 +981,8 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return _restored(task, who, feed, board.restore)
     if (added := _commented(request, task, onto)) is not None:
         return added
+    request = _releasing(request, task, onto)
+    changes = request.changes
     ((field, value), *others) = list(changes.items()) or [("", None)]
     parks = not others and field in WAITS and request.etag is None and request.move_to is None
     tell = partial(_tell_parked, task=task, names=changes.get("dependencies") or [], who=who, onto=onto)

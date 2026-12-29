@@ -31,6 +31,8 @@ _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
 _START = "launch"
 #: The kinds whose run stays `waiting` until a settle, which a restart does not lose.
 SETTLE_KINDS = ("sleep", "wake")
+#: The kinds whose run waits while the operator's last message keeps a session, which a restart does not lose either.
+HELD_KINDS = ("stop", "remove_workspace")
 #: The task record's faults as fixed SQL.
 _FAULTS = (
     f'SELECT "reason", "started_on" FROM "{action_runs.name}" '
@@ -106,9 +108,11 @@ class ActionRuns:
         return self.waiting(task, _START).get(_START, [])
 
     def waiting_but(self, resent: Collection[str]) -> list[str]:
-        """Every waiting run a restart cuts off: not those on a settle, nor on the start of a task `resent` names by key."""
+        """Every waiting run a restart cuts off: not those on a settle or a kept session, nor on the start of a task `resent` names by key."""
         key = task_uuid.key_of(action_runs.c.task_id).label("task")
-        query = select(action_runs.c.id, action_runs.c.kind, key).where(action_runs.c.kind.not_in(SETTLE_KINDS))
+        query = select(action_runs.c.id, action_runs.c.kind, key).where(
+            action_runs.c.kind.not_in(SETTLE_KINDS + HELD_KINDS)
+        )
         with self._engine.connect() as db:
             found = db.execute(query.where(action_runs.c.outcome == "waiting")).all()
         return [run.id for run in found if not (run.kind == _START and run.task in resent)]

@@ -50,6 +50,9 @@ class HarnessHost:
             lambda local: self._harness.process(local) is not None or self._harness.identity().live(session),
         )
 
+    def user_wrote_at(self, session: str, since: float) -> float | None:
+        return self._harness.user_wrote_at(self._harness.consumer_id(session) or session, since)
+
     def message(self, session: str, text: str) -> None:
         self._needs("send_message")
         names = filter(None, {session, self._harness.local_id(session)})

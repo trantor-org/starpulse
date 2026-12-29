@@ -111,6 +111,8 @@ _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its
 _ASK = "ask"  # `POST /api/v1/tasks/{id}:start` handed its start over: the actor launches it, room or none
 #: The prefix of the deadline key that checks whether a working task's session went silent (`silence_s`).
 _SILENT = "silent:"
+#: The prefix of the deadline key that carries out the stops the operator's message held.
+_WINDOW = "window:"
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The prefix of the deadline key that runs one call again: a write a locked board refused, a delivery run's end, a
 #: pull request read to retry.

@@ -43,6 +43,7 @@ __all__ = [
     "terminal_halt",
     "transcript_written",
     "user_stopped",
+    "user_wrote_at",
 ]
 
 DEFAULT_TRANSCRIPTS = "~/.claude/projects"
@@ -238,6 +239,18 @@ def transcript_written(root: Path) -> Callable[[str], float | None]:
     return written
 
 
+def _by_user(entry: dict[str, Any]) -> bool:
+    """Whether `entry` is a user turn of the main conversation, not one Claude Code wrote for itself."""
+    return entry.get("type") == "user" and not any(entry.get(k) for k in ("isMeta", "isSidechain", "isCompactSummary"))
+
+
+def _typed(entry: dict[str, Any]) -> bool:
+    """Whether `entry` is a message the user typed: a program's line reaches a session through its inbox, as a peer's."""
+    text = _text(entry) if _by_user(entry) else ""
+    typed = (entry.get("origin") or {}).get("kind", "human") == "human"
+    return typed and bool(text.strip()) and not text.startswith(INTERRUPT)
+
+
 def user_stopped(root: Path, session: str) -> bool:
     """Whether the last thing the user did in `session` was to stop it: an interrupt with no message of theirs after
     it. A program's line reaches a session through its inbox, so its turn is a peer's, never the user's."""
@@ -254,14 +267,41 @@ def user_stopped(root: Path, session: str) -> bool:
             entry = json.loads(line)
         except ValueError:
             continue
-        if entry.get("type") != "user" or any(entry.get(k) for k in ("isMeta", "isSidechain", "isCompactSummary")):
-            continue
-        text = _text(entry)
-        if text.startswith(INTERRUPT):
+        if _by_user(entry) and _text(entry).startswith(INTERRUPT):
             return True
-        if text.strip() and (entry.get("origin") or {}).get("kind", "human") == "human":
+        if _typed(entry):
             return False
     return False
+
+
+def user_wrote_at(root: Path, session: str, *, since: float, size: int = TAIL_BYTES) -> float | None:
+    """When the user last typed a message in `session`, None when not after `since`. The transcript is read from its end,
+    `size` bytes and then more, only as far back as `since`."""
+    try:
+        path = transcript_path(root, session)
+        if path is None:  # a miss kept from before the transcript appeared would end a session its user just wrote in
+            path = next(iter(_list_transcripts(root, session, None, 0.0)[1].get(session, ())), None)
+        if path is None or path.stat().st_mtime <= since:
+            return None
+        whole = path.stat().st_size
+        while True:
+            for line in reversed(tail(path, size)):
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict) or not entry.get("timestamp"):
+                    continue
+                at = _seconds(entry["timestamp"])
+                if at <= since:
+                    return None
+                if _typed(entry):
+                    return at
+            if size >= whole:
+                return None
+            size *= 8
+    except OSError:  # removed since it was listed
+        return None
 
 
 def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str, str]:
