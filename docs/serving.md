@@ -1147,7 +1147,7 @@ plus the settings the Autopilot card writes:
 `timezone` is `[board] timezone`, the zone the board's day starts at midnight in; like `pauses` it is read-only, and a
 `PATCH` naming it is a 400. `autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
 Claude session start on an account at its usage cap when no account is under it; a live rate-limit hold still marks an
-account full, and session-start reads it from this `GET` on each start. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
+account full, and each start reads it. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
 `starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PATCH`
 naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the one row of the
 history store's `ui_preferences` table, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.

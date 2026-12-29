@@ -113,7 +113,7 @@ describe("the page's boot", () => {
     boot(vi.fn());
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(asked.filter((url) => url.startsWith("/api/v1/tasks/"))).toEqual([]);
+    expect(asked.filter((url) => /^\/api\/v1\/(tasks\/|spend)/.test(url))).toEqual([]);
   });
 
   it("reads the record of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
@@ -131,7 +131,11 @@ describe("the page's boot", () => {
     const held = boot(vi.fn());
 
     expect(feeds.calls).toHaveLength(1);
-    expect(asked).toEqual(["/api/v1/admin", "/api/v1/tasks/TASK-9/record", "/api/v1/tasks/TASK-9/spend"]);
+    expect(asked).toEqual([
+      "/api/v1/admin",
+      "/api/v1/tasks/TASK-9/record",
+      "/api/v1/spend?view=FULL&filter=taskId%3DTASK-9",
+    ]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
 
@@ -155,7 +159,10 @@ describe("the page's boot", () => {
     expect(await held.records.fresh("TASK-9")!.read).toMatchObject({ task: { title: "early" }, rows: [] });
     const { openComments } = await import("./features/kanban/taskViewModel");
     expect(await openComments("TASK-9")).toEqual([{ created: "2026-10-26T10:00:00.000Z", author: "Adin", text: "hi" }]);
-    expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin", "/api/v1/tasks/TASK-9/spend"]);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/admin",
+      "/api/v1/spend?view=FULL&filter=taskId%3DTASK-9",
+    ]);
   });
 
   it("reads the settings every device shares once, and no record when the address names no task", async () => {

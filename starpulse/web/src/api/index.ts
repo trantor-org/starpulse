@@ -6,7 +6,14 @@ import type {
   StateTime,
   Step,
 } from "./types.gen";
-import type { AccountV1, IncidentV1, JobBodyV1, SessionV1, TaskSpendV1, TiedJobV1 as TiedJob } from "./types.gen";
+import type {
+  AccountV1,
+  IncidentV1,
+  JobBodyV1,
+  SessionV1,
+  TaskSpendRecordDetailV1,
+  TiedJobV1 as TiedJob,
+} from "./types.gen";
 import type { BoardLevel, ProgressModel, ReviewLevel, JobsModel, KanbanModel, OutlineRow, Suns } from "./pageModels";
 
 export * from "./types.gen";
@@ -29,7 +36,7 @@ export type Incident = Pick<IncidentV1, "source" | "finders" | "topic" | "failin
   parked: { key: string }[];
 };
 /** What one task spent beside its norm, with its `phases`. */
-export type TaskSpend = Omit<TaskSpendV1, "items">;
+export type TaskSpend = TaskSpendRecordDetailV1;
 /** One phase of a task's spend. */
 export type SpendPhase = TaskSpend["phases"][number];
 /** The closed set of statuses a run or a step reports. */
