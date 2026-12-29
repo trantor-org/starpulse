@@ -15,7 +15,7 @@ from starpulse.contracts.api.dto.errors import (
     relayed,
 )
 from starpulse.contracts.api.dto.pages import TaskMoves
-from starpulse.contracts.api.dto.task_record import TaskRecordDoc, TaskRecordMilestone
+from starpulse.contracts.api.dto.task.record import TaskRecordDoc, TaskRecordMilestone
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions.dispatched import started as started_by
 from starpulse.event_log.store.action_runs import ActionRuns
@@ -25,7 +25,7 @@ from starpulse.views.application.commands.policies import accepted_machines
 from starpulse.views.application.commands.tasks import Onto
 from starpulse.views.application.queries.machine_rows import trail_rows
 from starpulse.views.application.queries.responses import task_spend_body
-from starpulse.views.application.queries.task_detail import move_rows
+from starpulse.views.application.queries.task.detail import move_rows
 from starpulse.views.model.machine_shape import Documents
 
 if TYPE_CHECKING:  # annotation only

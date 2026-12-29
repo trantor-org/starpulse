@@ -3,8 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
+from starpulse.contracts.tasks.events import TaskFields
 from starpulse.contracts.tasks.operator_ask import OperatorAsk
-from starpulse.contracts.tasks.task_events import TaskFields
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 __all__ = [

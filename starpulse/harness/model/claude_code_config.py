@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.tasks.keys import TaskKeys
 
 __all__ = ["OTLP_PORT", "ClaudeCode", "ClaudeCodeError", "check_patterns", "claude_code_of"]
 

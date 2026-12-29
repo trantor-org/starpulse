@@ -8,11 +8,12 @@ from pydantic import Field, TypeAdapter
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NotHere
-from starpulse.contracts.api.dto.v1 import InvalidFilter
-from starpulse.contracts.api.dto.v1_records import HistoryRequestV1, MachineHistoryV1
+from starpulse.contracts.api.dto.v1.records import HistoryRequestV1, MachineHistoryV1
+from starpulse.contracts.api.dto.v1.shared import InvalidFilter
 from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.database.pinned import connected
-from starpulse.event_log.readmodel import machine_history, task_uuid
+from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.readmodel.machine import history as machine_history
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.list_filter import list_filter
 from starpulse.views.application.queries.machine_rows import EVERY

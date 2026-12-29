@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 import _starpulse_board
 from sqlalchemy import Connection, Engine, Integer, cast, func, or_, select, tuple_
 
-from starpulse.board.adapters import item_uuid, native_docs
+from starpulse.board.adapters import item_uuid
+from starpulse.board.adapters.native import docs as native_docs
 from starpulse.board.adapters.sql_filter import conditions
 from starpulse.board.model.milestone_moves import MILESTONE, OPENED
 from starpulse.board.model.writes import Written

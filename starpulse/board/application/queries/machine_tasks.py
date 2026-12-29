@@ -1,6 +1,6 @@
 """Each lifecycle machine's tasks, read from `machine_tasks`, and the `move` deltas for them.
 
-Each machine event is placed on that table as it is appended (`event_log/readmodel/machine_place.py`), before the stream
+Each machine event is placed on that table as it is appended (`event_log/readmodel/machine/place.py`), before the stream
 carries it; a page reads the rows per request. A live reader of `machine:events` reads the row of each event's task, hands it to the feed, which
 holds it (`board/model/feed/machine_index.py`), and publishes one `move` delta, so an open stream hears a machine move as
 the snapshot draws it. A missed event leaves its task's row as held until the task's next one.
@@ -14,7 +14,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log.log.events import STREAM
-from starpulse.event_log.readmodel.machine_fold import event_of
+from starpulse.event_log.readmodel.machine.fold import event_of
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wakes.wake import StopEvent
 

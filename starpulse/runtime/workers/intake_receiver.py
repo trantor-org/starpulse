@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import cache, partial
 from typing import Any
 
-from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.adapters.native.board import NativeBoard
 from starpulse.bridge.following.intake import Intake
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.metrics import series
@@ -32,8 +32,8 @@ from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.local_merges import LocalMerges
-from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
-from starpulse.github.adapters.outbound.pull_store import last_standing
+from starpulse.github.adapters.outbound.pull.reads import KeptReader, PullReads, kept_required
+from starpulse.github.adapters.outbound.pull.store import last_standing
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code

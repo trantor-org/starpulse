@@ -153,7 +153,7 @@ def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any
 def _schema(type: str) -> dict[str, Any]:
     from pydantic import TypeAdapter  # noqa: PLC0415 -- a board read never loads pydantic
 
-    from starpulse.contracts.tasks.task_events import PAYLOADS  # noqa: PLC0415 -- it loads pydantic
+    from starpulse.contracts.tasks.events import PAYLOADS  # noqa: PLC0415 -- it loads pydantic
 
     return TypeAdapter(PAYLOADS[type]).json_schema()
 

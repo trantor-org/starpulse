@@ -31,7 +31,7 @@ def _declared(description: str) -> list[dict[str, Any]]:
 def _holds(entry: dict[str, Any]) -> bool:
     from pydantic import TypeAdapter, ValidationError  # noqa: PLC0415 -- importing the board loads no pydantic
 
-    from starpulse.contracts.tasks.task_events import StartCriterion  # noqa: PLC0415
+    from starpulse.contracts.tasks.events import StartCriterion  # noqa: PLC0415
 
     try:
         TypeAdapter(StartCriterion).validate_python(entry)

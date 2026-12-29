@@ -10,7 +10,7 @@ answer to the one ask of whether it ended (`_read_ended`): its draft flag, head 
 
 A read that fails is logged and counted in `errors`, and fires no row: the stored record stands. Each await has one
 source that sends its end event, and one scheduled event at that source's bound: a head's checks end with a result
-delivery, within `CI_BOUND_S`, and a base push's mergeability with the answer `pull_deliveries` reads, within
+delivery, within `CI_BOUND_S`, and a base push's mergeability with the answer `pull.deliveries` reads, within
 `JUDGE_BOUND_S`. The end event cancels the bound. A bound that falls reads once, logs the miss as a defect counted in
 `misses`, and derives the tasks citing the pull request as the end event would have.
 
@@ -41,7 +41,7 @@ MERGEABLE_RETRIES = 7
 ENDED = "ENDED"
 #: Seconds a Woodpecker pipeline runs at most: the bound of a head's checks, whose result deliveries end the await.
 CI_BOUND_S = 3600.0
-#: Seconds `pull_deliveries` takes to store the mergeability after a base push: it reads every open pull request the push
+#: Seconds `pull.deliveries` takes to store the mergeability after a base push: it reads every open pull request the push
 #: moved, one at a time, and retries while GitHub still computes an answer.
 JUDGE_BOUND_S = 300.0
 #: The deadline key prefix of a head's checks await, then the pull request's URL.

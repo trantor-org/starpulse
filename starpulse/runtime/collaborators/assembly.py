@@ -34,17 +34,18 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
     from starpulse.board.model.cells import Budgets
     from starpulse.pulls.adapters.outbound.pulls import PullStore
-lazy from starpulse.board.adapters import native, policy_store, project_machines
+lazy from starpulse.board.adapters import policy_store, project_machines
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
+lazy from starpulse.board.adapters.native import board as native
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
 lazy from starpulse.bridge.following.intake import STREAM, Intake
 lazy from starpulse.bridge.publishing.metrics import ConsumerLag
 lazy from starpulse.event_log.machines.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel import retention
-lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
+lazy from starpulse.event_log.readmodel.machine.place import MachinePlacer
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS, TASK_MACHINE
 lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
-lazy from starpulse.github.adapters.outbound.pull_store import check_standings
+lazy from starpulse.github.adapters.outbound.pull.store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.receiving.consume import dead_letter_metrics
 lazy from starpulse.pulls.ports.stored_pulls import PULL_URL
@@ -76,7 +77,7 @@ def own_pull_merged(log: EventLog, agent: Mapping[str, Any]) -> bool:
     """Whether a pull request `agent` owns has merged; the scheduler reads it through `runtime`, as no context imports another.
 
     Asked of every Ready task on every tick, so it reads only the rows of the pull requests `agent` delivers."""
-    from starpulse.pulls.adapters.outbound.pull_requests import merged  # only the scheduler worker needs them
+    from starpulse.pulls.adapters.outbound.requests import merged  # only the scheduler worker needs them
 
     if not agent["delivered"]:
         return False
@@ -237,10 +238,10 @@ def follow_board(
 
 def _pull_reads(log: EventLog, model: ReadModel) -> Any:
     """The forge adapter the Board's pull request settles ask: its reads of GitHub, and the ends it finds posted to `log`."""
-    from starpulse.board.adapters.native import HOOK_TIMEOUT
+    from starpulse.board.adapters.native.board import HOOK_TIMEOUT
     from starpulse.github.adapters.outbound.forge_reads import GitHubReads
     from starpulse.github.adapters.outbound.rest import connect
-    from starpulse.pulls.adapters.outbound.pull_links import PullLinks
+    from starpulse.pulls.adapters.outbound.links import PullLinks
     from starpulse.runs.adapters.inbound.log_ingest import LogIngest
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")

@@ -12,7 +12,7 @@ from starpulse.board.model.task_links import DeliveredElsewhere, StoredLink
 from starpulse.board.ports.links import LinkWrites
 from starpulse.contracts.api.dto.errors import InvalidBody, LinkUnconfirmed, NoTaskActor
 from starpulse.contracts.api.dto.requests import LinkAsk
-from starpulse.contracts.api.dto.v1_tasks import TaskLinkAnswerV1, TaskLinkRequestV1
+from starpulse.contracts.api.dto.v1.tasks import TaskLinkAnswerV1, TaskLinkRequestV1
 from starpulse.contracts.events.adapter_records import ChangeRef
 from starpulse.contracts.values.pull_values import ProposalState, TaskLinkRole
 from starpulse.contracts.values.store_values import LinkRole

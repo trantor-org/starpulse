@@ -6,13 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from functools import partial
 
-from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1
+from starpulse.contracts.api.dto.v1.tasks import TaskListRequestV1
 from starpulse.event_log.schema.stamps import iso
 from starpulse.views.adapters.inbound.api.machines import held_record, held_records
 from starpulse.views.adapters.inbound.api.routing import Api
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
 from starpulse.views.application.queries.record_reads_v1 import Machines
-from starpulse.views.application.queries.task_list_v1 import TaskViews
+from starpulse.views.application.queries.task.list_v1 import TaskViews
 from starpulse.views.model.machine_shape import BOARD
 
 

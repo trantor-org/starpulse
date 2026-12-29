@@ -8,7 +8,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NoHolder, NoTaskActor, Refusal, SwitchRefused, SwitchUnconfirmed
-from starpulse.contracts.api.dto.v1_tasks import TaskSwitchRequestV1
+from starpulse.contracts.api.dto.v1.tasks import TaskSwitchRequestV1
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log.asks import start_intents
 from starpulse.event_log.sessions import switched

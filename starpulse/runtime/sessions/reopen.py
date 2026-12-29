@@ -15,9 +15,9 @@ from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, A
 from starpulse.sessions.adapters.outbound.account_routes import account_routes as routed
 from starpulse.sessions.adapters.outbound.registry import directory
 from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
-from starpulse.sessions.adapters.outbound.terminal_herdr import HerdrTerminal
-from starpulse.sessions.adapters.outbound.terminal_plain import PlainTerminal
-from starpulse.sessions.adapters.outbound.terminal_tmux import TmuxTerminal
+from starpulse.sessions.adapters.outbound.terminal.herdr import HerdrTerminal
+from starpulse.sessions.adapters.outbound.terminal.plain import PlainTerminal
+from starpulse.sessions.adapters.outbound.terminal.tmux import TmuxTerminal
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Registration
 

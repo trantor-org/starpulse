@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.adapters.kept_views import board_keeps
-from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.adapters.native.board import NativeBoard
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.bin.blocks import BoardConfig, board_built_blocks
 from starpulse.board.model.board_feed import BoardFeed, LaneRecorder

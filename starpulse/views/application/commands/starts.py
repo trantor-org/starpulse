@@ -6,7 +6,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NoTaskActor, Refusal, TakeRefused, TakeUnconfirmed
-from starpulse.contracts.api.dto.v1_tasks import TaskTakeRequestV1
+from starpulse.contracts.api.dto.v1.tasks import TaskTakeRequestV1
 from starpulse.event_log.asks import start_intents
 from starpulse.views.application.commands.guard import held_task, with_request
 from starpulse.views.application.commands.moves import Dispatcher, Entrypoint, Live, dispatch_task

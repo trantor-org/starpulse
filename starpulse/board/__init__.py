@@ -8,8 +8,8 @@ from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.board.model.writes import COMMENT_CAP, Written
 
 if TYPE_CHECKING:
-    from starpulse.board.adapters.native import NativeBoard, task_keys
-    from starpulse.board.adapters.native_scan import NativeScan
+    from starpulse.board.adapters.native.board import NativeBoard, task_keys
+    from starpulse.board.adapters.native.scan import NativeScan
     from starpulse.board.adapters.project_machines import load as project_machines
     from starpulse.board.model.board_feed import BoardFeed
 
@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 #: scan pull yaml and the file adapters (~0.1 s), which a caller that only needs `Written` or a CLI read verb never needs.
 _LOADED = {
     "BoardFeed": ("starpulse.board.model.board_feed", "BoardFeed"),
-    "NativeBoard": ("starpulse.board.adapters.native", "NativeBoard"),
-    "NativeScan": ("starpulse.board.adapters.native_scan", "NativeScan"),
+    "NativeBoard": ("starpulse.board.adapters.native.board", "NativeBoard"),
+    "NativeScan": ("starpulse.board.adapters.native.scan", "NativeScan"),
     "project_machines": ("starpulse.board.adapters.project_machines", "load"),
-    "task_keys": ("starpulse.board.adapters.native", "task_keys"),
+    "task_keys": ("starpulse.board.adapters.native.board", "task_keys"),
 }
 
 __all__ = [

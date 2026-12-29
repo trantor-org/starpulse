@@ -8,10 +8,10 @@ from typing import Any
 
 from sqlalchemy.engine import make_url
 
-from starpulse.board.adapters import native_docs
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
-from starpulse.board.adapters.native import board_folder
-from starpulse.board.adapters.native_doc_index import DocIndex
+from starpulse.board.adapters.native import docs as native_docs
+from starpulse.board.adapters.native.board import board_folder
+from starpulse.board.adapters.native.doc_index import DocIndex
 from starpulse.bridge.following import down_incidents
 from starpulse.bridge.following.requests import metrics_of as bridge_metrics_of
 from starpulse.event_log.database.opening import database_url

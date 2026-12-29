@@ -320,7 +320,7 @@ Once a second the bridge lists the consumers with messages waiting and, for each
 notifies the session's harness (`starpulse/sessions/ports/notify.py`). A session that holds a frozen task is sent
 nothing: its messages wait on its consumer until the task is unfrozen, and the consumer metrics leave it out. Claude
 Code's adapter
-(`starpulse/sessions/adapters/outbound/claude_code_notify.py`):
+(`starpulse/sessions/adapters/outbound/claude_code/notify.py`):
 
 - posts one line per event, `<subject>: <event> <task> <data> (<event id>)` (the first 20 data pairs; every key and value
   loses `<`, `>` and line breaks and is cut at 120 characters, so none can close the envelope), to the session's inbox
@@ -524,7 +524,7 @@ only record. The `EventStore` name stays because the board still speaks in Event
   UUID and a `TaskKeyed` Event before its `TaskCreated`, in memory only, so a created row is at version 2. A kind
   other than `task` is refused: a milestone swaps `milestones.version` in `stored_milestones`, a task link is its row
   in `task_links`, and a run appends nothing.
-- An append first validates each payload, strictly, against its type's model in `starpulse/contracts/tasks/task_events.py`
+- An append first validates each payload, strictly, against its type's model in `starpulse/contracts/tasks/events.py`
   and raises `InvalidPayload` naming the field, appending nothing; a type with no model is refused the same way. Every
   writer (the board's verbs, import, migrations) passes this check. `TaskHistory` turns the refusal into a failed board
   write.
@@ -653,7 +653,7 @@ to its soft memory limit.
 
 ## Task History
 
-The native board appends every Task write to the Task's `task` stream (`board/task_history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`
+The native board appends every Task write to the Task's `task` stream (`board/adapters/task/history.py`) first; no task file is written. A verb reads its base from the History and appends with a compare-and-set at the head it read; one wrapper around the board's `writer`, `assign`, `edit`, `archive`, `restore`
 and `create` covers every entry path: the board tools, `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate`, `PATCH /api/v1/tasks/{id}`, the page, the
 Scheduler and the task actor, which all call those verbs.
 

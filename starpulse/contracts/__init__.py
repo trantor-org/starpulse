@@ -8,7 +8,7 @@ the models.
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.tasks.keys import TaskKeys
 
 if TYPE_CHECKING:
     from starpulse.contracts.events.adapter_records import (

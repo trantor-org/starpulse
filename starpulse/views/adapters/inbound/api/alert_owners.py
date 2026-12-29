@@ -5,7 +5,7 @@ from pydantic import TypeAdapter
 from starlette.requests import Request
 
 from starpulse.board.model.alert_owner_tasks import alert_owner_tasks
-from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1, AlertOwnerTaskListV1
+from starpulse.contracts.api.dto.v1.records import AlertOwnerTaskListRequestV1, AlertOwnerTaskListV1
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.queries.page_tokens import following_of

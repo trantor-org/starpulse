@@ -16,7 +16,7 @@ from typing import Any
 
 from starpulse.agent_tools.client import api_client
 from starpulse.agent_tools.serving.openapi_tools import writer_of
-from starpulse.board.adapters.native import board_folder
+from starpulse.board.adapters.native.board import board_folder
 from starpulse.board.model.view import AGENT
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.adapter_kit.placed import Placed, assembled

@@ -14,7 +14,7 @@ _REPOSITORY = _read(
     "every consumer and the relay: the repository the delivery is about", "repository.full_name", "action"
 )
 _PULL = _read(
-    "the pull request record (`pull_deliveries`), the machine facts (`events.facts_of`), the relay's head and base checks",
+    "the pull request record (`pull.deliveries`), the machine facts (`events.facts_of`), the relay's head and base checks",
     "pull_request.number",
     "pull_request.state",
     "pull_request.draft",
@@ -49,7 +49,7 @@ _SUITE = (
 
 def _checks(key: str) -> Kept:
     return _read(
-        "the check facts (`checks.report_of`, `pull_facts`) and the relay's red-main and renovate checks",
+        "the check facts (`checks.report_of`, `pull.facts`) and the relay's red-main and renovate checks",
         *(f"{key}.{name}" for name in _SUITE),
         f"{key}.name",
         f"{key}.app.slug",
@@ -86,7 +86,7 @@ KEEPS: dict[str, Kept] = {
     "push": {
         **_REPOSITORY,
         **_read(
-            "the force-push and merge readers (`pull_deliveries`, `pull_reads`) and the relay's main push",
+            "the force-push and merge readers (`pull.deliveries`, `pull.reads`) and the relay's main push",
             "ref",
             "before",
             "after",
@@ -104,7 +104,7 @@ KEEPS: dict[str, Kept] = {
     "workflow_run": {
         **_REPOSITORY,
         **_read(
-            "the run projection (`events.run_event_of`) and the suite record (`pull_facts`)",
+            "the run projection (`events.run_event_of`) and the suite record (`pull.facts`)",
             "workflow_run.id",
             "workflow_run.path",
             "workflow_run.head_sha",

@@ -25,7 +25,7 @@ subagent: the harness's own prompt suggestion or session title), still counted i
 
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
 
-`views/adapters/outbound/spend_reply.py` states `phases` and `task_spend` again in SQL for one task's spend read, so a
+`views/adapters/outbound/spend/reply.py` states `phases` and `task_spend` again in SQL for one task's spend read, so a
 change to a rule is made in both.
 """
 

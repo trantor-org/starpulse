@@ -57,7 +57,7 @@ lazy from starpulse.agent_tools.serving.stopping import STOPPING
 lazy from starpulse.agent_tools.steps import command_steps
 lazy from starpulse.agent_tools.steps.project import Project
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
-lazy from starpulse.contracts.tasks.task_keys import native_keys
+lazy from starpulse.contracts.tasks.keys import native_keys
 lazy from starpulse.event_log.state.served_tools import fingerprint
 lazy from starpulse.runtime.config.file import holds_settings
 

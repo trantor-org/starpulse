@@ -11,7 +11,7 @@ from pydantic_core import from_json
 from starlette.requests import Request
 
 from starpulse.contracts.api.dto.errors import NotHere, SessionsUnavailable, UnknownSession, Unprocessable
-from starpulse.contracts.api.dto.v1_sessions import (
+from starpulse.contracts.api.dto.v1.sessions import (
     ReportedUsage,
     SessionHookAnswerV1,
     SessionMessagesV1,

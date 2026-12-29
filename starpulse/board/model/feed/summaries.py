@@ -40,7 +40,7 @@ def _fields(names: str, **nested: Shape) -> Shape:
     return tuple((key, name or key, nested.get(key)) for key, _, name in split)
 
 
-#: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1_tasks.TaskSummaryV1`).
+#: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1.tasks.TaskSummaryV1`).
 V1_FIELDS = _fields(
     "id=uuid key title state previousLane assignee milestoneId tier type kind size followsId followsKey timeBudget source "
     "model effort labels dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting blockedReason frozen "

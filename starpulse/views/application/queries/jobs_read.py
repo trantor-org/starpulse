@@ -9,7 +9,7 @@ from typing import Any
 from pydantic_core import to_json
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.api.dto.v1_records import JobRowV1
+from starpulse.contracts.api.dto.v1.records import JobRowV1
 from starpulse.runs.ports.jobs import StoredJobs
 from starpulse.views.model.job_rows import job_rows
 

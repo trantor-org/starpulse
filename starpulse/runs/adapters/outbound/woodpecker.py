@@ -23,7 +23,7 @@ lazy import httpx2
 lazy import yaml
 
 from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
-from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.tasks.keys import TaskKeys
 from starpulse.runs.model.run_events import PIPELINES
 lazy from starpulse.event_log.log.event_log import EventLog
 lazy from starpulse.event_log.wakes.wake import StopEvent

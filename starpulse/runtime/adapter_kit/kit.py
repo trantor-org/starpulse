@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from starpulse.contracts.events.adapter_records import SCHEMAS, Dag, MachineEvent, Pool, RunEvent, TaskKeys
 from starpulse.contracts.values.store_values import RunStatus
-from starpulse.event_log.readmodel.machine_fold import Placer
+from starpulse.event_log.readmodel.machine.fold import Placer
 from starpulse.runs.model import job_rows
 from starpulse.runs.model.rows import Rows, fold
 from starpulse.runtime.adapter_kit.serve_kit import assembled, next_event, serve, subscribe, url

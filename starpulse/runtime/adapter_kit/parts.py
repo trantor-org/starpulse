@@ -7,7 +7,7 @@ from typing import Any
 from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
 from starpulse.board import NativeBoard
 from starpulse.board.adapters.lane_requests import LaneRequests
-from starpulse.board.adapters.task_files import import_task_files
+from starpulse.board.adapters.task.files import import_task_files
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.event_log.log.event_log import EventLog

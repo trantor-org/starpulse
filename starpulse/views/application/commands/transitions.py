@@ -22,7 +22,7 @@ from starpulse.contracts.api.dto.errors import (
     UnknownEvent,
     Unprocessable,
 )
-from starpulse.contracts.api.dto.v1_transitions import (
+from starpulse.contracts.api.dto.v1.transitions import (
     AllowedTransitionV1,
     TransitionRequestV1,
     TransitionV1,

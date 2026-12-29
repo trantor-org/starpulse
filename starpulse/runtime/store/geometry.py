@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from starpulse.board.adapters import native
+from starpulse.board.adapters.native import board as native
 from starpulse.runtime.collaborators import assembly
 from starpulse.views.application.commands import geometry
 

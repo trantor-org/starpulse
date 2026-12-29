@@ -27,14 +27,14 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts.events.adapter_records import BoardTask
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, from_labels, settled
-from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.tasks.keys import TaskKeys
 from starpulse.contracts.values.state_values import Lane, Role
 from starpulse.event_log.database.migrate import migrate
 from starpulse.event_log.log.event_log import EventLog, store_engine
 from starpulse.event_log.machines import machine_refs
 from starpulse.event_log.machines.held import forget
 from starpulse.event_log.outbox import outbox
-from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
+from starpulse.event_log.readmodel.machine.place import MachinePlacer, place_logged
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.signals import FOLDED_ROWS
 from starpulse.event_log.schema.stamps import utc

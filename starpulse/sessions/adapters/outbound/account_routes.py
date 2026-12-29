@@ -29,7 +29,8 @@ from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions import hook_rules
-from starpulse.sessions.adapters.outbound import claude_code_usage, held_lines
+from starpulse.sessions.adapters.outbound import held_lines
+from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows

@@ -16,8 +16,7 @@ from starpulse.contracts.api.declared import PAGE_SIZE
 from starpulse.contracts.api.dto.errors import NotHere
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
-from starpulse.contracts.api.dto.v1 import InvalidPageToken
-from starpulse.contracts.api.dto.v1_records import (
+from starpulse.contracts.api.dto.v1.records import (
     DocRecordV1,
     DocSummaryV1,
     DocsV1,
@@ -27,7 +26,8 @@ from starpulse.contracts.api.dto.v1_records import (
     PolicyV1,
     RecordsRequestV1,
 )
-from starpulse.contracts.api.dto.v1_tasks import CommentListRequestV1, CommentsV1
+from starpulse.contracts.api.dto.v1.shared import InvalidPageToken
+from starpulse.contracts.api.dto.v1.tasks import CommentListRequestV1, CommentsV1
 from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.machine_registry import active_versions

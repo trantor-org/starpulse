@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from starpulse.contracts.api.dto.v1 import InvalidFilter
+from starpulse.contracts.api.dto.v1.shared import InvalidFilter
 from starpulse.contracts.documents.doc_types import TYPES
 from starpulse.contracts.requests.filters import EQUALS, ORDERS, Takes, Term, holds, read_filter
 

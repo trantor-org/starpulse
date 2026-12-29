@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import compile_path
 
-from starpulse.contracts.api.dto.v1 import Internal, error_response
+from starpulse.contracts.api.dto.v1.shared import Internal, error_response
 from starpulse.contracts.requests.refusals import ApiError
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.model import forwarded

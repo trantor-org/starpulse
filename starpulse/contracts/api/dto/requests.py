@@ -16,7 +16,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starpulse.contracts.api._base import RequestId, _Request, board_value
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
-from starpulse.contracts.api.dto.task_fields import (
+from starpulse.contracts.api.dto.task.fields import (
     IGNORED_FIELD,
     DocLink,
     Kind,

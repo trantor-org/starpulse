@@ -31,8 +31,8 @@ from starpulse.pulls.adapters.inbound.delivery import (
     follow_events,
     publish_after_turns,
 )
-from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
-from starpulse.pulls.adapters.outbound.pull_links import PullLinks
+from starpulse.pulls.adapters.outbound.events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
+from starpulse.pulls.adapters.outbound.links import PullLinks
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.bin.blocks import PullsConfig, pulls_delivery_blocks, pulls_fixed_blocks
 from starpulse.pulls.model.pins import Pins
