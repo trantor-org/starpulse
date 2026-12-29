@@ -64,14 +64,13 @@ const LISTS: [&str; 5] = [
     "modifiedFiles",
 ];
 /// Each record field a task file's front matter holds, with the key it holds it under.
-const SCALARS: [(&str, &str); 14] = [
+const SCALARS: [(&str, &str); 13] = [
     ("title", "title"),
     ("assignee", "assignee"),
     ("type", "type"),
     ("priority", "priority"),
     ("impact", "impact"),
     ("urgency", "urgency"),
-    ("tier", "tier"),
     ("milestone", "milestone"),
     ("source", "source"),
     ("adrNeeded", "adr_needed"),
@@ -224,10 +223,16 @@ pub(crate) fn front_of(record: &Map<String, Value>) -> Map<String, Value> {
         let Some(text) = held(field).and_then(Value::as_str).map(strip) else {
             continue;
         };
-        // any tier but the override is derived, not stored
-        if !text.is_empty() && (field != "tier" || text == tier_name::REGRESSION) {
+        if !text.is_empty() {
             front.insert(key.to_owned(), json!(text));
         }
+    }
+    // the label alone decides the tier, whatever the stored one says
+    if items(record, "labels")
+        .iter()
+        .any(|label| label == tier_name::REGRESSION)
+    {
+        front.insert("tier".to_owned(), json!(tier_name::REGRESSION));
     }
     for (field, key) in WHOLE {
         if let Some(value) = held(field) {
