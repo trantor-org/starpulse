@@ -6,7 +6,7 @@ from typing import Any, Protocol
 
 from starpulse.github.model.delivery import Delivery
 
-__all__ = ["Entry", "Head", "Ingest", "Links", "Published", "Reader", "Settles"]
+__all__ = ["Entry", "EveryLink", "Head", "Ingest", "Links", "Published", "Reader", "Settles"]
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,14 @@ class Ingest(Protocol):
 class Links(Protocol):
     def task_for(self, repository: str, number: int) -> str | None:
         """The task with a link to the pull request, or `None`."""
+        ...
+
+
+class EveryLink(Links, Protocol):
+    """`Links`, which also knows the links of archived and finished tasks."""
+
+    def linked(self, repository: str, number: int) -> bool:
+        """Whether any task links the pull request, an archived or finished one too."""
         ...
 
 

@@ -36,7 +36,7 @@ from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.pull.reads import KeptReader, PullReads, kept_required
 from starpulse.github.adapters.outbound.pull.store import last_standing
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
-from starpulse.github.ports.events import Ingest, Links
+from starpulse.github.ports.events import EveryLink, Ingest
 from starpulse.harness.adapters.inbound import claude_code
 from starpulse.intake.receiving import core
 from starpulse.intake.receiving.port import Adapter, Halted
@@ -89,7 +89,7 @@ def start(
     stop: StopEvent,
     store: PullStore,
     ingest: Ingest,
-    links: Links,
+    links: EveryLink,
     merged: Callable[[float], None],
     checked: Callable[[], None],
     listening: socket.socket | None = None,
@@ -184,7 +184,7 @@ def _serve(
     stop: StopEvent,
     store: PullStore,
     ingest: Ingest,
-    links: Links,
+    links: EveryLink,
     merged: Callable[[float], None],
     checked: Callable[[], None],
     publisher: Callable[[str, str], tuple[Callable[[bytes], None], Callable[[str], None]]],
@@ -254,7 +254,7 @@ def _github(
     stop: StopEvent,
     store: PullStore,
     ingest: Ingest,
-    links: Links,
+    links: EveryLink,
     merged: Callable[[float], None],
     checked: Callable[[], None],
     labelled: Callable[[str, int, str, bool], None] | None = None,

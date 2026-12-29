@@ -4,7 +4,8 @@ consumers from `intake.github.>`, each as a durable consumer of its own.
 `verify` is the listener's `admit` (signature, event and repository allowlists); the consumers are the inbox consumers'
 handlers, one delivery at a time. The core owns what the queue did: a failed apply is delivered again after
 `retry.delay_s` and dead-lettered at `retry.attempts`: 40 attempts, 30 seconds
-apart. A delivery about one pull request that no task links is dropped before any consumer reads it (`events` only forgets what `HeadChecks` read of
+apart. A pull request's close is written to its record even when only archived or finished tasks link it, and wakes
+nothing. Any other delivery about one pull request that no open task links is dropped before any consumer reads it (`events` only forgets what `HeadChecks` read of
 its head): nothing is stored, retried or logged, and the pull request's next delivery after a task links it writes its record (the task actor's `pull_reader` reads one that
 gets none, and a policy that asks for its changed files reads those). A delivery waits no `SETTLE_S` window
 and merges with no burst, so each push reads its own paths, and a quota spent is an ordinary failed attempt, not a
@@ -24,6 +25,7 @@ from starpulse.github.adapters.inbound.consumer import one
 from starpulse.github.adapters.inbound.github_route import GitHubRoute
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.adapters.inbound.pull.deliveries import HANDLED as PULLS_HANDLED
+from starpulse.github.adapters.inbound.pull.deliveries import apply as write
 from starpulse.github.adapters.inbound.pull.deliveries import handle, note_merges, read
 from starpulse.github.adapters.inbound.pull.facts import Kept, unkept
 from starpulse.github.adapters.outbound.pull.conflicts import Conflicts
@@ -31,7 +33,7 @@ from starpulse.github.adapters.outbound.pull.reads import PULL_READS, READ_EVENT
 from starpulse.github.adapters.outbound.pull.threads import Threads
 from starpulse.github.model import delivery as github
 from starpulse.github.model.events import HANDLED as EVENTS_HANDLED
-from starpulse.github.ports.events import Entry, Ingest, Links
+from starpulse.github.ports.events import Entry, EveryLink, Ingest
 from starpulse.intake.receiving.port import Event, PermanentError, RetryPolicy
 from starpulse.pulls.ports.stored_pulls import DeliveredPulls
 
@@ -124,7 +126,7 @@ class GitHubAdapter(GitHubRoute):
         settings: github.GitHub,
         secret: bytes,
         ingest: Ingest,
-        links: Links,
+        links: EveryLink,
         pulls: DeliveredPulls,
         *,
         reads: PullReads | None = None,
@@ -183,6 +185,9 @@ class GitHubAdapter(GitHubRoute):
             if consumer == "events" and self._checks:  # a check read before the opening may have kept "no pull request"
                 with self._rollups:
                     self._checks.forget(delivery.event, delivery.body)
+            closed = (delivery.event, delivery.action) == ("pull_request", "closed")
+            if consumer == "pulls" and closed and self._links.linked(delivery.repository, number):
+                write(self._pulls, delivery, self._clock())  # only archived or finished tasks link it: none to wake
             return
         if consumer != "pulls":  # `handle` notes its own; either of the others can land the merge first
             note_merges(self._pulls, delivery, self._clock())
