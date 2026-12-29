@@ -11,6 +11,7 @@ import {
   type Post,
   type Reply,
 } from "./move";
+import { DETAIL_TIMEOUT_MS } from "./taskViewModel";
 import { spelled } from "../../tests/spelled";
 
 const OK = { allowed: true, reason: "", skill: "" };
@@ -299,6 +300,24 @@ describe("posting a move", () => {
       reason: expect.stringContaining("502"),
       skill: "",
     });
+  });
+
+  it("gives up both reads at the detail limit and sends no write, so the question can be cancelled", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const stalled = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal!.reason))),
+    );
+
+    const reply = postMove("PROJ-1", "review", "in_progress", stalled);
+    expect(stalled.mock.calls.map(([, init]) => init?.signal)).toEqual([limit.signal, limit.signal]);
+    limit.abort();
+
+    expect(await reply).toMatchObject({ ok: false, skill: "" });
+    expect(timeout.mock.calls).toEqual([[DETAIL_TIMEOUT_MS]]);
+    expect(stalled).toHaveBeenCalledTimes(2);
+    timeout.mockRestore();
   });
 });
 
