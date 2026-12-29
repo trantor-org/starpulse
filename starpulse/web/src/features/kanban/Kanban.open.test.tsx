@@ -77,9 +77,11 @@ const ROWS = [
 
 /** What a request asks for: `record TASK-N` or `spend TASK-N` for a task's read, else its URL. */
 const asked = (url: string): string => {
-  const [, id, read] = /^\/api\/v1\/tasks\/([^/?]+)\/(record|spend)$/.exec(url) ?? [];
-  return id ? `${read} ${id}` : url;
+  const [, id] = /^\/api\/v1\/tasks\/([^/?]+)\/record$/.exec(url) ?? [];
+  if (id) return `record ${id}`;
+  return url.startsWith(SPEND) ? `spend ${url.slice(SPEND.length)}` : url;
 };
+const SPEND = "/api/v1/spend?view=FULL&filter=taskId%3D";
 /** Stubs fetch with `read`, the open task's read of what it holds answered with none, so `read` sees the other requests alone. */
 const stubReads = (read: (url: string) => unknown) =>
   vi.stubGlobal(
@@ -162,8 +164,8 @@ describe("opening a task's modal", () => {
     );
     // the moves name the lanes of the cards above, which the test's page state spells itself
     stubReads(async (url: string) =>
-      url.endsWith("/spend")
-        ? reply(spent(900))
+      url.startsWith(SPEND)
+        ? reply({ spend: [spent(900)] })
         : { ...reply(held), json: async () => ({ ...spelled(held), moves: [move(true)] }) },
     );
     act(() => cardOf("TASK-3").click());
@@ -177,13 +179,21 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).not.toContain("elsewhere");
   });
 
+  it("says the spend is unavailable when the list holds no record of the task", async () => {
+    stubReads(async (url) => (url.startsWith(SPEND) ? reply({ spend: [] }) : recordReply));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(dialog()?.textContent).toContain("Spend unavailable");
+  });
+
   it("sends the record and spend reads together, none for rows, moves, milestone, docs or actor faults, and draws the record while spend is still out", async () => {
     const urls: string[] = [];
     let answer!: (spend: ReturnType<typeof reply>) => void;
     const spending = new Promise<ReturnType<typeof reply>>((done) => (answer = done));
     stubReads(async (url) => {
       urls.push(url);
-      if (url.endsWith("/spend")) return spending;
+      if (url.startsWith(SPEND)) return spending;
       return reply(
         wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
           rows: ROWS,
@@ -199,7 +209,7 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/v1/tasks/TASK-3/record", "/api/v1/tasks/TASK-3/spend"]);
+    expect(urls).toEqual(["/api/v1/tasks/TASK-3/record", `${SPEND}TASK-3`]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     for (const text of [
       "revised 2×",
@@ -212,7 +222,7 @@ describe("opening a task's modal", () => {
     ])
       expect(dialog()?.textContent).toContain(text);
 
-    answer(reply(spent(900)));
+    answer(reply({ spend: [spent(900)] }));
     await settle();
     expect(dialog()?.textContent).toContain("900 WTE");
   });
@@ -223,7 +233,7 @@ describe("opening a task's modal", () => {
       urls.push(url);
       return recordReply;
     });
-    const taskReads = () => urls.filter((url) => url.startsWith("/api/v1/tasks/"));
+    const taskReads = () => urls.filter((url) => /^\/api\/v1\/(tasks\/|spend)/.test(url));
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
     act(() =>
       root.render(

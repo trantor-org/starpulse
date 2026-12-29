@@ -916,10 +916,11 @@ export interface TaskWhole {
 /** `TaskWhole` as the server answers it. */
 type WholeV1 = Omit<TaskWhole, "task" | "rows"> & { task: TaskDetailV1; rows: RowV1[] };
 
-/** The task's spend, or null when the server cannot report it or as `fetchDetail` is. */
+/** The task's spend, or null when the server cannot report it or lists none for `id`. */
 export async function fetchSpend(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskSpend | null> {
-  const read = await readTask<Partial<TaskSpend>>(KANBAN_READS.taskSpend, id, fetcher);
-  return read?.phases ? (read as TaskSpend) : null;
+  // `ci/demo_recording.py` records this exact query
+  const url = `${KANBAN_READS.spend}?view=FULL&filter=${encodeURIComponent(`taskId=${id}`)}`;
+  return (await readJson<{ spend?: TaskSpend[] }>(url, fetcher))?.spend?.[0] ?? null;
 }
 
 /** The task's whole record in one read, null as `fetchDetail` is, or undefined when the record request got no answer. index.html's early read asks the same. */

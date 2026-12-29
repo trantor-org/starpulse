@@ -476,7 +476,7 @@ for its stem (`apt-daily`) with one step, the service it activates (`apt-daily.s
 [[runs]]
 name = "timers"
 type = "systemd"
-url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
+url = "systemd-tmpfiles-clean, apt-daily.timer, user/backup"
 ```
 
 - **Adapter worker.** `serve` starts it as a child for each instance that names this adapter (`starpulse worker systemd

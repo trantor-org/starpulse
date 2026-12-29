@@ -156,9 +156,9 @@ describe("a Kanban opened on a direct task link", () => {
     const asked = await answering({ ...record, description: "the Detail's description" });
     expect(host.querySelector("[role=dialog]")?.getAttribute("aria-busy")).toBe("false");
     expect(host.querySelector(".mh")?.textContent).toContain("the Detail's description");
-    expect(asked.filter((url) => /^\/(api\/v1\/(tasks|milestones|docs)|graphql)/.test(url))).toEqual([
+    expect(asked.filter((url) => /^\/(api\/v1\/(tasks|spend|milestones|docs)|graphql)/.test(url))).toEqual([
       "/api/v1/tasks/TASK-9/record",
-      "/api/v1/tasks/TASK-9/spend",
+      "/api/v1/spend?view=FULL&filter=taskId%3DTASK-9",
       "/api/v1/tasks/TASK-9/comments?pageSize=250",
     ]);
   });
