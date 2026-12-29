@@ -40,12 +40,14 @@ def terminal_reopen(
     routes: AccountRoutes = AccountRoutes(),  # noqa: B008 - frozen, and empty
     *,
     typed: bool = False,
+    agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
 ) -> Callable[[Registration, str], bool]:
     """A resume that reopens the session's conversation through its account's adapter, else in `terminal`, in its folder
     and on the account its row records, else the one its conversation belongs to, and has `line`, kept in `lines` until
     then, handed to its inbox; False when nothing opened, as on an account `routes` does not launch. The session reaches
     StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`, `line` is
-    submitted as the prompt of the session's user instead."""
+    submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
+    conversation is reopened on."""
     account_of = _account_of(engine, harness.name, accounts)
     listed = [account for account in accounts if account.harness == harness.name]  # with none it runs in the terminal
     # this machine's sign-ins say nothing of another's
@@ -66,7 +68,8 @@ def terminal_reopen(
         try:
             # a file, as a terminal's command line is too short for a batch of events
             kept = None if route or typed else held_lines.write_private(lines / f"{session}.line", line)
-            if not (command := harness.reopen(session, kept, routes.reached(account, server), line if typed else "")):
+            reached, prompt = routes.reached(account, server), line if typed else ""
+            if not (command := harness.reopen(session, kept, reached, prompt, agent(session))):
                 return False
             issued = hook_rules.issued(session, command, routes.env(account))
             if route and account:  # its machine runs no StarPulse command to read a file kept here

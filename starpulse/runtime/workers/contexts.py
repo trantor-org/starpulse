@@ -362,8 +362,9 @@ def default_starters(
         notifier = harness.notifier(
             wakes,
             refresh,
-            reopen=session_reopen.reopener(config, harness, log, base),
+            reopen=session_reopen.reopener(config, harness, log, base, lambda: shared()[1]),
             routes=routes,
+            agent=session_reopen.session_model(config, harness.name, log, lambda: shared()[1]),
         )
         registry = inbox.registry_in(base, config.bridge.sessions_dir)
         check_ends, unwatched = end_watcher(

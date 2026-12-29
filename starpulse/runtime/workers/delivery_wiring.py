@@ -61,7 +61,15 @@ from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
-from starpulse.runtime.sessions.reopen import TERMINALS, account_routes, opens_sessions, reopener, served
+from starpulse.runtime.sessions.reopen import (
+    TERMINALS,
+    account_routes,
+    opens_sessions,
+    reopener,
+    served,
+    session_model,
+    shown,
+)
 from starpulse.runtime.workers.incident_owner import owner_creator
 from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
@@ -349,6 +357,7 @@ def _starter(
         choice=AccountPickSetting(log).get,
         took=AccountPickSetting(log).took,
         others=config.session_harnesses(),
+        shown=shown(lambda: feed),
     )
 
 
@@ -528,7 +537,7 @@ def _policy_session(
     return session_start
 
 
-def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) -> HarnessHost:
+def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, feed: BoardFeed) -> HarnessHost:
     """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
     routes = account_routes(config)
@@ -538,8 +547,9 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
         inbox.registry_in(base, bridge.sessions_dir),
         harness.notifier(
             lambda session, lines: None,
-            reopen=reopener(config, harness, log, base),
+            reopen=reopener(config, harness, log, base, lambda: feed),
             routes=reach,
+            agent=session_model(config, harness.name, log, lambda: feed),
         ),
         routes=reach,
         others=_other_ids(config, harness),
@@ -579,7 +589,7 @@ def policy_actions(
         state=GitHubState(pulls, reads),
         cwd=project_folder(base),
         forge=_forge(),
-        sessions=_host(config, harness, base, log),
+        sessions=_host(config, harness, base, log, feed),
         create=board.create,
         milestone=board.read_milestone,
         workspace=config.workspace,
@@ -760,7 +770,9 @@ def start_delivery(
             ),
             ask_start=resume,
             restarts=HarnessRestarts(
-                harness, reopener(config, harness, log, base or Path.cwd()), prompts=opens_sessions(config)
+                harness,
+                reopener(config, harness, log, base or Path.cwd(), lambda: feed),
+                prompts=opens_sessions(config),
             )
             if config.start_sessions
             else None,

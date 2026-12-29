@@ -164,10 +164,18 @@ class SessionHarness(Protocol):
         from `cwd` on the session's machine, in its account's environment."""
         ...
 
-    def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str] | None:
+    def reopen(
+        self,
+        session: str,
+        line: Path | None,
+        server: str,
+        prompt: str = "",
+        agent: tuple[str, str | None] | None = None,
+    ) -> list[str] | None:
         """The command that reopens the ended conversation `session` and hands it the text of the file `line` through its
         inbox, removing the file; with no `line` StarPulse writes it there itself. `server` is as `launch` takes it.
-        A `prompt` is submitted as its user's own. None where the harness reopens none."""
+        A `prompt` is submitted as its user's own, and `agent` is as `launch` takes it. None where the harness reopens
+        none."""
         ...
 
     def last_message(self, session: str) -> dict[str, str]:
@@ -250,10 +258,12 @@ class SessionHarness(Protocol):
         *,
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
+        agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> Notifier:
         """The notifier that posts to a live session's inbox, else wakes it through `reopen`; `delivered` hears each
         delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process. A
-        session `routes` puts on an account's machine is reached there."""
+        session `routes` puts on an account's machine is reached there. `agent` answers the `(model, effort)` a
+        session's resume runs on, for a harness whose notifier resumes it itself."""
         ...
 
     def refresh_with(

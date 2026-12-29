@@ -90,9 +90,8 @@ class CursorAgentSessions:
         worktree: str = "",
         text: str = "",
     ) -> list[str]:
-        # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
-        # effort, so only the model of `agent` is passed.
-        model = ["--model", agent[0]] if agent else []
+        # --force skips the interactive allowlist stall in a non-interactive terminal.
+        model = cursor_agent_notify.model_flags(agent)
         own = ["--worktree", worktree] if worktree else []
         line = f"{verb} {task}\n{text}" if text else f"{verb} {task}"
         return ["cursor-agent", "--resume", session, *model, *own, "--force", line]
@@ -100,7 +99,14 @@ class CursorAgentSessions:
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
         return None
 
-    def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str] | None:
+    def reopen(
+        self,
+        session: str,
+        line: Path | None,
+        server: str,
+        prompt: str = "",
+        agent: tuple[str, str | None] | None = None,
+    ) -> list[str] | None:
         return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen
 
     def last_message(self, session: str) -> dict[str, str]:
@@ -163,9 +169,10 @@ class CursorAgentSessions:
         *,
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
+        agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
-            resume=cursor_agent_notify.resume_through(routes),
+            resume=cursor_agent_notify.resume_through(routes, agent),
             now=time.monotonic,
             delivered=delivered,
         )
