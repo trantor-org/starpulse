@@ -1446,7 +1446,7 @@ export function TaskView(p: TaskViewProps) {
         items={items}
         editing={editing === "acceptanceCriteria"}
         bad={invalid.has("acceptanceCriteria")}
-        saved={new Map(base.acceptanceCriteria.map((item) => [item.n, item]))}
+        saved={new Map(base.acceptanceCriteria.filter((item) => item.n).map((item) => [item.n, item]))}
         evidence={evidence}
         tried={tried}
         change={(value) => change("acceptanceCriteria", value)}

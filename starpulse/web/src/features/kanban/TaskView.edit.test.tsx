@@ -129,6 +129,35 @@ describe("editing one section at a time", () => {
     expect(host.textContent).not.toContain("a changed gate");
   });
 
+  it("removes a new row at once while a saved one still waits for its number", async () => {
+    const fetcher = stubWriter();
+    const host = taskView();
+    const add = () =>
+      click(
+        [...host.querySelectorAll<HTMLElement>(".sec.on button.add")].find(
+          (b) => b.textContent === "+ Add criterion",
+        ) ?? null,
+      );
+    const rows = () => host.querySelectorAll(".sec.on .item textarea");
+
+    // stubWrites answers the read back with "not found", so the row saved here keeps no number
+    click(pen(host, "acceptance criteria"));
+    add();
+    type(rows()[2], "a third gate");
+    await key("Enter", { ctrlKey: true });
+    await wrote(fetcher);
+    await vi.waitFor(() => expect(open(host)).toHaveLength(0));
+    click(pen(host, "acceptance criteria"));
+    add();
+    expect(rows()).toHaveLength(4);
+    expect(q(host, ".sec.on .evidence")).toBeNull();
+    const removes = host.querySelectorAll('.sec.on button[aria-label="Remove Acceptance criteria #new"]');
+    click(removes[removes.length - 1] ?? null);
+
+    expect(rows()).toHaveLength(3);
+    expect([...rows()].map((row) => (row as HTMLTextAreaElement).value)).toContain("a third gate");
+  });
+
   it("saves only the open section on Ctrl+Enter, toasts it and reports it saved", async () => {
     const fetcher = stubWriter();
     const onSaved = vi.fn();
