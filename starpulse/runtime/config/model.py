@@ -292,7 +292,9 @@ class LinkFile(_Table):
     model_config = ConfigDict(title="[[links]]")
 
     text: str = Field(min_length=1, description="What the link says; the page draws ↗ after it.")
-    url: str = Field(pattern=r"^https?://", description="The address it opens: an absolute `http` or `https` URL.")
+    url: str = Field(
+        pattern=r"^https?://[^/?#:\s]", description="The address it opens: an absolute `http` or `https` URL."
+    )
 
 
 class MemoryFile(_Table):

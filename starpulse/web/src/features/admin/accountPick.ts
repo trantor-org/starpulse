@@ -19,6 +19,7 @@ export function useAccountPick(active: boolean) {
   const [saving, setSaving] = useState(false);
   /** How many saves were made, so a read that one overtook is dropped. */
   const saves = useRef(0);
+  const last = useRef(Promise.resolve());
 
   useEffect(() => {
     if (!active) return;
@@ -38,15 +39,12 @@ export function useAccountPick(active: boolean) {
     };
   }, [active]);
 
-  const save = async (patch: Patch) => {
-    saves.current += 1;
-    setSaving(true);
-    setOutcome({ kind: "idle" });
+  const send = async (patch: Patch, made: number) => {
     try {
       const response = await apiFetch(ROUTE, { method: "PATCH", body: JSON.stringify(patch) });
       if (response.ok) {
         setKept((await response.json()) as AccountPickV1);
-        setChoosing(false);
+        if (patch.target && saves.current === made) setChoosing(false);
       } else {
         const reason = (await refusalOf(response)).message ?? `the server answered ${response.status}`;
         setOutcome({ kind: "refused", reason });
@@ -54,7 +52,18 @@ export function useAccountPick(active: boolean) {
     } catch {
       setOutcome({ kind: "refused", reason: "the server did not answer" });
     }
-    setSaving(false);
+  };
+
+  /** Sends `patch` once every save before it is answered, so the server keeps the last choice made. */
+  const save = (patch: Patch) => {
+    const made = (saves.current += 1);
+    setSaving(true);
+    setOutcome({ kind: "idle" });
+    last.current = last.current
+      .then(() => send(patch, made))
+      .then(() => {
+        if (saves.current === made) setSaving(false);
+      });
   };
 
   return {
@@ -70,10 +79,10 @@ export function useAccountPick(active: boolean) {
         setChoosing(true);
       } else {
         setChoosing(false);
-        void save({ rule: rule as Patch["rule"] });
+        save({ rule: rule as Patch["rule"] });
       }
     },
-    aim: (target: string) => void save({ rule: "manualTarget" as Patch["rule"], target }),
-    setMark: (highWaterPercent: number) => void save({ highWaterPercent }),
+    aim: (target: string) => save({ rule: "manualTarget" as Patch["rule"], target }),
+    setMark: (highWaterPercent: number) => save({ highWaterPercent }),
   };
 }

@@ -319,8 +319,8 @@ def builtin_starter(
         counted = running if any(a.session_limit for a in pool) else lambda harness: {}
         any_other = leaving is not None and to is None
 
-        def claim(among: Sequence[Account], took: Callable[[str], None]) -> Account | None:
-            pick = partial(_next_account, chosen, among, held, allow_full, routes, down, usage, choice, took, any_other)
+        def claim(among: Sequence[Account], by: Callable[[], AccountChoice]) -> Account | None:
+            pick = partial(_next_account, chosen, among, held, allow_full, routes, down, usage, by, took, any_other)
             return _claim_account(task, chosen.name, pick, counted)
 
         def open_on(account: Account | None, reopens: Reopen | None = None) -> str:
@@ -350,7 +350,8 @@ def builtin_starter(
         if reopen and (earlier := ended(chosen, task, reopen)):
             own, reopens = earlier
             try:
-                account = claim(own, lambda name: None)  # no new pick, so round robin's turn stays
+                # not the stored choice, as this is no new pick: a manual target is not asked, round robin's turn stays
+                account = claim(own, AccountChoice)
             except StartFailedError as refused:
                 logger.info("%s starts a new session, as its earlier one cannot be reopened: %s", task, refused)
             else:
@@ -358,7 +359,7 @@ def builtin_starter(
                     return open_on(account, reopens)
                 except _ReopenRefusedError as refused:
                     logger.warning("%s starts a new session: %s", task, refused)
-        return open_on(claim(pool, took))
+        return open_on(claim(pool, choice))
 
     def open_session(
         chosen: SessionHarness,

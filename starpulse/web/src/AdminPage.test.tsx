@@ -194,6 +194,13 @@ describe("the Accounts card", () => {
   const ACCOUNTS = [{ ...MAIN, usage: usage(62.4, 41) }, SECOND, { ...MAIN, name: "spare", liveSessions: 0 }];
   /** The pick the server keeps, the bodies written to it, and every other write's path. */
   let kept: AccountPickV1, patches: object[], posts: string[], refuse: string;
+  /** What each read of the accounts and each write of the pick waits for before the server answers it. */
+  let reading: Promise<void>, writing: Promise<void>;
+  const gate = () => {
+    let open = () => {};
+    const shut = new Promise<void>((resolve) => (open = resolve));
+    return { shut, open: () => act(async () => open()) };
+  };
 
   const reload = async (held: string[] = []) => {
     const accounts = spelled(ACCOUNTS) as unknown as AccountV1[];
@@ -219,6 +226,7 @@ describe("the Accounts card", () => {
     patches = [];
     posts = [];
     refuse = "";
+    reading = writing = Promise.resolve();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -226,12 +234,16 @@ describe("the Accounts card", () => {
           posts.push(url);
           return new Response("{}");
         }
-        if (url === "/api/v1/accounts") return new Response(JSON.stringify(spelled({ accounts: ACCOUNTS })));
+        if (url === "/api/v1/accounts") {
+          await reading;
+          return new Response(JSON.stringify(spelled({ accounts: ACCOUNTS })));
+        }
         if (url !== "/api/v1/accountPick") return new Response("{}", { status: 503 });
         if (init?.method === "PATCH") {
           if (refuse) return new Response(JSON.stringify({ error: { message: refuse } }), { status: 422 });
           patches.push(JSON.parse(init.body as string));
-          kept = { ...kept, ...patches.at(-1) };
+          await writing;
+          kept = { ...kept, ...JSON.parse(init.body as string) };
         }
         return new Response(JSON.stringify(kept));
       }),
@@ -263,6 +275,14 @@ describe("the Accounts card", () => {
     await act(async () => root.render(page(told({ state: "down", liveSessions: 3, usage: usage(70, 45) }))));
 
     expect(accounts().querySelector(".acct")?.textContent).toContain("3 sessions5-hour70%Weekly45%");
+
+    const { shut, open } = gate();
+    reading = shut;
+    act(() => root.render(null));
+    await act(async () => root.render(page(told({}))));
+    await act(async () => root.render(page(told({ liveSessions: 4 })))); // sent while the read is under way
+    await open();
+    expect(accounts().querySelector(".acct")?.textContent).toContain("4 sessions");
   });
 
   it("saves each rule and High water's mark, which a reload reads back", async () => {
@@ -306,6 +326,33 @@ describe("the Accounts card", () => {
 
     expect(pressed()).toEqual(["Manual target", "spare"]);
     expect(patches).toEqual([{ rule: "manualTarget", target: "spare" }]);
+  });
+
+  it("sends overlapping choices one at a time, and leaves Manual target open while an earlier one is saved", async () => {
+    await reload();
+    const first = gate();
+    writing = first.shut;
+
+    await click("Round robin");
+    await click("High water");
+    expect(patches).toEqual([{ rule: "roundRobin" }]);
+    await click("Manual target");
+    const second = gate();
+    writing = second.shut;
+    await first.open();
+    expect(patches).toEqual([{ rule: "roundRobin" }, { rule: "highWater" }]);
+    await second.open();
+
+    expect(pressed()).toEqual(["Manual target"]);
+    expect(accounts().textContent).toContain("Pick an account");
+
+    const third = gate();
+    writing = third.shut;
+    await click("spare");
+    await click("Round robin");
+    await click("Manual target");
+    await third.open();
+    expect(accounts().textContent).toContain("Pick an account");
   });
 
   it("keeps the rule the server holds when it refuses a change, and says why", async () => {
