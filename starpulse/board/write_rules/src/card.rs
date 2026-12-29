@@ -1,26 +1,65 @@
-//! A task's card as its write leaves it, read in that write's transaction, so the caller that asked for it reads nothing
-//! back.
+//! A task's card and etag as its write finds or leaves them, read in that write's transaction by the read model's own
+//! queries, so the caller that asked for them reads nothing back.
+
+use std::fmt::Write as _;
 
 use rusqlite::{Connection, OptionalExtension, named_params};
+use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
-use crate::request;
+/// The read model's queries of one task, which the caller sends with its write so no copy of them is kept here. A
+/// reload runs the old API beside the new writer, so a write may name none: its card is null and its etag stale.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Queries {
+    /// The card of the task keyed `:task` as a `/api/v1` read answers it, and the row parts the caller draws the rest
+    /// of its fields from.
+    card: String,
+    /// The editable values of the task keyed `?1` as one JSON array, which the etag hashes.
+    editable: String,
+}
 
-/// The card of the task keyed `:task` as a `/api/v1` read answers it, and the row parts the caller draws the rest of its
-/// fields from; the read model's `card_row` of `V1_FIELDS`.
-const CARD: &str = r#"SELECT json_object('id', "tasks"."id", 'key', "tasks"."key", 'title', "tasks"."title", 'state', coalesce((SELECT s."key" FROM "machine_states" AS s WHERE s."id" = "tasks"."state_id"), ''), 'previousLane', (SELECT s."key" FROM "machine_states" AS s WHERE s."id" = "tasks"."previous_id"), 'assignee', coalesce((SELECT h."session" FROM "session_tasks" AS h WHERE h."task_id" = "tasks"."id" AND h."state" <> 'ended'), ''), 'milestoneId', "tasks"."milestone_id", 'tier', CASE WHEN EXISTS (SELECT 1 FROM json_each("tasks"."labels") WHERE value = 'regression') THEN 'regression' WHEN "tasks"."type" = 'bug' THEN 'bug' WHEN "tasks"."kind" = 'decide' THEN 'decide' ELSE 'standard' END, 'type', "tasks"."type", 'kind', "tasks"."kind", 'size', "tasks"."size", 'followsId', (SELECT f."id" FROM "tasks" AS f WHERE f."key" = "tasks"."follows"), 'followsKey', nullif("tasks"."follows", ''), 'source', coalesce("tasks"."source", ''), 'labels', json("tasks"."labels"), 'dependencies', CASE WHEN EXISTS (SELECT 1 FROM "task_waits" WHERE "task_id" = "tasks"."id" AND "depends_on_task_id" IS NOT NULL) THEN json((SELECT json_group_array(json_object('kind', upper(dependency.kind), 'taskId', dependency.uuid, 'taskKey', dependency.value, 'taskTitle', dependency.title, 'taskState', dependency.lane, 'criterion', (SELECT min(c."n") FROM "task_wait_criteria" AS w JOIN "task_criteria" AS c ON c."id" = w."task_criterion_id" WHERE w."task_wait_id" = dependency."link"), 'question', NULL, 'source', dependency.source, 'done', json(CASE WHEN dependency."done" THEN 'true' ELSE 'false' END)) ORDER BY dependency."n", dependency."value") FROM (SELECT target."key" AS "value", target."id" AS "uuid", d."n" AS "n", d."dependency_kind" AS "kind", d."source" AS "source", d."met" AS "done", d."id" AS "link", target."title" AS "title", coalesce((SELECT s."key" FROM "machine_states" AS s WHERE s."id" = target."state_id"), '') AS "lane" FROM "task_waits" AS d JOIN "tasks" AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = "tasks"."id") AS dependency)) ELSE json_array() END, 'createdOn', json(CASE WHEN "tasks"."created_on" IS NULL THEN 'null' ELSE json_quote(substr("tasks"."created_on", 1, 10) || 'T' || CASE WHEN substr("tasks"."created_on", 21) = '000000' THEN substr("tasks"."created_on", 12, 8) ELSE substr("tasks"."created_on", 12) END || 'Z') END), 'enteredOn', json(CASE WHEN "tasks"."entered_on" IS NULL THEN 'null' ELSE json_quote(substr("tasks"."entered_on", 1, 10) || 'T' || CASE WHEN substr("tasks"."entered_on", 21) = '000000' THEN substr("tasks"."entered_on", 12, 8) ELSE substr("tasks"."entered_on", 12) END || 'Z') END), 'updatedOn', json(CASE WHEN "tasks"."updated_on" IS NULL THEN 'null' ELSE json_quote(substr("tasks"."updated_on", 1, 10) || 'T' || CASE WHEN substr("tasks"."updated_on", 21) = '000000' THEN substr("tasks"."updated_on", 12, 8) ELSE substr("tasks"."updated_on", 12) END || 'Z') END), 'workable', json(CASE WHEN unlikely("tasks"."archived_on" IS NULL) AND NOT coalesce("tasks"."state_id" IN (SELECT "id" FROM "board_ends"), 0) AND (NOT EXISTS (SELECT 1 FROM "task_waits" JOIN "tasks" AS target ON target."id" = "task_waits"."depends_on_task_id" WHERE "task_waits"."task_id" = "tasks"."id" AND target."archived_on" IS NULL AND NOT coalesce(target."state_id" IN (SELECT "id" FROM "board_ends"), 0))) THEN 'true' ELSE 'false' END), 'frozen', CASE WHEN (json_type("tasks"."frozen") = 'object' AND "tasks"."frozen" != '{}') THEN json_object('by', "tasks"."frozen" -> '$.by', 'at', "tasks"."frozen" -> '$.at', 'reason', "tasks"."frozen" -> '$.reason') END, 'startCriteria', json(CASE WHEN NOT EXISTS (SELECT 1 FROM "task_waits" AS w WHERE w."task_id" = "tasks"."id" AND w."depends_on_task_id" IS NULL) THEN "tasks"."start_criteria" ELSE (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (SELECT w."entry" AS entry, w."n" - row_number() OVER (ORDER BY w."n") + 1 AS slot, 0 AS kept, w."n" AS n FROM "task_waits" AS w WHERE w."task_id" = "tasks"."id" AND w."depends_on_task_id" IS NULL UNION ALL SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each("tasks"."start_criteria"))) END), 'rel', json_object('pullRequests', json("tasks"."prs")), 'stateTime', json(coalesce("tasks"."state_times" -> ('$."' || (SELECT s."key" FROM "machine_states" AS s WHERE s."id" = "tasks"."state_id") || '"'), '{"seconds":0.0,"stays":0}')), 'completedOn', json(CASE WHEN "tasks"."completed_on" IS NULL THEN 'null' ELSE json_quote(substr("tasks"."completed_on", 1, 10) || 'T' || CASE WHEN substr("tasks"."completed_on", 21) = '000000' THEN substr("tasks"."completed_on", 12, 8) ELSE substr("tasks"."completed_on", 12) END || 'Z') END), 'archivedOn', json(CASE WHEN "tasks"."archived_on" IS NULL THEN 'null' ELSE json_quote(substr("tasks"."archived_on", 1, 10) || 'T' || CASE WHEN substr("tasks"."archived_on", 21) = '000000' THEN substr("tasks"."archived_on", 12, 8) ELSE substr("tasks"."archived_on", 12) END || 'Z') END)), json_array("tasks"."key", CASE WHEN "tasks"."archived_on" IS NULL THEN coalesce((SELECT s."key" FROM "machine_states" AS s WHERE s."id" = "tasks"."state_id"), '') END, CASE WHEN ("tasks"."archived_on" IS NULL AND "tasks"."state_id" = (SELECT s."id" FROM "machine_states" AS s JOIN "machines" AS m ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" = :attention)) THEN nullif(coalesce(("tasks"."stuck" -> '$.ask') || '', "tasks"."ask"), '{}') END, coalesce((SELECT h."session" FROM "session_tasks" AS h WHERE h."task_id" = "tasks"."id" AND h."state" <> 'ended'), ''), "tasks"."kind", "tasks"."size", "tasks"."model", "tasks"."effort", ("tasks"."actor_memory" -> '$.awaited') || '', ("tasks"."actor_memory" -> '$.resume_held') || '', ("tasks"."actor_memory" -> '$.slot_wanted') || '', ("tasks"."actor_memory" -> '$.refused') || '', CASE WHEN "tasks"."archived_on" IS NULL THEN (SELECT m."name" FROM "machines" AS m WHERE m."id" = "tasks"."skill_id") END, (SELECT s."key" FROM "machine_states" AS s WHERE s."id" = "tasks"."substate_id")) FROM "tasks" WHERE "tasks"."key" = :task"#;
+impl Queries {
+    /// The card of the task keyed `key` as `{card, row, etag}`, null for a task no row holds: the card's JSON text, the
+    /// row parts and the etag. `attention` is the key of the lane whose card draws the ask it holds, empty on a board
+    /// with none.
+    pub(crate) fn drawn(
+        &self,
+        db: &Connection,
+        key: &str,
+        attention: &str,
+    ) -> rusqlite::Result<Value> {
+        let named = named_params! { ":task": key, ":machine": "board", ":attention": attention };
+        let mut query = db.prepare_cached(&self.card)?;
+        let read = |row: &rusqlite::Row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?));
+        let Some((card, row)) = query.query_row(named, read).optional()? else {
+            return Ok(Value::Null);
+        };
+        let row: Value = serde_json::from_str(&row).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?;
+        Ok(json!({ "card": card, "row": row, "etag": self.etag(db, key)? }))
+    }
 
-/// The card of the task keyed `key` as `{card, row, etag}`, null for a task no row holds: the card's JSON text, the row
-/// parts and the etag. `attention` is the key of the lane whose card draws the ask it holds, empty on a board with none.
-pub(crate) fn drawn(db: &Connection, key: &str, attention: &str) -> rusqlite::Result<Value> {
-    let named = named_params! { ":task": key, ":machine": "board", ":attention": attention };
-    let mut query = db.prepare_cached(CARD)?;
-    let read = |row: &rusqlite::Row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?));
-    let Some((card, row)) = query.query_row(named, read).optional()? else {
-        return Ok(Value::Null);
-    };
-    let row: Value = serde_json::from_str(&row).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(error))
-    })?;
-    Ok(json!({ "card": card, "row": row, "etag": request::etag(db, key)? }))
+    /// The etag of the task keyed `key`, none for a task no row holds. It hashes the values written compactly, as the
+    /// read model's `etag_of` does.
+    pub(crate) fn etag(&self, db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+        let editable: Option<Vec<u8>> = db
+            .prepare_cached(&self.editable)?
+            .query_row([key], |row| row.get(0))
+            .optional()?;
+        Ok(editable.map(|editable| {
+            let values: Value = serde_json::from_slice(&editable).unwrap_or_default();
+            let digest = Sha256::digest(values.to_string().as_bytes());
+            digest.iter().take(8).fold(String::new(), |mut hex, byte| {
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            })
+        }))
+    }
 }
