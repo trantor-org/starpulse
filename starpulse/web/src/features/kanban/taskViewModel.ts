@@ -1,5 +1,6 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
 import type {
+  AllowedTransitionsV1,
   CreateRequestV1,
   CriterionEvidence,
   NumberedCriterion,
@@ -827,9 +828,13 @@ export async function fetchLinks(id: string, fetcher: typeof apiFetch = apiFetch
   }
 }
 
-/** The verdict on each column the task may move to, or null as `fetchDetail` is. */
-export const fetchMoves = async (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  (await readTask<{ items?: Judged[] }>(KANBAN_READS.taskMoves, id, fetcher))?.items ?? null;
+/** The read of every event the board machine declares for the task where it is, on one page of the route's largest size. */
+export const transitionsUrl = (id: string) =>
+  `${one(KANBAN_READS.transitions, "board")}?key=${encodeURIComponent(id)}&pageSize=500`;
+
+/** The events `transitionsUrl` reads, judged for the page's operator, or null as `fetchDetail` is. */
+export const fetchTransitions = async (id: string, fetcher: typeof apiFetch = apiFetch) =>
+  (await readJson<Partial<AllowedTransitionsV1>>(transitionsUrl(id), fetcher))?.transitions ?? null;
 
 /** The task's record, or null as `fetchDetail` is. */
 export async function fetchRecord(

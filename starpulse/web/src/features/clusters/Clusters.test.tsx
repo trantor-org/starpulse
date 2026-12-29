@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mountAsync } from "../../tests/mount";
+import { mount, mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
-import { circleOf } from "./clustersModel";
+import { ClustersChart } from "./ClustersChart";
+import { circleOf, scopeOf } from "./clustersModel";
 import { innerName, rimNames } from "./sectorNames";
 import { clustersModel, innerSectorTasks, listed, relationsPage, tasksPage } from "./fixtures";
+import { frameOf } from "./morph";
 import type { ClustersModel } from "../../api";
 import pkg from "../../../package.json?raw";
 import css from "../../style.css?raw";
@@ -39,6 +41,12 @@ const qa = (sel: string) => [...host.querySelectorAll<SVGElement | HTMLElement>(
 const star = (id: string) => q(`#cl .star[data-id="${id}"]`)!;
 const crumb = () => q("#cl-crumb")!.textContent;
 const corners = (id: string) => star(id).querySelector(".cell")!.getAttribute("d")!.match(/[ML]/g)!.length;
+
+/** How far a rim name is moved off its arc, in pixels at 100% text, where its letters are 12.5px. */
+const shiftOf = (name: Element) => {
+  const dy = name.getAttribute("dy")!;
+  return parseFloat(dy) * (dy.endsWith("em") ? 12.5 : 1);
+};
 
 /** Real pointer input: the pointer arrives over `el` at (x, y), moves there, or leaves it. */
 const over = (el: Element, x = 120, y = 90) =>
@@ -98,6 +106,52 @@ describe("the Clusters view at rest", () => {
     expect(q("#cl .sky")!.children).toHaveLength(260);
   });
 
+  it.each([
+    ["upper", -1],
+    ["lower", 1],
+  ])("draws the rim name of a sector in the %s half outside the circle", (_, side) => {
+    const model = clustersModel();
+    const y = side * 0.7;
+    model.sectors[0].polygon = [
+      [-0.2, y],
+      [0.2, y],
+      [0, side], // on the rim, so its name is written there
+    ];
+    const stage = { w: 1000, h: 700, fs: 1, hint: 13 };
+    const scope = scopeOf(model, []);
+    const { host: chart } = mount(
+      <ClustersChart
+        model={model}
+        scope={scope}
+        frame={frameOf(model, scope)}
+        stage={stage}
+        roleOf={() => undefined}
+        hover={{ id: null, up: new Set(), down: new Set() }}
+        on={{ enter: vi.fn(), move: vi.fn(), leave: vi.fn(), click: vi.fn() }}
+      />,
+    );
+    const name = chart.querySelector(".sec-l")!;
+    const [, radius, sweep] = chart
+      .querySelector("defs path")!
+      .getAttribute("d")!
+      .match(/A(\S+) \S+ 0 0 ([01])/)!;
+    const shift = shiftOf(name);
+    // letters stand away from the centre on a clockwise arc and toward it on the reversed one, where their tops are nearest the circle
+    const nearest = sweep === "1" ? Number(radius) - shift : Number(radius) + shift - 0.73 * 12.5;
+    expect(sweep).toBe(side < 0 ? "1" : "0");
+    expect(nearest).toBeGreaterThan(circleOf(stage).r + 26); // past the outer rim
+  });
+
+  it.each([
+    ["one hint line", 1116, 19],
+    ["a hint wrapped onto two lines", 774, 38],
+  ])("leaves room under the circle for a name at its very bottom and %s, at 150%% text", (_, w, hint) => {
+    const stage = { w, h: 768, hint };
+    const { cy, r } = circleOf(stage);
+    const name = cy + r + 28 + 0.73 * 12.5 * 1.5;
+    expect(name).toBeLessThan(stage.h - 16 - hint - 4); // the hint stands 16 px off the foot of the stage
+  });
+
   it("draws every cell in its sector's hue and an incident's sector in --fail", () => {
     expect(star("TASK-12").getAttribute("style")).toContain("--hue: var(--waits)");
     expect(star("TASK-21").getAttribute("style")).toContain("--hue: var(--fail)");
@@ -129,8 +183,8 @@ describe("the Clusters view at rest", () => {
     // 22 px wide on the default stage: room for two digits at 100% and 125% text, not at 150%
     model.sectors[0].roots[0].children[1].polygon = [
       [-0.5, 0.1],
-      [-0.42, 0.1],
-      [-0.42, 0.4],
+      [-0.417, 0.1],
+      [-0.417, 0.4],
       [-0.5, 0.4],
     ];
     drawn.model = model;
@@ -214,10 +268,10 @@ describe("the names of the sectors", () => {
     if (!on) return [innerBox(text)];
     const d = q(`#cl ${on.getAttribute("href")}`)!.getAttribute("d")!;
     const [x0, y0, r, , , , sweep, x1, y1] = numbers(d);
-    const { cx, cy } = circleOf({ w: 1350, h: 950 });
+    const { cx, cy } = circleOf({ w: 1350, h: 950, hint: 13 });
     const mid = Math.atan2((y0 + y1) / 2 - cy, (x0 + x1) / 2 - cx),
       up = sweep ? 1 : -1,
-      base = r - up * Number(text.getAttribute("dy"));
+      base = r - up * shiftOf(text);
     const at = (a: number, by: number): P => [cx + by * Math.cos(a), cy + by * Math.sin(a)];
     const step = NAME / base / 8;
     return Array.from({ length: 8 }, (_, k) => {
@@ -241,7 +295,9 @@ describe("the names of the sectors", () => {
   });
 
   const drawAt = async (w: number, h: number, scale: number) => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, w, h));
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, w, this.id === "cl-hint" ? 13 * scale : h);
+    });
     document.documentElement.style.setProperty("--fs", String(scale));
     host = (await mountAsync(<Clusters roleOf={() => undefined} open={open} />)).host;
   };
@@ -249,7 +305,7 @@ describe("the names of the sectors", () => {
   it.each([
     [1350, 950, 1, 1],
     [1670, 1080, 1.5, 1.5],
-    [1116, 768, 1.5, 0.95], // no edge has room at 150%, so the name shrinks to fit
+    [1116, 768, 1.5, 0.94], // no edge has room at 150%, so the name shrinks to fit
   ])(
     "writes the name of a sector that does not reach the rim inside its outline, clear of its cells' numbers, at %ix%i and text size %d",
     async (w, h, scale, least) => {

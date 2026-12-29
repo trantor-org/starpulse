@@ -85,7 +85,8 @@ included; a `HEAD` of a read or a stream is the headers of its `GET` with no bod
 `GZipMiddleware` (subclassed as `Gzip`) compresses a body over 64 KB at level 6 for a client that accepts gzip, on a
 thread, and each event of a stream with a flush so a page decodes it as it arrives; `gzip;q=0` is a refusal. A
 snapshot body or a `/api/v1/tasks` page (`Encoded`) carries its own gzip, level 1, made by the request that encodes it,
-and is sent as it is. A file of 64 KB or less is sent uncompressed.
+and is sent as it is. A script or stylesheet over 64 KB under `/assets/` is compressed once and that gzip is kept in
+memory for later loads, since a file there never changes under its name. A file of 64 KB or less is sent uncompressed.
 
 The snapshot is taken and encoded for each request that asks for it (`views.adapters.inbound.snapshots`); no process
 holds a Task, an encoded snapshot or its gzip between requests.
@@ -665,8 +666,8 @@ Scheduler and the task actor, which all call those verbs.
 - A request the task actor carries out (`wait`, `ask`, `archive`, `move`, `freeze` or `unfreeze`) appends `LaneRequested` (`kind`,
   `by`, `reason` and a move's `lane`) last in the write that makes it, beside a plain comment; the actor answers a request that
   leaves the lane as it is with `LaneRequestSettled` (`request`, the version of the `LaneRequested`). A request is pending
-  until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/v1/tasks/{id}` takes a `move_to` lane
-  with a `comment` to ask for a move. A session (an agent, or a caller naming no actor) writes no lane: it asks this way to
+  until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `POST /api/v1/machines/board:transition` with a
+  `comment` asks for a move, as the deprecated `moveTo` of `PATCH /api/v1/tasks/{id}` does. A session (an agent, or a caller naming no actor) writes no lane: it asks this way to
   cut a Planned task (to Ready or Waiting), resume a Needs attention one, reopen a Done one (the server leads the comment
   with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A `status`
   edit making one of these moves, or In Progress to Needs attention (`board_ask`), is refused naming the request. The fold
@@ -739,9 +740,8 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # The rules every task write must satisfy are a policy's refuse bindings (see Board guards in docs/public-surface.md).
 # A move by an actor `warn_actors = ["operator"]` lists that breaks a lane rule (`to`, `from`) lands instead, and the
 # answer's `warnings` lists the rule's reason; a write rule (`write`, `create`) still refuses that actor. The page reads
-# the same rules beforehand from `GET /api/v1/tasks/{id}/moves` (deprecated: `GET /api/v1/machines/board/transitions?key=`
-# answers the same for its caller), as `warnings` (`reason`, `skill`) on that actor's verdict
-# (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
+# the same rules beforehand from `GET /api/v1/machines/board/transitions?key=`, as `warnings` (`reason`, `skill`) on each
+# event it judges for that actor (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
 # the move.
 
 # Entry effects: what entering a lane does to a task, whoever moves it (the page, the agent CLI, the task actor, a
@@ -997,7 +997,7 @@ Control session.
 
 - `silence_s` (number, above 0, default `600.0`): Seconds a working task's session may send no OTel record before the task actor nudges it, unless a known wait holds the nudge off.
 - `attach_s` (number, above 0, default `300.0`): Seconds a launched or resumed session has to report its start and still record why it was started; the task actor also waits this long before it tries a start it could not send again.
-- `phase_s` (number, above 0, default `21600.0`): Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs attention, whatever its holder does.
+- `phase_s` (number, above 0, default `21600.0`): Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs attention, whatever its holder does; time it was frozen does not count.
 - `phase_resumes` (whole number, 1 or more, default `3`): How often a holder is resumed in one phase with no phase-final event before its task is parked.
 
 #### [worker_memory.<context>]
@@ -1754,7 +1754,7 @@ starter refuses is a failed start at once. A Needs attention task with no live s
 asks for its conversation reopened with nothing to read, and the lane and question stay. The one thing a parked session is then sent is a question the board itself raised: the actor posts it to the running session's inbox once per stay in the lane, for the agent to write in its chat. Events held for it while its task was parked are sent once the task leaves the lane, whether by an answer or by the operator's own move. It is resumed this way once until a turn settles in it; a holder that ends before that stays ended, the task says so in a comment, and a host boot gives the resume back. The built-in starter refuses `quiet`. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
 unless a later harness event for the task shows it started again.
 On a board that declares a `phase_machine`, two parks bound a phase whatever its holder does. A task still In Progress, unfrozen and with no park of its holder's own in flight, whose phase machine
-has had no phase-final event (a move to another state; a wake's self-loop is none) for `[session] phase_s` (6 hours) since that move or the start of its working visit moves to Needs attention naming the phase and
+has had no phase-final event (a move to another state; a wake's self-loop is none) for `[session] phase_s` (6 hours), not counting time it was frozen, since that move or the start of its working visit moves to Needs attention naming the phase and
 when it began. A holder resumed `phase_resumes` times (3) in one phase with no phase-final event moves the task to Needs attention on its next loss, however much submachine progress each session made; a
 resume after a host boot does not count.
 Before a move into Review the actor has the board judge it, by the rules the policy holds. While a rule does not pass,

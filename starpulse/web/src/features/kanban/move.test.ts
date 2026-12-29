@@ -220,25 +220,34 @@ describe("a change to the board while a move is pending", () => {
 });
 
 describe("posting a move", () => {
-  /** The task as it is now, in the lane `state`, and then the writer's answer to the PATCH. */
-  const server = (status: number, body: unknown, state = "in_progress") =>
-    vi.fn(async (_url: unknown, init?: RequestInit) =>
+  const MERGED = { event: "MERGED", to: "review", ...GUARD, sendable: false, warnings: [] };
+  const DRAGGED = { event: "OPERATOR_MOVE", to: "review", ...OK, sendable: true, warnings: [] };
+  /** The task as it is now, in the lane `state`, its moves, and then the writer's answer to the move. */
+  const server = (status: number, body: unknown, state = "in_progress", transitions: unknown[] = [MERGED, DRAGGED]) =>
+    vi.fn(async (url: string, init?: RequestInit) =>
       init?.method
         ? new Response(JSON.stringify(spelled(body)), { status })
-        : new Response(JSON.stringify(spelled({ state, etag: "e2" }))),
+        : new Response(JSON.stringify(spelled(url.includes("/transitions") ? { transitions } : { state }))),
     );
 
-  it("reads the task and PATCHes its new status over the etag just read", async () => {
-    const fetcher = server(200, { key: "PROJ-1" });
+  it("sends the event the operator may send to that lane, and never another actor's", async () => {
+    const fetcher = server(202, { key: "PROJ-1" });
 
     expect(await postMove("PROJ-1", "review", "in_progress", fetcher)).toEqual({ ok: true });
-    expect(fetcher.mock.calls).toEqual([
-      ["/api/v1/tasks/PROJ-1?view=BASIC"],
-      [
-        "/api/v1/tasks/PROJ-1",
-        { method: "PATCH", body: JSON.stringify({ etag: "e2", changes: { status: "Review" }, actor: "operator" }) },
-      ],
-    ]);
+    const [url, init] = fetcher.mock.calls.at(-1)!;
+    expect([url, init?.method]).toEqual(["/api/v1/machines/board:transition", "POST"]);
+    expect(JSON.parse(String(init?.body))).toEqual(spelled({ key: "PROJ-1", event: "OPERATOR_MOVE", to: "review" }));
+  });
+
+  it("sends nothing to a lane the machine has no move to", async () => {
+    const fetcher = server(200, {}, "in_progress", []);
+
+    expect(await postMove("PROJ-1", "review", "in_progress", fetcher)).toEqual({
+      ok: false,
+      reason: "the board machine has no move from in_progress to review",
+      skill: "",
+    });
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method)).toEqual([]);
   });
 
   it("sends no write for a card whose task has left the lane it was dragged from", async () => {
@@ -249,7 +258,7 @@ describe("posting a move", () => {
       reason: "PROJ-1 changed since it was opened",
       skill: "",
     });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method)).toEqual([]);
   });
 
   const refused = (reason: string, message: string, skill = "") => ({
@@ -266,8 +275,11 @@ describe("posting a move", () => {
     });
   });
 
-  it("says the task changed since it was opened when its etag is stale", async () => {
-    const body = refused("STALE_EDIT", "PROJ-1 changed since it was opened: etag");
+  it.each([
+    ["STALE_EDIT", "PROJ-1 changed since it was opened: etag"],
+    ["NO_SUCH_TRANSITION", "PROJ-1 is in waiting"],
+  ])("says the task changed since it was opened when it changed before the write: %s", async (cause, message) => {
+    const body = refused(cause, message);
 
     expect(await postMove("PROJ-1", "review", "in_progress", server(409, body))).toMatchObject({
       ok: false,
@@ -517,16 +529,39 @@ describe("the standing read", () => {
   const reply = (body: unknown, ok = true) =>
     vi.fn(async (_url: string) => ({ ok, json: async () => spelled(body) }) as unknown as Response);
 
-  it("reads the task's moves from their own read and keys each by its column, its actors by name", async () => {
-    const moves = [
-      { to: "review", writers: ["agent"], ...GUARD, warnings: [], actors: [{ actor: "agent", ...OK, warnings: [] }] },
-    ];
-    const fetcher = reply({ items: moves });
-    const { to: _to, actors: _actors, ...rest } = moves[0];
-    expect(await fetchStanding("TASK-1", fetcher)).toEqual(
-      spelled({ moves: { review: { ...rest, actors: { agent: { ...OK, warnings: [] } } } } }).moves,
+  it("keys the machine's moves by column, each the operator's own verdict where several events lead there", async () => {
+    const others = { ...GUARD, reason: "MERGED is not yours", sendable: false, writers: ["agent"], warnings: [] };
+    const warned = [{ reason: "needs a pull request", skill: "deliver" }];
+    const fetcher = reply({
+      transitions: [
+        { event: "MERGED", to: "review", ...others },
+        { event: "OPERATOR_MOVE", to: "review", ...OK, sendable: true, writers: ["operator"], warnings: warned },
+        { event: "MERGED", to: "done", ...others },
+        { event: "CLOSE", to: "done", ...GUARD, sendable: true, writers: [], warnings: [] },
+      ],
+    });
+
+    const column = (lane: string) => Object.keys(spelled({ moves: { [lane]: 1 } }).moves)[0];
+    expect(await fetchStanding("TASK-1", fetcher)).toEqual({
+      [column("review")]: { ...OK, warnings: warned, writers: ["agent", "operator"] },
+      [column("done")]: { ...GUARD, warnings: [], writers: [] }, // anyone may send one of its events
+    });
+    const read = "/api/v1/machines/board/transitions?key=TASK-1&pageSize=500";
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([read]);
+  });
+
+  it("names the writers of a move the operator does not write when it refuses the drop", async () => {
+    const { post } = writer();
+    const merged = { event: "MERGED", to: "review", ...GUARD, sendable: false, writers: ["agent"], warnings: [] };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ transitions: [merged] })));
+    const store = new MoveStore(
+      post,
+      () => 900,
+      (id) => fetchStanding(id, fetcher),
     );
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/v1/tasks/TASK-1/moves"]);
+    await store.drop(task("PROJ-1", "in_progress"), "review");
+
+    expect(store.get().refused["PROJ-1"].reason).toBe("only the agent may make this move, not the operator");
   });
 
   it("is null when the read fails", async () => {

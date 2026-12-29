@@ -6,11 +6,16 @@ import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { detailOf, wholeOf } from "../../tests/taskViewFixtures";
+import { NO_DERIVED } from "../../host/derive";
+import { BOARD_DRAWN } from "../../shared/boardMark";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
 import { spelled } from "../../tests/spelled";
+
+vi.mock("../../render/boardFeed", () => ({ boardFeed: () => ({ start: () => {}, stop: () => {} }) }));
+vi.mock("../../render/fonts", () => ({ loadFonts: async () => {}, loadLateFonts: async () => {} }));
 
 // the calls of the mocks, in the order the renders made them: the modal's body, the board's layout and the board's cards
 const drawn: string[] = [];
@@ -166,5 +171,35 @@ describe("a Kanban opened on a direct task link", () => {
   it("opens nothing for a record off the board that is not Done", async () => {
     await answering({ ...record, status: "Ready" });
     expect(host.querySelector(".mh")).toBeNull();
+  });
+});
+
+describe("a Kanban the page boots on", () => {
+  afterEach(async () => {
+    // the boot asks for the views' code, which would otherwise arrive once the file's page is gone
+    await vi.dynamicImportSettled();
+    document.querySelectorAll(".frame").forEach((el) => el.remove());
+  });
+
+  it("keeps the booted page unseen, its header drawn, until the cards are in it", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    const paint = () => frames.splice(0).forEach((f) => f(0));
+    performance.clearMarks(BOARD_DRAWN);
+    host.id = "root";
+    for (const id of ["c", "tip", "panel", "crumb"])
+      host.insertAdjacentHTML("beforebegin", `<div id="${id}" class="frame"></div>`);
+    history.replaceState(null, "", "/?view=kanban");
+    const { boot } = await import("../../boot");
+
+    boot(() => draw("?view=kanban", { ...hud, cards: [], tree: null } as unknown as HudState));
+    paint();
+    expect(host.querySelector("header")).not.toBeNull();
+    expect(host.style.visibility).toBe("hidden");
+
+    draw("?view=kanban", { ...hud, derived: NO_DERIVED } as unknown as HudState);
+    paint();
+    expect(host.querySelectorAll("#cols .card").length).toBe(3);
+    expect(host.style.visibility).toBe("");
   });
 });

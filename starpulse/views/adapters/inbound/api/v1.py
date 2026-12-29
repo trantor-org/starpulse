@@ -29,10 +29,8 @@
   once, as a task's open draws.
 - `GET /api/v1/stream?from=<position>`: the health, each Task change past `from`, with `sessions=true`, each session
   and, with `accounts=true`, each account, on one connection.
-- `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
-  and effort, oldest completion first.
-- `GET /api/v1/tasks/-/spend` (`pageSize`, `pageToken`, `filter`): a page of what each finished task spent beside its
-  norm, oldest finish first.
+- `GET /api/v1/spend` (`view`, `pageSize`, `pageToken`, `filter`): a page of what each finished task spent beside its
+  norm, oldest finish first; `GET /api/v1/tasks/-/spend` is its older path.
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the spend against the norm that completed tasks
   settled with in the last 30 days, a row per task with a norm, oldest completion first.
 - `GET /api/v1/tasks/{id}/workspace`: the task's workspace record; 404 for a task with none.
@@ -95,8 +93,6 @@ from starpulse.contracts.api.dto.v1.tasks import (
     CommentsV1,
     CreateRequestV1,
     MachineTaskListRequestV1,
-    SpendListRequestV1,
-    SpendListV1,
     TaskChangeV1,
     TaskLinkAnswerV1,
     TaskLinkRequestV1,
@@ -221,15 +217,10 @@ _TEXT_RULE = (
 )
 #: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
 _ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
-_SPEND_FIELDS = {"completedOn": Takes(_TIMED, "of tasks finished then", datetime)}
 #: A `FULL` spend record holds its phases, so fewer of them are answered at once.
 _MAX_FULL_SPEND_RECORDS = 50
-#: A spend `pageToken`'s parts: the completion time, task, model and effort the page ended on, and its filter.
-_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str, str, str])
-#: The most spend rows an answer holds: each is ten short fields, so a few answers hold a month of them.
-_MAX_SPEND_ROWS = 5000
 _TASK_SPEND_FIELDS = {
-    **_SPEND_FIELDS,
+    "completedOn": Takes(_TIMED, "of tasks finished then", datetime),
     "normRatio": Takes(_TIMED, "at this multiple of the norm", float),
 }
 #: A task spend `pageToken`'s parts: the completion time and task the page ended on, and its filter.
@@ -371,22 +362,6 @@ def task_spend(request: Request) -> Encoded:
     body = held_spend(request)
     TaskSpendV1.model_validate_json(body)  # the database built it: it is checked, and sent as built
     return Encoded(body, None)
-
-
-@answers("v1_spend")
-def spend_read(request: Request) -> SpendListV1:
-    api = seams(request)
-    asked = checked_query(SpendListRequestV1, query(request))
-    groups = _parsed(asked.filter, _SPEND_FIELDS)
-    after = page_place(asked.pageToken, asked.filter, _SPEND_TOKEN)[:4] if asked.pageToken else None
-    size = min(asked.pageSize or PAGE_SIZE, _MAX_SPEND_ROWS)
-    rows, total = api.history.completed_spend(groups, after, size + 1)  # one past the page: whether another follows
-    token = ""
-    if len(rows) > size:
-        last = rows[size - 1]
-        place = (last["completedOn"], last["taskId"], last["model"], last["effort"] or "")
-        token = page_token(place, asked.filter)
-    return SpendListV1.model_validate({"spend": rows[:size], "nextPageToken": token, "totalSize": total})
 
 
 @answers("v1_task_spend_records")
@@ -935,8 +910,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_task_written"],
                 TaskPatchRequestV1,
                 extra=((*asked, "The edit is taken, and the task actor still has to act on the task"),),
-                description="Change the fields named of a task, over the etag read: edit, reopen, park, or ask for a freeze or "
-                "unfreeze",
+                description="Change the fields named of a task, over the etag read: edit, park, or ask for a freeze or unfreeze",
             ),
         ),
         ReadRoute(
@@ -983,9 +957,9 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List task spend records",
                 BODIES["v1_task_spend_records"],
+                deprecated=True,
                 bare=Unimplemented,
-                description="A page of what each finished task spent beside its norm, every phase together, oldest finish "
-                "first",
+                description="A page of what each finished task spent beside its norm; `GET /api/v1/spend` replaces it",
                 takes=_TASK_SPEND_FIELDS,
                 most={"BASIC": _MAX_SIZE, "FULL": _MAX_FULL_SPEND_RECORDS},
             ),
@@ -1035,15 +1009,16 @@ def routes(api: Api) -> list[ApiRoute]:
         ),
         ReadRoute(
             "/v1/spend",
-            spend_read,
-            frozenset(SpendListRequestV1.model_fields),
+            task_spend_records,
+            frozenset(TaskSpendRecordListRequestV1.model_fields),
             op=Op(
                 "List spend",
-                BODIES["v1_spend"],
-                deprecated=True,
-                description="A page of what completed tasks spent, a row per task, model and effort",
-                takes=_SPEND_FIELDS,
-                most=_MAX_SPEND_ROWS,
+                BODIES["v1_task_spend_records"],
+                bare=Unimplemented,
+                description="A page of what each finished task spent beside its norm, every phase together, oldest finish "
+                "first",
+                takes=_TASK_SPEND_FIELDS,
+                most={"BASIC": _MAX_SIZE, "FULL": _MAX_FULL_SPEND_RECORDS},
             ),
         ),
         ReadRoute(

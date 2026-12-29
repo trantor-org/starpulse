@@ -38,6 +38,10 @@ const path = (points: readonly Point[]) => `M${points.map((p) => p.join(" ")).jo
 const starSize = (held: number) => Math.min(7, 1.6 + Math.sqrt(held) * 1.3);
 /** How far a star sits above, and its number below, the middle of its cell. */
 const RISE = 9;
+/** How far outside the circle a sector's name starts, past the outer rim. */
+const NAME_GAP = 28;
+/** The height of a capital: a lower name's letters point at the circle, so it is moved out by this. */
+const CAP = "0.73em";
 
 export interface Hover {
   id: string | null;
@@ -80,13 +84,14 @@ export function ClustersChart({
   const outline = (s: ClustersModel["sectors"][number]) => frame.sectors.get(s.id) ?? s.polygon;
   const label = (s: ClustersModel["sectors"][number]) => `${sectorName(s)} · ${s.count}`;
   const named = board ? model.sectors.flatMap((s, i) => (s.count >= 3 ? [{ s, i }] : [])) : [];
-  const arc = r + 14;
+  const arc = r + NAME_GAP;
   const onRim = rimNames(
     named
       .filter(({ s }) => reachesRim(s.polygon))
       .map(({ s, i }) => {
-        const [x, y] = at(middle(outline(s)));
-        return { s, i, name: label(s), angle: Math.atan2(y - cy, x - cx) };
+        const [x, y] = at(middle(outline(s))),
+          angle = Math.atan2(y - cy, x - cx);
+        return { s, i, name: label(s), angle, lower: Math.sin(angle) > 0.25 };
       }),
     arc,
     stage.fs,
@@ -124,7 +129,7 @@ export function ClustersChart({
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
-        {onRim.map(({ s, i, angle, span }) => {
+        {onRim.map(({ s, i, angle, span, lower }) => {
           const a0 = angle - span / 2,
             a1 = angle + span / 2;
           const p = (a: number) => `${cx + arc * Math.cos(a)} ${cy + arc * Math.sin(a)}`;
@@ -132,11 +137,7 @@ export function ClustersChart({
             <path
               key={s.id}
               id={`cl-arc-${i}`}
-              d={
-                Math.sin(angle) > 0.25
-                  ? `M${p(a1)}A${arc} ${arc} 0 0 0 ${p(a0)}`
-                  : `M${p(a0)}A${arc} ${arc} 0 0 1 ${p(a1)}`
-              }
+              d={lower ? `M${p(a1)}A${arc} ${arc} 0 0 0 ${p(a0)}` : `M${p(a0)}A${arc} ${arc} 0 0 1 ${p(a1)}`}
             />
           );
         })}
@@ -208,8 +209,8 @@ export function ClustersChart({
           <path key={p.cell.id} d={path(frame.shapes.get(p.cell.id)!.polygon.map(at))} style={tint(p)} />
         ))}
       </g>
-      {onRim.map(({ s, i }) => (
-        <text key={s.id} className="sec-l" dy={-14} style={tint({ sector: s, hue: i })} aria-hidden="true">
+      {onRim.map(({ s, i, lower }) => (
+        <text key={s.id} className="sec-l" dy={lower ? CAP : 0} style={tint({ sector: s, hue: i })} aria-hidden="true">
           <textPath href={`#cl-arc-${i}`} startOffset="50%" textAnchor="middle">
             {label(s)}
           </textPath>

@@ -225,7 +225,10 @@ def _request_for(roles: StateRoles, source: str, target: str) -> str:
     if (source, target) == (roles.meant(WORKING), roles.meant(ATTENTION)) and asks:
         return "ask the operator with `board_ask`"
     if asked_move(roles, source, target):
-        return f"send `moveTo` {target} with a `comment` and no `status`"
+        return (
+            f"send the event that leads to {target}, with a `comment`, by `board_move` "
+            "(`POST /api/v1/machines/board:transition`)"
+        )
     return ""
 
 

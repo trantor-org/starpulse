@@ -120,7 +120,16 @@ BODIES: dict[str, Any] = {
     },
     "AllowedTransitionsV1": {
         "transitions": [
-            {"event": "PR_MERGED", "to": "merged", "allowed": True, "reason": "", "skill": "", "warnings": []}
+            {
+                "event": "PR_MERGED",
+                "to": "merged",
+                "allowed": True,
+                "sendable": True,
+                "writers": [],
+                "reason": "",
+                "skill": "",
+                "warnings": [],
+            }
         ],
         "nextPageToken": "",
         "totalSize": 1,

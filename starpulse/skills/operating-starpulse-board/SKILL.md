@@ -5,7 +5,7 @@ description: Operates a StarPulse task board through the starpulse MCP tools, ne
 
 # Operating the StarPulse Board
 
-Read the board with `board_tasks` and `board_task` and write it with one narrow tool per action: `board_comment` adds a comment,
+Read the board with `board_tasks` and `board_task` and write it with one narrow tool per action: `board_move` moves a task, `board_comment` adds a comment,
 `board_check` checks or unchecks a criterion with its evidence, `board_park` parks the task on a task or an event,
 `board_answer` relays the operator's answer, `board_freeze` freezes a task you do not hold or lifts the freeze, `board_ask` asks the
 operator (again, on a Needs attention task you hold, to replace the ask) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. Before the turn that asks ends, write the question in the chat, with what happened and the options. A refused tool call answers its cause and message. Never edit a task file to change its column: the board's guard decides which moves are legal,
@@ -38,13 +38,13 @@ Done when the call answers this session's row.
 
 ## Explain why a task cannot move
 
-1. Read `GET /api/v1/tasks/PROJ-45/moves` on the StarPulse server (`STARPULSE_URL`); `board_task` does not carry moves.
-   Each of its `items` is the verdict on a column the task may move to: `{to, allowed, reason, skill}`, with each
-   actor's own verdict in `actors`; take the `agent` one where there is one.
-2. For a column with `allowed: false`, report its `reason`. When `skill` is set, follow that skill: it names the step
-   the guard wants done first.
-3. A reason that names the operator means only the operator may make that move. Say so and stop; do not route around
-   the guard.
+1. Call `board_moves` with `name: board` and `key: PROJ-45`; `board_task` does not carry moves. Each of its
+   `transitions` is an event the board declares from the task's column, judged for you: `{event, to, allowed, sendable,
+   reason, skill, warnings}`. Several events can lead to one column.
+2. For a column no event is `allowed` to, report the `reason` of each `sendable` one. When `skill` is set, follow
+   that skill: it names the step the guard wants done first.
+3. A reason that names the operator means only the operator may make that move, and a column with no `sendable` event
+   is moved to only by the actors its reasons name. In either case say so and stop; do not route around the guard.
 4. Read the task's `dependencies` when the reason is a dependency.
 5. When the reason is where the task stands or has been, `board_trace` lists its column changes and
    `board_machine_trail` its newest 100 steps on one other machine. Both read `GET /api/v1/machines/{name}/history`, where `-` names
@@ -54,13 +54,12 @@ Done when you can state, for the column asked about, the reason and the one thin
 
 ## Move a task
 
-1. Read the task's moves, as above, and confirm the target column is `allowed`.
-2. Call `board_edit` with `changes.status` set to the column. A column only an automated actor writes, such as review on a
-   board whose task actor moves a delivered PR there, refuses you. A move only the task actor makes is refused naming the
-   request to send instead (`moveTo` with a `comment`, or `board_ask`): send that.
-3. Read the answer: an accepted status edit is the move made, and an accepted `moveTo` is a request the task actor
-   carries out. A refusal carries the guard's `reason` and `skill`; do the
-   skill's step, then move again, and do not retry unchanged.
+1. Read the task's moves, as above, and take an `allowed` event that leads to the target column. A column only an
+   automated actor writes, such as review on a board whose task actor moves a delivered PR there, has none for you.
+2. Call `board_move` with `name: board`, `key: PROJ-45`, that `event`, its column as `to`, and a `comment` saying why.
+   A park or a question is no move: `board_park` and `board_ask` make those.
+3. Read the answer: with an `occurredOn` the move is made, and with none it is a request the task actor carries out. A
+   refusal carries the guard's `reason` and `skill`; do the skill's step, then move again, and do not retry unchanged.
 
 Done when the move is made, or you have reported the refusal's reason and skill.
 

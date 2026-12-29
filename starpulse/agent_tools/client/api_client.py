@@ -278,8 +278,10 @@ def post(
     *,
     link: Link | None = None,
     headers: Mapping[str, str] | None = None,
+    environ: Mapping[str, str] = os.environ,
 ) -> tuple[int, dict[str, Any]]:
-    return _send("POST", base, path, body, timeout, link=link, extra=headers)
+    """`environ` names the session that makes the write, as `auth` reads it."""
+    return _send("POST", base, path, body, timeout, link=link, extra=headers, environ=environ)
 
 
 def patch(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
@@ -335,6 +337,7 @@ def _send(
     link: Link | None = None,
     writer: str = "",
     extra: Mapping[str, str] | None = None,
+    environ: Mapping[str, str] = os.environ,
 ) -> tuple[int, dict[str, Any]]:
     """The status and JSON object the server at `base` answers `method` of `body` to `path` with; {} for any other body.
     A `link` carries the request, else it opens its own connection.
@@ -347,7 +350,7 @@ def _send(
         "Content-Type": "application/json",
         **({HEADER: writer} if writer else {}),
         **(extra or {}),
-        **auth(base),
+        **auth(base, environ),
     }
     try:
         if link is not None:

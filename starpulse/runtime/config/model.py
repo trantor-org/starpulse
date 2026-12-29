@@ -563,7 +563,7 @@ class SessionFile(_Table):
         gt=0,
         description=(
             "Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs "
-            "attention, whatever its holder does."
+            "attention, whatever its holder does; time it was frozen does not count."
         ),
     )
     phase_resumes: int = Field(

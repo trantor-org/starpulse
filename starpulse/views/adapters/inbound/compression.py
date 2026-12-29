@@ -1,7 +1,10 @@
 """Gzip for what the server writes to a page that accepts it: a body over `MIN_BYTES` and every stream event, by
-Starlette's `GZipMiddleware`, and the snapshot bodies and list pages a read gzips itself (`Encoded`)."""
+Starlette's `GZipMiddleware`, the snapshot bodies and list pages a read gzips itself (`Encoded`), and the build's large
+files (`gzipped_file`)."""
 
+import functools
 import gzip
+from pathlib import Path
 from typing import NamedTuple
 
 from starlette.datastructures import Headers
@@ -41,6 +44,12 @@ class Encoded(NamedTuple):
     def if_accepted(cls, body: bytes, accept_encoding: str | None) -> Encoded:
         """`body`, gzipped as `of` does only for a reader whose `Accept-Encoding` takes it."""
         return cls.of(body) if accepts_gzip(accept_encoding) else cls(body, None)
+
+
+@functools.lru_cache(maxsize=32)
+def gzipped_file(path: str, mtime_ns: int) -> bytes:
+    """The gzip of the file at `path`, made once for each `mtime_ns` it is asked with."""
+    return gzip.compress(Path(path).read_bytes(), compresslevel=LEVEL, mtime=0)
 
 
 class Gzip(GZipMiddleware):

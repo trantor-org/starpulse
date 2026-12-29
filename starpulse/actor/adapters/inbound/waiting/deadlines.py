@@ -119,14 +119,14 @@ class DeadlinesMixin:
         self._send_restart(name)
 
     def _park_stalled_phase(self: TaskActor, name: str) -> None:
-        """The phase deadline fell: a task still working, unfrozen, with no phase-final event for `phase_s` is parked
-        in Needs attention whatever its holder does, unless the holder's own park is in flight; a phase that moved on
-        since the deadline was armed arms it again."""
+        """The phase deadline fell: a task still working, unfrozen, with no phase-final event for `phase_s` of unfrozen
+        time is parked in Needs attention whatever its holder does, unless the holder's own park is in flight; a phase
+        that moved on since the deadline was armed arms it again."""
         agent = self._feed.task(name, lean=True)
         if agent is None or agent["state"] != self._feed.roles.working or agent.get("frozen") or self._asking(name):
             return
         phase, since = self._phase_entry(agent)
-        if (due := since + self._limits.phase_s) > self._wall():
+        if (due := self._phase_due(agent)) > self._wall():
             self._deadlines.arm(_PHASE + name, due)
             return
         limit = self._limits.phase_s
@@ -135,6 +135,8 @@ class DeadlinesMixin:
         self._phase_fired[name] = due  # a park that does not land must not arm this past deadline again
         self._memory.keep(name, stuck=True)  # the bound holds in an open turn, so the park waits for none
         why = f"no phase-final event in {span} since it entered its {phase} phase at {entered}"
+        if frozen := self._phase_frozen(name, since):
+            why = f"{why}, {frozen / 3600:.1f} h frozen not counted"
         if lacking := self._phase_lacks(agent, phase):
             why = f"{why}; {lacking}"
         self._fail_start(name, why, "stalled in its phase", lifted_by=derivation.NO_PROGRESS_LIFTS)
@@ -170,7 +172,7 @@ class DeadlinesMixin:
         """Time the phase of a working task from when it entered it; a task out of the working lane has none."""
         if agent["state"] != self._feed.roles.working or not self._feed.phase_machine or not derivation.entered(agent):
             self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
-        elif (due := self._phase_entry(agent)[1] + self._limits.phase_s) != self._phase_fired.get(name):
+        elif (due := self._phase_due(agent)) != self._phase_fired.get(name):
             self._deadlines.arm(_PHASE + name, due)
 
     def _arm_silence(self: TaskActor, name: str, agent: dict[str, Any]) -> None:

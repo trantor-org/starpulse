@@ -26,8 +26,12 @@ const scalar = {
   },
 };
 
-// Writes the Kanban's chunk, and each chunk it imports, into index.html's head script, which asks for them on the
-// Kanban's address. Their names are known only once built.
+// What the Kanban's first cards are drawn by: the view, the page it sits in (`src/main.tsx`) and the models its cards are
+// made by (`src/render/hudViews.ts`).
+const KANBAN_CODE = ["templates/kanban/Kanban.tsx", "src/mount.tsx", "dags/dagsModel.ts", "kanban/kanbanDerived.ts"];
+
+// Writes the chunks of KANBAN_CODE, and each chunk they import, into index.html's head script, which asks for them on
+// the Kanban's address. Their names are known only once built.
 const kanbanCode = () => {
   let base = "/";
   return {
@@ -39,11 +43,10 @@ const kanbanCode = () => {
         type Chunk = { fileName: string; facadeModuleId?: string | null; imports?: string[]; isEntry?: boolean };
         const chunks = bundle as Record<string, Chunk>;
         const all = Object.values(chunks);
-        const view = all.find((c) => c.facadeModuleId?.endsWith("templates/kanban/Kanban.tsx"));
-        if (!view) return html;
+        const views = all.filter((c) => KANBAN_CODE.some((source) => c.facadeModuleId?.endsWith(source)));
         // the page's own tags already ask for the entry chunk and what it imports
         const asked = new Set(all.flatMap((c) => (c.isEntry ? [c.fileName, ...(c.imports ?? [])] : [])));
-        const wanted = new Set([view.fileName]);
+        const wanted = new Set(views.map((c) => c.fileName));
         for (const file of wanted) for (const next of chunks[file]?.imports ?? []) wanted.add(next);
         const hrefs = [...wanted].filter((file) => !asked.has(file)).map((file) => JSON.stringify(base + file));
         return html.replace("/*starpulse:kanban-code*/", hrefs.join(","));

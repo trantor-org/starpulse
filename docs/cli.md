@@ -131,10 +131,11 @@ lane's typed `exits` off them. An exit tool exists for each event an
 agent may fire from the lane: `board_review`, `board_park(reason, until, checkpoint, commit?)`, and
 `board_<event>` for any other; `DEFER` is no exit, `board_ask` serves it. Each carries the JSON schema generated from the lane's exits; `until` is a task id
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
-Start Criteria). Every argument is text. Each tool is one `PATCH /api/v1/tasks/{id}` with `actor: agent` and the session and
-harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`mcp_server.exit_body`), and only
-the tool's existence, route target and schema come from the machine. `board_resume` sends `moveTo`: the task actor makes
-that move, so the task stays in its lane when the call answers.
+Start Criteria). Every argument is text. `board_park` is one `PATCH /api/v1/tasks/{id}` with `actor: agent` and the session
+and harness, and every other exit is its event sent to `POST /api/v1/machines/board:transition` as that session: a writer's
+`trigger` is prose, so the body for each typed tool is fixed here (`mcp_server.exit_body`), and only the tool's existence,
+event, target and schema come from the machine. The task actor makes a `board_resume`, so the task stays in its lane when
+the call answers.
 
 The service serves those tools to every session at one endpoint, `/mcp` (stateless streamable HTTP, answered only to a caller on the service's
 host, and refused to a page another site served as a write is). Each request names its caller in the headers `.mcp.json` fills from the environment the board launched the session with: `X-Starpulse-Task`
@@ -163,7 +164,8 @@ is not killed there.
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
 `/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
-`board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
+`board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_moves`, `board_move`, `board_runs` and
+`board_start`; no tool offers a field the document marks deprecated, so a task's lane is moved by `board_move` alone, and
 `starpulse.agent_tools.serving.openapi_tools.OPERATIONS` names them). The description of each, and of each verb tool below, ends on its own
 line `HTTP: <METHOD> <path>`, the route the tool calls (`HTTP: GET /api/v1/tasks/{id}`), for a reader to parse from the
 tool list. A read is served in every lane; a write in a lane a session works a task in

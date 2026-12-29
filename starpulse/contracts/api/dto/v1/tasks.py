@@ -32,7 +32,6 @@ from starpulse.contracts.tasks.risk import Risk, RiskState
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.tiers import Tier
 from starpulse.contracts.values.pull_values import TaskLinkRole
-from starpulse.contracts.values.store_values import Effort as SpentEffort
 from starpulse.contracts.values.store_values import LinkRole
 
 View = Literal["BASIC", "FULL"]
@@ -436,7 +435,11 @@ class TaskPatchRequestV1(TaskPatchRequest):
         description="The client's key for this send: an edit sent again with it answers the first send's answer.",
     )
     move_to: str | None = Field(
-        None, alias="moveTo", description="The lane the task actor is asked to move the task to."
+        None,
+        alias="moveTo",
+        description="The lane the task actor is asked to move the task to: `POST /api/v1/machines/board:transition` "
+        "replaces it.",
+        json_schema_extra={"deprecated": True},
     )
 
     unversioned = model_validator(mode="before")(_refuse_unversioned)
@@ -715,44 +718,9 @@ class TaskSpendRecordListV1(_Api):
 
 
 class TaskSpendRecordListRequestV1(_Request):
-    """The query of `GET /api/v1/tasks/-/spend`."""
-
-    view: View = "BASIC"
-    pageSize: int | None = Field(None, ge=1)
-    pageToken: str = ""
-    filter: str = ""
-
-
-class CompletedSpendV1(_Api):
-    """What one completed task spent on one model at one effort."""
-
-    taskId: UUID = Field(..., description="The task that was completed.")
-    kind: str | None = Field(..., description="The task's kind, such as `execute`; null when it has none.")
-    size: int | None = Field(..., description="The task's size in points; null when it was never sized.")
-    completedOn: AwareDatetime = Field(..., description="When the task was completed.")
-    model: str = Field(..., description="The id of the model that spent it.")
-    effort: SpentEffort | None = Field(
-        ..., description="The effort the model ran at; null when the harness recorded none."
-    )
-    steps: int = Field(..., description="How many requests were made to the model, a subagent's included.")
-    wte: float = Field(..., description=f"What was spent, {_WTE}.")
-    firstSpendOn: AwareDatetime = Field(..., description="When the task's first event holding this spend occurred.")
-    sessions: int = Field(..., description="The sessions bound to the task by the time it was completed.")
-
-
-class SpendListV1(_Api):
-    """A page of the spend of completed tasks, oldest completion first."""
-
-    spend: list[CompletedSpendV1] = Field(
-        ..., description="This page's rows, one for each task, model and effort; empty when the filter keeps none."
-    )
-    nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int = Field(..., description="How many rows the filter keeps, over every page.")
-
-
-class SpendListRequestV1(_Request):
     """The query of `GET /api/v1/spend`."""
 
+    view: View = "BASIC"
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""
     filter: str = ""

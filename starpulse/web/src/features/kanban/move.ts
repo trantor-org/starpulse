@@ -3,9 +3,10 @@
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { refusalOf } from "../../api/refusal";
 import type { Move, RuleBreak } from "../../api";
+import type { AllowedTransitionV1, AllowedTransitionsV1 } from "../../api/types.gen";
 import type { KanbanTask } from "./kanbanModel";
-import { fetchMoves } from "./taskViewModel";
-import { lower, upper } from "../../shared/upper";
+import { fetchTransitions, transitionsUrl } from "./taskViewModel";
+import { upper } from "../../shared/upper";
 
 /** How long a taken move may wait for the task actor to make it before the card returns. */
 export const TAKEN_WAIT_MS = 30_000;
@@ -118,7 +119,7 @@ export class MoveStore {
       const refusal = {
         from,
         to,
-        reason: verdict?.reason ?? `the board machine has no move from ${from} to ${to}`,
+        reason: verdict?.reason ?? noMove(from, to),
         skill: verdict?.skill ?? "",
       };
       this.set({ refused: { ...this.state.refused, [id]: refusal } });
@@ -216,16 +217,20 @@ export const place = (tasks: KanbanTask[], state: MoveState): KanbanTask[] =>
     return p ? { ...t, lane: p.to, entered: p.at, live: { machine: "board", state: p.to, at: p.at } } : t;
   });
 
-/** The board's status for a lane id: `needs_attention` is `Needs attention`. */
-const statusOf = (lane: string) => {
-  const words = lower(lane).replace(/_/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+/** The verdict the operator meets on each column: several events can lead to one, so an event the operator may send there speaks for it, else one only a rule refuses, else another actor's. */
+const byColumn = (transitions: AllowedTransitionV1[]): Record<string, AllowedTransitionV1> => {
+  const rank = (move: AllowedTransitionV1) => (move.allowed ? 2 : move.sendable ? 1 : 0);
+  const best: Record<string, AllowedTransitionV1> = {};
+  for (const move of transitions) if (!best[move.to] || rank(move) > rank(best[move.to])) best[move.to] = move;
+  return best;
 };
 
+const noMove = (from: string, to: string) => `the board machine has no move from ${from} to ${to}`;
+
 /**
- * Read the task, then PATCH its new status over the etag just read: the etag leaves the lane out, so a card whose task has
- * left the lane it was dragged `from` is refused here. The server records the operator's move as a request and the task
- * actor makes it, so an answer of ok is a request taken, not the lane written.
+ * Read where the task is and the events it may be sent, then send the one that leads to `to`: a card whose task has left
+ * the lane it was dragged `from` is refused here. The server records the operator's move as a request and the task actor
+ * makes it, so an answer of ok is a request taken, not the lane written.
  */
 export async function postMove(
   task: string,
@@ -233,17 +238,24 @@ export async function postMove(
   from: string,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<Reply> {
-  const url = `/api/v1/tasks/${encodeURIComponent(task)}`;
+  const key = encodeURIComponent(task);
   const changed = { ok: false, reason: `${task} changed since it was opened`, skill: "" } as const;
   let response: Response;
   try {
-    response = await fetcher(`${url}?view=BASIC`);
+    const [held, listed] = await Promise.all([
+      fetcher(`/api/v1/tasks/${key}?view=BASIC`),
+      fetcher(transitionsUrl(task)),
+    ]);
+    response = held.ok ? listed : held;
     if (response.ok) {
-      const { state, etag } = (await response.json()) as { state: string; etag?: string };
+      const { state } = (await held.json()) as { state: string };
       if (upper(state) !== upper(from)) return changed;
-      response = await fetcher(url, {
-        method: "PATCH",
-        body: JSON.stringify({ etag, changes: { status: statusOf(to) }, actor: PAGE_ACTOR }),
+      const { transitions } = (await listed.json()) as AllowedTransitionsV1;
+      const move = Object.values(byColumn(transitions)).find((each) => upper(each.to) === upper(to));
+      if (!move) return { ok: false, reason: noMove(from, to), skill: "" };
+      response = await fetcher("/api/v1/machines/board:transition", {
+        method: "POST",
+        body: JSON.stringify({ key: task, event: move.event, to: move.to }),
       });
     }
   } catch {
@@ -251,8 +263,8 @@ export async function postMove(
   }
   if (response.ok) return { ok: true };
   const { message, reason, skill } = await refusalOf(response);
-  // the server's wording of a stale edit names the etag, which the page never shows
-  if (reason === "STALE_EDIT") return { ...changed, skill };
+  // the server's wording of either names the etag or the event, which the page never shows
+  if (reason === "STALE_EDIT" || reason === "NO_SUCH_TRANSITION") return { ...changed, skill };
   return { ok: false, reason: message ?? `the server answered ${response.status}`, skill };
 }
 
@@ -262,7 +274,7 @@ export const judgedBy = (task: KanbanTask, moves: KanbanTask["moves"]): KanbanTa
   moves: { ...task.moves, ...moves },
 });
 
-/** The verdict on one column as the task's moves read lists it: each actor's verdict beside the column's own. */
+/** The verdict on one column as the task's record lists it: each actor's verdict beside the column's own. */
 export type Judged = Omit<Move, "actors"> & {
   to: string;
   actors: ({ actor: string } & NonNullable<Move["actors"]>[string])[];
@@ -277,13 +289,27 @@ export const standingOf = (moves: Judged[]): KanbanTask["moves"] =>
     ]),
   );
 
-/** The guarded verdict on each column for `task`, from its moves read; the streamed snapshot leaves them unjudged. */
+/** The actors who may send one of the events that lead to `to`; none when anyone may send one of them. */
+const writersTo = (transitions: AllowedTransitionV1[], to: string): string[] => {
+  const named = transitions.filter((move) => move.to === to).map((move) => move.writers);
+  return named.every((writers) => writers.length) ? [...new Set(named.flat())] : [];
+};
+
+/** The guarded verdict on each column for `task`, from the moves its machine lists; the streamed snapshot leaves them unjudged. */
 export async function fetchStanding(
   task: string,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<KanbanTask["moves"] | null> {
-  const found = await fetchMoves(task, fetcher);
-  return found && standingOf(found);
+  const found = await fetchTransitions(task, fetcher);
+  return (
+    found &&
+    Object.fromEntries(
+      Object.entries(byColumn(found)).map(([to, { allowed, reason, skill, warnings }]) => [
+        to,
+        { allowed, reason, skill, warnings, writers: writersTo(found, to) },
+      ]),
+    )
+  );
 }
 
 /** `text` split at its `backtick` pairs: the guard's wording quotes the criterion it needs. */
