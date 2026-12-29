@@ -62,6 +62,7 @@ from starpulse.sessions.workspace import (
     Workspaces,
     WorkspaceSettings,
     command_run,
+    route_run,
 )
 
 __all__ = [
@@ -164,7 +165,8 @@ class PolicyActions:
         self._read_model = ReadModel(log.engine)
         self._pulls = pulls
         self._state = state
-        self._ran = command_run(cwd)
+        self._cwd = (cwd or Path.cwd()).absolute()  # unresolved, so a link a release moves is followed at each run
+        self._adapters = adapters or {}
         self._forge = forge
         self._sessions = sessions
         self._create = create
@@ -633,7 +635,7 @@ class PolicyActions:
         """Run `action` on `task`, `by` the policy and binding; why it failed, or None."""
         match action["kind"]:
             case "run_command":
-                return self._command(action["command"], task["id"])
+                return self._command(action["command"], task)
             case "make_workspace" | "remove_workspace":
                 # a rule outside a launch has no account picked: the task's latest route is where its sessions run
                 held = self._held(task.get("uuid") or "")
@@ -779,8 +781,16 @@ class PolicyActions:
         ended = bool(self._feed.finished([task["id"]]))
         return self._workspaces.remove(uuid, task["id"], ended=ended, sessions=self._held(uuid))
 
-    def _command(self, command: Sequence[str], task: str) -> str | None:
-        return self._ran([part.replace("{id}", task) for part in command])[0]
+    def _command(self, command: Sequence[str], task: Mapping[str, Any]) -> str | None:
+        """Run `command` through the adapter of the account of the task's newest session that records one, else on this
+        machine. A session opened through an adapter its account no longer has fails it."""
+        bound = session_tasks.listed(self._log.engine, uuid) if (uuid := task.get("uuid")) else []
+        newest = next((row for row in reversed(bound) if row.account), None)
+        route = self._adapters.get((newest.harness, newest.account)) if newest else None
+        if newest and newest.terminal and not route:
+            return f"no adapter reaches the {newest.harness} account {newest.account}"
+        run = route_run(route, self._cwd) if route else command_run(self._cwd)
+        return run([part.replace("{id}", task["id"]) for part in command])[0]
 
     def _edit(self, task: str, changes: Mapping[str, Any]) -> str | None:
         if self._editor is None:

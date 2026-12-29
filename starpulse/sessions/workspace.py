@@ -25,6 +25,7 @@ __all__ = [
     "WorkspaceSettings",
     "Workspaces",
     "command_run",
+    "route_run",
 ]
 
 #: How long a command run for a policy may take.
@@ -83,14 +84,14 @@ def command_run(cwd: Path | None, limit: float = _COMMAND_S) -> Run:
     return ran
 
 
-def _route_run(route: Multiplexer, cwd: Path) -> Run:
+def route_run(route: Multiplexer, cwd: Path, limit: float = _COMMAND_S) -> Run:
     """A `Run` in `cwd` on the machine `route` reaches, printing errors first and the command's own output last, which
-    gives a command as long as a workspace command on this machine."""
+    gives a command `limit` seconds."""
 
     def ran(argv: Sequence[str]) -> tuple[str | None, str]:
         try:
             wrapped = ["sh", "-c", _PRINTED_LAST, "sh", *argv]
-            done = route.run(wrapped, PurePosixPath(cwd), timeout=_WORKSPACE_COMMAND_S)
+            done = route.run(wrapped, PurePosixPath(cwd), timeout=limit)
         except MultiplexerError as exc:
             return str(exc)[:REASON_CAP], ""
         if done.exit_code == 0:
@@ -129,7 +130,7 @@ class Workspaces:
         return self._records.read(task_id)
 
     def _runner(self, route: Multiplexer | None) -> Run:
-        return _route_run(route, self._project) if route else self._run
+        return route_run(route, self._project, _WORKSPACE_COMMAND_S) if route else self._run
 
     def _there(self, folder: str, route: Multiplexer | None) -> tuple[bool, str | None]:
         """Whether `folder` is a directory on the machine of `route`, and why that machine could not say."""
