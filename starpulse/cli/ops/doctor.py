@@ -163,10 +163,9 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
             # the class's list is not cut to what this host can do
             declarer: Any = type(own) if account.adapter else own
             abilities |= {Ability.FREEZE} & set(declarer.abilities)
-    # a session-start service opens sessions itself, so `terminal` is unused beside it
     # an account's adapter opens sessions too, whatever the terminal is
     adapted = any(account.adapter for account in config.accounts)
-    manual = config.terminal == "plain" and not config.session_start_url and not adapted
+    manual = config.terminal == "plain" and not adapted
     found = []
     for policy in (p for p in policies if p["on"] and not p.get("missing")):
         for binding in policy["bindings"]:

@@ -1,8 +1,8 @@
-"""A restart over the harness's own seams: its process registry, and the `[bridge] resume` command, else its terminal."""
+"""A restart over the harness's own seams: its process registry, and what reopens its conversation."""
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from sqlalchemy import Engine
@@ -12,7 +12,6 @@ from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name
-from starpulse.sessions.adapters.outbound.claude_code_notify import resume_with
 from starpulse.sessions.identity import running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
 from starpulse.sessions.ports.multiplexer import MultiplexerError
@@ -29,12 +28,6 @@ def _account_of(engine: Engine, harness: str, accounts: Sequence[Account]) -> Ca
     if not named:
         return lambda session: None
     return lambda session: named.get(session_tasks.account_of(engine, harness, session))
-
-
-def account_env(engine: Engine, harness: str, accounts: Sequence[Account]) -> Callable[[str], Mapping[str, str]]:
-    """The environment a resume of a session of `harness` takes: that of the account its row records, else none."""
-    account_of = _account_of(engine, harness, accounts)
-    return lambda session: account.env if (account := account_of(session)) else {}
 
 
 def terminal_reopen(
@@ -90,15 +83,12 @@ def terminal_reopen(
 
 @dataclass(frozen=True)
 class HarnessRestarts:
-    """Stops a session through `harness` and resumes it with `command`, its `{why}` reading `restart`, else with
-    `reopen` when `command` is empty."""
+    """Stops a session through `harness` and resumes it with `reopen`."""
 
     harness: SessionHarness
-    command: Sequence[str]
+    reopen: Callable[[Registration, str], bool] | None = None
     prompts: bool = True
     """Whether what starts sessions can resume one on a prompt of its user's."""
-    env_of: Callable[[str], Mapping[str, str]] = field(kw_only=True)
-    reopen: Callable[[Registration, str], bool] | None = field(default=None, kw_only=True)
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
         return running_session(self.harness, holder, continuation)
@@ -109,10 +99,9 @@ class HarnessRestarts:
         return session if self.prompts and session and self.harness.user_stopped(session) else ""
 
     def stop(self, session: RunningSession) -> None:
-        if not (self.command or self.reopen):  # a stopped session nothing reopens would be lost
-            raise SessionRefused("no [bridge] resume is set and the terminal opens nothing by itself")
+        if not self.reopen:  # a stopped session nothing reopens would be lost
+            raise SessionRefused("the terminal opens nothing by itself")
         self.harness.stop(session)
 
     def resume(self, session: RunningSession, prompt: str) -> bool | None:
-        resume = resume_with(self.command, why="restart", env_of=self.env_of, reopen=self.reopen)
-        return resume(Registration(session.session, "", "", session.cwd), prompt)
+        return bool(self.reopen) and self.reopen(Registration(session.session, "", "", session.cwd), prompt)

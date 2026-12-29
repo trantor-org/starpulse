@@ -5,7 +5,7 @@ and notifier. Each event becomes one line, with the angle brackets and line brea
 cannot close the envelope the notifier wraps it in or span lines.
 
 A move of the session's task to a finished lane never reaches the session: posting it would start a turn and keep an
-ending session busy, and resuming an exited one would revive it. The task actor ends the session (`[bridge] end`);
+ending session busy, and resuming an exited one would revive it. The task actor ends the session;
 this route runs no end. The registration of a session that ended is removed by `forget_ended`, which the subscriber runs after each lane move.
 
 A move to any other lane whose writer `[bridge] quiet_moves` names for that lane, or one its entry marks `quiet` (a

@@ -12,11 +12,11 @@ def permanent(text: str) -> bool:
 
 
 def sessions_full(text: str) -> bool:
-    """Whether `text` is the session-start service refusing every start because its live-session limit is full."""
+    """Whether `text` is the starter refusing every start because the live-session limit is full."""
     return _SESSIONS_FULL.search(text) is not None
 
 
 def session_counts(text: str) -> tuple[int, int] | None:
-    """The live count and the limit `text` names when the session-start service refuses for a full limit, else None."""
+    """The live count and the limit `text` names when the starter refuses for a full limit, else None."""
     found = _SESSIONS_FULL.search(text)
     return None if found is None else (int(found[1]), int(found[2]))

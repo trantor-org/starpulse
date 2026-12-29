@@ -34,7 +34,7 @@ STARTS = "scheduler.starts"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
-#: Matches how a start refused for want of an account says so: the built-in starter's words and a start service's.
+#: Matches how a start refused for want of an account says so, in the built-in starter's words.
 NO_ACCOUNT = r"no (?:\S+ )?account has room"
 #: Matches how herdr, tmux and the SSH adapter refuse a session's name that is live, and systemd the unit of a workspace
 #: still being made.
@@ -82,7 +82,7 @@ def pick(state: Bucket, task: str, at: float) -> None:
 def ask(state: Bucket, task: str, **start: str) -> None:
     """Hand the task actor the start `POST /api/v1/tasks/{id}:start` asked for, so the request answers before the session
     launches: an `ask` start waiting from now, whose `start` (`harness`, `mode`, `model`, `effort`, `verb`) the
-    actor sends the session-start service at once, room or none, as the request did."""
+    actor starts with once there is room."""
     wait(state, task, {"verb": "ask", "at": time.time(), "slot": True, "dimension": "", "start": start})
 
 
@@ -250,7 +250,7 @@ def forgive(state: Bucket, task: str) -> None:
 
 
 def transient(text: str) -> bool:
-    """Whether `text` names the board or the session-start service not answering or timing out, no room for the
+    """Whether `text` names the board or the terminal not answering or timing out, no room for the
     process, an earlier start of the task still under way, a started session whose claim a locked store dropped, or a
     pane whose harness has not yet confirmed its id live (a fresh Cursor pane's conversation id, or any session the
     board's own live check has not caught up to): the next start may pass, so neither the scheduler nor the task

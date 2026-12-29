@@ -65,11 +65,10 @@ from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
-from starpulse.sessions.adapters.outbound.builtin_start import Rules, builtin_starter, scheduler_starter
+from starpulse.sessions.adapters.outbound.builtin_start import Rules, builtin_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
-from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_env
-from starpulse.sessions.adapters.outbound.session_start import DeferredSession, starter
+from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -283,39 +282,6 @@ def _no_session(task: str, **_: object) -> str:
     raise StartFailedError(f"this config starts no session (start_sessions = false), so {task} was not started")
 
 
-def _scheduler_start(
-    config: Config,
-    harness: SessionHarness,
-    base: Path,
-    feed: BoardFeed,
-    log: EventLog,
-    rules: Rules | None,
-) -> Callable[..., str]:
-    terminal = TERMINALS[config.terminal]()
-    return scheduler_starter(
-        config.session_start_url,
-        project_folder(base),
-        harness,
-        config.harnesses,
-        terminal,
-        config.accounts,
-        _woken(config),
-        _held(config),
-        FullAccountsSetting(log).get,
-        log,
-        rules,
-        account_sessions(log, feed),
-        served(config),
-        account_routes(config),
-        _down(config),
-        lines=directory(base, config.bridge.sessions_dir),
-        usage=_usage(config),
-        choice=AccountPickSetting(log).get,
-        took=AccountPickSetting(log).took,
-        others=config.session_harnesses(),
-    )
-
-
 def _held(config: Config) -> Callable[[str], set[str]]:
     """The accounts of a harness that a usage-limit stop still holds as full."""
     return lambda harness: usage_limits.held(buckets.state(config), harness)
@@ -340,12 +306,12 @@ def _launcher(
     log: EventLog,
     rules: Rules | None = None,
 ) -> Callable[[str], Any]:
-    """Start a task's session on the selected harness, through `session_start_url`, else the built-in starter."""
-    start = _scheduler_start(config, harness, base, feed, log, rules) if config.start_sessions else _no_session
+    """Start a task's session on the selected harness."""
+    start = _starter(config, harness, base, feed, log, rules)
     return lambda task: start(task, harness=selected())
 
 
-def _builtin(
+def _starter(
     config: Config,
     harness: SessionHarness,
     base: Path,
@@ -353,7 +319,9 @@ def _builtin(
     log: EventLog,
     rules: Rules | None = None,
 ) -> Callable[..., str]:
-    """StarPulse's own starter of a task's session, on this board's accounts."""
+    """What starts a task's session on this board's accounts; it refuses every start while `start_sessions` is off."""
+    if not config.start_sessions:
+        return _no_session
     return builtin_starter(
         project_folder(base),
         harness,
@@ -377,24 +345,6 @@ def _builtin(
     )
 
 
-def _switcher(
-    config: Config,
-    harness: SessionHarness,
-    base: Path,
-    feed: BoardFeed,
-    log: EventLog,
-    rules: Rules | None = None,
-) -> Callable[..., str]:
-    """The start a switch of account makes: StarPulse's own starter, as only it picks among the accounts."""
-    if config.start_sessions and not config.session_start_url:
-        return _builtin(config, harness, base, feed, log, rules)
-
-    def refused(task: str, **_: object) -> str:
-        raise StartFailedError(f"{task} cannot be switched: only StarPulse's own starter picks an account")
-
-    return refused
-
-
 def _resumer(
     config: Config,
     harness: SessionHarness,
@@ -406,18 +356,13 @@ def _resumer(
     rules: Rules | None = None,
     left: Callable[[str], bool] = lambda session: False,
 ) -> Callable[..., None]:
-    """The task actor's `Resume` of a task's session: the session-start service, or this for the built-in starter, reuses
-    the live session, else one starts on the task's model, which the actor pins in place of a holder that is not running
-    (a task in the operator's lanes stays there). No `by` marker: the board resumes it, no scheduler pick. The start
+    """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
+    which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
     `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
     `verb`."""
-    service = starter(config.session_start_url)
-    start = service or _builtin(config, harness, base, feed, log, rules)
-    if not config.start_sessions:
-        start = _no_session
-    # only a session StarPulse's own starter opens is looked for: a service finds its own, and other configs open none
-    own = service is None and config.start_sessions and opens_sessions(config)
-    routes = account_routes(config) if own else None
+    start = _starter(config, harness, base, feed, log, rules)
+    # a config that opens no session has none of its own to look for
+    routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
 
     def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
@@ -487,7 +432,7 @@ def _resumer(
             raise StartFailedError(f"the log did not answer, so {bound.session} was not sent {task}'s lines")
         return True
 
-    def resume(task: str, text: str | None = None, *, typed: bool = False, **asked: str) -> None:
+    def resume(task: str, text: str | None = None, **asked: str) -> None:
         # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
         # its user's own prompt, which no inbox line is
         replaced: session_tasks.Listed | None = None
@@ -506,8 +451,6 @@ def _resumer(
         reopen = {"reopen": earlier.runs} if earlier and "verb" not in asked else {}
         query = {"harness": selected(), "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         session = start(task, **query, **closing)
-        if typed and isinstance(session, DeferredSession):  # a resume that must reach the pane left it its own turn
-            raise StartFailedError(f"{task}'s resume was deferred: its session is still starting")
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
         if holder == session or (earlier and (session, holder) == (earlier.session, earlier.runs)):
@@ -554,7 +497,7 @@ def _policy_session(
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder."""
-    start = _scheduler_start(config, harness, base, feed, log, rules) if config.start_sessions else _no_session
+    start = _starter(config, harness, base, feed, log, rules)
     dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
@@ -575,9 +518,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
         harness,
         Registry(directory(base, bridge.sessions_dir)),
         harness.notifier(
-            bridge.resume if config.start_sessions else (),
             lambda session, lines: None,
-            env_of=account_env(log.engine, harness.name, config.accounts),
             reopen=reopener(config, harness, log, base),
             routes=reach,
         ),
@@ -622,8 +563,7 @@ def policy_actions(
         create=board.create,
         milestone=board.read_milestone,
         workspace=config.workspace,
-        # a session-start service makes its own workspace and launches: the rules decide only the built-in starts
-        decides_starts=config.start_sessions and not config.session_start_url,
+        decides_starts=config.start_sessions,
         held=lambda task: routes.held(log.engine, task, config.accounts, harnesses),
         adapters=routes.adapters,
     )
@@ -716,7 +656,7 @@ def start_delivery(
                 feed=feed,
                 dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
                 started=lambda task: started(log.engine, task),
-                start=_switcher(config, harness, base or Path.cwd(), feed, log, launched),
+                start=_starter(config, harness, base or Path.cwd(), feed, log, launched),
                 opened=partial(session_tasks.opened_by, log.engine),
                 restore=partial(session_tasks.taken, log.engine),
                 close=partial(routes.close_switched, state, AccountStates(state)),
@@ -794,11 +734,7 @@ def start_delivery(
             ),
             ask_start=resume,
             restarts=HarnessRestarts(
-                harness,
-                config.bridge.resume,
-                prompts=bool(config.session_start_url) or opens_sessions(config),
-                env_of=account_env(log.engine, harness.name, config.accounts),
-                reopen=reopener(config, harness, log, base or Path.cwd()),
+                harness, reopener(config, harness, log, base or Path.cwd()), prompts=opens_sessions(config)
             )
             if config.start_sessions
             else None,

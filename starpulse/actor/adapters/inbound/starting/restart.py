@@ -151,9 +151,9 @@ class RestartMixin:
         self._apply(name, {}, f"{name}'s {why}", again=lambda: self._say_stays_closed(name))
 
     def _resume_lost(self: TaskActor, name: str, lost: derivation.Lost) -> None:
-        """Resume the holder of `name` once, by the actor's `resume` verdict, the session-start service's one start (a
-        transcript to reopen is resumed, none starts fresh), which moves the claim to the session; the task keeps its lane.
-        One held for room, or whose start the service did not answer, is asked again by its own timer."""
+        """Resume the holder of `name` once, by the actor's `resume` verdict, one start, which moves the claim to the
+        session; the task keeps its lane. One held for room, or whose start was not answered, is asked again by its own
+        timer."""
         with self._lock:
             if (answered := self._session_of(name)) is not None:
                 self._memory.keep(name, lost_answered=answered.seq)
@@ -243,8 +243,8 @@ class RestartMixin:
         cause: str,
         unsent: Callable[[str], None] | None = None,
     ) -> bool | None:
-        """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
-        the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
+        """Run the actor's `resume`, one start, and arm the bound on its start. A resume the board or the terminal did
+        not answer (`transient`) parks nothing: `again` runs once the start
         bound has passed, unless a session started meanwhile; None then, `unsent` having heard why. One refused because another session holds the
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""

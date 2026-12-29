@@ -12,25 +12,17 @@ A session resumed a moment ago and not yet visible in the sessions directory is 
 """
 
 import json
-import logging
-import os
 import socket
-import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 
-logger = logging.getLogger(__name__)
-
 #: Seconds after a resume during which the session counts as starting and is not resumed again.
 RESUME_GRACE_S = 120.0
 _SOCKET_TIMEOUT_S = 30.0
-_RESUME_TIMEOUT_S = 120.0
-#: Seconds an end waits for its reap, which for a Done task also removes the task's worktree, branches and clone.
-_END_TIMEOUT_S = 600.0
 #: The exit code of a machine that has no program to write with.
 _NO_WRITER = 127
 #: Sends standard input to the socket `sys.argv[1]` names and reads until the inbox closes, as `post_inbox` does.
@@ -85,66 +77,6 @@ def post_inbox_through(route: Multiplexer, sock: str, token: str, text: str) -> 
         said = done.output.strip().splitlines()
         reason = said[-1] if said else f"exit {done.exit_code}"
         raise MultiplexerError(reason) if done.exit_code == _NO_WRITER else OSError(reason)
-
-
-def resume_with(
-    command: Sequence[str],
-    why: str = "event",
-    env_of: Callable[[str], Mapping[str, str]] = lambda session: {},
-    reopen: Callable[[Registration, str], bool] | None = None,
-) -> Callable[[Registration, str], bool | None]:
-    """Resume by running `command` with the session id and the prompt appended, in the session's directory.
-
-    `{session}` and `{cwd}` in an element of `command` are replaced by the session's id and directory, and `{why}` by
-    `why`; a session whose directory is gone is not resumed. The command takes what `env_of` names for the session on
-    top of this process's environment. An empty `command` resumes through `reopen`, and with none resumes nothing. The
-    call answers None for a command still running at its time limit: what it started may still come up.
-    """
-    if not command:
-        return reopen or (lambda registration, prompt: False)
-
-    def resume(registration: Registration, prompt: str) -> bool | None:
-        if not Path(registration.cwd).is_dir():
-            return False
-        session, cwd = registration.session, registration.cwd
-        argv = [part.replace("{session}", session).replace("{cwd}", cwd).replace("{why}", why) for part in command]
-        try:
-            done = subprocess.run(  # fixed argv, no shell
-                [*argv, registration.session, prompt],
-                cwd=registration.cwd,
-                env={**os.environ, **env_of(session)},
-                capture_output=True,
-                timeout=_RESUME_TIMEOUT_S,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return None
-        except OSError:
-            return False
-        return done.returncode == 0
-
-    return resume
-
-
-def end_with(command: Sequence[str]) -> Callable[[str, str], bool] | None:
-    """End a task's sessions by running `command` with `{task}` in an element replaced by the task id and `{lane}` by the
-    lane the task entered, empty when the caller names none; none when empty. The call says whether `command` exited 0,
-    so a reap that failed (hc unreachable) is run again."""
-    if not command:
-        return None
-
-    def end(task: str, lane: str = "") -> bool:
-        argv = [part.replace("{task}", task).replace("{lane}", lane) for part in command]
-        try:
-            done = subprocess.run(argv, capture_output=True, timeout=_END_TIMEOUT_S, check=False)  # fixed argv, no shell
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            logger.warning("bridge: ending %s failed: %s", task, exc)
-            return False
-        if done.returncode:
-            logger.warning("bridge: ending %s exited %d", task, done.returncode)
-        return not done.returncode
-
-    return end
 
 
 def refresh_with(

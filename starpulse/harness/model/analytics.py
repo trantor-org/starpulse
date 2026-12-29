@@ -11,7 +11,7 @@ tasks or skills:
 
 - `injected_openings`: prefixes of a prompt's text. A prompt that opens with one is labelled `injected` (a harness
   or scheduler wrote it), any other `human`; the label is stored and the text never is.
-- `[analytics.session_origins]`: per origin name, the prompt prefixes that open a session it names (a start service's
+- `[analytics.session_origins]`: per origin name, the prompt prefixes that open a session it names (a program's
   start prompt, a phase or wake `/clear`'s skill line). A session's `origin` is labelled with the
   first prompt's match, `operator` for any other `human` prompt and `injected` for an injected one (an injected
   prompt stays `injected` even when it matches an origin).
