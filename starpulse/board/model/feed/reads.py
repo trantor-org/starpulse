@@ -375,6 +375,10 @@ class ReadMethods:
         """The ids of open tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._read_model.citing(ref, any_case)
 
+    def linking(self, ref: str) -> list[str]:
+        """The ids of tasks, archived or not, with a `delivers` or `cites` link to the change `ref`, in id order."""
+        return self._read_model.linking(ref)
+
     def citers(self, refs: Collection[str], done: str | None = None) -> list[str]:
         """The ids of tasks with a `cites` link to any of `refs`, archived or not, less those in the `done` lane."""
         return self._read_model.citers(refs, done)

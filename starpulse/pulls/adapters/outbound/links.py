@@ -18,3 +18,7 @@ class PullLinks:
     def task_for(self, repository: str, number: int) -> str | None:
         cited = self.tasks_for(repository, number)
         return cited[0] if cited else None
+
+    def linked(self, repository: str, number: int) -> bool:
+        """Whether any task links the pull request, an archived or finished one too."""
+        return bool(self._model.linking(f"change:github:{repository}:{number}"))
