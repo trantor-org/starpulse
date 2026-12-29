@@ -141,10 +141,12 @@ _STATE_BEFORE = (
     "ON s.id = b.state_id WHERE b.{subject} = e.{subject} AND b.machine_id = e.machine_id "
     "AND (b.occurred_on, b.seq) < (e.occurred_on, e.seq) ORDER BY b.occurred_on DESC, b.seq DESC LIMIT 1"
 )
+#: Who sent the event. The Board's entry of a task's creation keeps the writer's role, so its creator is the task's own.
+_BY = f"iif(m.name = '{BOARD_MACHINE}' AND e.occurred_on = t.created_on, coalesce(t.created_by, e.actor), e.actor)"
 _EVENT_ENTRIES = (
     f"SELECT json_group_array(json_array({micros_sql('e.occurred_on')}, e.seq, m.name, "
     f"coalesce(t.key, e.task_id, e.run), t.id, iif(e.task_id IS NULL, ({_STATE_BEFORE.format(subject='run')}), "
-    f"({_STATE_BEFORE.format(subject='task_id')})), s.key, e.event, e.actor, {_NEWEST})) "
+    f"({_STATE_BEFORE.format(subject='task_id')})), s.key, e.event, {_BY}, {_NEWEST})) "
     "FROM ({picked}) AS picked CROSS JOIN machine_events AS e ON e.seq = picked.seq "
     "JOIN machines AS m ON m.id = e.machine_id LEFT JOIN machine_states AS s ON s.id = e.state_id "
     "LEFT JOIN tasks AS t ON t.id = e.task_id"

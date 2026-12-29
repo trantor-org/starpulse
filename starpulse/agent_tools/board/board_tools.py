@@ -28,7 +28,6 @@ lazy from starpulse.agent_tools.serving.mcp_server import LocalTool
 lazy from starpulse.board import task_keys
 lazy from starpulse.event_log.database.location import database_url
 lazy from starpulse.event_log.log.event_log import read_only_engine
-lazy from starpulse.event_log.readmodel.machine.fold import TRAIL, TRAIL_SOURCED
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store import state_rows
 lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE
@@ -60,6 +59,8 @@ _BRIEFS_LIMIT = 25
 #: A brief's fields. Comments are not among them: with them a page does not fit one tool answer.
 _BRIEF = ("key", "title", "state", "description", "criteria")
 SEARCH_SECONDS = 15.0
+#: The most entries a page of a machine's history holds.
+_HISTORY_PAGE = 100
 _OWN_SESSION = "the session (default: this one)"
 _RELATIVE = "; a relative path is read from the MCP server's directory"
 _KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
@@ -130,22 +131,23 @@ def _every(base: str, path: str, name: str, query: Mapping[str, object]) -> list
             return records
 
 
-def _task_rows(base: str, task: str) -> list[dict[str, Any]]:
-    try:
-        return _every(base, f"/api/v1/tasks/{urllib.parse.quote(task, safe='')}/rows", "rows", {"pageSize": 250})
-    except api_client.CliError as missing:
-        if missing.code != "not_found":
-            raise
-        return []
+def _history(task: str, machine: str) -> tuple[str, dict[str, object]]:
+    """The path and query of the task's history on `machine`, newest first."""
+    query = {"filter": f"taskId = {json.dumps(task, ensure_ascii=False)}", "pageSize": _HISTORY_PAGE}
+    return f"/api/v1/machines/{urllib.parse.quote(machine, safe='')}/history", query
 
 
 def trace(base: str, task: str) -> dict[str, Any]:
     """The task's creation and Board lane changes, as the server's history has them."""
     found = api_client.get_task(base, task) or {}
-    steps = next((row["trail"] for row in _task_rows(base, task) if row["machine"] == TASK_MACHINE), [])
-    lanes = [None, *(step["state"] for step in steps)]
+    listed, query = _history(task, TASK_MACHINE)
+    steps: list[dict[str, Any]] = []
+    for step in reversed(_every(base, listed, "history", query)):
+        if step["to"] and (not steps or steps[-1]["to"] != step["to"]):  # a second writer of a move repeats its lane
+            steps.append(step)
+    lanes = [None, *(step["to"] for step in steps)]
     path = [
-        {"at": step["occurredOn"], "from": before, "to": step["state"], **({"by": step["by"]} if step["by"] else {})}
+        {"at": step["occurredOn"], "from": before, "to": step["to"], **({"by": step["by"]} if step["by"] else {})}
         for before, step in zip(lanes, steps, strict=False)
     ]
     if steps:
@@ -161,19 +163,15 @@ def trace(base: str, task: str) -> dict[str, Any]:
 
 
 def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
-    """The latest steps of the task's row on `machine`, as the server's history has them, and every step it took."""
+    """The newest page of what `machine` recorded of the task, oldest first, and the count of all it recorded."""
     if machine.lower() == TASK_MACHINE.lower():
         raise api_client.CliError("usage", f"{machine} is the board: its lane changes are `board_trace`'s")
-    row = next((row for row in _task_rows(base, task) if row["machine"] == machine), None)
-    if row is None:
-        api_client.read_json(
-            base, f"/api/v1/machines/{urllib.parse.quote(machine, safe='')}"
-        )  # a machine the server lacks is not_found
-        return {"task": task, "machine": machine, "path": [], "steps": 0}
-    # the rows read serves every logged step: keep as many as the machine's row stores, only a sourced one's steps named
-    kept = TRAIL_SOURCED if any(step["id"] for step in row["trail"]) else TRAIL
-    path = [{"at": step["occurredOn"], "event": step["event"], "state": step["state"]} for step in row["trail"][-kept:]]
-    return {"task": task, "machine": machine, "path": path, "steps": row["steps"]}
+    listed, query = _history(task, machine)
+    page = api_client.read_json(base, f"{listed}?{urllib.parse.urlencode(query)}")
+    path = [
+        {"at": step["occurredOn"], "event": step["event"], "state": step["to"]} for step in reversed(page["history"])
+    ]
+    return {"task": task, "machine": machine, "path": path, "steps": page["totalSize"]}
 
 
 def _checked(path: Path) -> dict[str, Any]:

@@ -46,6 +46,9 @@ Done when the call answers this session's row.
 3. A reason that names the operator means only the operator may make that move. Say so and stop; do not route around
    the guard.
 4. Read the task's `dependencies` when the reason is a dependency.
+5. When the reason is where the task stands or has been, `board_trace` lists its column changes and
+   `board_machine_trail` its newest 100 steps on one other machine. Both read `GET /api/v1/machines/{name}/history`, where `-` names
+   every machine and `filter=taskId=PROJ-45 AND latest=true` answers where each holds the task now.
 
 Done when you can state, for the column asked about, the reason and the one thing that clears it.
 
