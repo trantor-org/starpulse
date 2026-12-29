@@ -9,6 +9,8 @@ export interface Stage {
   h: number;
   /** The page's text size, 1 at 100% (`--fs`). */
   fs: number;
+  /** The height of the hint line at its foot: more than one line in a narrow window. */
+  hint: number;
 }
 /** Where a cell is drawn in one scope: its outline and its own cell when it holds others. */
 export type Shape = Pick<ClusterPlace, "polygon" | "own">;
@@ -95,11 +97,15 @@ export function survivors(model: ClustersModel, trail: Trail): Trail {
 export const blockersOf = (model: ClustersModel, scope: Scope): ClustersModel["blockers"] =>
   (scope.cell ?? scope.sector ?? model).blockers;
 
-/** The chart's circle in the stage, as the mockup places it: inside a margin of 56 px above, 34 below and 20 aside, 34 px in from the
- * nearer edge for the rim and its names, and 6 px below the middle; `at` moves a point of the unit circle onto it. */
-export function circleOf(stage: Pick<Stage, "w" | "h">) {
+/** The height of one hint line at 150% text. */
+const HINT_LINE = 19;
+
+/** The chart's circle in the stage: inside a margin of 56 px above, 54 below and 20 aside, 34 px in from the nearer edge for the rim and
+ * its names, and 6 px below the middle; `at` moves a point of the unit circle onto it. The margin below holds one hint line, clear
+ * of a name at the circle's foot at 150% text, and grows by what a longer hint takes. */
+export function circleOf(stage: Pick<Stage, "w" | "h" | "hint">) {
   const w = stage.w - 40,
-    h = stage.h - 90,
+    h = stage.h - 110 - Math.max(0, stage.hint - HINT_LINE),
     cx = stage.w / 2,
     cy = 56 + h / 2 + 6,
     r = Math.max(40, Math.min(w, h) / 2 - 34);

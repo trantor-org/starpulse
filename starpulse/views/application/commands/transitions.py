@@ -98,14 +98,18 @@ def _open(transitions: Sequence[Mapping[str, Any]]) -> list[_Edge]:
 def _unsent(thing: _Thing, event: str, actor: str, feed: BoardFeed) -> Refusal | None:
     """The refusal of an `actor` the definition does not name as a writer of `event`. On the Board a session may also
     send the event the task actor makes at a session's request."""
-    writers = [writer["actor"] for writer in thing.drawn.get("writers", {}).get(event, [])]
+    writers = _writers(thing, event)
     if not writers or actor in writers:
         return None
     if thing.machine == BOARD and actor in (AGENT, ANONYMOUS):
         facts = feed.roles.waits.get(thing.state, {})
         if event in {made for fact, made in facts.items() if reads_field(fact, "requests:move", "requests:close")}:
             return None
-    return NotAWriter(event=event, actor=actor, writers=list(dict.fromkeys(writers))).refused()
+    return NotAWriter(event=event, actor=actor, writers=writers).refused()
+
+
+def _writers(thing: _Thing, event: str) -> list[str]:
+    return list(dict.fromkeys(writer["actor"] for writer in thing.drawn.get("writers", {}).get(event, [])))
 
 
 def _unplaced(thing: _Thing, event: str) -> Refusal | None:
@@ -268,18 +272,19 @@ def _judged(
     thing: _Thing, edge: _Edge, writer: str, moves: Mapping[str, dict[str, Any]], feed: BoardFeed
 ) -> AllowedTransitionV1:
     actor = actor_of(writer)
-    refused = _unsent(thing, edge.event, actor, feed) or _unplaced(thing, edge.event) or _off_path(thing, edge.event)
-    if refused is not None:
-        return _row(edge, Move(allowed=False, reason=str(refused.model.error)))
+    if (unsent := _unsent(thing, edge.event, actor, feed)) is not None:
+        return _row(thing, edge, Move(allowed=False, reason=str(unsent.model.error)), sendable=False)
+    if (refused := _unplaced(thing, edge.event) or _off_path(thing, edge.event)) is not None:
+        return _row(thing, edge, Move(allowed=False, reason=str(refused.model.error)))
     if thing.machine != BOARD:
-        return _row(edge, Move(allowed=True))
+        return _row(thing, edge, Move(allowed=True))
     if (raw := moves.get(edge.to)) is None:
-        return _row(edge, Move(allowed=False, reason=f"{edge.event} leaves the task in {edge.to}"))
+        return _row(thing, edge, Move(allowed=False, reason=f"{edge.event} leaves the task in {edge.to}"))
     move = Move.read(raw)
     asks = actor in (AGENT, ANONYMOUS)
     if asks and (asked_move(feed.roles, thing.state, edge.to) or _closes(thing, edge, writer, feed)):
         move = move.model_copy(update={"writers": ()})  # the task actor makes it, so only the rules judge the session
-    return _row(edge, move.for_actor(actor))
+    return _row(thing, edge, move.for_actor(actor))
 
 
 def _closes(thing: _Thing, edge: _Edge, writer: str, feed: BoardFeed) -> bool:
@@ -295,11 +300,13 @@ def _closes(thing: _Thing, edge: _Edge, writer: str, feed: BoardFeed) -> bool:
     return ("holder" if held else "non_holder") in allowed
 
 
-def _row(edge: _Edge, move: Move) -> AllowedTransitionV1:
+def _row(thing: _Thing, edge: _Edge, move: Move, *, sendable: bool = True) -> AllowedTransitionV1:
     return AllowedTransitionV1(
         event=edge.event,
         to=edge.to,
         allowed=move.allowed,
+        sendable=sendable,
+        writers=_writers(thing, edge.event),
         reason="" if move.allowed else move.reason,
         skill=move.skill,
         warnings=list(move.warnings),

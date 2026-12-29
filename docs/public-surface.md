@@ -118,6 +118,10 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ve
 
 ### Changes in 0.y
 
+Release note: `GET /api/v1/spend` answers one record per finished task, beside its norm, in place of a row per task, model
+and effort: a row's `model`, `effort` and `firstSpendOn` are gone, `pageSize` holds at most 250, and a server with no
+harness telemetry answers 501. `GET /api/v1/tasks/-/spend` answers the same and is deprecated for it.
+
 Release note: the `filter` of each list describes its fields and comparisons on the parameter, with named `examples`, and
 not in the operation's description, so a list tool tells them on its `filter` argument. A View in a Board file may filter
 `/api/v1/sessions`, `/api/v1/spend`, `/api/v1/taskSpend` and `/api/v1/actionRuns` by the fields each takes, and
@@ -134,6 +138,10 @@ Release note: `POST /graphql` and its schema are removed. A client reads the RES
 Release note: task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one; it no longer reads `MEMORY_SEARCH_URL`.
 
 Release note: the task list's `completedOn >=` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/v1/tasks/{id}`.
+
+Release note: `board_move` moves a task and `board_moves` lists the moves it may make, through
+`POST /api/v1/machines/{name}:transition` and `GET /api/v1/machines/{name}/transitions`; `board_edit` and `board_batch` no
+longer offer `moveTo` or `changes.status`, which a task's `PATCH` still takes, deprecated.
 
 Release note: the board tools and CLI verbs call `/api/v1`, and a tool takes its fields: a list takes `filter`,
 `pageSize` and `pageToken`; `board_edit` sends the `etag` it read in place of `base`; `move_to` is `moveTo` and

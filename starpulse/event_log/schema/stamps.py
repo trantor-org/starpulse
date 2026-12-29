@@ -47,7 +47,6 @@ TIME_FIELDS = frozenset(
         "endedOn",
         "entered",
         "enteredOn",
-        "firstSpendOn",
         "lastHeardOn",
         "lastTurnOn",
         "madeOn",

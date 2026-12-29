@@ -224,8 +224,8 @@ class MoveRequestRefused(Forbidden):
     def _message(self) -> str:
         return (
             "a session asks only to cut a Planned task, resume a Needs attention one, reopen a Done one or hand a Waiting "
-            "one back to Ready; to park a task on another task, send `dependencies` as the only change, with no `etag` "
-            "and no `moveTo`, and the task actor moves it to Waiting"
+            "one back to Ready, each by `board_move` (`POST /api/v1/machines/board:transition`); to park a task on another "
+            "task, send `dependencies` alone, with no `etag`, and the task actor moves it to Waiting"
         )
 
 

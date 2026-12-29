@@ -55,7 +55,8 @@ POST /api/v1/machines/{name}:transition
                    transition whose `if` asks for a fact about the event is never taken: the call states none
 GET /api/v1/machines/{name}/transitions
                    `{transitions, nextPageToken, totalSize}`: each event the thing `key` names may be sent from the state it
-                   is in, as `{event, to, allowed, reason, skill, warnings}`. It takes `pageSize` (default 50, at most 500)
+                   is in, as `{event, to, allowed, sendable, writers, reason, skill, warnings}`. `sendable` false says the
+                   machine leaves the event to its `writers` (empty: anyone), so no change to the thing allows it. It takes `pageSize` (default 50, at most 500)
                    and `pageToken`, which holds only while the thing stays in that state. Each is judged for the caller `X-StarPulse-Writer` names. `warnings` are the
                    rules (`{reason, skill}`) the move breaks though the caller may still make it. Rules that ask about a
                    pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true`

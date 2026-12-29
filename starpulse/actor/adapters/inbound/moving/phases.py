@@ -200,6 +200,22 @@ class PhasesMixin:
         entered = derivation.entered(agent)
         return (phase["state"], max(entered, _entered_state(phase))) if phase else ("", entered)
 
+    def _phase_frozen(self: TaskActor, name: str, since: float) -> float:
+        """The seconds `name` was frozen, over every freeze lifted in the phase it entered at `since`."""
+        mark = self._memory.of(name).get("phase_frozen") or (None, 0.0)
+        return mark[1] if mark[0] == since else 0.0
+
+    def _phase_due(self: TaskActor, agent: dict[str, Any]) -> float:
+        """When a working `agent` has spent `phase_s` unfrozen in its phase."""
+        since = self._phase_entry(agent)[1]
+        return since + self._limits.phase_s + self._phase_frozen(agent["id"], since)
+
+    def _count_freeze(self: TaskActor, agent: dict[str, Any], began: float) -> None:
+        """Add the freeze just lifted, from `began`, to the frozen seconds of the phase `agent` is in."""
+        name, since = agent["id"], self._phase_entry(agent)[1]
+        lasted = max(0.0, self._wall() - max(began, since))
+        self._memory.keep(name, phase_frozen=[since, self._phase_frozen(name, since) + lasted])
+
     def _exit_event(
         self: TaskActor, links: Sequence[Mapping[str, Any]], phase: Mapping[str, Any], task: str
     ) -> str | None:

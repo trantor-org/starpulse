@@ -196,7 +196,7 @@ BODIES: dict[str, Any] = {
     "TaskJudgeRequestV1": {
         "actor": "operator",
         "task": {"id": s.TASK, "status": Lane.READY},
-        "changes": {"status": s.WORKING},
+        "changes": {"size": 5},
     },
     "TaskVerdictV1": {"allowed": True, "reason": "", "rule": "", "skill": "", "warnings": []},
     "TaskStartRequest": {
@@ -281,24 +281,6 @@ BODIES: dict[str, Any] = {
                 "phaseAboveNorm": False,
             }
         ],
-    },
-    "SpendListV1": {
-        "spend": [
-            {
-                "taskId": s.TASK_ID,
-                "kind": "execute",
-                "size": 3,
-                "completedOn": s.UPDATED,
-                "model": ModelClass.STANDARD,
-                "effort": EffortLevel.HIGH,
-                "steps": 58,
-                "wte": 212000,
-                "firstSpendOn": s.ENTERED,
-                "sessions": 1,
-            }
-        ],
-        "nextPageToken": "",
-        "totalSize": 1,
     },
     "TaskSpendListV1": {
         "items": [

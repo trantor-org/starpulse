@@ -44,16 +44,20 @@ def _task_file(base: Path, front: Mapping[str, Any]) -> None:
 
 
 @contextmanager
-def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = (), **services: Any) -> Generator[Served]:
+def served_board(
+    base: Path, tasks: Iterable[Mapping[str, Any]] = (), *, writers: Mapping[str, str] | None = None, **services: Any
+) -> Generator[Served]:
     """Serve a native board in `base` that holds a task for each of `tasks`, each its front matter (`id`, `status`, `assignee`, ...).
 
-    The machine has the lanes in `LANES`. The caller points its client at `address`. `services` are the `Services` fields
-    but the policy store, which is the board's own and holds its kind and type lists.
+    The machine has the lanes in `LANES`, and `writers` names the one actor that sends an event of it. The caller points
+    its client at `address`. `services` are the `Services` fields but the policy store, which is the board's own and
+    holds its kind and type lists.
     """
     built = NativeBoard({}, base)
     for front in tasks:
         _task_file(base, front)
-    machines = {"board": board_machine(LANES)}
+    declared = {event: [{"actor": actor, "trigger": ""}] for event, actor in (writers or {}).items()}
+    machines = {"board": {**board_machine(LANES), "writers": declared}}
     placed = Placed(machines)
     feed = placed.draw(roles=_ROLES, machines=machines)
     import_board(built, placed.log)

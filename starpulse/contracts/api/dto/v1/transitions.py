@@ -54,6 +54,12 @@ class AllowedTransitionV1(_Api):
         description="Whether the caller may send it now. Rules that ask about a pull request, another task, a link or the "
         "model and effort matrix are not checked, so true does not promise the move is made."
     )
+    sendable: bool = Field(
+        description="Whether the machine names the caller as a sender of the event. False: no change to the thing lets it."
+    )
+    writers: list[str] = Field(
+        description="The actors the machine names as senders of the event; empty when anyone may send it."
+    )
     reason: str = Field(description="Why the caller may not; empty when allowed.")
     skill: str = Field(description="The skill that produces what the refusing rule needs; empty when none.")
     warnings: list[RuleBreak] = Field(description="The rules the move breaks though the caller may still make it.")

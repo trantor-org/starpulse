@@ -1308,8 +1308,9 @@ function KanbanView({
   // The modal needs the snapshot's card, so that render is the one the snapshot lands in: the board waits there, not at the mount.
   const [direct] = useState(() => openTask.get() !== null);
   const drawBoard = useDeferredValue(!direct || hud.tree !== null, !direct) && !modalOnly;
-  // the first frame with the cards in it is the page's first Board, which the reads behind it wait for
-  useMarkDrawn(active && drawBoard && hud.derived !== null);
+  // the first frame with the cards in it is the page's first Board, which the reads behind it wait for. boot.ts keeps the whole
+  // page unseen until this mark (or `NO_BOARD_MS`), so marking before the cards are in would show the header with empty counts
+  useMarkDrawn(active && drawBoard && !!hud.derived);
   const [records] = useState(() => adopted ?? new DetailCache());
   const [menu, setMenu] = useState<MenuName | null>(null);
   const [typing, setTyping] = useState(false);

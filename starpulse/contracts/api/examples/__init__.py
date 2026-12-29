@@ -28,6 +28,11 @@ _IDS = {
 }
 
 _SINCE = "2026-01-01T00:00:00Z"
+_SPENT = (
+    ("farOverNorm", "Tasks that cost at least three times the norm", "normRatio>=3"),
+    ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
+    ("month", "Tasks finished in one month", f"completedOn>={_SINCE} AND completedOn<2026-02-01T00:00:00Z"),
+)
 #: The filters the docs page offers for each list, by path: each a name, what it keeps and the `filter`.
 _FILTERS = {
     "/api/v1/tasks": (
@@ -50,18 +55,12 @@ _FILTERS = {
         ("ofTask", "What one task waits on or follows", f"taskId={samples.TASK}"),
         ("onTask", "What waits on or follows one task", f"relatedTaskId={samples.TASK}"),
     ),
-    "/api/v1/spend": (
-        ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
-        ("month", "Tasks finished in one month", f"completedOn>={_SINCE} AND completedOn<2026-02-01T00:00:00Z"),
-    ),
+    "/api/v1/spend": _SPENT,
     "/api/v1/taskSpend": (
         ("overNorm", "Tasks that cost over half more than the norm", "normRatio>1.5"),
         ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
     ),
-    "/api/v1/tasks/-/spend": (
-        ("farOverNorm", "Tasks that cost at least three times the norm", "normRatio>=3"),
-        ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
-    ),
+    "/api/v1/tasks/-/spend": _SPENT,
     "/api/v1/actionRuns": (
         ("failed", "Runs that failed", f"outcome={ActionOutcome.FAILED}"),
         ("ofPolicy", "Runs of one policy", f"policy={samples.POLICY}"),

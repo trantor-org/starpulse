@@ -19,31 +19,33 @@ import { frameOf, useMorph } from "./morph";
 
 const HINT = "hover a task: the cells it waits on tint with a solid edge, the cells it holds with a dashed edge · ";
 
-/** The size of the box `el` fills and the page's text size, kept as either changes. */
-function useStage(el: React.RefObject<HTMLElement | null>): Stage {
-  const [stage, setStage] = useState<Stage>({ w: 1000, h: 700, fs: 1 });
+/** The size of the box `el` fills, the page's text size and the height of the `hint` line, kept as any of them changes. */
+function useStage(el: React.RefObject<HTMLElement | null>, hint: HTMLElement | null): Stage {
+  const [stage, setStage] = useState<Stage>({ w: 1000, h: 700, fs: 1, hint: 0 });
   useEffect(() => {
     const node = el.current;
     if (!node) return;
     const root = document.documentElement;
     const measure = () => {
       const { width, height } = node.getBoundingClientRect(),
-        fs = parseFloat(root.style.getPropertyValue("--fs")) || 1;
+        fs = parseFloat(root.style.getPropertyValue("--fs")) || 1,
+        line = hint?.getBoundingClientRect().height ?? 0;
       setStage((s) => {
         const [w, h] = width > 0 && height > 0 ? [width, height] : [s.w, s.h];
-        return s.w === w && s.h === h && s.fs === fs ? s : { w, h, fs };
+        return s.w === w && s.h === h && s.fs === fs && s.hint === line ? s : { w, h, fs, hint: line };
       });
     };
     measure();
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     watch?.observe(node);
+    if (hint) watch?.observe(hint);
     const text = new MutationObserver(measure);
     text.observe(root, { attributes: true, attributeFilter: ["style"] });
     return () => {
       watch?.disconnect();
       text.disconnect();
     };
-  }, [el]);
+  }, [el, hint]);
   return stage;
 }
 
@@ -73,7 +75,8 @@ export function Clusters({
   const [row, setRow] = useState<string | null>(null);
   const [derive] = useState(pageModels);
   const main = useRef<HTMLElement>(null);
-  const stage = useStage(main);
+  const [hint, setHint] = useState<HTMLElement | null>(null);
+  const stage = useStage(main, hint);
   useEffect(() => {
     let over = false,
       at = 0,
@@ -212,7 +215,7 @@ export function Clusters({
               click,
             }}
           />
-          <div id="cl-hint">
+          <div id="cl-hint" ref={setHint}>
             {HINT}
             {scope.sector
               ? "click to drill in · right click to drill out · a task that holds nothing opens"

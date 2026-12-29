@@ -144,7 +144,6 @@ class LaneTools:
         unread: bool = False,
         project: Callable[[], Project] = lambda: Project(),
         api_names: Callable[[], Iterable[str]] = tuple,
-        etag: Callable[[str], str] = lambda lane: "",
         ask_search: Callable[[str], str] = lambda question: "",
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
@@ -152,7 +151,6 @@ class LaneTools:
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
         self._project = project  # read on each request, so an edit of the worktree's config is heard
         self._api_names = api_names  # every API tool's name, whatever the lane and the caller
-        self._etag = etag  # the held task's `etag` now, refused once it left the lane named
         self._ask_search = ask_search  # what an ask's reply adds, run once the ask is written
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
@@ -165,7 +163,7 @@ class LaneTools:
         if self._task is None:
             return (
                 "This session holds no task: it is served the board's reads and writes, and no lane's exit tools. "
-                "Park a task on another task with `board_edit` of `dependencies` as the only change, no `etag` or `moveTo`."
+                "Park a task on another task with `board_edit` of `dependencies` as the only change, no `etag`."
             )
         return self._entered(*self._scope())
 
@@ -351,7 +349,7 @@ class LaneTools:
             return read, True, False
         # exit tools are listed only for a held task
         try:
-            body = exit_body(tool, cast(str, self._task), read, partial(self._etag, cast(str, lane)))
+            body = exit_body(tool, cast(str, self._task), read)
             status, reply = self._keyed(name, body, lambda: self._write(body))
         except api_client.CliError as exc:
             return json.dumps({"ok": False, "reason": str(exc), "skill": ""}), True, False
@@ -359,8 +357,10 @@ class LaneTools:
             reason = api_client.said(reply) or f"the server answered {status}"
             skill = api_client.refusal_of(reply).fields.get("skill", "")
             return json.dumps({"ok": False, "reason": reason, "skill": skill}), True, False
-        if "moveTo" in body:  # the task actor makes the move later, so the lane read now is the one it leaves
-            return f"Asked the task actor to move {self._task} to {body['moveTo']}.", False, False
+        if "event" in body and not reply.get(
+            "occurredOn"
+        ):  # the task actor makes the move later, so the lane still holds
+            return f"Asked the task actor to move {self._task} to {body['to']}.", False, False
         return self._entered(*self._scope()), False, True
 
 
@@ -715,11 +715,9 @@ def _same_repository(directory: Path, root: Path, route: Multiplexer | None = No
     return bool(origin) and origin == _git(root, "remote", "get-url", "origin", route=route)
 
 
-def exit_body(
-    tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any], etag: Callable[[], str]
-) -> dict[str, Any]:
-    """The `PATCH /api/v1/tasks/{id}` body that fires the exit `tool` for `task`: a park names what it waits on, a resume
-    asks the task actor for its move, and any other exit names the status it moves to over the `etag` read now."""
+def exit_body(tool: Mapping[str, Any], task: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The body that fires the exit `tool` for `task`: a park's edit names what it waits on, and any other exit is the
+    `event` `POST /api/v1/machines/board:transition` takes, a resume with the comment its request needs."""
     match tool["name"]:
         case "board_park":
             until = arguments["until"].strip()
@@ -732,10 +730,9 @@ def exit_body(
                 else {"startCriteria": [{**each, **added} for each in start_criteria([until])]}
             )
             return {"changes": {**waits, "parkNote": arguments["checkpoint"]}, "comment": arguments["reason"]}
-        case "board_resume":
-            return {"moveTo": tool["to"], "comment": "Asked to resume."}
-        case _:
-            return {"etag": etag(), "changes": {"status": tool["to"]}}
+        case name:
+            why = {"comment": "Asked to resume."} if name == "board_resume" else {}
+            return {"key": task, "event": tool["event"], "to": tool["to"], **why}
 
 
 def _task_ref(task: str, until: str) -> str | None:
@@ -888,13 +885,12 @@ def session_tools(
     def lane_api(lane: str | None) -> list[ApiTool]:
         return built(lane is not None and lanes().get(lane, {}).get("worked", True), task is not None)
 
-    def etag_in(lane: str) -> str:
-        found = api_client.get_task(server, cast(str, task)) or {}
-        if found.get("state") != lane:  # the exit was chosen from that lane's tools, so another lane refuses it
-            raise api_client.CliError("refused", f"{task} left {lane} before this exit was sent: read it again")
-        return found["etag"]
+    writer = writer_of(environ)
 
-    writer = {"actor": "agent", **writer_of(environ)}
+    def exited(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        if "event" in body:
+            return api_client.post(server, "/api/v1/machines/board:transition", body, environ=environ)
+        return api_client.patch(server, f"/api/v1/tasks/{task}", {**body, "actor": "agent", **writer})
 
     def scoped(allowed: list[str]) -> None:
         if route and named and named.is_absolute():
@@ -907,14 +903,13 @@ def session_tools(
         lanes,
         lambda: lane_of(lane_in, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
-        lambda body: api_client.patch(server, f"/api/v1/tasks/{task}", {**body, **writer}),
+        exited,
         scoped,
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
         local,
         project=partial(command_steps.load_project, root) if root else Project,
         api_names=lambda: (tool.name for tool in built(True, False)),
-        etag=etag_in,
         ask_search=lambda question: (
             command_steps.ask_search(folder, question, step_env, ASK_SEARCH_SECONDS, route) if folder else ""
         ),

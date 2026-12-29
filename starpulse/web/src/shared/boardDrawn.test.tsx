@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DRAWN, useBoardDrawn, useMarkDrawn } from "./boardDrawn";
+import { markDrawn, whenDrawn } from "./boardMark";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -60,6 +61,22 @@ describe("the board-drawn mark", () => {
     shown.unmount();
     host.remove();
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  });
+
+  it("starts what waits for it one task later, not in the frame that sets it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const behind = vi.fn();
+      void whenDrawn().then(behind);
+      markDrawn();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      expect(behind).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(behind).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is set once: later boards leave the first frame's time", () => {

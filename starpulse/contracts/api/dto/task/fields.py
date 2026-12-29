@@ -144,7 +144,13 @@ class _Fields(TypedDict, total=False):
     duplicateSearch: Annotated[str, IGNORED_FIELD]
     duplicateResolution: Annotated[str, IGNORED_FIELD]
     follows: str
-    status: Status
+    status: Annotated[
+        Status,
+        Field(
+            description="The state to move the task to: `POST /api/v1/machines/board:transition` replaces it.",
+            json_schema_extra={"deprecated": True},
+        ),
+    ]
     labels: list[str]
     dependencies: list[str]
     dependencyNeeds: list[str]

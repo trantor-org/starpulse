@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 from sqlalchemy import Engine
 
@@ -30,12 +30,6 @@ class TaskRecords(Protocol):
 
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's creation; None for a task with no row."""
-        ...
-
-    def completed_spend(
-        self, groups: Sequence[Sequence[Term]], after: Any | None, limit: int
-    ) -> tuple[list[dict], int]:
-        """A page of what completed tasks spent per model and effort."""
         ...
 
     def finished_spend(

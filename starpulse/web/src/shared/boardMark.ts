@@ -38,11 +38,12 @@ const waiting = new Set<() => void>();
 /** Runs `then` once the first Board is marked, at once when it already is. */
 export const onDrawn = (then: () => void) => void (drawn() ? then() : waiting.add(then));
 
-/** Resolves once the first Board is marked, or after `NO_BOARD_MS` in a window that draws no frame or gets no Board. */
+/** Resolves at once when the first Board is marked already, else a task after its mark, so what waits is not in its frame.
+ *  A window that draws no frame or gets no Board resolves after `NO_BOARD_MS`. */
 export const whenDrawn = () =>
   new Promise<void>((resolve) => {
     if (drawn()) return resolve();
-    const done = () => (clearTimeout(limit), waiting.delete(done), resolve());
+    const done = () => (clearTimeout(limit), waiting.delete(done), void setTimeout(resolve, 0));
     const limit = setTimeout(done, NO_BOARD_MS);
     waiting.add(done);
   });

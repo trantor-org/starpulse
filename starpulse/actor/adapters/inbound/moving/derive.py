@@ -56,6 +56,8 @@ _ASKS = (
 _FAILURE_ASKS = ("failed_start", "lost_again")
 #: The only requests a frozen task takes: to freeze it again or to lift the freeze.
 _FREEZES = ("requests:freeze", "requests:unfreeze")
+#: How a freeze's `at` is written, in the board's zone.
+_FROZEN_AT = "%Y-%m-%d %H:%M"
 #: The rows that carry out a pending archive, close, freeze or hand move, in the order they are read, all before any
 #: lane is chosen: an archive or close outranks every release, so a dependent stripped of an archived dependency still
 #: archives. A holder's own park and ask are facts of the lane's rules.
@@ -715,7 +717,7 @@ class DeriveMixin:
         elif freezing and (refusal := freeze_refusal(name, agent["assignee"], who)):
             text = f"Freeze refused: {refusal}."
         elif freezing:
-            at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime("%Y-%m-%d %H:%M")
+            at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime(_FROZEN_AT)
             changes = {"frozen": {"by": who, "at": at, "reason": reason}}
             text = f"Frozen by {who}: {reason}"
         elif not frozen:
@@ -741,6 +743,9 @@ class DeriveMixin:
                 self._untry(name)
             else:
                 self._refused_by(written)
+        elif changes == {"frozen": {}} and agent["state"] == self._feed.roles.working:
+            began = datetime.strptime(frozen["at"], _FROZEN_AT).replace(tzinfo=self._feed.zone)
+            self._count_freeze(agent, began.timestamp())
 
     def _log_unready(self: TaskActor, agent: dict[str, Any]) -> None:
         """Log once per change the condition that keeps a working task's open pull request from being ready."""

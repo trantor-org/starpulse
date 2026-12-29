@@ -44,6 +44,8 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "get_api_v1_docs": ("board_docs", False),
     "get_api_v1_machines": ("board_machines", False),
     "get_api_v1_machines_name": ("board_machine", False),
+    "get_api_v1_machines_name_transitions": ("board_moves", False),
+    "post_api_v1_machines_name_transition": ("board_move", True),
     "get_api_v1_jobs": ("board_runs", False),
     "post_api_v1_tasks_id_start": ("board_start", True),
     "post_api_v1_tasks_id_take": ("board_take", True),
@@ -60,6 +62,9 @@ _ARCHIVED = {
     "description": "true archives a task that is not Done, recording `reason`, and an agent's archive only asks the "
     "task actor; false restores it. It goes alone, with `reason`.",
 }
+_ARCHIVE_REASON = "Why the task is archived: only beside `changes.archived: true`, recorded as its comment."
+#: The arguments an edit of `changes.archived` may name.
+_ARCHIVE_TAKES = {"id", "changes", "reason", "etag", "requestId", "actor", "session", "harness"}
 #: The actor a tool call writes as, which the server otherwise takes from a session the call may not have.
 _AGENT = "agent"
 _EDIT = "board_edit"
@@ -211,6 +216,7 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         required += [key for key in body.get("required", []) if key not in params]
     if name == _EDIT and "changes" in properties:
         properties["changes"]["properties"]["archived"] = _ARCHIVED
+        properties["reason"] = {**properties["reason"], "description": _ARCHIVE_REASON}
     if name == _TAKE:
         required.remove("session")
         properties["session"] = {"type": "string", "description": _NAMED_FOR_YOU}
@@ -222,6 +228,9 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
 def _batch(parts: Mapping[str, ApiTool]) -> ApiTool:
     """The batch operations as one tool, each one's `requests` under its argument in `parts`."""
     properties = {name: tool.schema["properties"]["requests"] for name, tool in parts.items()}
+    if patches := properties.get("patches"):
+        patch = patches["items"]["properties"]
+        patch["reason"] = {**patch["reason"], "description": _ARCHIVE_REASON}
     properties["requestId"] = next(iter(parts.values())).schema["properties"]["requestId"]
     schema = {"type": "object", "properties": properties}
     routes = ", ".join(tool.path for tool in parts.values())
@@ -229,7 +238,8 @@ def _batch(parts: Mapping[str, ApiTool]) -> ApiTool:
 
 
 def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()) -> Any:
-    """`node` with each `$ref` replaced by what it names; a reference that leads back to itself is left as an open schema."""
+    """`node` with each `$ref` replaced by what it names and no deprecated property, which a caller still sending it may
+    keep but no tool offers; a reference that leads back to itself is left as an open schema."""
     if isinstance(node, list):
         return [_resolved(document, item, seen) for item in node]
     if not isinstance(node, dict):
@@ -241,7 +251,11 @@ def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()
         for part in ref.removeprefix("#/").split("/"):
             target = target[part]
         return _resolved(document, target, (*seen, ref))
-    return {key: _resolved(document, value, seen) for key, value in node.items()}
+    return {
+        key: _resolved(document, value, seen)
+        for key, value in node.items()
+        if not (isinstance(value, dict) and value.get("deprecated") is True)
+    }
 
 
 def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[str, str]) -> dict[str, Any]:
@@ -360,11 +374,7 @@ def _send_archive(
 ) -> tuple[int, Any]:
     """An edit of `changes.archived`: `/api/v1` archives by DELETE and restores by `:undelete`."""
     archived = arguments["changes"]["archived"]
-    if (
-        arguments["changes"].keys() != {"archived"}
-        or arguments.keys() & {"comment", "moveTo"}
-        or type(archived) is not bool
-    ):
+    if arguments["changes"].keys() != {"archived"} or arguments.keys() - _ARCHIVE_TAKES or type(archived) is not bool:
         raise api_client.CliError("usage", "`changes.archived` is true or false and goes alone, with `reason`")
     if archived:
         # a DELETE has no body to name the actor in, and a header naming none is recorded anonymous

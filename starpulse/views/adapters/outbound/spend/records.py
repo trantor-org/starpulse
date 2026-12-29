@@ -1,4 +1,4 @@
-"""The record of what a task spent beside its norm: `GET /api/v1/tasks/-/spend` lists one per finished task, and
+"""The record of what a task spent beside its norm: `GET /api/v1/spend` lists one per finished task, and
 `GET /api/v1/tasks/{id}/spend` answers one task's.
 
 `SpendNorm` keeps a finished task's record (`spend_records`, its phases in `spend_record_phases`) and each cell's step

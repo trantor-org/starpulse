@@ -81,7 +81,9 @@ describe("the built page", () => {
     const list = /var kanbanCode = (\[[^\]]*\]);/.exec(html)![1];
     const named = (JSON.parse(list) as string[]).map((href) => href.replace("/assets/", ""));
     const sources = chunks(served).flatMap((c) => (named.includes(c.name) ? c.sources : []));
-    expect(holds(sources, "templates/kanban/Kanban.tsx")).toBe(true);
+    // the page and the models its cards draw from too: one left out is asked for only once the entry script has run
+    const needed = ["templates/kanban/Kanban.tsx", "src/mount.tsx", "dags/dagsModel.ts", "kanban/kanbanDerived.ts"];
+    expect(needed.filter((source) => !holds(sources, source))).toEqual([]);
   });
 
   it("still ships every view, each in a chunk the page loads on demand", () => {

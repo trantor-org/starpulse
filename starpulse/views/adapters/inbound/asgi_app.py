@@ -13,7 +13,6 @@ import json
 import logging
 import math
 import mimetypes
-import os
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Collection, MutableMapping
@@ -28,10 +27,11 @@ from opentelemetry.trace import SpanKind, StatusCode
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.convertors import PathConvertor, register_url_convertor
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request as Incoming
-from starlette.responses import HTMLResponse, PlainTextResponse
+from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
 from starlette.responses import Response as Reply
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
@@ -68,7 +68,7 @@ from starpulse.views.adapters.inbound.api.prime import prime
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, refuse_unknown, write_guard
-from starpulse.views.adapters.inbound.compression import Gzip
+from starpulse.views.adapters.inbound.compression import MIN_BYTES, Gzip, accepts_gzip, gzipped_file
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.adapters.outbound.caller_log import CallerLog
@@ -179,15 +179,26 @@ def build_gauge(static: Path) -> str:
 
 
 class _Build(StaticFiles):
-    """The build's files; one under `/assets/` is kept by the browser for good."""
+    """The build's files; one under `/assets/` is kept by the browser for good, and a large script or stylesheet there is
+    compressed once, not again for each page that loads."""
 
-    def file_response(
-        self, full_path: os.PathLike[str] | str, stat_result: os.stat_result, scope: Scope, status_code: int = 200
-    ) -> Reply:
-        response = super().file_response(full_path, stat_result, scope, status_code)
-        if scope["path"].startswith(_ASSETS):
-            response.headers["cache-control"] = _KEPT
-        return response
+    async def get_response(self, path: str, scope: Scope) -> Reply:
+        response = await super().get_response(path, scope)
+        if not scope["path"].startswith(_ASSETS):
+            return response
+        response.headers["cache-control"] = _KEPT  # a 304 too
+        if not isinstance(response, FileResponse) or (found := response.stat_result) is None:
+            return response
+        if found.st_size <= MIN_BYTES or not (response.media_type or "").startswith("text/"):
+            return response
+        if not accepts_gzip(Headers(scope=scope).get("accept-encoding")):
+            return response
+        body = await to_thread.run_sync(gzipped_file, str(response.path), found.st_mtime_ns)
+        # a byte range is of the plain file, so the gzip offers none
+        kept = {
+            name: value for name, value in response.headers.items() if name not in ("content-length", "accept-ranges")
+        }
+        return Reply(body, response.status_code, kept | {"content-encoding": "gzip", "vary": "Accept-Encoding"})
 
 
 _BUSY_RETRY_S = 1
