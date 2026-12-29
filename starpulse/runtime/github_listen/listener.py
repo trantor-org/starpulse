@@ -51,6 +51,7 @@ _SOURCES = (
     "intake/receiving/metrics.py",
     "intake/receiving/port.py",
     "intake/receiving/receiver.py",
+    "runs/ports/github_rest.py",
     "runtime/github_listen/listener.py",
 )
 #: Seconds between tries while the NATS server or the address is not there.

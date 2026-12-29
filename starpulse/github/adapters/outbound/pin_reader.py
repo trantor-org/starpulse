@@ -5,14 +5,11 @@ import os
 import re
 import time
 from collections.abc import Callable, Collection, Mapping
-from typing import TYPE_CHECKING
 
 from starpulse.github.adapters.outbound.github import GitHubAdapter
 from starpulse.github.adapters.outbound.rest import Transport, connect
 from starpulse.pulls.model.pins import as_linked
-
-if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.ports.stored_pulls import AmendedPulls
 
 #: Seconds a read of a default branch's head commit is reused; the branch moves, so it is never saved.
 _HEAD_TTL_S = 60.0
@@ -25,7 +22,7 @@ _MISSING = "\0missing"
 logger = logging.getLogger(__name__)
 
 
-def merged_bumps(pulls: PullStore, owner: str, path: str, pinned: Collection[str]) -> list[Mapping]:
+def merged_bumps(pulls: AmendedPulls, owner: str, path: str, pinned: Collection[str]) -> list[Mapping]:
     """The store's merged pull requests whose file list holds `path`, in `owner`'s repositories but those in `pinned`."""
     return [
         as_linked(GitHubAdapter(), record)
@@ -45,7 +42,7 @@ class GitHub:
         self,
         saved: Callable[[], Mapping[str, list[list]]] = dict,
         transport: Transport | None = None,
-        pulls: PullStore | None = None,
+        pulls: AmendedPulls | None = None,
     ) -> None:
         """`saved` returns the answers the Board last saved; it is called once, when the first read needs them.
         `transport` defaults to one signed in with `GITHUB_TOKEN` or `GH_TOKEN`."""

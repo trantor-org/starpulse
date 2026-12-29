@@ -5,7 +5,17 @@ import re
 from collections.abc import Callable, Collection, Iterable
 from typing import Any, Protocol
 
-__all__ = ["DEFAULT_BASE", "PULL_URL", "CitedPulls", "FollowedPulls", "PullFinds", "landed", "stored_pull"]
+__all__ = [
+    "DEFAULT_BASE",
+    "PULL_URL",
+    "AmendedPulls",
+    "CitedPulls",
+    "DeliveredPulls",
+    "FollowedPulls",
+    "PullFinds",
+    "landed",
+    "stored_pull",
+]
 
 PULL_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)/?")
 DEFAULT_BASE = "main"
@@ -25,7 +35,27 @@ class PullFinds(Protocol):
         ...
 
 
-class FollowedPulls(PullFinds, Protocol):
+class AmendedPulls(PullFinds, Protocol):
+    """The store as a reader of the forge writes it: its records and the one change of a record."""
+
+    def amend(self, repo: str, number: int, change: Callable[[dict[str, Any] | None], dict[str, Any] | None]) -> bool:
+        """Save what `change` makes of the record, None for nothing; whether it saved one."""
+        ...
+
+    def repos(self) -> list[str]:
+        """The repositories the store holds a record of."""
+        ...
+
+
+class DeliveredPulls(AmendedPulls, Protocol):
+    """The store as a forge's deliveries write it."""
+
+    def note_merge_webhook(self, repo: str, number: int, received_at: float) -> None:
+        """Keep when the delivery of the pull request's merge was received; called before the merge is saved."""
+        ...
+
+
+class FollowedPulls(AmendedPulls, Protocol):
     """The store as the task actor follows it: its records, when they changed and the one change of a record."""
 
     @property
@@ -37,16 +67,8 @@ class FollowedPulls(PullFinds, Protocol):
         """Take the rows of `keys` (repository, number) another process saved."""
         ...
 
-    def amend(self, repo: str, number: int, change: Callable[[dict[str, Any] | None], dict[str, Any] | None]) -> bool:
-        """Save what `change` makes of the record, None for nothing; whether it saved one."""
-        ...
-
     def merge_webhook_at(self, repo: str, number: int) -> float | None:
         """When the delivery of the pull request's merge was received, None when none was."""
-        ...
-
-    def repos(self) -> list[str]:
-        """The repositories the store holds a record of."""
         ...
 
 

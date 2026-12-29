@@ -58,7 +58,7 @@ from starpulse.harness.adapters.inbound.otlp import (
 from starpulse.harness.adapters.inbound.otlp import (
     routes as otlp_routes,
 )
-from starpulse.harness.adapters.outbound.claude import ClaudeHarness
+from starpulse.harness.model.claude import ClaudeHarness
 from starpulse.harness.model.harness import HARNESS, ended_id
 
 logger = logging.getLogger(__name__)

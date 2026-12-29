@@ -10,9 +10,9 @@ from starpulse.github.adapters.outbound.pull_reads import PullReads, read_files
 from starpulse.github.model.events import Fact, event_id
 from starpulse.github.model.records import new_head
 from starpulse.github.model.verdict import as_read, current, opened, told
-from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.verdicts import Verdicts
 from starpulse.pulls.ports.forge import Record, Version
+from starpulse.pulls.ports.stored_pulls import AmendedPulls
 
 __all__ = ["GitHubState"]
 
@@ -27,7 +27,7 @@ class GitHubState:
     files leaves behind `baseOid`; `mergeableAt` is the version the stored answer judged, and `judgingAt` the one a base
     push's read is about to. With `reads`, a file listing the record does not hold is read when it is asked for."""
 
-    def __init__(self, pulls: PullStore | None = None, reads: PullReads | None = None) -> None:
+    def __init__(self, pulls: AmendedPulls | None = None, reads: PullReads | None = None) -> None:
         self._pulls, self._reads = pulls, reads
 
     def _kept(self, repo: str, number: int) -> Record:

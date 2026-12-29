@@ -4,8 +4,15 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from starpulse.machine_engine.adapters.machine_files import DEFAULT_SLE, load_machine, validate
-    from starpulse.machine_engine.adapters.mermaid_import import Diagram, Edge, draft_machine, dump, parse
+    from starpulse.machine_engine.adapters.machine_files import (
+        DEFAULT_SLE,
+        load_machine,
+        packaged,
+        read_document,
+        read_shared,
+        validate,
+    )
+    from starpulse.machine_engine.adapters.mermaid_import import Diagram, Edge, draft_machine, dump, import_file, parse
     from starpulse.machine_engine.model.compiled import (
         Compiled,
         Cue,
@@ -43,11 +50,15 @@ if TYPE_CHECKING:
 _EXPORTS = {
     "DEFAULT_SLE": ("starpulse.machine_engine.adapters.machine_files", "DEFAULT_SLE"),
     "load_machine": ("starpulse.machine_engine.adapters.machine_files", "load_machine"),
+    "packaged": ("starpulse.machine_engine.adapters.machine_files", "packaged"),
+    "read_document": ("starpulse.machine_engine.adapters.machine_files", "read_document"),
+    "read_shared": ("starpulse.machine_engine.adapters.machine_files", "read_shared"),
     "validate": ("starpulse.machine_engine.adapters.machine_files", "validate"),
     "Diagram": ("starpulse.machine_engine.adapters.mermaid_import", "Diagram"),
     "Edge": ("starpulse.machine_engine.adapters.mermaid_import", "Edge"),
     "draft_machine": ("starpulse.machine_engine.adapters.mermaid_import", "draft_machine"),
     "dump": ("starpulse.machine_engine.adapters.mermaid_import", "dump"),
+    "import_file": ("starpulse.machine_engine.adapters.mermaid_import", "import_file"),
     "parse": ("starpulse.machine_engine.adapters.mermaid_import", "parse"),
     "Accepted": ("starpulse.machine_engine.model.graph", "Accepted"),
     "Bypass": ("starpulse.machine_engine.model.graph", "Bypass"),
@@ -110,11 +121,15 @@ __all__ = [
     "draft_machine",
     "dump",
     "fitness",
+    "import_file",
     "is_workflow",
     "machine_class",
     "load_machine",
+    "packaged",
     "parse",
     "qualifier",
+    "read_document",
+    "read_shared",
     "refuse_unlisted",
     "replay",
     "role_of",

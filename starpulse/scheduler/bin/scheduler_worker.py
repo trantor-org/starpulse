@@ -11,7 +11,7 @@ process when a Scheduler setting changed.
 import argparse
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 FIRST_PASS_S = 120.0  # the hang guard on `start`'s wait for the loop's first tick
 
+#: Makes the reader of the host's CPU and memory use, which leaves out the control groups it is given.
+HostProbe = Callable[[Sequence[str]], Callable[[], Mapping[Any, float]]]
+
 
 class Scheduler:
     """The runtime of one config, taken down and built again in this process when a reload changes it."""
@@ -41,8 +44,8 @@ class Scheduler:
         config: SchedulerConfig,
         feed: BoardFeed,
         log: EventLog,
-        probe: Callable[[], Mapping[Any, float]] | None = None,
         *,
+        probe: HostProbe,
         state: Bucket,
         delivered: Callable[[EventLog, Mapping[str, Any]], bool],
         rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
@@ -69,7 +72,7 @@ class Scheduler:
             feed,
             log,
             stop,
-            probe=self._probe,
+            probe=self._probe(self._config.scheduler.cpu_excluded_groups),
             publish=publisher(log, self._state, feed, stop=stop),
             state=self._state,
             delivered=self._delivered,
@@ -124,6 +127,7 @@ def start(
     *,
     load: Callable[[Path | None], SchedulerConfig],
     worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
+    probe: HostProbe,
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
     ends: Callable[..., Callable[[str, str], bool] | None] = lambda config, log: None,
@@ -133,7 +137,7 @@ def start(
     nothing started after this competes with that pass; the threads end when `stop` is set.
     Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    scheduler = Scheduler(config, feed, log, state=state, delivered=delivered, rooms=rooms, ends=ends)
+    scheduler = Scheduler(config, feed, log, probe=probe, state=state, delivered=delivered, rooms=rooms, ends=ends)
     stop.listen(scheduler.stop)  # before `start`, so a start that raises after its threads began ends them too
     scheduler.start()
     if stop.is_set():  # set during `start`, which makes the scheduler's own stop afresh
@@ -160,6 +164,7 @@ def main(
     load: Callable[[Path | None], SchedulerConfig],
     worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
+    probe: HostProbe,
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
     state_bucket: Callable[[SchedulerConfig], Bucket],
@@ -186,6 +191,7 @@ def main(
             stop,
             load=load,
             worker_board=worker_board,
+            probe=probe,
             delivered=delivered,
             rooms=rooms,
             ends=ends,

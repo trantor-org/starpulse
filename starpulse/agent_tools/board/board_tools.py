@@ -25,7 +25,7 @@ from starpulse.contracts.events.adapter_records import MAX_CITES
 from starpulse.contracts.requests.tool_arguments import Text
 lazy from starpulse.agent_tools.board import incident_tool, subscribe_tools
 lazy from starpulse.agent_tools.serving.mcp_server import LocalTool
-lazy from starpulse.board.adapters.native import task_keys
+lazy from starpulse.board import task_keys
 lazy from starpulse.event_log.database.location import database_url
 lazy from starpulse.event_log.log.event_log import read_only_engine
 lazy from starpulse.event_log.readmodel.machine_fold import TRAIL, TRAIL_SOURCED
@@ -34,16 +34,11 @@ lazy from starpulse.event_log.store import state_rows
 lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE
 lazy from starpulse.harness.model.analytics import Analytics
 lazy from starpulse.harness.model.claude_code_config import ClaudeCode
-lazy from starpulse.machine_engine.adapters import mermaid_import
-lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_document
+lazy from starpulse.machine_engine import import_file, load_machine, read_document
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError
 lazy from starpulse.runtime.config.file import SettingsMovedError, from_environment
 lazy from starpulse.runtime.config.loading import Config, ConfigError, discover, load
-lazy from starpulse.sessions.adapters.outbound.transcript_records import (
-    records_by_task,
-    session_records,
-    session_records_through,
-)
+lazy from starpulse.sessions import records_by_task, session_records, session_records_through
 lazy from starpulse.sessions.ports.harness import Account
 lazy from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
@@ -276,7 +271,7 @@ def import_mermaid(source: Path, out: Path | None = None) -> dict[str, Any]:
     if not source.is_file():
         raise api_client.CliError("not_found", f"{source} is not a file")
     try:
-        return {"written": str(mermaid_import.import_file(source, out))}
+        return {"written": str(import_file(source, out))}
     except (MachineDefinitionError, OSError) as exc:
         raise api_client.CliError("refused", f"{source}: {exc}") from exc
 

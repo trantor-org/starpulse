@@ -245,7 +245,7 @@ layers = [
     "starpulse.agent_tools",
     # the task actor reads the producers and no producer reads it
     "starpulse.actor",
-    # the forge adapter drives Pulls, and only the composition roots and Runs read it (contract `github-adapter-private`)
+    # the forge adapter drives Pulls, and only the composition roots read it (contract `github-adapter-private`)
     "starpulse.github",
     # producers
     "starpulse.pulls | starpulse.scheduler | starpulse.bridge",
@@ -261,14 +261,12 @@ layers = [
     "starpulse.ssh",
     "starpulse.contracts",
 ]
-# The two composition roots share one root config loader, and a client that reads one table of it, which sit in `runtime`. Runs' GitHub Actions reader shares
-# the forge adapter's REST transport.
+# The two composition roots share one root config loader, and a client that reads one table of it, which sit in `runtime`.
 ignore_imports = [
     "starpulse.agent_tools.** -> starpulse.runtime.config.loading",
     "starpulse.agent_tools.** -> starpulse.runtime.config.file",
     "starpulse.cli.** -> starpulse.runtime.config.loading",
     "starpulse.cli.** -> starpulse.runtime.config.file",
-    "starpulse.runs.adapters.outbound.github_actions -> starpulse.github.adapters.outbound.rest",
 ]
 
 [[tool.importlinter.contracts]]
@@ -289,10 +287,10 @@ forbidden_modules = ["starpulse.contracts.api"]
 
 [[tool.importlinter.contracts]]
 id = "github-adapter-private"
-name = "Only the runtime, the CLI and Runs import the GitHub adapter"
+name = "Only the runtime and the CLI import the GitHub adapter"
 type = "forbidden"
 # A forge's readers and models reach every other context as ports and values the composition roots hand in. The source
-# wildcard lists every top-level package, so a new one is held too; the ignores are the three that may import it. A
+# wildcard lists every top-level package, so a new one is held too; the ignores are the two that may import it. A
 # context reaching the adapter through a composition root is allowed.
 source_modules = ["starpulse.*"]
 forbidden_modules = ["starpulse.github"]
@@ -300,7 +298,6 @@ allow_indirect_imports = true
 ignore_imports = [
     "starpulse.runtime.** -> starpulse.github.**",
     "starpulse.cli.** -> starpulse.github.**",
-    "starpulse.runs.** -> starpulse.github.**",
 ]
 unmatched_ignore_imports_alerting = "none"
 
@@ -354,9 +351,8 @@ id = "context-adapters-private"
 name = "Only the runtime imports another context's adapters"
 type = "forbidden"
 # Direct imports only: a context reaching an adapter through `runtime` is allowed. `allowed_imports` is the rule's own
-# shape: the runtime and each context's use of its own adapters (a new context with adapters adds its line).
-# `ignored_imports` is the breaks still to fix. It only shrinks: a line whose import is gone fails the check, and a new
-# break is fixed, never listed.
+# shape: the runtime and each context's use of its own adapters (a new context with adapters adds its line). A line for
+# the package itself is for the names it offers a process `runtime` does not compose. A new break is fixed, never listed.
 source_modules = ["starpulse.*"]
 forbidden_modules = ["starpulse.*.adapters"]
 allow_indirect_imports = true
@@ -375,74 +371,9 @@ allowed_imports = [
     "starpulse.pulls.** -> starpulse.pulls.adapters.**",
     "starpulse.runs.** -> starpulse.runs.adapters.**",
     "starpulse.scheduler.** -> starpulse.scheduler.adapters.**",
+    "starpulse.sessions -> starpulse.sessions.adapters.**",
     "starpulse.sessions.** -> starpulse.sessions.adapters.**",
     "starpulse.views.** -> starpulse.views.adapters.**",
-]
-ignored_imports = [
-    # board
-    "starpulse.board.adapters.milestone_machine -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.board.adapters.native -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.board.adapters.project_machines -> starpulse.machine_engine.adapters.machine_files",
-    # bridge
-    "starpulse.bridge.following.inbox -> starpulse.sessions.adapters.outbound.claude_code_notify",
-    "starpulse.bridge.following.inbox -> starpulse.sessions.adapters.outbound.registry",
-    "starpulse.bridge.subjects.account_room -> starpulse.board.adapters.until_events",
-    # agent_tools
-    "starpulse.agent_tools.board.board_tools -> starpulse.board.adapters.native",
-    "starpulse.agent_tools.board.board_tools -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.agent_tools.board.board_tools -> starpulse.machine_engine.adapters.mermaid_import",
-    "starpulse.agent_tools.board.board_tools -> starpulse.sessions.adapters.outbound.transcript_records",
-    # cli
-    "starpulse.cli.ops.verbs -> starpulse.actor.adapters.inbound.task_actor",
-    "starpulse.cli.ops.verbs -> starpulse.board.adapters.project_machines",
-    "starpulse.cli.ops.verbs -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.cli.setup.skill_install -> starpulse.machine_engine.adapters.machine_files",
-    # event_log
-    "starpulse.event_log.machines.machine_store -> starpulse.machine_engine.adapters.machine_files",
-    # github
-    "starpulse.github.adapters.inbound.github_intake -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.inbound.pull_deliveries -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.inbound.pull_facts -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.inbound.stored_trail -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.outbound.github -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.github.adapters.outbound.pin_reader -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.outbound.pull_reads -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.outbound.pull_state -> starpulse.pulls.adapters.outbound.pulls",
-    "starpulse.github.adapters.outbound.pull_store -> starpulse.pulls.adapters.outbound.pulls",
-    # harness
-    "starpulse.harness.adapters.inbound.telemetry -> starpulse.history.adapters.outbound.session_ledger",
-    "starpulse.harness.adapters.outbound.step_seconds -> starpulse.history.adapters.outbound.skill_cases",
-    "starpulse.harness.model.harness -> starpulse.machine_engine.adapters.machine_files",
-    # intake
-    "starpulse.intake.telemetry.otel -> starpulse.harness.adapters.inbound.telemetry",
-    "starpulse.intake.telemetry.otel -> starpulse.harness.adapters.outbound.step_seconds",
-    "starpulse.intake.telemetry.otel -> starpulse.history.adapters.outbound.session_ledger",
-    # pulls
-    "starpulse.pulls.adapters.outbound.log_ingest -> starpulse.runs.adapters.inbound.cloudevents",
-    "starpulse.pulls.model.ci -> starpulse.machine_engine.adapters.machine_files",
-    # runs
-    "starpulse.runs.adapters.outbound.github_actions -> starpulse.github.adapters.outbound.rest",
-    # scheduler
-    "starpulse.scheduler.adapters.loop -> starpulse.board.adapters.flow_aggregates",
-    "starpulse.scheduler.adapters.runtime -> starpulse.sessions.adapters.outbound.probe",
-    # sessions
-    "starpulse.sessions.adapters.outbound.claude_code -> starpulse.harness.adapters.outbound.claude",
-    # testing
-    "starpulse.testing.server.declared_board -> starpulse.actor.adapters.inbound.task_actor",
-    "starpulse.testing.server.declared_board -> starpulse.board.adapters.lane_requests",
-    "starpulse.testing.store.ingest -> starpulse.runs.adapters.inbound.cloudevents",
-    "starpulse.testing.store.ingest -> starpulse.runs.adapters.inbound.ingest",
-    "starpulse.testing.store.ingest -> starpulse.runs.adapters.outbound.woodpecker",
-    "starpulse.testing.project.machines -> starpulse.machine_engine.adapters.machine_files",
-    "starpulse.testing.project.policy -> starpulse.board.adapters.native_record",
-    "starpulse.testing.project.policy -> starpulse.board.adapters.native_writes",
-    "starpulse.testing.project.review -> starpulse.board.adapters.native",
-    "starpulse.testing.project.review -> starpulse.board.adapters.native_scan",
-    "starpulse.testing.project.review -> starpulse.board.adapters.task_files",
-    "starpulse.testing.project.review -> starpulse.board.adapters.task_links",
-    "starpulse.testing.server.served -> starpulse.board.adapters.native",
-    "starpulse.testing.server.served -> starpulse.board.adapters.task_files",
-    "starpulse.testing.bridge.sessions -> starpulse.sessions.adapters.outbound.registry",
 ]
 
 

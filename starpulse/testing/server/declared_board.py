@@ -9,20 +9,17 @@ from typing import Any, NamedTuple, cast
 import yaml
 from pydantic import BaseModel
 
-from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
-from starpulse.board.adapters.lane_requests import LaneRequests
-from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.sessions.dispatched import started
 from starpulse.event_log.wakes.wake import StopEvent
+from starpulse.runtime.adapter_kit.parts import task_actor
 from starpulse.runtime.adapter_kit.placed import Placed
 from starpulse.runtime.collaborators.assembly import assemble, declared
 from starpulse.runtime.config.file import settings_path
-from starpulse.runtime.workers.delivery_wiring import archiving, github_pulls, task_links
+from starpulse.runtime.workers.delivery_wiring import github_pulls, task_links
 from starpulse.testing import HANG_GUARD_S
 from starpulse.testing.project.policies import fresh_config, written
 from starpulse.views.application.commands.guard import with_request
@@ -89,7 +86,7 @@ class DeclaredBoard(NamedTuple):
     patch: Callable[[str, Mapping[str, Any]], tuple[int, dict[str, Any]]]
     records: Callable[[], list[dict[str, Any]]]
     judge: Callable[..., Any]
-    run_actor: Callable[..., TaskActor]
+    run_actor: Callable[..., Any]
     milestone: Callable[[str], str]
     hold: Callable[[str, str], None]
     red_pull: Callable[[str, str], None]
@@ -144,25 +141,10 @@ def declared_board(
         placed.catch_up()
         return built.judge(task, changes, comment)
 
-    def run_actor(stop: StopEvent, **ports: Any) -> TaskActor:
-        edit, judged = archiving(built, feed.roles)
+    def run_actor(stop: StopEvent, **ports: Any) -> Any:
         placed.feed = feed  # each write is folded and told to the actor, as the server's follower does
         placed.follow(stop)
-        actor = TaskActor(
-            feed,
-            github_pulls(placed.log),
-            edit,
-            built.waits,
-            moves_of(feed.machines["board"]),
-            judged,
-            latest=lambda subject, since: last_event_is(placed.log.engine, subject, since),
-            started=lambda task: started(placed.log.engine, task),
-            read=built.read,
-            requests=LaneRequests(placed.log.engine),
-            memories=feed.actor_memories,
-            guards=guards_of(feed.machines["board"]),
-            **ports,
-        )
+        actor = task_actor(built, feed, placed.log, **ports)
         actor.start(stop)
         assert actor.ready.wait(HANG_GUARD_S), "the task actor never derived the board"
         return actor

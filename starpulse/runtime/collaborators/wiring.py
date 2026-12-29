@@ -9,7 +9,9 @@ from types import ModuleType
 
 from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
 from starpulse.runs.model.config import RunsInstance
+from starpulse.runs.ports.github_rest import Transport
 from starpulse.runtime.config.loading import Config, ConfigError, discover, load, runs_adapter
+lazy from starpulse.github.adapters.outbound.rest import connect
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,8 @@ def read_config(parser: argparse.ArgumentParser, path: Path | None) -> Config:
 
 
 def _adapter(parser: argparse.ArgumentParser, instance: RunsInstance) -> ModuleType:
-    """The runs adapter module of `instance`: `start(url)` gives its start capability or None, `follow(url, sink, log)` reads its workflows from the event log and the instance."""
+    """The runs adapter module of `instance`: `start(url)` gives its start capability or None, `follow(url, sink, log)` reads its workflows from the event log and the instance.
+    A module with `READS_GITHUB` set also takes GitHub's `connect`."""
     try:
         return runs_adapter(instance.type)
     except ConfigError as exc:
@@ -42,6 +45,11 @@ def _adapter(parser: argparse.ArgumentParser, instance: RunsInstance) -> ModuleT
 def run_adapters(parser: argparse.ArgumentParser, config: Config) -> list[tuple[RunsInstance, ModuleType]]:
     """Each `[[runs]]` instance that names a type, with its adapter module (an instance with none is push-only)."""
     return [(instance, _adapter(parser, instance)) for instance in config.runs if instance.type]
+
+
+def github_actions_transport(token: str | None) -> Transport:
+    """The connection to GitHub's API that the GitHub Actions adapter reads through."""
+    return connect(token, caller="github_actions")
 
 
 def announce(port: int) -> None:

@@ -8,7 +8,7 @@ from collections.abc import Collection, Mapping
 
 from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.state_values import MachineType
-from starpulse.machine_engine.adapters.machine_files import load_machine, packaged, read_shared
+from starpulse.machine_engine import load_machine, packaged, read_shared
 from starpulse.machine_engine.model.snapshot import describe
 
 PATH = packaged("ci")

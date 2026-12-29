@@ -32,7 +32,7 @@ def start_scheduler(
     feed: BoardFeed,
     log: EventLog,
     stop: StopEvent,
-    probe: Callable[[], Mapping[Any, float]] | None = None,
+    probe: Callable[[], Mapping[Any, float]],
     publish: Callable[[str, dict[str, Any]], None] | None = None,
     *,
     state: Bucket,
@@ -45,7 +45,7 @@ def start_scheduler(
 
     The loop admits from the lane `[scheduler] lane` names (else the board's initial lane) and hands each pick to the
     task actor, which starts the session once Sessions has room; the scheduler starts none itself.
-    `runtime` passes `delivered`, `rooms` (the check that an account has room, which wakes the loop when room frees) and
+    `runtime` passes `probe` (the host's CPU and memory use), `delivered`, `rooms` (the check that an account has room, which wakes the loop when room frees) and
     `ends` (what ends a gone session), as no context imports them.
     """
 

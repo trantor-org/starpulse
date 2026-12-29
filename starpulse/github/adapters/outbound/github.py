@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from starpulse.contracts.events.adapter_records import ChangeRef
 from starpulse.event_log.schema.stamps import epoch_of
-from starpulse.machine_engine.adapters.machine_files import load_machine, packaged
+from starpulse.machine_engine import load_machine, packaged
 from starpulse.machine_engine.model.snapshot import describe
 
 __all__ = ["GitHubAdapter"]

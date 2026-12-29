@@ -32,7 +32,6 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.values.state_values import Role
@@ -42,6 +41,7 @@ from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import activity as session_activity
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep, load
+from starpulse.event_log.store.machine_registry import TASK_MACHINE
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.machine_engine.model.phase import phase_machine, waits
@@ -683,7 +683,7 @@ class Loop:
         for task, run in list(self._running.items()):
             agent = agents.get(task)
             state = agent["state"] if agent else None
-            machine = phase_machine(self._feed.machines, BOARD, self._working)
+            machine = phase_machine(self._feed.machines, TASK_MACHINE, self._working)
             phase = self._feed.machine_task(machine, task) if machine else None
             waiting_role = self._feed.roles.meanings.get(Role.WAITING)
             if machine and phase and waits(self._feed.machines[machine], phase["state"], waiting_role):

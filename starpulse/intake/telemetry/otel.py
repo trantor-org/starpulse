@@ -21,11 +21,7 @@ from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.outbox.stream import Rejected, Unavailable
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.harness.adapters.inbound.telemetry import TelemetryLog, redactor, signals
-from starpulse.harness.adapters.outbound import step_seconds
-from starpulse.harness.model.analytics import Analytics
-from starpulse.harness.model.claude_code_config import ClaudeCode
-from starpulse.history.adapters.outbound.session_ledger import SessionLedger
+from starpulse.harness.ports.telemetry import Telemetry
 from starpulse.intake.declaration import Kept
 from starpulse.intake.receiving import envelope
 from starpulse.intake.receiving.consume import dead_letters
@@ -113,15 +109,9 @@ class OtelAdapter:
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
 
-    def __init__(
-        self,
-        ledger: SessionLedger,
-        redact: Callable[[str], str] | None = None,
-        analytics: Analytics | None = None,
-        retry: RetryPolicy = RETRY,
-    ) -> None:
-        self._ledger, self._redact, self._analytics, self.retry = ledger, redact, analytics, retry
-        self.keeps = keeps_of(analytics.eval_attribute if analytics else "")
+    def __init__(self, telemetry: Telemetry, eval_attribute: str = "", retry: RetryPolicy = RETRY) -> None:
+        self._telemetry, self.retry = telemetry, retry
+        self.keeps = keeps_of(eval_attribute)
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
         return delivery_of(body)
@@ -130,14 +120,13 @@ class OtelAdapter:
         """Fold the export's signals into the session ledger, or close the session a halt ended. A store error
         propagates, so the message is delivered again."""
         if event.type == ENDED:
-            TelemetryLog(self._ledger).close(CLAUDE_CODE, str(event.data["session"]))
+            self._telemetry.close(CLAUDE_CODE, str(event.data["session"]))
         else:
             try:
-                found = signals(event.data, self._redact, analytics=self._analytics)
+                found = self._telemetry.read(event.data)
             except Exception as exc:
                 raise PermanentError(f"unreadable export: {type(exc).__name__}: {exc}") from exc
-            TelemetryLog(self._ledger).publish(found)
-            step_seconds.observe(found)
+            self._telemetry.publish(found)
 
 
 def publisher(url: str, eval_attribute: str = "") -> tuple[Callable[[bytes], None], Callable[[str], None]]:
@@ -172,9 +161,7 @@ def start(url: str, adapter: OtelAdapter, store: Engine, stop: StopEvent) -> Non
     consume(url, Intake(url), adapter, store, dead_letters(url), Metrics(), stop)
 
 
-def fold(settings: ClaudeCode, config: Any, log: EventLog, stop: StopEvent, ledger: SessionLedger) -> None:
-    """`start` on the NATS server `config` names, folding with `settings`' redactor and `config`'s analytics. Raises
-    `ValueError` for a redactor that cannot be loaded."""
-    redact = redactor(settings.redactor) if settings.redactor else None
-    adapter = OtelAdapter(ledger, redact, config.analytics)
+def fold(config: Any, log: EventLog, stop: StopEvent, telemetry: Telemetry) -> None:
+    """`start` on the NATS server `config` names, folding with `telemetry`."""
+    adapter = OtelAdapter(telemetry, config.analytics.eval_attribute if config.analytics else "")
     start(f"nats://127.0.0.1:{config.bridge.port}", adapter, log.engine, stop)

@@ -22,9 +22,9 @@ lazy import yaml
 
 from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
 from starpulse.runs.model import run_events
+from starpulse.runs.ports.github_rest import Connect, GitHubError, Transport, get, repo_of
 lazy from starpulse.event_log.log.event_log import EventLog
 lazy from starpulse.event_log.wakes.wake import StopEvent
-lazy from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
 lazy from starpulse.runs.adapters.outbound import Emitted
 lazy from starpulse.runs.adapters.outbound.resync import follow_resync
 lazy from starpulse.yaml_load import load_yaml
@@ -353,20 +353,22 @@ class GitHubRuns:
 
 #: The worker that runs this adapter (`starpulse.runs.model.opt_in`): `serve` supervises it as a child.
 WORKER = "github-actions"
+#: `follow` takes the connection to GitHub's API as `connect` (`starpulse.runs.bin.adapter_worker`).
+READS_GITHUB = True
 
 
-def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None) -> None:
+def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None, *, connect: Connect) -> None:
     """Emit the changes of the repository at `url` to `runs`: its listing, then each run entry appended since the log's head.
 
     The head is read before the listing, so an entry the listing may not hold is still read and the retained ones,
     already in it, are not replayed; an entry stamped before the listing is dropped (`GitHubRuns`). A resync
-    signal naming the instance lists the repository again (`follow_resync`). Reads are signed in with `GITHUB_TOKEN` or
-    `GH_TOKEN` when one is set; without, GitHub's lower unauthenticated rate limit applies. The thread ends when `stop`
+    signal naming the instance lists the repository again (`follow_resync`). Reads go through `connect`, signed in with
+    `GITHUB_TOKEN` or `GH_TOKEN` when one is set; without, GitHub's lower unauthenticated rate limit applies. The thread ends when `stop`
     is set; the server passes none and it runs for the process's life.
     """
     stop = stop or StopEvent()
     repo = repo_of(url)
-    transport = connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="github_actions")
+    transport = connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
     reader = GitHubRuns(runs, Repository(transport, repo), again=lambda: ask())
     ask = follow_resync(log, getattr(runs, "instance", None) or "", reader.reconcile, stop)
 
