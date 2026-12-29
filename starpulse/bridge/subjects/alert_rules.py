@@ -16,4 +16,5 @@ def _published(rules: Path, modified_ns: int) -> tuple[str, ...]:  # keyed on th
 
 def published(rules: Path) -> tuple[str, ...]:
     """The names the alert rules file `rules` publishes, as subject tokens."""
+    rules = rules.resolve()  # two releases behind one link can hold files of one mtime
     return _published(rules, rules.stat().st_mtime_ns)
