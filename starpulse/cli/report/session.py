@@ -11,16 +11,19 @@ asks to hold.
 import argparse
 from collections.abc import Callable, Mapping
 from functools import partial
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from starpulse.agent_tools.client import api_client
 lazy from starpulse.agent_tools.board.task_writes import record_call
+lazy from starpulse.sessions import hook_rules
 
 #: A starting or busy StarPulse queues the report and answers seconds later.
 _ANSWER_WAIT_S = 8.0
 #: A take is answered once the task actor has it, within its own 10 s.
 _TAKE_WAIT_S = 15.0
+_CLAUDE_CODE_HOOK = "/api/v1/sessions:hook?harness=claude-code"
 #: The variable each harness gives its own shell with the session's id, and that harness's name.
 _SHELL_SESSION = (("CLAUDE_CODE_SESSION_ID", "claude-code"), ("CURSOR_CONVERSATION_ID", "cursor"))
 
@@ -60,7 +63,8 @@ def collect(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
 
 
 def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:
-    """Ask StarPulse to hold `args.task` for this session, and return the session's row once it does."""
+    """Ask StarPulse to hold `args.task` for this session, and return the session's row once it does. A session its
+    harness gave an inbox posts it first, as its hooks do: how it was opened decides whether it may take one."""
     named = {"session": args.session or environ.get("STARPULSE_SESSION", "")}
     if not named["session"]:
         found = ((environ[variable], harness) for variable, harness in _SHELL_SESSION if environ.get(variable))
@@ -68,6 +72,11 @@ def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:
     if not named["session"]:
         raise api_client.CliError("usage", "name the session: --session or $STARPULSE_SESSION")
     base = api_client.server_url(args.server, environ)
+    if named.get("harness") == "claude-code" and (headers := hook_rules.inbox_headers(environ)):
+        posted = {"hook_event_name": "PreToolUse", "session_id": named["session"], "cwd": str(Path.cwd())}
+        status, reply = api_client.post(base, _CLAUDE_CODE_HOOK, posted, _ANSWER_WAIT_S, headers=headers)
+        if status != 200:
+            record_call(base, _CLAUDE_CODE_HOOK, status, reply, ok=())
     path = f"/api/v1/tasks/{quote(args.task, safe='')}:take"
     status, reply = api_client.post(base, path, named, _TAKE_WAIT_S)
     if status != 200:

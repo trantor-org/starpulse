@@ -52,7 +52,8 @@ POST /api/v1/sessions/{id}:collect
 POST /api/v1/sessions:hook?harness=<name>
                    A harness's hook input, as it wrote it. With `X-Starpulse-Inbox-Token`, the token of the inbox
                    socket `X-Starpulse-Inbox` names, it registers that inbox for the input's `session_id`, records
-                   nothing else and answers `{}`. Without it: `UserPromptSubmit` records `opened`; `Stop` records `active`
+                   nothing else and answers `{}`. `X-Starpulse-Entrypoint` beside it gives the session's
+                   `CLAUDE_CODE_ENTRYPOINT`. A value of `sdk-cli` marks a Remote Control session, which may claim no task. Without `X-Starpulse-Inbox-Token`: `UserPromptSubmit` records `opened`; `Stop` records `active`
                    while a background task of the session runs, else `settled`; other events record nothing. 404
                    `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.
                    503 `sessions_unavailable` for a report while the stream does not answer, with nothing recorded.

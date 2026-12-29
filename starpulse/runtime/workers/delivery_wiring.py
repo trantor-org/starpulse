@@ -20,7 +20,7 @@ from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.state_values import Role
-from starpulse.contracts.values.store_values import Ability, Activity, SessionState
+from starpulse.contracts.values.store_values import Ability, SessionState
 from starpulse.event_log.asks import link_events, start_intents, usage_limits
 from starpulse.event_log.asks.incident_requests import follow_requested
 from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
@@ -60,7 +60,7 @@ from starpulse.runs.adapters.inbound.log_ingest import LogIngest
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
-from starpulse.runtime.sessions.delivery import session_gone
+from starpulse.runtime.sessions.delivery import elsewhere, session_gone
 from starpulse.runtime.sessions.reopen import TERMINALS, account_routes, opens_sessions, reopener, served
 from starpulse.runtime.workers.incident_owner import owner_creator
 from starpulse.scheduler.model.account_pick import AccountPickSetting
@@ -81,6 +81,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.event_log.log.event_log import EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness, Windows
+lazy from starpulse.bridge.following import inbox
 lazy from starpulse.event_log.store.policy_registry import follow_written
 lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
@@ -166,12 +167,16 @@ def _holder_session_id(harness: SessionHarness, feed: BoardFeed, task: str) -> s
     return (identity.running_id(harness, holder, feed.continuation(task)) or holder) if holder else ""
 
 
-def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
-    """Whether the session holding a task, given its id, reads a finished turn in its transcript now."""
+def turn_ended(harness: SessionHarness, feed: BoardFeed, registry: Registry) -> Callable[[str], bool]:
+    """Whether the session holding a task, given its id, ended its turn, by what its hooks last posted to `registry`, or
+    told of a session that registers no inbox, as its row keeps it."""
 
     def ended(name: str) -> bool:
         session = _holder_session_id(harness, feed, name)
-        return bool(session) and harness.activity(session, time.time())["state"] == Activity.IDLE
+        if not session:
+            return False
+        row = session_tasks.session_row(feed.engine, session)
+        return inbox.turn_ended(registry, session) or (row is not None and row[1].state == SessionState.SETTLED)
 
     return ended
 
@@ -518,7 +523,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog) ->
     reach = routes.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
     return HarnessHost(
         harness,
-        Registry(directory(base, bridge.sessions_dir)),
+        inbox.registry_in(base, bridge.sessions_dir),
         harness.notifier(
             lambda session, lines: None,
             reopen=reopener(config, harness, log, base),
@@ -600,6 +605,7 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
+        registry = inbox.registry_in(base or Path.cwd(), config.bridge.sessions_dir)
         routes = account_routes(config)
         rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept)
         launched = rules.launch if rules else None  # how the built-in starter opens a session
@@ -615,7 +621,9 @@ def start_delivery(
             launched,
             left=partial(switched.left, state),
         )
-        died = switched.gone(state, routes.gone(log.engine, session_gone(harness)))
+        died = switched.gone(
+            state, routes.gone(log.engine, session_gone(harness, elsewhere(config.accounts, os.environ)))
+        )
         actor = TaskActor(
             feed,
             pulls,
@@ -653,6 +661,7 @@ def start_delivery(
                 dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
                 lambda task: started(log.engine, task),
                 identity.current().live,
+                partial(inbox.entrypoint, registry),
                 row_of=partial(session_tasks.task_of, log.engine),
             ),
             answer_switch=partial(
@@ -770,7 +779,7 @@ def start_delivery(
             startable_since=actor.startable_since,
             gone=actor.gone_holder,
             session_gone=died,
-            turn_ended=turn_ended(harness, feed),
+            turn_ended=turn_ended(harness, feed, registry),
             reviewing=actor.reviewing,
             replaying=actor.replaying,
         )

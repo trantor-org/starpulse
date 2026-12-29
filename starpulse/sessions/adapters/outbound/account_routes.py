@@ -61,12 +61,14 @@ def session_name(engine: Engine, session: str) -> str:
 
 @dataclass(frozen=True)
 class Holding:
-    """A session StarPulse opened through an adapter: its harness, every id it has had, and that adapter."""
+    """A session StarPulse opened through an adapter: its harness, every id it has had, oldest first, that adapter and
+    the name it runs under there."""
 
     harness: str
     ids: tuple[str, ...]
     ended: bool
     route: Multiplexer
+    name: str
 
 
 @dataclass(frozen=True)
@@ -209,7 +211,7 @@ class AccountRoutes:
         if not (adapter := self.adapters.get((harness, row.account))):
             return None
         ids = (row.session, *(row.harness_ids or ()))
-        return Holding(harness, ids, row.ended_on is not None, adapter)
+        return Holding(harness, ids, row.ended_on is not None, adapter, row.terminal.partition(":")[2])
 
     def gone(self, engine: Engine, local: Callable[[str], bool]) -> Callable[[str], bool]:
         """Whether a session no longer runs: its adapter's answer, else `local`'s."""
@@ -320,6 +322,10 @@ class _WatchedRoute:
     def running(self, name: str) -> bool:
         return self._call(lambda: self.route.running(name))
 
+    def ended(self, name: str, stop: StopEvent) -> bool:
+        # False is no answer of the machine's, so it says nothing of the account
+        return self._call(lambda: self.route.ended(name, stop), answered=bool)
+
     def close(self, name: str) -> None:
         self._call(lambda: self.route.close(name))
 
@@ -328,7 +334,7 @@ class _WatchedRoute:
     ) -> Completed:
         return self._call(lambda: self.route.run(command, cwd, stdin, timeout))
 
-    def _call[T](self, call: Callable[[], T]) -> T:
+    def _call[T](self, call: Callable[[], T], answered: Callable[[T], bool] = lambda _result: True) -> T:
         try:
             result = call()
         except MultiplexerError as error:
@@ -339,7 +345,8 @@ class _WatchedRoute:
             else:
                 self._states.answered(self._account)
             raise
-        self._states.answered(self._account)
+        if answered(result):
+            self._states.answered(self._account)
         return result
 
 

@@ -21,6 +21,7 @@ from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
 from starpulse.ssh import SshConnection, SshError, SshRoute
 
@@ -136,6 +137,9 @@ class SshMultiplexer:
         if self._background:
             return bool(self._listed(name))
         return self._far(["tmux", "has-session", "-t", f"={name}"], wait=_ANSWER_S).exit_code == 0
+
+    def ended(self, name: str, stop: StopEvent) -> bool:
+        return False  # neither tmux nor a background session tells of its end over the connection
 
     def close(self, name: str) -> None:
         if not self._background:

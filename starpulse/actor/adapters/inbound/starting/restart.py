@@ -1,5 +1,6 @@
 """Restarting or resuming a lost or unstarted session, and the restart a request asked for."""
 
+import math
 from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -8,9 +9,11 @@ from starpulse.actor.adapters.inbound.shared import _RESTARTED, _STARTED, logger
 from starpulse.actor.adapters.outbound.task_memory import digest
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.move_rules import watches_field
+from starpulse.actor.model.session_memory import STARTED
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.writes import Raced, locked
 from starpulse.event_log.asks import start_requests
+from starpulse.harness.model.harness import HARNESS
 from starpulse.pulls.ports.stored_pulls import stored_pull
 from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
 from starpulse.sessions.ports.session import SessionRefused
@@ -51,19 +54,35 @@ class RestartMixin:
             start_requests.restarted(state, holder)
 
     def _busy(self: TaskActor, name: str, running: RunningSession) -> str:
-        """Why `running` cannot be cut off now, empty when it can. Its record still reads busy while the Stop hook that
-        reports the settle runs, so a settle heard since it took that status, with nothing waking it after, is idle."""
+        """Why `running` cannot be cut off now, empty when it can: its hooks last told of a turn's start, or of a settle
+        that waits on a job of its own. No hook tells of an interrupt, so a turn its user interrupted counts as running."""
+        woke, heard = self._woke(name), self._session_of(name)
         if (
-            running.busy
-            and (heard := self._session_of(name)) is not None
+            not woke
+            and heard is not None
             and heard.event == derivation.SESSION_SETTLED
-            and not heard.waiting
             and heard.session in ("", running.session)
-            and heard.at >= running.since
-            and not self._woke(name)
         ):
-            return ""
-        return running.busy
+            return "a background job it waits on is running" if heard.waiting else ""
+        return "a turn or tool call is running" if woke else ""
+
+    def _busy_since_stopped(self: TaskActor, name: str, running: RunningSession) -> str:
+        """`_busy` of a session its user stopped, whose answer is owed: the stop ended the turn no hook told the end of,
+        unless a program's prompt has started another since."""
+        busy = self._busy(name, running)
+        if not busy or not self._woke(name) or self._session_restarts is None:
+            return busy
+        interrupted = self._session_restarts.interrupted_at(running)
+        if not interrupted or interrupted <= self._prompted_at(name):
+            return busy
+        return "a background job is running" if self._background_at(name) is not None else ""
+
+    def _prompted_at(self: TaskActor, name: str) -> float:
+        """When a hook last told that a turn of `name`'s holder started; past any time when none is kept."""
+        trail = (self._feed.machine_task(HARNESS.name, name) or {}).get("trail") or ()
+        starts = [step["at"] for step in trail if step["event"] == STARTED]
+        # the read model may not have folded the one this actor heard
+        return max([*starts, *filter(None, [self._memory.of(name).get("prompted_at")])], default=math.inf)
 
     def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
         """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended since the

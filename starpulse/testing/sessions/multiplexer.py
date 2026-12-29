@@ -1,11 +1,14 @@
 """A multiplexer adapter whose machine is this one, for a test of the port's callers."""
 
 import os
+import select
 import signal
 import subprocess
 from collections.abc import Sequence
 from pathlib import PurePosixPath
 
+from starpulse.event_log.wakes.process_exit import ExitWatch
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions.ports.multiplexer import CALLED_FOR, Completed, MultiplexerError
 
 
@@ -37,6 +40,26 @@ class StubMultiplexer:
     def running(self, name: str) -> bool:
         process = self._started.get(name)
         return process is not None and process.poll() is None
+
+    def ended(self, name: str, stop: StopEvent) -> bool:
+        if not self.running(name):
+            return True
+        told, over = os.pipe()
+        exit_watch = ExitWatch(self._started[name].pid)
+
+        def cut() -> None:
+            os.write(over, b"x")
+
+        stop.listen(cut)
+        try:
+            if stop.is_set():
+                return False
+            return exit_watch in select.select([exit_watch, told], [], [])[0]
+        finally:
+            stop.unlisten(cut)
+            exit_watch.close()
+            os.close(told)
+            os.close(over)
 
     def close(self, name: str) -> None:
         if self.running(name):

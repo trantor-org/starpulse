@@ -100,7 +100,9 @@ const session = (state: string, lastTurn: number) => ({
   harness: "claude-code",
   task: { uuid: "01a3", key: "PROJ-1" },
   state,
-  lastTurnAt: new Date(lastTurn * 1000).toISOString(),
+  // the card's idle age is since the settle a hook told, not since the transcript's last turn
+  lastTurnAt: new Date((lastTurn - 7200) * 1000).toISOString(),
+  settledOn: new Date(lastTurn * 1000).toISOString(),
 });
 const phaseRow = (machine: string, state: string) => ({
   machine,

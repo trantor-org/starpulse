@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class BridgeAddress(Protocol):
-    """Where the page asks the bridge for its metrics, and what an incident open must cite."""
+    """Where the page asks the bridge for its metrics and finds the session inboxes, and what an incident open must cite."""
 
     @property
     def enabled(self) -> bool: ...
@@ -26,6 +26,8 @@ class BridgeAddress(Protocol):
     def board(self) -> str: ...
     @property
     def incident_requires(self) -> Mapping[str, tuple[str, ...]]: ...
+    @property
+    def sessions_dir(self) -> str | None: ...
     @property
     def mcp_listen_port(self) -> int | None: ...
 

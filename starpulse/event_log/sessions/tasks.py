@@ -19,6 +19,7 @@ from sqlalchemy import ColumnElement, Connection, Engine, bindparam, case, exist
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.sessions.harness import Harness, SessionId, holder_id
+from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.readmodel import task_uuid
@@ -253,20 +254,42 @@ def opened_by(engine: Engine, session: str) -> tuple[str, str, str] | None:
     return None
 
 
-_OPENED = select(
-    *(session_tasks.c[name] for name in ("session", "harness_ids", "ended_on", "account", "terminal"))
+_WHOLE = select(
+    task_uuid.key_of(session_tasks.c.task_id).label("task"),
+    *(
+        session_tasks.c[name]
+        for name in ("session", "harness_ids", "state", "settled_on", "ended_on", "account", "terminal")
+    ),
 ).where(session_tasks.c.harness == bindparam("harness"), session_tasks.c.session == bindparam("session"))
 
 
-def opened_row(engine: Engine, session: str) -> tuple[str, Any] | None:
-    """The harness and row of the session `session` names, under any of its ids, when a launch opened it through a
-    terminal adapter; None for any other session."""
+def session_row(engine: Engine, session: str) -> tuple[str, Any] | None:
+    """The harness and row of the session `session` names, under any of its ids; None for one with no row."""
     with engine.connect() as db:
         for harness in Harness:
-            if (found := _row(db, harness.value, session)) and found.account and found.terminal:
-                named = {"harness": harness.value, "session": found.issued}
-                return harness.value, db.execute(_OPENED, named).one()
+            if found := _row(db, harness.value, session):
+                return harness.value, db.execute(_WHOLE, {"harness": harness.value, "session": found.issued}).one()
     return None
+
+
+def opened_row(engine: Engine, session: str) -> tuple[str, Any] | None:
+    """`session_row` of a session a launch opened through a terminal adapter; None for any other session."""
+    found = session_row(engine, session)
+    return found if found and found[1].account and found[1].terminal else None
+
+
+def is_open(row: Any) -> bool:
+    """Whether the session of `row` has told no end."""
+    return row.state in (SessionState.WORKING, SessionState.SETTLED)
+
+
+def end_of(engine: Engine, session: str) -> tuple[tuple[str, ...], datetime | None] | None:
+    """Every id of the session `session` names, oldest first, while its row tells no end, else none; and when that row
+    says it ended. None for a session with no row."""
+    if (found := session_row(engine, session)) is None:
+        return None
+    row = found[1]
+    return (row.session, *(row.harness_ids or ())) if is_open(row) else (), row.ended_on
 
 
 def _of(task: str | ColumnElement) -> Any:
@@ -398,6 +421,7 @@ class Listed(NamedTuple):
     ended_on: datetime | None
     account: str | None
     terminal: str | None
+    bound_on: datetime | None
 
 
 def _stamp(stored: str | None) -> datetime | None:
@@ -407,7 +431,7 @@ def _stamp(stored: str | None) -> datetime | None:
 
 def listed(engine: Engine, task: str | None) -> list[Listed]:
     """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
-    `ended_on`, `account` and `terminal` of each session bound to `task`, or with none to any open task, oldest binding
+    `ended_on`, `account`, `terminal` and `bound_on` of each session bound to `task`, or with none to any open task, oldest binding
     first. The database answers them as one row: each row stepped gives up the interpreter lock and waits for it
     again."""
     c = session_tasks.c
@@ -423,11 +447,12 @@ def listed(engine: Engine, task: str | None) -> list[Listed]:
         c.ended_on,
         c.account,
         c.terminal,
+        c.at,
     )
     packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(bound_to)
     with engine.connect() as db:
         rows = json.loads(db.execute(packed).scalar_one())
-    return [Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:]]) for row in rows]
+    return [Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:10], _stamp(row[10])]) for row in rows]
 
 
 def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:

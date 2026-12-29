@@ -271,11 +271,15 @@ def get_runs(base: str) -> dict[str, Any]:
 
 
 def post(
-    base: str, path: str, body: dict[str, Any], timeout: float = 10.0, *, link: Link | None = None
+    base: str,
+    path: str,
+    body: dict[str, Any],
+    timeout: float = 10.0,
+    *,
+    link: Link | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    if link is None:
-        return _send("POST", base, path, body, timeout)
-    return _send("POST", base, path, body, timeout, link=link)
+    return _send("POST", base, path, body, timeout, link=link, extra=headers)
 
 
 def patch(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
@@ -330,6 +334,7 @@ def _send(
     *,
     link: Link | None = None,
     writer: str = "",
+    extra: Mapping[str, str] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """The status and JSON object the server at `base` answers `method` of `body` to `path` with; {} for any other body.
     A `link` carries the request, else it opens its own connection.
@@ -338,7 +343,12 @@ def _send(
     `unavailable` whose document names `retry_after`, the seconds to wait.
     """
     data = None if body is None else json.dumps(body).encode()
-    headers = {"Content-Type": "application/json", **({HEADER: writer} if writer else {}), **auth(base)}
+    headers = {
+        "Content-Type": "application/json",
+        **({HEADER: writer} if writer else {}),
+        **(extra or {}),
+        **auth(base),
+    }
     try:
         if link is not None:
             code, answered, reply = link.exchange(method, path, data, headers, timeout)

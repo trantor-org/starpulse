@@ -135,6 +135,14 @@ def _newest_starts(engine: Engine, tasks: Sequence[str], until: float) -> dict[s
     return found
 
 
+def gone_id(engine: Engine, task: str, session: str) -> str:
+    """The event id of the end of `session` of `task` that nothing watched, the same for whoever finds it: its row's
+    session, and the time of the last thing its harness told of the task."""
+    row = session_tasks.session_row(engine, session)
+    trail = (ReadModel(engine).machine_task(HARNESS_MACHINE, task) or {}).get("trail") or ()
+    return f"session-gone:{row[1].session if row else session}:{trail[-1]['at'] if trail else 0}"
+
+
 def blocked(data: dict[str, Any] | None) -> bool:
     """Whether a settle says a hook kept its turn going; one that does not say so was not blocked."""
     return (data or {}).get("blocked") is True
@@ -207,7 +215,7 @@ def follow_holder_idle(
     not have acted on (the newest of an In Progress task, whose session no end followed, or of a task `startable_since` names
     for one published since it entered, a Ready one whose `session_gone` aside).
     A task of `working` whose newest event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's
-    turn as ended gets a settle: the board dropped that settle, so only the holder's transcript tells. A task of
+    turn as ended gets a settle: the board dropped that settle, so only the inbox its Stop hook posted tells. A task of
     `working` whose newest event is a session's own and whose holder `gone` names (its process died while the actor was
     down, so no exit watch saw it end) gets a `SESSION_ENDED` for that holder, logged, which the live tail then delivers,
     unless its newest `SESSION_STARTED` names another session: that start is heard first, so the actor can give the task to
@@ -296,7 +304,7 @@ def follow_holder_idle(
                 down = event == ENDED and last is not None and at >= last - _SHUTDOWN_S
                 if at < boot and (task in holders or down):
                     heard(task, HOST_BOOTED, boot)
-            # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
+            # a settle the store failed to append leaves a mid-turn newest event, or none, and only the inbox its Stop hook posted tells
             lost = {
                 task
                 for task in tasks
@@ -326,8 +334,14 @@ def follow_holder_idle(
             # a failed pass raises, and `run_on_wake` reads again before any event is called
             with replaying():
                 holders = replay()
-            for task, holder in holders.items():  # the event id keeps a pass run again from ending it twice
-                once = f"gone-at-start:{task}:{holder}:{started}"
+            for (
+                task,
+                holder,
+            ) in holders.items():  # the event id keeps a pass run again, or the bridge, from ending it twice
+                once = gone_id(log.engine, task, holder)
+                _, over = session_tasks.end_of(log.engine, holder) or ((), None)
+                if over is not None and over.timestamp() >= started:
+                    continue  # the bridge, starting beside this, told of its end, which the live tail delivers
                 data = {"session": holder}
                 if (
                     events.publish(

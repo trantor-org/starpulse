@@ -29,13 +29,14 @@ class Awaiting(_Api):
 
 
 class SessionActivity(_Api):
-    """What a held working task's holder session is doing, read from its transcript when the snapshot is drawn."""
+    """What a held working task's holder session is doing, as its hooks last told when the snapshot is drawn."""
 
     state: Activity = Field(
-        description="`working` mid-turn, `idle` after a finished turn, `unknown` when no running session with a transcript holds the task."
+        description="`working` mid-turn, `idle` after a finished turn, `unknown` when no running session holds the task."
     )
     last_turn_at: str | None = Field(
-        default=None, description="When the session's last turn was written, ISO 8601; absent when unknown."
+        default=None,
+        description="When the running turn started, or when an idle session's last turn ended, ISO 8601; absent when unknown.",
     )
     idle_s: int | None = Field(
         default=None, description="Seconds idle when the snapshot was drawn; present only when idle."

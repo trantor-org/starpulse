@@ -1,12 +1,10 @@
-"""Claude Code as the configured harness: its session records, transcripts, inbox sockets and launch command."""
+"""Claude Code as the configured harness: its listing of what runs, its transcripts, inboxes and launch command."""
 
 import json
-import math
-import re
 import shlex
 import sys
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
@@ -23,18 +21,16 @@ from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code import notify as claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code import trust as claude_code_trust
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
-from starpulse.sessions.adapters.outbound.claude_code.identity import ClaudeCodeIdentity
+from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
-#: A session record's `status` other than `idle`, with the reason a restart names.
-_BUSY = {"busy": "a turn or tool call is running", "shell": "a background shell is running"}
+#: How old a listing may be and still name a session, seconds: each telemetry export of an unbound session asks.
+_NAMED_FOR_S = 60.0
 #: Seconds a stopped session's process is given to exit.
 _STOP_TIMEOUT_S = 30.0
-#: A consumer named for a claude.ai URL holder: its bridge id.
-_URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
 #: Prints the folder the conversation `$1` began in, the only one Claude Code resumes it from; fails when its transcript
 #: or that folder is gone.
 _FOLDER_OF = """
@@ -58,22 +54,17 @@ class ClaudeCodeSessions:
         self._freezer = freezer or CgroupFreezer()
         if not self._freezer.supported():
             self.abilities = tuple(ability for ability in self.abilities if ability != Ability.FREEZE)
-        self._sessions = claude_sessions.sessions_dir(environ)
+        self._listing = listing_of(environ)
+        self._unlisted: set[str] = set()
         self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._launch = ClaudeHarness().launch
         self._written = claude_sessions.transcript_written(self.transcripts)
-        self._entrypoint = claude_sessions.entrypoint_of(self._sessions)
-        self._process = claude_sessions.live_process(self._sessions)
-        self._socket = claude_sessions.live_socket(self._sessions)
-        self._started = claude_sessions.live_started(self._sessions)
-        self._socket_runs = claude_sessions.socket_runs(self._sessions)
-        self._identity = ClaudeCodeIdentity(self._sessions)
 
     def account_usage(self, account: Account, usage: Mapping[str, Windows]) -> AccountUsage:
         return claude_code_usage.account_usage(account, usage, time.time())
 
-    def identity(self) -> ClaudeCodeIdentity:
-        return self._identity
+    def identity(self) -> ClaudeCodeListing:
+        return self._listing
 
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
@@ -138,23 +129,21 @@ class ClaudeCodeSessions:
         start = {"SessionStart": [{"matcher": source, "hooks": [*hooks, inbox]}]}
         return hook_rules.claude_code_flags(server, start, {}, [inbox])
 
-    def activity(self, assignee: str, now: float) -> dict[str, Any]:
-        return claude_sessions.session_activity_of(self.transcripts, self._sessions, assignee, now=now)
+    def last_message(self, session: str) -> dict[str, str]:
+        return claude_sessions.last_message(self.transcripts, session)
 
-    def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
-        stopped_for = [(session, None if stopped is None else now - stopped) for session, stopped in asked]
-        return claude_sessions.listed_turns(self.transcripts, self._sessions, stopped_for)
+    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
+        return claude_sessions.listed_turns(self.transcripts, [(session, now - since) for session, since in asked])
 
     def background_active_at(self, assignee: str) -> float | None:
-        session = self.local_id(assignee)
-        since = self._started(session) if session else None
-        return None if since is None else claude_sessions.background_active_at(self.transcripts, session, since=since)
+        since = self.started(assignee)
+        return None if since is None else claude_sessions.background_active_at(self.transcripts, assignee, since=since)
 
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
-    def user_stopped(self, session: str) -> bool:
-        return claude_sessions.user_stopped(self.transcripts, session)
+    def user_stopped_at(self, session: str) -> float | None:
+        return claude_sessions.user_stopped_at(self.transcripts, session)
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return claude_sessions.user_wrote_at(self.transcripts, session, since=since)
@@ -168,36 +157,30 @@ class ClaudeCodeSessions:
                 return account
         raise StartFailedError("its conversation belongs to an account that is not listed or not signed in here")
 
-    def entrypoint(self, session: str) -> str:
-        return self._entrypoint(session)
-
     def local_id(self, session: str) -> str:
-        return claude_sessions.local_id(self._sessions, session)
+        """`session`, unless it is a URL, such as a Remote Control one, which names no session here; whether it runs is
+        `runs`'s to say."""
+        return "" if "://" in session else session
 
-    def consumer_id(self, name: str) -> str:
-        bridge = _URL_HOLDER.fullmatch(name)
-        return self.local_id(f"https://claude.ai/code/{bridge[1]}") if bridge else ""
+    def runs(self, session: str) -> bool:
+        return self._listing.live(session)
 
-    def consumer_ids(self, names: Collection[str]) -> set[str]:
-        bridges = [bridge[1] for name in names if (bridge := _URL_HOLDER.fullmatch(name))]
-        return claude_sessions.local_ids(self._sessions, bridges)
+    def processes(self, fresh: bool = False) -> Mapping[int, str] | None:
+        rows = self._listing.rows(0.0 if fresh else None)
+        return None if rows is None else {row.pid: row.session for row in rows}
 
-    def process(self, session: str) -> tuple[str, int] | None:
-        return self._process(session)
+    def named(self, session: str) -> str:
+        row = self._listing.find(session, _NAMED_FOR_S)
+        if row is None and session not in self._unlisted:  # opened since that listing; asked anew once
+            self._unlisted.add(session)
+            row = self._listing.find(session)
+        return row.name if row else ""
 
     def running_session(self, holder: str) -> RunningSession | None:
-        record = claude_sessions.record_of(self._sessions, holder)
-        if not record or not record.get("sessionId"):
+        row = self._listing.find(holder)
+        if row is None:
             return None
-        status = str(record.get("status") or "")
-        changed = record.get("statusUpdatedAt")  # epoch milliseconds
-        return RunningSession(
-            str(record["sessionId"]),
-            int(record["pid"]),
-            str(record.get("cwd") or ""),
-            _BUSY.get(status, ""),
-            changed / 1000 if isinstance(changed, int | float) else math.inf,
-        )
+        return RunningSession(row.session, row.pid, row.cwd)
 
     def stop(self, running: RunningSession) -> None:
         try:
@@ -210,8 +193,9 @@ class ClaudeCodeSessions:
             raise SessionRefused(f"pid {running.pid} still runs {_STOP_TIMEOUT_S:.0f} s after SIGTERM") from exc
 
     def freeze(self, task: str, running: RunningSession) -> None:
-        records = {int(record.stem) for record in self._sessions.glob("*.json") if record.stem.isdigit()}
-        self._freezer.freeze(task, running.pid, records)
+        if (listed := self.processes()) is None:
+            raise OSError("Claude Code does not list its sessions, so no process of another is told apart")
+        self._freezer.freeze(task, running.pid, set(listed))
 
     def thaw(self, task: str) -> None:
         self._freezer.thaw(task)
@@ -235,14 +219,9 @@ class ClaudeCodeSessions:
         if done.exit_code:
             raise OSError(done.output.strip() or f"exit {done.exit_code}")
 
-    def socket(self, session: str) -> str | None:
-        return self._socket(session)
-
-    def socket_runs(self, socket: str) -> bool:
-        return self._socket_runs(socket)
-
     def started(self, session: str) -> float | None:
-        return self._started(session)
+        row = self._listing.find(session)
+        return row.started if row else None
 
     def notifier(
         self,
@@ -255,7 +234,7 @@ class ClaudeCodeSessions:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
             resume=reopen or (lambda registration, prompt: False),
-            alive=self._socket,
+            runs=self.runs,
             now=time.monotonic,
             delivered=delivered,
             refresh=refresh,

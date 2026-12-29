@@ -31,7 +31,11 @@ class Registry:
         scratch = target.with_suffix(".tmp")
         descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w") as handle:
-            json.dump(asdict(registration), handle)
+            kept = asdict(registration)
+            # an earlier release reads no registration that names a field it lacks, and a terminal is the ordinary case
+            if registration.entrypoint in ("", "cli"):
+                del kept["entrypoint"]
+            json.dump(kept, handle)
         scratch.replace(target)
 
     def get(self, key: str) -> Registration | None:

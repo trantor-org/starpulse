@@ -17,6 +17,7 @@ from pathlib import Path
 from starpulse.contracts.values.store_values import SessionReport
 from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox_through
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.sessions.ports.notify import Registration
 
 logger = logging.getLogger(__name__)
 
@@ -80,15 +81,15 @@ def hand(
 
 
 def registration(
-    record: Callable[[str, str, str, str, bool], None],
+    record: Callable[[Registration], None],
     hand_line: Callable[[str, str, str], bool],
     report: Callable[[str, str, datetime, bool], None],
-) -> Callable[[str, str, str, str, bool], None]:
+) -> Callable[[Registration], None]:
     """What a session's posted inbox does: `record` keeps it, and a session then handed its first line has opened."""
 
-    def register(session: str, socket: str, token: str, cwd: str, turn_ended: bool) -> None:
-        record(session, socket, token, cwd, turn_ended)
-        if hand_line(session, socket, token):
-            report(session, SessionReport.OPENED, datetime.now(UTC), False)
+    def register(posted: Registration) -> None:
+        record(posted)
+        if hand_line(posted.session, posted.socket, posted.token):
+            report(posted.session, SessionReport.OPENED, datetime.now(UTC), False)
 
     return register

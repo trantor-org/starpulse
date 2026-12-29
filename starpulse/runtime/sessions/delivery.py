@@ -10,7 +10,7 @@ this route runs no end. The registration of a session that ended is removed by `
 
 A move to any other lane whose writer `[bridge] quiet_moves` names for that lane, or one its entry marks `quiet` (a
 policy's `post_event` with `wake_holder` false), is acked with no line too, and a batch left with no line notifies
-nothing; `self` names the receiving session, matched through the same running-session records as a holder URL. None of
+nothing; `self` names the receiving session. None of
 these rules drops a move the session holds only through `board_subscribe`: it asked for each one.
 
 A failing checks verdict whose every failed check `[bridge] quiet_checks` names is acked with no line, unless asked
@@ -57,10 +57,13 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from starpulse.board.adapters.holder_idle import gone_id
+from starpulse.bridge.following import inbox
 from starpulse.bridge.following.delivery import Event, Route, session_event
 from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subjects.subscriptions import EXPLICIT
@@ -72,15 +75,18 @@ from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep, load
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.adapters.inbound.telemetry import telemetry_log
-from starpulse.harness.adapters.outbound.session_exit import ExitWatch, watch_registered
 from starpulse.harness.model.harness import ended_id
 from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.pulls.adapters.outbound.requests import coalesced
 from starpulse.pulls.ports.stored_pulls import PULL_URL
+from starpulse.sessions.adapters.outbound.claude_code import listing as claude_code_listing
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.identity import held_tasks, running_session
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.adapters.outbound.session_ends import SessionEnds
+from starpulse.sessions.identity import held_tasks, running_id
+from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
@@ -88,6 +94,7 @@ if TYPE_CHECKING:  # annotation only
     from sqlalchemy import Engine
 
     from starpulse.board.model.board_feed import BoardFeed
+    from starpulse.sessions.adapters.outbound.account_routes import Holding
 
 __all__ = ["line_for"]
 
@@ -360,31 +367,35 @@ def running(
     harness: SessionHarness,
     routes: SessionReach = THIS_MACHINE,
 ) -> Callable[[str], bool]:
-    """Whether the consumer `name` names, a local session id or a holder URL, has a running process: as its account's
-    adapter says for a session one opened, which has none here."""
-
-    def runs(name: str) -> bool:
-        session = harness.consumer_id(name) or name
-        return routes.runs(session, lambda local: harness.process(local) is not None)
-
-    return runs
+    """Whether the session a consumer is named for runs: as its account's adapter says for one an adapter opened, else as
+    its harness lists it."""
+    return lambda name: routes.runs(name, harness.runs)
 
 
 def bound_task(engine: Engine, harness: SessionHarness) -> Callable[[str], str | None]:
-    """The task the session the consumer `name` names, a local session id or a holder URL, was bound to."""
+    """The task the session a consumer is named for was bound to."""
 
     def bound(name: str) -> str | None:
         with engine.connect() as db:
-            return session_tasks.bound(db, harness.name, harness.consumer_id(name) or name)[0]
+            return session_tasks.bound(db, harness.name, name)[0]
 
     return bound
 
 
-def session_gone(harness: SessionHarness) -> Callable[[str], bool]:
+def elsewhere(accounts: Iterable[Account], environ: Mapping[str, str]) -> Callable[[Collection[str]], bool]:
+    """Whether one of the sessions given may run on a Claude Code account whose config directory is not this process's."""
+    named = (account.env.get("CLAUDE_CONFIG_DIR") for account in accounts if account.harness == CLAUDE_CODE)
+    return claude_code_listing.elsewhere(environ, filter(None, named))
+
+
+def session_gone(
+    harness: SessionHarness, elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False
+) -> Callable[[str], bool]:
     """Whether `name` names a session the harness wrote a transcript for that no longer runs: a person's name, with no
-    transcript, is never gone. A harness with no process registry (Cursor) says it runs while its transcript is written."""
-    alive, identity = running(harness), harness.identity()
-    return lambda name: harness.transcript_written(name) is not None and not (alive(name) or identity.live(name))
+    transcript, is never gone, nor is one that may run `elsewhere`. A harness that lists no sessions (Cursor) says it
+    runs while its transcript is written."""
+    live = harness.identity().live
+    return lambda name: harness.transcript_written(name) is not None and not live(name) and not elsewhere((name,))
 
 
 def only_waiting(feed: Callable[[], BoardFeed | None]) -> Callable[[str], bool]:
@@ -407,20 +418,30 @@ def held_task(board: BoardFeed, session: str) -> str | None:
 def _continued(
     registry: Registry, harness: SessionHarness, registration: Registration, branch: str
 ) -> Registration | None:
-    # after a branch the process is recorded under the branch's id, and may hold a newer socket than `registration`.
-    # Named for the branch, a post it refuses is delivered again: the notifier resumes only a session with no process
-    if not branch or not (socket := harness.socket(branch)):
+    # after a branch the process is listed under the branch's id, and may have registered a newer socket under it.
+    # Named for the branch, a post it refuses is delivered again: the notifier resumes only a session that runs no more
+    if not branch or not harness.runs(branch):
         return None
     branched = registry.get(branch) or registration
-    return dataclasses.replace(registration, session=branch, socket=socket, token=branched.token)
+    return dataclasses.replace(registration, session=branch, socket=branched.socket, token=branched.token)
 
 
-def _restart_stops(harness: SessionHarness, state: Bucket, own: str, continuation: Callable[[str], str] | None) -> bool:
+def _restart_stops(
+    registry: Registry,
+    harness: SessionHarness,
+    state: Bucket,
+    own: str,
+    continuation: Callable[[str], str] | None,
+) -> bool:
     for holder, task in start_requests.restarts(state).items():
-        if harness.local_id(holder) == own:
-            process = running_session(harness, own, continuation(own) if continuation else "")
+        if holder == own:
+            running = running_id(harness, own, continuation(own) if continuation else "")
             # a restart asked of a busy session stops nothing until it settles; its checkpoint is kept ahead of the stop
-            return process is None or not process.busy or start_requests.checkpoint_of(state, task) is not None
+            return (
+                running is None
+                or inbox.turn_ended(registry, running)
+                or start_requests.checkpoint_of(state, task) is not None
+            )
     return False
 
 
@@ -527,9 +548,7 @@ def route(
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. The events of an ended session
     whose task another session holds (`successor`, from `successor_of`) take that session's route, which sends none it
-    already heard: nothing is sent to the ended one or left waiting on it. A consumer named for a
-    holder URL is the running session the harness resolves it to, which registered
-    under its local id. `head` is the
+    already heard: nothing is sent to the ended one or left waiting on it. `head` is the
     store's head of a repository's pull request by number, empty or None when it holds none. An event the session
     already received is acked with no line, the last `_SEEN_MAX` of each registered session being remembered, in `state`
     across restarts: the
@@ -541,8 +560,7 @@ def route(
     line, except the resume of an answer that left its sign-off open, whose task stays in Needs attention. `open_pull`
     is whether a task has an open pull request: a topic incident heard only through a kind's `topics` is acked with
     no line unless one of those tasks is In Progress with one. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
-    other cause, across a restart too, is put back from that copy while the harness still reports its session on the
-    same socket, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
+    other cause, across a restart too, is put back from that copy while its session still runs, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
     whether a task is frozen: its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. Acked with no line too is a task's session event
     (`tool_used`, `session_stopped`) that reached the consumer only through a wildcard: each is a turn with nothing to
@@ -566,28 +584,20 @@ def route(
         try:
             # an earlier release reads `failed`, so a rollback still starts
             keep(state, _HEARD_STATE, {key: {"seen": list(seen[key]), "failed": {}} for key in seen})
-        except Exception:  # noqa: BLE001 - the lines are already sent; only a restart would send them again
+        except Exception:
             logger.warning("what the sessions heard was not kept", exc_info=True)
 
-    def registered(store: Registry, name: str) -> tuple[str, Registration | None]:
-        if found := store.get(name):
-            return name, found
-        local = harness.consumer_id(name)
-        return local, store.get(local) if local else None
+    alive_now = running(harness, routes)
 
-    runs = running(harness, routes)
-
-    def find(name: str):
-        if successor and not runs(name) and (found := successor(name)):
+    def find(key: str):
+        if successor and not alive_now(key) and (found := successor(key)):
             holder, task = found
             taker = find(holder)
             return taker and (lambda events: taker(_inherited(events, task)))
-        key, registration = registered(registry, name)
-        if registration is None:
-            key, registration = registered(kept, name)
-            if registration is None:
+        if (registration := registry.get(key)) is None:
+            if (registration := kept.get(key)) is None:
                 return None
-            if not _routes(harness, registration, routes):
+            if not alive_now(registration.session):
                 logger.warning("registration %s was routed before and is gone: nothing in this process removed it", key)
                 kept.delete(key)
                 return None
@@ -601,8 +611,8 @@ def route(
         def deliver(events: list[Event]) -> bool:
             own = harness.local_id(session)
             # a process about to be stopped, or not yet resumed, takes no event and is resumed by no one else
-            if state is not None and _restart_stops(harness, state, own, continuation):
-                logger.info("session %s: %s held for its restart", name, ", ".join(event.subject for event in events))
+            if state is not None and _restart_stops(registry, harness, state, own, continuation):
+                logger.info("session %s: %s held for its restart", key, ", ".join(event.subject for event in events))
                 return False
 
             def woke(reason: str | None) -> None:
@@ -642,16 +652,10 @@ def route(
                 received.update(before)
                 keep_heard()
 
-            recipient, alive = target, runs(key)
-            if (
-                lines
-                and not alive
-                and continuation
-                and (found := _continued(registry, harness, target, continuation(own)))
-            ):
-                recipient, alive = found, True
+            recipient, resuming = target, bool(lines) and not alive_now(session)
+            if resuming and continuation and (found := _continued(registry, harness, target, continuation(own))):
+                recipient, resuming = found, False
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
-            resuming = bool(lines) and not alive
             if resuming:
                 remember()
                 keep_heard()
@@ -670,14 +674,14 @@ def route(
                 else:
                     notified = taken
             except MultiplexerError as down:
-                logger.warning("session %s: wake failed: %s", name, down)
+                logger.warning("session %s: wake failed: %s", key, down)
                 notified = False
             except Exception:
                 if resuming:
                     forget()
                     woke(None)
                 raise
-            if resuming and taken is None and notified and harness.identity().live(own):  # reads the records anew
+            if resuming and taken is None and notified and alive_now(own):
                 woke(None)  # reopened under its own id, which is bound already
             if resuming and not notified:
                 forget()
@@ -697,20 +701,12 @@ def route(
                 if delivered
                 else "not delivered"
             )
-            logger.info("session %s: %s %s", name, ", ".join(event.subject for event in events), outcome)
+            logger.info("session %s: %s %s", key, ", ".join(event.subject for event in events), outcome)
             return delivered
 
         return deliver
 
     return find
-
-
-def _routes(harness: SessionHarness, registration: Registration, routes: SessionReach) -> bool:
-    return bool(
-        harness.socket(registration.session) == registration.socket
-        or harness.socket_runs(registration.socket)
-        or routes.running(registration.session)  # asked last: it calls the session's machine
-    )
 
 
 def forget_ended(
@@ -721,31 +717,25 @@ def forget_ended(
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     has lost its directory, so no resume can reach it (a session on an account's machine is resumed through its adapter,
     wherever its directory is): nothing is delivered to it, and a session that returns
-    registers again at its next prompt, where the project's own harness hook registers it. A registration whose socket
-    a running process carries stays, whatever id the process holds yet. A routed copy whose session no longer runs on
-    its socket is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
+    registers again at its next prompt, where the project's own harness hook registers it. A routed copy whose session
+    no longer runs is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
     registration reaches and no process runs."""
     kept = registry.routed()
 
     alive = running(harness, routes)
 
     def reached(name: str) -> bool:
-        keys = [key for key in (name, harness.consumer_id(name)) if key]
-        return any(store.get(key) for store in (registry, kept) for key in keys) or alive(name)
+        return bool(registry.get(name) or kept.get(name)) or alive(name)
 
     def forget(names: Collection[str]) -> tuple[set[str], set[str]]:
-        wanted = set(names)
-        wanted |= harness.consumer_ids(names)
-        removed = set()
+        wanted, removed = set(names), set()
         for key in registry.keys():
             registration = registry.get(key)
             if not (
                 registration
                 and (
-                    harness.socket(registration.session)
-                    or harness.socket_runs(registration.socket)
-                    or (key in wanted and (routes.of(registration.session) or Path(registration.cwd).is_dir()))
-                    or routes.running(registration.session)  # asked last: it calls the session's machine
+                    (key in wanted and (routes.of(registration.session) or Path(registration.cwd).is_dir()))
+                    or alive(registration.session)  # asked last: it calls the session's machine
                 )
             ):
                 logger.info(
@@ -760,42 +750,95 @@ def forget_ended(
             # `find` reads a copy only once the registration is gone, so until then no account's machine is asked
             if copy and registry.get(key) and routes.of(copy.session):
                 continue
-            if not (copy and _routes(harness, copy, routes)):
+            if not (copy and alive(copy.session)):
                 kept.delete(key)
         return removed, {name for name in names if not reached(name)}
 
     return forget
 
 
-def exit_watcher(
+def end_watcher(
     log: EventLog,
     registry: Registry,
     harness: SessionHarness,
+    holding: Callable[[str], Holding | None],
     holds: Callable[[str], str | None],
     ledger: SessionLedger,
-) -> Callable[[], None]:
-    """A sync that holds a process descriptor per registered session with a running process: when one exits, a clean
-    exit, kill or crash alike, `SESSION_ENDED` lands on the harness machine, under the task `holds` says the session
-    holds (the one the actor pinned it to), and names the session so the actor ends its lease."""
+    stop: StopEvent,
+    elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False,
+) -> tuple[Callable[[], None], Callable[[], bool]]:
+    """A sync that watches each registered session for its end (`SessionEnds`): when one is over, by a clean exit, kill or
+    crash alike, `SESSION_ENDED` lands on the harness machine, under the task `holds` says the session
+    holds (the one the actor pinned it to), and names the session so the actor ends its lease. The first sync also tells
+    of each session registered now that ended while nothing watched it, unless it may run `elsewhere`.
+    Beside it, whether a session registered since the last sync, which that sync could not watch."""
 
-    def ended(session: str, pid: int) -> None:
+    def registered() -> list[str]:
+        return [found.session for key in registry.keys() if (found := registry.get(key))]
+
+    def unended(session: str) -> tuple[str, ...]:
+        ids, _ = session_tasks.end_of(log.engine, session) or ((), None)
+        # with no transcript here it ran on another machine, whose sessions this one's harness does not list
+        return ids if any(harness.transcript_written(each) is not None for each in ids) else ()
+
+    def told(session: str) -> bool:
+        found = session_tasks.session_row(log.engine, session)
+        return found is not None and not session_tasks.is_open(found[1])
+
+    def ended(session: str, pid: int | None) -> None:
         task = holds(session)
-        machine_events.publish(
-            "harness",
-            "SESSION_ENDED",
-            actor="claude-code",
-            task=task,
-            run=None if task else session,
-            event_id=ended_id(session, pid),
-            data={"session": session},
-            log=log,
-        )
+        once = ended_id(session, str(pid)) if pid is not None else gone_id(log.engine, task, session) if task else None
+        # read after its id, so an end told meanwhile, as a halt or by the task actor's own start, is seen or has that id
+        if not told(session):
+            machine_events.publish(
+                "harness",
+                "SESSION_ENDED",
+                actor="claude-code",
+                task=task,
+                run=None if task else session,
+                event_id=once,
+                data={"session": session},
+                log=log,
+            )
         telemetry_log(ledger).close(CLAUDE_CODE, session)
 
-    watch = ExitWatch(ended)
+    listed = partial(harness.processes, True)
+    ends = SessionEnds(ended, holding, listed, stop, unended, registered(), told, elsewhere)
+    return lambda: ends.sync(registered()), lambda: ends.unwatched(registered())
 
-    def sync() -> None:
-        registered = (registration.session for key in registry.keys() if (registration := registry.get(key)))
-        watch_registered(registered, harness.process, watch.watch)
 
-    return sync
+#: The least time from the start of one check for ended sessions to the next, unless a session no check has seen
+#: registers or an account comes back: the harness's listing costs a process of its own.
+ENDS_CHECK_GAP_S = 30.0
+
+
+def checked_on_events(
+    stop: StopEvent,
+    check: Callable[[], None],
+    unwatched: Callable[[], bool],
+    clock: Callable[[], float] = time.time,
+) -> Callable[..., None]:
+    """What asks for `check` on a thread of its own, the asks made while one runs joined into one more. Asked with the time
+    of an event, it asks for none until `ENDS_CHECK_GAP_S` after the last check began, so the events a restarted bridge
+    catches up on cost one check; `math.inf` always asks. Asked with no time, as a session posts its inbox at each prompt
+    and stop, it checks inside that gap only when one is `unwatched`: it has to be seen running before its end can be
+    told. `unwatched` is read on that thread, so an ask never holds its caller up."""
+    begun, due = 0.0, False
+
+    def run() -> None:
+        nonlocal begun, due
+        if due or clock() >= begun + ENDS_CHECK_GAP_S or unwatched():
+            begun, due = clock(), False
+            check()
+
+    ask = coalesced(stop, run, "session-ends")
+
+    def asked(at: float | None = None) -> None:
+        nonlocal due
+        if at is not None:
+            if at < begun + ENDS_CHECK_GAP_S:
+                return
+            due = True
+        ask()
+
+    return asked

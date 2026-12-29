@@ -21,6 +21,7 @@ LAUNCH = load_machine(_LAUNCH_PATH)
 SESSION_MACHINES = {machine.name: describe(machine.machine) for machine in (HARNESS, LAUNCH)}
 
 
-def ended_id(session: str, process: int | str) -> str:
-    """The event id of a session's end: a clean exit and a watched process that name the same pid land once."""
-    return f"session-ended:{session}:{process}"
+def ended_id(session: str, run: str) -> str:
+    """The event id of the end of `session`'s `run`, such as its process or the halt that ended it: an end told twice
+    lands once."""
+    return f"session-ended:{session}:{run}"

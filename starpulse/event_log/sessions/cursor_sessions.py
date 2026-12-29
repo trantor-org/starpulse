@@ -11,19 +11,17 @@ still being written: a turn with heavy tool use can run minutes between writes, 
 import json
 import re
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from starpulse.contracts.values.store_values import Activity
 from starpulse.event_log.sessions.claude_sessions import tail
 
 __all__ = [
     "DEFAULT_TRANSCRIPTS",
     "LIVE_WINDOW_S",
+    "last_turn_at",
     "live",
     "running",
-    "session_activity",
     "transcript_path",
     "transcript_written",
 ]
@@ -53,12 +51,6 @@ def _text(entry: dict[str, Any]) -> str:
         return content
     parts = content if isinstance(content, list) else []
     return " ".join(part.get("text", "") for part in parts if isinstance(part, dict))
-
-
-def _ended(entry: dict[str, Any]) -> bool:
-    if entry.get("type") == "system":
-        return True
-    return entry.get("type") == "user" and _text(entry).startswith("[Request interrupted")
 
 
 def _last_turn(path: Path, *, size: int = TAIL_BYTES) -> dict[str, Any] | None:
@@ -111,17 +103,9 @@ def running(root: Path, *, now: float) -> set[str]:
     return {session for session, path in named if _recent(_written(path), now, LIVE_WINDOW_S)}
 
 
-def session_activity(root: Path, session: str, *, now: float) -> dict[str, Any] | None:
-    """``{"state": "idle", "last_turn_at", "idle_s"}`` after a finished turn, ``{"state": "working", "last_turn_at"}``
-    mid-turn; ``None`` when ``session`` names no transcript under ``root`` or none of its tail is a turn."""
+def last_turn_at(root: Path, session: str) -> str | None:
+    """When the last turn of ``session`` was written; ``None`` when it names no transcript under ``root`` or none of its
+    tail is a turn."""
     path = transcript_path(root, session)
-    if path is None:
-        return None
-    entry = _last_turn(path)
-    if entry is None:
-        return None
-    state = Activity.IDLE if _ended(entry) else Activity.WORKING
-    result: dict[str, Any] = {"state": state, "last_turn_at": entry["timestamp"]}
-    if state == Activity.IDLE:
-        result["idle_s"] = int(now - datetime.fromisoformat(entry["timestamp"]).timestamp())
-    return result
+    entry = _last_turn(path) if path else None
+    return entry["timestamp"] if entry else None

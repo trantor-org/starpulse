@@ -747,7 +747,7 @@ class ConfigFile(_Table):
     )
     harness: str = Field(
         default=DEFAULT_HARNESS,
-        description="The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. "
+        description="The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. "
         f"{' and '.join(f'`{name}`' for name in ADAPTERS)} ship.",
     )
     harnesses_file: str | None = Field(
@@ -789,7 +789,10 @@ class ConfigFile(_Table):
             "route fails and the route then does not answer: the log holds the whole error once, "
             "`GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on "
             "the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on "
-            "a timer. Each account's session records and transcripts must be in the directories StarPulse reads."
+            "a timer. Each account's transcripts must be in the directories StarPulse reads. Claude Code lists only the "
+            "sessions of its own config directory, so an account with another `CLAUDE_CONFIG_DIR` must share the "
+            "`sessions` folder of the one StarPulse runs with, or StarPulse does not learn of the end of a session opened "
+            "there by hand."
         ),
     )
     repos: list[RepoFile] = Field(

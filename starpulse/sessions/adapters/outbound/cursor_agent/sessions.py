@@ -8,12 +8,11 @@ no entrypoint distinction and no bridge id of its own. Every method here that wo
 import json
 import subprocess
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.events.adapter_records import StartFailedError
-from starpulse.contracts.values.store_values import Activity
 from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
@@ -104,14 +103,11 @@ class CursorAgentSessions:
     def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str] | None:
         return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen
 
-    def activity(self, assignee: str, now: float) -> dict[str, Any]:
-        session = self.local_id(assignee)
-        found = cursor_sessions.session_activity(self.transcripts, session, now=now) if session else None
-        return {**found, "session": session} if found else {"state": Activity.UNKNOWN}
+    def last_message(self, session: str) -> dict[str, str]:
+        return {}  # its transcript stamps no message
 
-    def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
-        found = (cursor_sessions.session_activity(self.transcripts, session, now=now) for session, _ in asked)
-        return [activity["last_turn_at"] if activity else None for activity in found]
+    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
+        return [cursor_sessions.last_turn_at(self.transcripts, session) for session, _ in asked]
 
     def background_active_at(self, assignee: str) -> float | None:
         return None  # Cursor's transcript records no background command's launch or exit
@@ -119,8 +115,8 @@ class CursorAgentSessions:
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
-    def user_stopped(self, session: str) -> bool:
-        return False  # no Cursor session is stopped or resumed on a prompt here
+    def user_stopped_at(self, session: str) -> float | None:
+        return None  # no Cursor session is stopped or resumed on a prompt here
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return None  # its transcript does not say who wrote a prompt
@@ -128,46 +124,37 @@ class CursorAgentSessions:
     def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
         return None  # Cursor's transcript names no account
 
-    def entrypoint(self, session: str) -> str:
-        return "cli" if self.identity().live(session) else ""
-
     def local_id(self, session: str) -> str:
         made = self._created.get(session, -cursor_sessions.LIVE_WINDOW_S)
         unwritten = time.time() - made < cursor_sessions.LIVE_WINDOW_S and self._written(session) is None
         return session if unwritten or self.identity().live(session) else ""
 
-    def consumer_id(self, name: str) -> str:
-        return ""  # Cursor conversations carry no holder URL a consumer could name.
+    def runs(self, session: str) -> bool:
+        return False  # Cursor Agent lists no running sessions; `identity` reads what it writes
 
-    def consumer_ids(self, names: Collection[str]) -> set[str]:
-        return set()
+    def processes(self, fresh: bool = False) -> None:
+        return None
 
-    def process(self, session: str) -> tuple[str, int] | None:
-        return None  # no per-process registry, and a pid is never found by reading another process's environ.
+    def named(self, session: str) -> str:
+        return ""
 
     def running_session(self, holder: str) -> RunningSession | None:
-        return None  # no per-process registry names the process to stop
+        return None  # nothing names the process to stop
 
     def stop(self, running: RunningSession) -> None:
-        raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is stopped")
+        raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is stopped")
 
     def freeze(self, task: str, running: RunningSession) -> None:
-        raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is frozen")
+        raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is frozen")
 
     def thaw(self, task: str) -> None:
-        raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is thawed")
+        raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is thawed")
 
     def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
         raise SessionRefused("Cursor Agent sessions cannot be frozen")
 
     def thaw_through(self, task: str, route: Multiplexer) -> None:
         raise SessionRefused("Cursor Agent sessions cannot be thawed")
-
-    def socket(self, session: str) -> str | None:
-        return None  # Cursor Agent opens no inbox socket.
-
-    def socket_runs(self, socket: str) -> bool:
-        return False
 
     def notifier(
         self,
@@ -190,4 +177,4 @@ class CursorAgentSessions:
         restart: Callable[[str, str], bool] | None,
         listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
-        return None  # no per-process registry, so no process start to compare.
+        return None  # nothing says when a session's process started
