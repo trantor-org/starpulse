@@ -103,6 +103,35 @@ describe("the task view's columns", () => {
   });
 });
 
+describe("a rail list taller than its cap", () => {
+  it("fades its lower edge until it is scrolled to the end", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(300);
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.body.appendChild(document.createElement("div")),
+      root = createRoot(host);
+    const paint = () => frames.splice(0).forEach((f) => f(0));
+    try {
+      act(() => root.render(<TaskView {...props()} />));
+      paint();
+      const box = host.querySelector(".box")!;
+      expect(box.classList.contains("end")).toBe(false);
+
+      box.scrollTop = 200;
+      act(() => void box.dispatchEvent(new Event("scroll")));
+      paint();
+      expect(box.classList.contains("end")).toBe(true);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("the task view's header", () => {
   it("draws the id as its copy button, with the title below the row", () => {
     const head = headOf(draw());
