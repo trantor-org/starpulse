@@ -157,10 +157,15 @@ class SessionHarness(Protocol):
         starts it in the harness's own worktree of that name."""
         ...
 
-    def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:
+    def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
+        """The folder the ended conversation `session` can be reopened in, None when it cannot be; `run` runs a command
+        from `cwd` on the session's machine, in its account's environment."""
+        ...
+
+    def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str] | None:
         """The command that reopens the ended conversation `session` and hands it the text of the file `line` through its
         inbox, removing the file; with no `line` StarPulse writes it there itself. `server` is as `launch` takes it.
-        None where the harness reopens none."""
+        A `prompt` is submitted as its user's own. None where the harness reopens none."""
         ...
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:

@@ -98,7 +98,10 @@ class CursorAgentSessions:
         line = f"{verb} {task}\n{text}" if text else f"{verb} {task}"
         return ["cursor-agent", "--resume", session, *model, *own, "--force", line]
 
-    def reopen(self, session: str, line: Path | None, server: str) -> list[str] | None:
+    def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
+        return None
+
+    def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str] | None:
         return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
