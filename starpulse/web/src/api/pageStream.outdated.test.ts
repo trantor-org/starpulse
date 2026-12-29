@@ -3,6 +3,7 @@ import { UPDATING } from "../render/connection";
 import { HudStore } from "../render/hud";
 import { linkHandlers } from "../render/hudCompose";
 import { pageBuild } from "./pageBuild";
+import { IDLE_MS } from "./reload";
 import { RETRY_CAP_MS } from "./retry";
 import { openStream } from "./pageStream";
 import { spelled } from "../tests/spelled";
@@ -79,7 +80,10 @@ function open(refusal: object) {
 
 describe("openStream on a page older than the served release", () => {
   beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("keeps reconnecting after a 422 that does not call the client stale", async () => {
     const s = open(refusal(null));
@@ -112,5 +116,37 @@ describe("openStream on a page older than the served release", () => {
     expect(s.hud.get()).toMatchObject({ live: "wait", note: UPDATING });
     await vi.dynamicImportSettled();
     s.stream.close();
+  });
+
+  it("reloads itself, left open, once the server names a newer build that no longer answers its reads", async () => {
+    const reload = vi.fn(),
+      ignored = () => {};
+    const before = server(refusal(null));
+    let build = "b1";
+    const post = async (url: string) =>
+      build === "b1" ? before.post(url) : Response.json({ error: { code: 404 } }, { status: 404 });
+    const watch = (on: { health(h: typeof HEALTH): void }) => (on.health({ ...HEALTH, build }), { close() {} });
+    const notes = linkHandlers(new HudStore(), { link: "live", lastAt: null, updating: false }, () => false);
+    const stream = openStream({ snapshot: () => {}, live: () => {}, ...notes }, post, watch, "kanban");
+    await vi.advanceTimersByTimeAsync(10);
+    vi.stubGlobal("location", { reload });
+    vi.stubGlobal("document", {
+      querySelector: () => null,
+      activeElement: null,
+      hidden: false,
+      addEventListener: ignored,
+      removeEventListener: ignored,
+    });
+    vi.stubGlobal("addEventListener", ignored);
+    vi.stubGlobal("removeEventListener", ignored);
+
+    build = "b2";
+    await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+    await vi.dynamicImportSettled();
+    expect(reload).not.toHaveBeenCalled(); // someone may still be using it
+    await vi.advanceTimersByTimeAsync(2 * IDLE_MS);
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    stream.close();
   });
 });

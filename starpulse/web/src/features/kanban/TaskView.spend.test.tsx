@@ -7,17 +7,13 @@ import sheet from "../../style.css?raw";
 import { props } from "../../tests/taskViewFixtures";
 
 const row = {
-  task: "TASK-1",
   phase: "implement",
   steps: 3,
   compactions: 2,
   models: ["claude-sonnet-5-5"],
-  background_models: [],
+  backgroundModels: [],
   wte: 900,
-  task_wte: 900,
-  norm_wte: null,
-  above_norm: false,
-  no_norm_reason: "under 5 peers in kind × size",
+  noNormReason: "under 5 peers in kind × size",
 };
 
 /** The Spend section's boxes, without their text: equal boxes are an equal height until a grey line wraps. */
@@ -50,7 +46,14 @@ describe("the task view's Spend rail", () => {
     expect(host.querySelector(".spend.skel .ghost")).not.toBeNull();
 
     await act(async () => {
-      root.render(<TaskView {...props({ task: own, spend: spend as never })} />);
+      root.render(
+        <TaskView
+          {...props({
+            task: own,
+            spend: { wte: 900, normWte: null, normRatio: null, sessions: 1, phases: spend } as never,
+          })}
+        />,
+      );
     });
 
     expect(host.querySelector(".spend.skel")).toBeNull();

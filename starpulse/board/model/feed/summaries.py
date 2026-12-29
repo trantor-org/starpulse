@@ -47,22 +47,6 @@ V1_FIELDS = _fields(
 V1_LISTED = tuple(
     (key, "openWaits" if name == "startCriteria" else name, nested) for key, name, nested in V1_FIELDS if name != "etag"
 )
-#: What the Star Map's first draw shows of an open Task, and of one archived, beside the `model` `map_tasks` adds
-#: (`contracts.api.dto.v1.StarMapV1`).
-STAR_MAP_OPEN = _fields("key state createdOn=created enteredOn=entered frozen", frozen=_fields("by at reason"))
-STAR_MAP_ARCHIVED = _fields("key state createdOn=created completedOn=completeTime archivedOn=archiveTime")
-#: What the Kanban's first draw shows of a Task: the listed fields less those it draws none of, its dependencies those
-#: not ended (`contracts.api.dto.v1.KanbanTaskV1`).
-KANBAN_TASK = _fields(
-    "id=uuid key title state assignee milestoneId kind timeBudget model effort labels dependencies=openDependencies "
-    "createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting frozen startCriteria=openWaits "
-    "pauseReason rel=relV1 stateTime",
-    dependencies=_fields("kind source criterion taskKey done"),
-    frozen=_fields("by at reason"),
-    awaiting=_fields("event pr"),
-)
-#: What the Kanban counts an archived Task by.
-KANBAN_ARCHIVED = _fields("key state milestoneId createdOn=created enteredOn=entered archivedOn=archiveTime")
 #: The fields only the feed holds, of those `_card_field` draws; SQL writes the rest of a selection.
 _HELD = frozenset({"awaiting", "blockedReason", "pauseReason"})
 #: The fields the feed draws from a Task's kind, size and holder.
@@ -144,29 +128,6 @@ class SummaryMethods(ViewMethods):
             (kind, data | {"listed": listed.get(data["id"])} if outdated(kind, data) else data)
             for kind, data in changes
         ]
-
-    def map_tasks(self, selection: Selection, shape: Shape) -> bytes:
-        """Every Task `selection` keeps, in the list's order, as the contents of a JSON array without its brackets: each
-        Task's `shape` fields and `model`, the one a summary draws. `summary_rows` for a read that pages none, at a
-        fraction of its time."""
-        rows, profiles = self._read_model.every(self._roles.resting_end or "", shape, selection)
-        drawn: dict[tuple[Any, ...], bytes] = {}  # a few dozen kind, size and model sets over hundreds of Tasks
-        tasks = []
-        for row, profile in zip(rows, profiles, strict=True):
-            if (model := drawn.get(held := tuple(profile))) is None:
-                kind, size, own = held
-                task = {"kind": kind, "size": size, "model": own}
-                model = drawn[held] = to_json(assigned(task, self._default_profiles)[0])
-            tasks.append(b'%s,"model":%s}' % (row[:-1], model))
-        return b",".join(tasks)
-
-    def bare_tasks(self, selection: Selection, shape: Shape) -> bytes:
-        """`map_tasks` with no `model`: each Task's `shape` fields alone."""
-        return b",".join(self._read_model.every(self._roles.resting_end or "", shape, selection)[0])
-
-    def milestone_keys(self, selection: Selection) -> dict[str, str]:
-        """The key of each milestone a Task `selection` keeps names, by the milestone's id."""
-        return self._read_model.milestone_keys(self._roles.resting_end or "", selection)
 
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""

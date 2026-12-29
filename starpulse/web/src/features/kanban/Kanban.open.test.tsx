@@ -89,18 +89,22 @@ const stubReads = (read: (url: string) => unknown) =>
     vi.fn(async (url: string) => (url.startsWith("/api/v1/taskRelations?") ? reply(noRelations()) : read(url))),
   );
 const spent = (wte: number) => ({
-  task: "TASK-3",
-  phase: "implement",
-  steps: 1,
-  compactions: 0,
-  models: [],
-  background_models: [],
+  sessions: 1,
   wte,
-  task_wte: wte,
-  norm_wte: null,
-  above_norm: false,
-  overcounted: false,
-  no_norm_reason: "no kind or size",
+  normWte: null,
+  normRatio: null,
+  phases: [
+    {
+      phase: "implement",
+      steps: 1,
+      compactions: 0,
+      models: [],
+      backgroundModels: [],
+      wte,
+      overcounted: false,
+      noNormReason: "no kind or size",
+    },
+  ],
 });
 const reply = (body: object) => ({ ok: true, status: 200, json: async () => spelled(body) });
 const whole = (over: object = {}, detail: object = {}) => wholeOf(detailOf(detail), { rows: ROWS, ...over });
@@ -161,7 +165,7 @@ describe("opening a task's modal", () => {
     // the moves name the lanes of the cards above, which the test's page state spells itself
     stubReads(async (url: string) =>
       url.endsWith("/spend")
-        ? reply({ items: [spent(900)] })
+        ? reply(spent(900))
         : { ...reply(held), json: async () => ({ ...spelled(held), moves: [move(true)] }) },
     );
     act(() => cardOf("TASK-3").click());
@@ -210,7 +214,7 @@ describe("opening a task's modal", () => {
     ])
       expect(dialog()?.textContent).toContain(text);
 
-    answer(reply({ items: [spent(900)] }));
+    answer(reply(spent(900)));
     await settle();
     expect(dialog()?.textContent).toContain("900 WTE");
   });

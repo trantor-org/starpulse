@@ -26,7 +26,7 @@ import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail, plural } from "./spend";
 import { useKinds } from "./kinds";
-import type { Incident, Pull, Roles, SpendPhase } from "../../api";
+import type { Incident, Pull, Roles, TaskSpend } from "../../api";
 import { linksOf, waitedKey } from "../../api/pageStream";
 import { streamedLinks } from "../../api/streamedLinks";
 import {
@@ -103,8 +103,8 @@ export interface TaskViewProps {
   readNote?: ReactNode;
   /** The task's Detail, once read: its revision count (how many times the plan was rewritten after work began, which the plan heading links to in Activity) and incident. */
   detail?: TaskDetail | null;
-  /** The task's spend by phase: undefined until its read lands, null when it cannot be reported. */
-  spend?: SpendPhase[] | null;
+  /** The task's spend: undefined until its read lands, null when it cannot be reported. */
+  spend?: TaskSpend | null;
   /** True while the task's record read is still unanswered. */
   reading?: boolean;
   /** What the record read answered beside the task: the milestone and docs the Docs rows open, and the actor faults Activity lists. */
@@ -1574,7 +1574,7 @@ export function TaskView(p: TaskViewProps) {
         <PullRows task={p.task} counted={!!p.record} />
       </RailSection>
       <RailSection name="Spend">
-        <SpendRail key={p.task.id} task={p.task.id} spend={p.spend} />
+        <SpendRail key={p.task.id} spend={p.spend} />
       </RailSection>
       {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.rel.incident && (
         <IncidentSection incident={p.detail.rel.incident} {...{ waited, names, roles }} tasks={p.tasks} open={p.open} />

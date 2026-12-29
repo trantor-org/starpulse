@@ -98,7 +98,7 @@ import {
   type StackOpen,
   type StartStore,
   type Target,
-  type SpendPhase,
+  type TaskSpend,
   type TaskWhole,
   type TaskRecord,
   lower,
@@ -794,7 +794,7 @@ function Modal({
     return whole ? { whole, lane: streamed.lane } : null;
   });
   const [record, setRecord] = useState<TaskRecord | null>(() => (read ? recordOf(read.whole.task, roles) : null));
-  const [spend, setSpend] = useState<SpendPhase[] | null>();
+  const [spend, setSpend] = useState<TaskSpend | null>();
   // a read that fails is said, with a retry, rather than leaving the modal busy for good
   const [failed, setFailed] = useState<string | null>(null);
   const [reading, setReading] = useState(() => !held?.got);

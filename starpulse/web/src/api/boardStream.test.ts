@@ -2245,7 +2245,7 @@ describe("openStream", () => {
     const finished = { id: "TASK-2", state: "done", at: Date.now() / 1000 - 60, created: 100 };
     const ended = { ...FINISHING, tasks: { ...READ.tasks, settled: [finished] as never } };
 
-    it("never asks for the map, draws the open tasks before the finished ones arrive, sends each read once and waits on at most three", async () => {
+    it("draws the open tasks before the finished ones arrive, sends each read once and waits on at most three", async () => {
       const s = server(ended);
       const sent: string[] = [],
         answered: string[] = [],
@@ -2276,7 +2276,6 @@ describe("openStream", () => {
         [OPEN_LIST, OPEN, "/api/v1/board", "/api/v1/machines?view=FULL&pageSize=25"].toSorted(),
       );
       expect(Object.keys(whole.settled)).toEqual(["TASK-2"]);
-      expect(sent.filter((url) => url.startsWith("/api/v1/starMap"))).toEqual([]);
       expect(sent).toHaveLength(new Set(sent).size);
       // the finished tasks' lists are sent ahead of the jobs and the milestones
       const at = (start: string) => sent.findIndex((url) => url.startsWith(start));

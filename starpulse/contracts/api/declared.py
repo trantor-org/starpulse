@@ -34,12 +34,10 @@ from starpulse.contracts.api.dto.v1 import (
     BoardReadV1,
     ErrorResponse,
     HarnessesV1,
-    KanbanV1,
     SchedulerChangeV1,
     SchedulerReadV1,
     SessionsV1,
     SessionV1,
-    StarMapV1,
 )
 from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListV1
@@ -94,8 +92,6 @@ BODIES: dict[str, Any] = {
     "doctor": ContractReport,
     "ready": ReadyReport,
     "v1_board": BoardReadV1,
-    "v1_star_map": StarMapV1,
-    "v1_kanban": KanbanV1,
     "v1_admin": AdminV1,
     "v1_account_pick": AccountPickV1,
     "v1_adapter": AdapterConfigV1,
@@ -222,9 +218,8 @@ def models_of(annotation: Any) -> list[type[BaseModel]]:
     return []
 
 
-#: The sidebar's groups in order, each holding its resources in order; the unnamed last one holds those listed top level,
-#: under no group. A resource is its own tag, a route's first path segment after `/api/v1`, with the name the sidebar
-#: shows and what the tag holds.
+#: The sidebar's groups in order, each holding its resources in order. A resource is its own tag, a route's first path
+#: segment after `/api/v1`, with the name the sidebar shows and what the tag holds.
 TAGS = {
     "Work": {
         "tasks": ("Tasks", "One task and every write that moves or edits tasks"),
@@ -250,7 +245,6 @@ TAGS = {
     },
     "Activity and cost": {
         "board": ("Board", "The board's task prefix and state roles"),
-        "starMap": ("Star Map", "What the Star Map's first draw shows"),
         "stream": ("Stream", "The health, Task changes and sessions a page follows, on one connection"),
         "jobs": ("Jobs", "Workflows and their runs"),
         "actionRuns": ("Action runs", "The runs of policy actions"),
@@ -264,7 +258,6 @@ TAGS = {
         "health": ("Health", "Whether the server is ready"),
         "intake": ("Intake", "Events and webhooks that feed the board"),
     },
-    "": {"kanban": ("Kanban", "What the Kanban's first cards show")},
 }
 
 
@@ -278,17 +271,15 @@ def tag(path: str) -> str:
 
 
 def listed_tags(paths: Iterable[str]) -> list[dict[str, str]]:
-    """The document's tags: each group, its resources nested under it, then the resources under no group, and under a
-    resource its actions when `paths` holds one."""
+    """The document's tags: each group, its resources nested under it, and under a resource its actions when `paths`
+    holds one."""
     used = {tag(path) for path in paths}
     listed = []
     for group, resources in TAGS.items():
-        under = {}
-        if group:
-            under = {"parent": f"group:{group}"}  # a tag's name is unique, and `sessions` is a resource's
-            listed.append({"name": under["parent"], "x-displayName": group, "description": f"{group} resources"})
+        parent = f"group:{group}"  # a tag's name is unique, and `sessions` is a resource's
+        listed.append({"name": parent, "x-displayName": group, "description": f"{group} resources"})
         for name, (shown, text) in resources.items():
-            listed.append({"name": name, "x-displayName": shown, "description": text, **under})
+            listed.append({"name": name, "x-displayName": shown, "description": text, "parent": parent})
             if (actions := name + _ACTIONS) in used:
                 nested = {"name": actions, "summary": "Actions", "parent": name}
                 listed.append({**nested, "description": f"The custom methods of `{name}`"})
