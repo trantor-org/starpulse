@@ -81,7 +81,7 @@ from starpulse.pulls.ports.stored_pulls import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.identity import held_tasks, running_session
 from starpulse.sessions.ports.harness import SessionHarness
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
@@ -495,6 +495,15 @@ def handing(
     return hand
 
 
+def _recorded_task(task_of: Callable[[str], str | None] | None, session: str) -> str:
+    """The task to record a delivery to `session` under: a fault in finding it never holds the delivery up."""
+    try:
+        return (task_of(session) if task_of else None) or ""
+    except Exception:  # noqa: BLE001 - only the record goes without its task
+        logger.warning("session %s: its task was not found for the record", session, exc_info=True)
+        return ""
+
+
 def route(
     registry: Registry,
     notifier: Notifier,
@@ -514,6 +523,7 @@ def route(
     routes: SessionReach = THIS_MACHINE,
     quiet_checks: Collection[str] = (),
     successor: Callable[[str], tuple[str, str] | None] | None = None,
+    task_of: Callable[[str], str | None] | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. The events of an ended session
     whose task another session holds (`successor`, from `successor_of`) take that session's route, which sends none it
@@ -541,7 +551,8 @@ def route(
     the resume failed, or reopened the session itself. `hand_over` (`handing`) takes the newest line of each subject of
     an ended task session in place of that resume: only the task actor starts a task's session. A session whose process
     runs under the id `continuation` (`continuation_of`) gives it, as after a branch, has not ended: its lines are
-    posted to that process."""
+    posted to that process. `task_of` is the task a session was bound to, which the calls to its machine are recorded
+    under."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
         seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
@@ -652,7 +663,10 @@ def route(
                 if taken is None:
                     if resuming:
                         woke(reason)
-                    notified = notifier.notify(recipient, lines) if lines else True
+                    notified = True
+                    if lines:
+                        with called_for(_recorded_task(task_of, session), "wake"):
+                            notified = notifier.notify(recipient, lines)
                 else:
                     notified = taken
             except MultiplexerError as down:

@@ -48,6 +48,7 @@ lazy from starpulse.runtime.workers.contexts import contexts_of
 lazy from starpulse.scheduler.adapters.remote import Remote
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
+lazy from starpulse.views.adapters.inbound import tracing
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +197,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         # to 2.1 s): everything is closed by now, so freeze it out of that collection.
         gc.freeze()
         return None
+    tracing.configure(os.environ)  # the herdr commands a worker runs; the API sets its own up as it serves
     from starpulse.runtime.config.loading import discover, load
     from starpulse.runtime.supervising.hold import BOOT_ENV, hold
 
