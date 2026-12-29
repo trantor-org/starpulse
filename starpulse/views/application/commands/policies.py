@@ -43,8 +43,6 @@ from starpulse.views.application.commands.guard import PATCH_LOCK, checked
 from starpulse.views.application.commands.machines import refuse_overlaps
 from starpulse.views.model.machine_shape import Documents
 
-__all__ = ["put_policy"]
-
 #: The refusals the writer answers a policy write with, by code.
 _REFUSALS = {
     refusal.model_fields["code"].default: refusal
@@ -165,27 +163,6 @@ def _rewritten(
     return _written(registry, act, judged, declared=declared, report_overlaps=report_overlaps)
 
 
-def put_policy(
-    request: PolicyDocument,
-    name: str,
-    documents: Callable[[], Documents] | None,
-    machines: MachineStore | None,
-    registry: PolicyRegistry | None,
-    shipped_machines: Mapping[str, Mapping[str, Any]],
-    report_overlaps: bool = False,
-) -> str:
-    """Make the policy `request` holds the version of `name` that governs, creating the policy where there is none; 422,
-    storing nothing, for a body naming another policy or one binding twice, a binding naming a machine, event or state
-    key that does not exist, or a write rule the board cannot load."""
-    return _written(
-        _held(registry),
-        {"kind": "put", "name": name},
-        _stored(request),
-        declared=_alone_known(documents, machines, shipped_machines),
-        report_overlaps=report_overlaps,
-    )
-
-
 def _document(sent: Mapping[str, Any]) -> PolicyDocument:
     return checked(PolicyDocument, lambda: PolicyDocument.model_validate(sent))
 
@@ -198,8 +175,9 @@ def create_policy(
     shipped_machines: Mapping[str, Mapping[str, Any]],
     report_overlaps: bool = False,
 ) -> str:
-    """Add the policy `request` holds, as `put_policy` stores it, and answer its name; 409 when one of that name
-    governs."""
+    """Add the policy `request` holds and answer its name; 409 when one of that name governs, and 422, storing nothing,
+    for one binding twice, a binding naming a machine, event or state key that does not exist, or a write rule the board
+    cannot load."""
     registry = _held(registry)
     made = _document(request.model_dump(exclude_unset=True))
     declared = _alone_known(documents, machines, shipped_machines)

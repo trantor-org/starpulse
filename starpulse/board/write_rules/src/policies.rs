@@ -29,9 +29,7 @@ pub(crate) struct StateRef {
     pub(crate) machine_state_id: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RetirePolicy {
+pub(crate) struct RetirePolicy {
     pub(crate) policy: String,
     pub(crate) by: String,
     pub(crate) reason: Option<String>,

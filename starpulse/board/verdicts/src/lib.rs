@@ -22,7 +22,7 @@ use starpulse_board::event_log::FilingLog;
 use starpulse_board::guard::{self, Config, Task};
 use starpulse_board::milestones::{self, CreateMilestone, UpdateMilestone};
 use starpulse_board::pattern::{self, Reuse};
-use starpulse_board::policies::{PutPolicy, RetirePolicy};
+use starpulse_board::policies::PutPolicy;
 use starpulse_board::policy_writes::WritePolicy;
 use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
@@ -451,12 +451,6 @@ fn policy_named(binding: &str, field: &str) -> PyResult<Vec<String>> {
         .collect())
 }
 
-/// `RetirePolicy::apply`.
-#[pyfunction]
-fn retire_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
-    saved(connection, record, RetirePolicy::apply)
-}
-
 /// `OpenRun::apply`.
 #[pyfunction]
 fn open_run(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
@@ -583,7 +577,6 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(keep_workspace, module)?,
         wrap_pyfunction!(end_workspace, module)?,
         wrap_pyfunction!(put_policy, module)?,
-        wrap_pyfunction!(retire_policy, module)?,
         wrap_pyfunction!(write_policy, module)?,
         wrap_pyfunction!(policy_overlaps, module)?,
         wrap_pyfunction!(policy_named, module)?,
