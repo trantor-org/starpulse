@@ -53,7 +53,7 @@ from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, task_ho
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.pulls.ports.stored_pulls import CitedPulls
-from starpulse.sessions.ports.multiplexer import Multiplexer
+from starpulse.sessions.ports.multiplexer import Multiplexer, called_for
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 from starpulse.sessions.workspace import (
     NO_WORKSPACE,
@@ -317,7 +317,9 @@ class PolicyActions:
         if stops := runs.get("stop"):
             self._end(stops, self._session({"kind": "stop"}, task, starts))
         if removals := runs.get("remove_workspace"):
-            self._end(removals, self._workspace("remove_workspace", task))
+            with called_for(task["id"], "remove_workspace"):
+                removed = self._workspace("remove_workspace", task)
+            self._end(removals, removed)
 
     def has_wake_rule(self) -> bool:
         """Whether a running policy wakes a session: with none, a task's release from waiting starts no session."""
@@ -510,7 +512,8 @@ class PolicyActions:
 
             by = f"policy:{name}/{binding['name']}"
             try:
-                with chained(depth + 1):  # what the action writes is a moment one action deeper
+                # what the action writes is a moment one action deeper
+                with chained(depth + 1), called_for(task["id"], action["kind"]):
                     failed = self._act(action, task, event_id, pull, meeting, left, start, moves, by)
             except Exception as error:
                 if not (isinstance(error, Raced) or locked(str(error))):  # held up, it waits and is taken again

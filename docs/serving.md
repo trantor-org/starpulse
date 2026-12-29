@@ -1112,6 +1112,16 @@ answer. It carries the write's name as `starpulse.write`, the wait for the write
 `starpulse.writer_wait_seconds`, and how long the writer held the store for the whole batch the write was committed in as
 `starpulse.writer_hold_seconds`. A write the writer never answered has no such span. A slow read is a TraceQL query, such as `{ span.http.route = "/api/v1/tasks" && duration > 1s }`.
 
+Each command StarPulse sends to herdr is a span too, from the Page API and the workers alike, named `herdr <command>`
+(`herdr exec`). It carries what the command was for as `starpulse.herdr.purpose`, what asked for it as
+`starpulse.herdr.reason` (`start`, `wake` or the policy action) and its task as `starpulse.task`, the last two where
+known, and why it failed as `starpulse.herdr.error`. `starpulse.herdr.running` is how many of StarPulse's commands that
+herdr was running, in every StarPulse process and with this one included, and `starpulse.herdr.execs_running` how many
+of them were `hc exec`, the ones herdr limits. `starpulse.herdr.refused` is true where herdr said it was running too many,
+and `starpulse.herdr.others` then names the others. The processes count each other through a folder beside herdr's
+socket, `<socket>.starpulse`, which holds a link for each command under way; where it cannot be written, a span has no
+counts.
+
 ## Scheduler
 
 The scheduler is a switch, a capacity reading, an admission rule and a loop that acts on the rule. The switch is persisted in

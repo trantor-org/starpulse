@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import PurePosixPath
 
-from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
+from starpulse.sessions.ports.multiplexer import CALLED_FOR, Completed, MultiplexerError
 
 
 class StubMultiplexer:
@@ -16,6 +16,8 @@ class StubMultiplexer:
         self.takes_input = takes_input
         self.exports: frozenset[str] = frozenset()
         self._started: dict[str, subprocess.Popen[bytes]] = {}
+        #: The task and reason each command run here was asked for.
+        self.ran_for: list[tuple[str, str]] = []
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         if self.running(name):
@@ -48,6 +50,7 @@ class StubMultiplexer:
     def run(
         self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
     ) -> Completed:
+        self.ran_for.append(CALLED_FOR.get())
         if stdin is not None and not self.takes_input:
             raise MultiplexerError(f"{type(self).__name__} takes no input")
         try:
@@ -77,6 +80,7 @@ class AwayMultiplexer(StubMultiplexer):
     def run(
         self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
     ) -> Completed:
+        self.ran_for.append(CALLED_FOR.get())
         if self.down:
             raise MultiplexerError(self.down)
         self.inputs.append(stdin or "")

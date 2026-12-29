@@ -4,10 +4,25 @@ Every adapter starts a command under a name, tells whether it still runs, closes
 input to a command is an extra: an adapter declares it with `takes_input`, and one without it refuses the input.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Protocol
+
+#: The task and the reason of the calls made here, each empty where none is named (`called_for`).
+CALLED_FOR: ContextVar[tuple[str, str]] = ContextVar("multiplexer_called_for", default=("", ""))
+
+
+@contextmanager
+def called_for(task: str, reason: str) -> Generator[None]:
+    """Name `task` and `reason` as what the calls made inside are for, which an adapter that records its calls keeps."""
+    token = CALLED_FOR.set((task, reason))
+    try:
+        yield
+    finally:
+        CALLED_FOR.reset(token)
 
 
 class MultiplexerError(Exception):

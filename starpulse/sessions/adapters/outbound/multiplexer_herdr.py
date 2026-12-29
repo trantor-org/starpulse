@@ -18,6 +18,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
+from starpulse.sessions.adapters.outbound.herdr_records import Recorded, hc_error
 from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
 
 #: Seconds herdr may take to answer, on top of a command's own run.
@@ -45,16 +46,6 @@ def app_labels(terminal: str) -> list[str]:
     return ["--label", f"herdr.space=sp{ids['space']}", "--label", f"herdr.tab=tb{ids['tab']}"]
 
 
-def hc_error(done: subprocess.CompletedProcess[str]) -> tuple[str, str]:
-    """The kind and message of a failed `hc` call, else no kind and what it printed."""
-    try:
-        # the error is the last line: `hc` may warn above it
-        error = json.loads(done.stderr.strip().splitlines()[-1])["error"]
-        return error["kind"], error["message"]
-    except IndexError, ValueError, KeyError, TypeError:
-        return "", done.stderr.strip() or f"exit {done.returncode}"
-
-
 class HerdrMultiplexer:
     """Runs sessions and commands on the machine whose herdr serves `socket`."""
 
@@ -66,10 +57,10 @@ class HerdrMultiplexer:
 
     def start(self, name: str, command: Sequence[str], cwd: PurePosixPath) -> None:
         terminal = terminal_name(name)
-        self._open(name, terminal, command, cwd, "--rm", *app_labels(terminal))
+        self._open(name, terminal, command, cwd, "--rm", *app_labels(terminal), purpose="start a session")
 
     def running(self, name: str) -> bool:
-        done = self._hc("get", "--json", terminal_name(name))
+        done = self._hc("get", "--json", terminal_name(name), purpose="check a session", name=name)
         if done.returncode == 0:
             return json.loads(done.stdout)["state"] == "live"
         kind, message = hc_error(done)
@@ -78,7 +69,7 @@ class HerdrMultiplexer:
         raise MultiplexerError(f"herdr could not tell whether {name} runs: {message}")
 
     def close(self, name: str) -> None:
-        done = self._hc("kill", terminal_name(name))
+        done = self._hc("kill", terminal_name(name), purpose="close a session", name=name)
         if done.returncode != 0 and (error := hc_error(done))[0] not in ("not_found", "finished"):
             raise MultiplexerError(f"herdr could not close {name}: {error[1]}")
 
@@ -89,22 +80,27 @@ class HerdrMultiplexer:
         self, command: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, timeout: float | None = None
     ) -> Completed:
         program = command[0]
-        made = self._exec(program, ["sh", "-c", _PREPARE, program], cwd, stdin or "").decode().strip()
+        prepare = ["sh", "-c", _PREPARE, program]
+        made = self._exec(program, prepare, cwd, stdin or "", purpose="prepare a command's files").decode().strip()
         terminal = f"starpulse-run-{secrets.token_hex(6)}"
         try:
-            self._open(program, terminal, ["sh", "-c", _REDIRECTED, made, *command], cwd)
+            self._open(program, terminal, ["sh", "-c", _REDIRECTED, made, *command], cwd, purpose="start a command")
             code = self._exit_code(program, terminal, timeout)
             # read and removed from `/`: the command may have removed `cwd`
-            output = self._exec(program, ["cat", f"{made}/out"], PurePosixPath("/"))
+            read = ["cat", f"{made}/out"]
+            output = self._exec(program, read, PurePosixPath("/"), purpose="read a command's output")
             return Completed(code, output.decode(errors="replace"))
         finally:
-            self._hc("kill", terminal)  # still running only when the wait for it failed
-            self._hc("rm", terminal)
-            self._exec(program, ["rm", "-rf", made], PurePosixPath("/"))
+            self._hc("kill", terminal, purpose="end a command")  # still running only when the wait for it failed
+            self._hc("rm", terminal, purpose="remove a command's terminal")
+            self._exec(program, ["rm", "-rf", made], PurePosixPath("/"), purpose="remove a command's files")
 
-    def _open(self, name: str, terminal: str, command: Sequence[str], cwd: PurePosixPath, *flags: str) -> None:
+    def _open(
+        self, name: str, terminal: str, command: Sequence[str], cwd: PurePosixPath, *flags: str, purpose: str
+    ) -> None:
         where = ["--name", terminal, "--cwd", str(cwd)]
-        done = self._hc("run", "--bg", "--json", "--no-parent", "--no-notify", *flags, *where, "--", *command)
+        opened = ["--bg", "--json", "--no-parent", "--no-notify", *flags, *where, "--", *command]
+        done = self._hc("run", *opened, purpose=purpose, name=name)
         if done.returncode != 0:
             raise MultiplexerError(f"herdr could not start {name}: {hc_error(done)[1]}")
 
@@ -114,7 +110,7 @@ class HerdrMultiplexer:
         while True:
             check_in = _CHECK_IN_S if ends is None else max(1, min(_CHECK_IN_S, math.ceil(ends - time.monotonic())))
             flags = ["--json", "--timeout", str(check_in)]
-            done = self._hc("wait", *flags, terminal, wait=check_in + _TIMEOUT_S)
+            done = self._hc("wait", *flags, terminal, wait=check_in + _TIMEOUT_S, purpose="wait for a command")
             if done.returncode != 0:
                 raise MultiplexerError(f"herdr could not wait for {program}: {hc_error(done)[1]}")
             result = json.loads(done.stdout)
@@ -128,11 +124,13 @@ class HerdrMultiplexer:
             raise MultiplexerError(f"herdr lost {program} before it ended")
         return result["exit_code"]
 
-    def _exec(self, program: str, helper: Sequence[str], cwd: PurePosixPath, stdin: str | None = None) -> bytes:
+    def _exec(
+        self, program: str, helper: Sequence[str], cwd: PurePosixPath, stdin: str | None = None, *, purpose: str
+    ) -> bytes:
         """The standard output of `helper`, one of the short programs `program` needs around its run."""
         flags = ["--json", "--cwd", str(cwd), *(["-i"] if stdin is not None else [])]
         # `hc exec` ends a program after 60 s unless told otherwise
-        done = self._hc("exec", *flags, "--", *helper, stdin=stdin or "", wait=60 + _TIMEOUT_S)
+        done = self._hc("exec", *flags, "--", *helper, stdin=stdin or "", wait=60 + _TIMEOUT_S, purpose=purpose)
         if done.returncode != 0:
             raise MultiplexerError(f"herdr could not run {program}: {hc_error(done)[1]}")
         result = json.loads(done.stdout)
@@ -159,7 +157,15 @@ class HerdrMultiplexer:
             oldest = ".".join(map(str, _OLDEST))
             raise MultiplexerError(f"herdr {version} at {self._socket} is too old: update it to {oldest} or newer")
 
-    def _hc(self, *args: str, stdin: str = "", wait: float = _TIMEOUT_S) -> subprocess.CompletedProcess[str]:
+    def _hc(
+        self, *args: str, stdin: str = "", wait: float = _TIMEOUT_S, purpose: str, name: str = ""
+    ) -> subprocess.CompletedProcess[str]:
+        """Run `hc` for `purpose`, on the session `name` where it is about one."""
+        with Recorded(self._socket, args[0], purpose, name) as record:
+            record.done = self._answered(args, stdin, wait)
+            return record.done
+
+    def _answered(self, args: Sequence[str], stdin: str, wait: float) -> subprocess.CompletedProcess[str]:
         self._check_herdr()
         # nothing of a herdr terminal StarPulse itself may run in: only the account's socket is reached
         env = {name: value for name, value in os.environ.items() if not name.startswith("HC_")}

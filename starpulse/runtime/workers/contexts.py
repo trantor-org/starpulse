@@ -352,6 +352,7 @@ def default_starters(
             session_reopen.stale_restart(config, state, lambda: built[1] if (built := shared.peek()) else None),
             heard,
         )
+        task_of = bound_task(log.engine, harness)
         routes = session_reopen.account_routes(config).sessions(
             log.engine, harness.name, config.accounts, starts=config.start_sessions
         )
@@ -404,16 +405,15 @@ def default_starters(
                 else None,
                 continuation=continuation_of(lambda: built[1] if (built := shared.peek()) else None),
                 routes=routes,
-                successor=successor_of(
-                    lambda: built[1] if (built := shared.peek()) else None, bound_task(log.engine, harness)
-                ),
+                successor=successor_of(lambda: built[1] if (built := shared.peek()) else None, task_of),
+                task_of=task_of,
             ),
             forget_ended(registry, harness, routes),
             exit_watcher(log, registry, harness, held_by, session_ledger()),
             events,
             running(harness, routes),
             lambda name: shared.peek() is None or held_by(name) is not None,
-            bound_task(log.engine, harness),
+            task_of,
             state=state,
             halted=lambda names: halted(built[1], names) if (built := shared.peek()) else (),
         )

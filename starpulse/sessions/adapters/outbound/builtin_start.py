@@ -35,7 +35,7 @@ from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.restarts import terminal_reopen
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
-from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, called_for
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.ports.terminal import Terminal
 
@@ -347,19 +347,20 @@ def builtin_starter(
             finally:
                 _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
-        if reopen and (earlier := ended(chosen, task, reopen)):
-            own, reopens = earlier
-            try:
-                # not the stored choice, as this is no new pick: a manual target is not asked, round robin's turn stays
-                account = claim(own, AccountChoice)
-            except StartFailedError as refused:
-                logger.info("%s starts a new session, as its earlier one cannot be reopened: %s", task, refused)
-            else:
+        with called_for(task, "start"):
+            if reopen and (earlier := ended(chosen, task, reopen)):
+                own, reopens = earlier
                 try:
-                    return open_on(account, reopens)
-                except _ReopenRefusedError as refused:
-                    logger.warning("%s starts a new session: %s", task, refused)
-        return open_on(claim(pool, choice))
+                    # not the stored choice, as this is no new pick: a manual target is not asked, round robin's turn stays
+                    account = claim(own, AccountChoice)
+                except StartFailedError as refused:
+                    logger.info("%s starts a new session, as its earlier one cannot be reopened: %s", task, refused)
+                else:
+                    try:
+                        return open_on(account, reopens)
+                    except _ReopenRefusedError as refused:
+                        logger.warning("%s starts a new session: %s", task, refused)
+            return open_on(claim(pool, choice))
 
     def open_session(
         chosen: SessionHarness,

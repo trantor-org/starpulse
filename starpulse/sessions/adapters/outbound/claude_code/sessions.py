@@ -25,7 +25,7 @@ from starpulse.sessions.adapters.outbound.claude_code import trust as claude_cod
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.claude_code.identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
-from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach
+from starpulse.sessions.ports.multiplexer import THIS_MACHINE, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
@@ -222,13 +222,14 @@ class ClaudeCodeSessions:
     def thaw_through(self, task: str, route: Multiplexer) -> None:
         self._far(route, "thaw", task)
 
-    def _far(self, route: Multiplexer, *arguments: str) -> None:
+    def _far(self, route: Multiplexer, action: str, task: str, *arguments: str) -> None:
         """Run `cgroup_freeze` on the machine `route` reaches, so nothing of StarPulse need be installed there."""
         # its `python3` may predate `lazy import`
         source = Path(cgroup_freeze.__file__).read_text().replace("\nlazy import ", "\nimport ")
-        command = ["python3", "-I", "-", *self._freezer.places, *arguments]
+        command = ["python3", "-I", "-", *self._freezer.places, action, task, *arguments]
         try:
-            done = route.run(command, PurePosixPath("/"), stdin=source)
+            with called_for(task, action):
+                done = route.run(command, PurePosixPath("/"), stdin=source)
         except MultiplexerError as exc:
             raise OSError(str(exc)) from exc
         if done.exit_code:
