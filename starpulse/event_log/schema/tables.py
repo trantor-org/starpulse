@@ -7,6 +7,7 @@ the tables they share are declared here, where neither module has to import the 
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, get_args
 
 import _starpulse_contracts
@@ -34,6 +35,7 @@ from sqlalchemy import (
 
 from starpulse.contracts.documents.doc_types import DocType
 from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.store_values import (
     ActionOutcome,
     Density,
@@ -145,7 +147,8 @@ VERSION_TABLE = "alembic_version"
 
 def one_of(table: str, column: str, allowed: Iterable[str | int]) -> CheckConstraint:
     """The CHECK that holds a column to its model's closed set of values (`Literal`): `<column> IN (<values>)`."""
-    return CheckConstraint(f"{column} IN ({', '.join(map(repr, allowed))})", name=f"ck_{table}_{column}")
+    values = (repr(value.value if isinstance(value, StrEnum) else value) for value in allowed)
+    return CheckConstraint(f"{column} IN ({', '.join(values)})", name=f"ck_{table}_{column}")
 
 
 def uuid_id() -> Column:
@@ -638,7 +641,7 @@ task_links = Table(
     UniqueConstraint("task_id", "role", "ref"),
     Index("ix_task_links_ref", "ref", "role"),
     Index("ix_task_links_pull_request", "pull_request_id"),
-    Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text("role = 'delivers'")),
+    Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text(f"role = '{TaskLinkRole.DELIVERS}'")),
 )
 
 #: One row per run of a policy binding's action, `waiting` until it ends. `key` names the moment, policy and binding, so a

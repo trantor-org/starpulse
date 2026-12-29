@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use starpulse_engine::pull_values::link_role;
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, bound};
 
@@ -59,13 +60,14 @@ pub fn put(db: &dyn Store, link: &Put) -> Result<Value, Stop> {
     if let Some((requested_by, at)) = held(db, &link.task, &link.role, &link.reference)? {
         return Ok(json!({ "written": false, "requested_by": requested_by, "at": at }));
     }
-    if link.role == "delivers" {
+    if link.role == link_role::DELIVERS {
+        // Spelled in the text, not bound, so the partial index on this role serves the read.
+        let holder = format!(
+            "SELECT task_id FROM task_links WHERE ref = ?1 AND role = '{}'",
+            link_role::DELIVERS
+        );
         let other: Option<String> = db
-            .query_row(
-                "SELECT task_id FROM task_links WHERE ref = ?1 AND role = 'delivers'",
-                bound![link.reference.as_str()],
-                |row| row.get(0),
-            )
+            .query_row(&holder, bound![link.reference.as_str()], |row| row.get(0))
             .optional()?;
         if let Some(other) = other {
             return Ok(json!({ "elsewhere": other }));

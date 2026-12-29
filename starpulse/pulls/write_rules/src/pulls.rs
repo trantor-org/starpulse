@@ -5,6 +5,9 @@
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use starpulse_engine::pull_values::{
+    check_result, check_state, checks_verdict, conflict, proposal_state,
+};
 use starpulse_engine::{Stop, from_text, outbox, to_text};
 use uuid::Uuid;
 
@@ -198,7 +201,7 @@ fn guard(stored: &Held, row: &mut Pull) -> bool {
     let rolled = field(&row.fields, "rollup").clone();
     let head = field(&row.fields, "headRefOid").clone();
     let settled = |checks: &Value, fetched_at: f64| -> Value {
-        let passed = text(&rolled, "state") == Some("passed")
+        let passed = text(&rolled, "state") == Some(check_state::PASSED)
             && rolled.get("sha").unwrap_or(&Value::Null) == &head
             && fetched_at < number(rolled.get("at").unwrap_or(&Value::Null));
         match checks {
@@ -206,9 +209,9 @@ fn guard(stored: &Held, row: &mut Pull) -> bool {
                 items
                     .iter()
                     .map(|check| match text(check, "result") {
-                        Some("pending" | "missing") => {
+                        Some(check_result::PENDING | "missing") => {
                             let mut check = check.clone();
-                            check["result"] = json!("pass");
+                            check["result"] = json!(check_result::PASS);
                             check
                         }
                         _ => check.clone(),
@@ -257,23 +260,27 @@ pub fn checks_verdict(
         return checks.clone();
     }
     if matches!(head, Value::Null) || head.as_str() == Some("") {
-        return json!("pending");
+        return json!(check_result::PENDING);
     }
     if posted.is_null() {
         let failing = required.as_array().is_some_and(|checks| {
             checks
                 .iter()
-                .any(|check| text(check, "result") == Some("failing"))
+                .any(|check| text(check, "result") == Some(check_result::FAILING))
         });
-        return json!(if failing { "failing" } else { "pending" });
+        return json!(if failing {
+            check_result::FAILING
+        } else {
+            check_result::PENDING
+        });
     }
     if posted.get("sha").unwrap_or(&Value::Null) != head {
-        return json!("pending");
+        return json!(check_result::PENDING);
     }
     json!(match text(posted, "state") {
-        Some("passed") => "pass",
-        Some("failing") => "failing",
-        _ => "pending",
+        Some(check_state::PASSED) => check_result::PASS,
+        Some(check_state::FAILING) => check_result::FAILING,
+        _ => check_result::PENDING,
     })
 }
 
@@ -304,7 +311,7 @@ fn projected(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
         },
     };
     let mut verdict = said.clone();
-    if text(said, "state") != Some("merged") {
+    if text(said, "state") != Some(proposal_state::MERGED) {
         verdict["state"] = json!(state.to_lowercase());
         verdict["draft"] = field(fields, "isDraft").clone();
         verdict["merged_at"] = field(fields, "mergedAt").clone();
@@ -323,9 +330,9 @@ fn text_or_blank(value: &Value) -> &str {
 /// required check is pending.
 fn seeded(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
     let named = match state {
-        "OPEN" => "open",
-        "CLOSED" => "closed",
-        "MERGED" => "merged",
+        "OPEN" => proposal_state::OPEN,
+        "CLOSED" => proposal_state::CLOSED,
+        "MERGED" => proposal_state::MERGED,
         other => return Err(Stop::Malformed(format!("a pull request is {other}"))),
     };
     let required = field(fields, "requiredChecks");
@@ -338,19 +345,19 @@ fn seeded(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
     )
     .as_str()
     {
-        Some("pass") => "passed",
-        Some("failing") => "failed",
-        _ => "pending",
+        Some(check_result::PASS) => checks_verdict::PASSED,
+        Some(check_result::FAILING) => checks_verdict::FAILED,
+        _ => checks_verdict::PENDING,
     };
     let pending = required.as_array().is_some_and(|checks| {
         checks
             .iter()
-            .any(|check| text(check, "result") == Some("pending"))
+            .any(|check| text(check, "result") == Some(check_result::PENDING))
     });
     let conflict = match field(fields, "mergeable").as_str() {
-        Some("MERGEABLE") => "mergeable",
-        Some("CONFLICTING") => "conflicted",
-        _ => "unknown",
+        Some("MERGEABLE") => conflict::MERGEABLE,
+        Some("CONFLICTING") => conflict::CONFLICTED,
+        _ => conflict::UNKNOWN,
     };
     let unresolved = field(fields, "threads");
     if !unresolved.is_i64() && !unresolved.is_u64() {
@@ -375,7 +382,7 @@ fn seeded(state: &str, fields: &Map<String, Value>) -> Result<Value, Stop> {
         "branch": branch,
         "base": field(fields, "baseRefName"),
         "checks": checks,
-        "settled": checks == "passed" || (checks == "failed" && !pending),
+        "settled": checks == checks_verdict::PASSED || (checks == checks_verdict::FAILED && !pending),
         "conflict": conflict,
         "unresolved": unresolved,
         "merge_commit": text_or_blank(field(fields, "mergeSha")),

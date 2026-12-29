@@ -25,6 +25,7 @@ commit.
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.verdict import verdict_said
@@ -82,16 +83,17 @@ def _new_head(verdict: Record, fields: Mapping[str, Any], _at: float) -> Record:
     return {
         "head": head,
         "branch": _said(fields, "branch"),
-        "checks": "pending",
+        "checks": ChecksVerdict.PENDING,
         "settled": False,
-        "draft_checks": "pending",
-        "conflict": "unknown",
+        "draft_checks": ChecksVerdict.PENDING,
+        "conflict": Conflict.UNKNOWN,
     }
 
 
 def _ended(state: str) -> Patch:
     def patch(_verdict: Record, fields: Mapping[str, Any], at: float) -> Record:
-        merged = {"merge_commit": _said(fields, "key"), "merged_at": iso_utc(at)} if state == "merged" else {}
+        merge = {"merge_commit": _said(fields, "key"), "merged_at": iso_utc(at)}
+        merged = merge if state == ProposalState.MERGED else {}
         return {"state": state} | merged
 
     return patch
@@ -100,17 +102,17 @@ def _ended(state: str) -> Patch:
 #: What each event says of the verdict record, by (machine, event): the head a push made, its checks and conflict
 #: verdicts, and the pull request's state, draft flag and unresolved threads.
 _VERDICTS: dict[tuple[str, str], Patch] = {
-    (PULL_MACHINE, "PR_OPENED"): _ended("open"),
-    REOPENING: _ended("open"),
-    (PULL_MACHINE, "PR_CLOSED"): _ended("closed"),
-    (PULL_MACHINE, "PR_MERGED"): _ended("merged"),
+    (PULL_MACHINE, "PR_OPENED"): _ended(ProposalState.OPEN),
+    REOPENING: _ended(ProposalState.OPEN),
+    (PULL_MACHINE, "PR_CLOSED"): _ended(ProposalState.CLOSED),
+    (PULL_MACHINE, "PR_MERGED"): _ended(ProposalState.MERGED),
     (PULL_MACHINE, "PR_DRAFTED"): lambda *_: {"draft": True},
     (PULL_MACHINE, "PUSHED"): _new_head,
-    (PULL_MACHINE, "CHECKS_PENDING"): _checks("pending", False),
-    (PULL_MACHINE, "CHECKS_PASSED"): _checks("passed", True),
-    (PULL_MACHINE, "CHECKS_FAILED"): _checks("failed"),
-    (PULL_MACHINE, "CONFLICTED"): _answer("conflicted"),
-    (PULL_MACHINE, "MERGEABLE"): _answer("mergeable"),
+    (PULL_MACHINE, "CHECKS_PENDING"): _checks(ChecksVerdict.PENDING, False),
+    (PULL_MACHINE, "CHECKS_PASSED"): _checks(ChecksVerdict.PASSED, True),
+    (PULL_MACHINE, "CHECKS_FAILED"): _checks(ChecksVerdict.FAILED),
+    (PULL_MACHINE, "CONFLICTED"): _answer(Conflict.CONFLICTED),
+    (PULL_MACHINE, "MERGEABLE"): _answer(Conflict.MERGEABLE),
     (PULL_MACHINE, "THREADS_CHANGED"): lambda _v, fields, _at: {"unresolved": int(_said(fields, "unresolved"))},
 }
 #: The events of a pull request that name it, so a task citing two applies each to the one named.

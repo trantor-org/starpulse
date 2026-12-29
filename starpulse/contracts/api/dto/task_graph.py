@@ -22,6 +22,7 @@ from starpulse.contracts.api.dto.scheduler import (
 )
 from starpulse.contracts.policies.guards import RuleBreak
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict
 from starpulse.contracts.values.store_values import PullState
 
 
@@ -34,13 +35,13 @@ class PullRequestCard(_Api):
     number: int = Field(..., description="Its number in that repository.")
     state: PullState = Field(..., description="Whether it is open, merged, or closed without merging.")
     isDraft: bool = Field(..., description="Whether it is still a draft.")
-    checksVerdict: Literal["passed", "failed", "pending"] = Field(
+    checksVerdict: Literal[ChecksVerdict.PASSED, ChecksVerdict.FAILED, ChecksVerdict.PENDING] = Field(
         ..., description="Whether the checks the forge requires on the head passed, failed, or are still pending."
     )
     checksSettled: bool = Field(
         ..., description="False while a failed verdict still has a required check running; true otherwise."
     )
-    conflictVerdict: Literal["mergeable", "conflicted", "unknown"] = Field(
+    conflictVerdict: Literal[Conflict.MERGEABLE, Conflict.CONFLICTED, Conflict.UNKNOWN] = Field(
         ...,
         description="Whether the head merges cleanly into its base; unknown until the forge has answered for the current head and base.",
     )

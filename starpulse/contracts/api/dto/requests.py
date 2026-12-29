@@ -33,7 +33,7 @@ from starpulse.contracts.tasks.classification import CHECKED, Effort, Model, Pri
 from starpulse.contracts.tasks.routing import Level, cause
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.spelling import spelled
-from starpulse.contracts.values.store_values import START_MODES, Proof
+from starpulse.contracts.values.store_values import START_MODES, LinkRole, Proof
 from starpulse.contracts.values.task_values import ProofKind
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
@@ -474,10 +474,6 @@ class IncidentRequest(_Writer):
     failing_pull: bool = Field(False, alias="failingPull")
     cites: list[RefText] = Field([], max_length=MAX_CITES)
     requestId: RequestId = None
-
-
-#: The roles a session asks for.
-LinkRole = Literal["delivers", "cites"]
 
 
 class LinkAsk(_Request):

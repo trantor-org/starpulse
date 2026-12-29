@@ -18,6 +18,7 @@ from starpulse.board.model.judge import Judge, compiled, compiled_guards
 from starpulse.board.model.markdown import attention_ask
 from starpulse.contracts.pulls.pull_urls import pull_at
 from starpulse.contracts.tasks.operator_ask import render
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Lane
 from starpulse.runtime.forge_changes import FORGE_CHANGES
 
@@ -176,7 +177,7 @@ def broken(
             holders=holders,
             pull_of=lambda _repo, _number: pull,
             trail_of=lambda _machine, _task: trail,
-            linked=lambda _uuid: [("delivers", repo, int(number)) for repo, number in cited],
+            linked=lambda _uuid: [(TaskLinkRole.DELIVERS, repo, int(number)) for repo, number in cited],
             dependencies_of=lambda ids: {i: edges[i] for i in ids if i in edges},
             matrix=matrix or {},
             state_of=(states or {}).get,

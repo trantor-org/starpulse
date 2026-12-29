@@ -4,6 +4,7 @@
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use starpulse_engine::pull_values::link_role;
 use starpulse_engine::{Store, bound};
 
 use crate::board;
@@ -92,8 +93,12 @@ pub(crate) fn pull_states(
     merges: bool,
 ) -> rusqlite::Result<Vec<String>> {
     let mut linked = board::linked(db, uuid)?;
-    let delivers = linked.iter().any(|(role, _, _)| role == "delivers");
-    linked.retain(|(role, _, _)| role == "delivers" || (merges && !delivers && role == "cites"));
+    let delivers = linked
+        .iter()
+        .any(|(role, _, _)| role == link_role::DELIVERS);
+    linked.retain(|(role, _, _)| {
+        role == link_role::DELIVERS || (merges && !delivers && role == link_role::CITES)
+    });
     let mut states = Vec::new();
     for (_, repo, number) in linked {
         let query = "SELECT state FROM pull_requests WHERE repo = ?1 AND number = ?2";

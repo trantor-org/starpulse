@@ -9,26 +9,28 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
+
 __all__ = ["Verdict", "card", "verdict_said"]
 
 
 class Verdict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    state: Literal["open", "closed", "merged"] = "open"
+    state: Literal[ProposalState.OPEN, ProposalState.CLOSED, ProposalState.MERGED] = ProposalState.OPEN
     draft: bool = True
     #: The head commit and its branch, as the last `PUSHED` named them.
     head: str = ""
     branch: str = ""
     #: The branch it merges into.
     base: str = ""
-    checks: Literal["pending", "passed", "failed"] = "pending"
+    checks: Literal[ChecksVerdict.PENDING, ChecksVerdict.PASSED, ChecksVerdict.FAILED] = ChecksVerdict.PENDING
     #: Whether every required check of the head has finished; false for a pending verdict.
     settled: bool = False
     #: A draft head's verdict, apart from `checks` so no gate reads it once the pull request is ready.
-    draft_checks: Literal["pending", "passed", "failed"] = "pending"
+    draft_checks: Literal[ChecksVerdict.PENDING, ChecksVerdict.PASSED, ChecksVerdict.FAILED] = ChecksVerdict.PENDING
     #: Unknown from a new head until the adapter answers for it.
-    conflict: Literal["unknown", "mergeable", "conflicted"] = "unknown"
+    conflict: Literal[Conflict.UNKNOWN, Conflict.MERGEABLE, Conflict.CONFLICTED] = Conflict.UNKNOWN
     unresolved: int = 0
     merge_commit: str = ""
     merged_at: str | None = None
@@ -49,7 +51,8 @@ def verdict_said(
     current = record["verdict"]
     said = {field: value for field, value in say(current).items() if at >= times.get(field, 0)}
     judged = Verdict.model_validate(current | said)
-    merged = judged.model_dump(exclude={"merged_by_bot"} if judged.merged_by_bot is None else None)
+    # `mode="json"` so the record holds each value as plain text, not as the enum member
+    merged = judged.model_dump(mode="json", exclude={"merged_by_bot"} if judged.merged_by_bot is None else None)
     stamped = times | dict.fromkeys(
         said, at
     )  # an answer of the value held still dates the field, so an older one cannot replace it
@@ -67,7 +70,7 @@ def card(record: Mapping[str, Any], url: str) -> dict[str, Any]:
         "state": verdict.state.upper(),
         "isDraft": verdict.draft,
         "checksVerdict": verdict.checks,
-        "checksSettled": verdict.checks != "failed" or verdict.settled,
+        "checksSettled": verdict.checks != ChecksVerdict.FAILED or verdict.settled,
         "conflictVerdict": verdict.conflict,
         "threads": verdict.unresolved,
         "url": url,

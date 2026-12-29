@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
+from starpulse.contracts.values.pull_values import CheckResult
 from starpulse.contracts.values.task_values import Resolution
 
 
@@ -32,7 +33,9 @@ class Pull(_Api):
     number: int
     repo: str = Field(description="The `org/repo` the PR belongs to; a number alone repeats across repositories.")
     url: str
-    checks: Literal["pass", "failing", "pending", "none"] = Field(description="The head commit's checks verdict.")
+    checks: Literal[CheckResult.PASS, CheckResult.FAILING, CheckResult.PENDING, CheckResult.NONE] = Field(
+        description="The head commit's checks verdict."
+    )
     merged: bool
     closed: bool = Field(default=False, description="The PR closed without merging.")
     conflicting: bool = Field(default=False, description="The open PR conflicts with its base branch.")

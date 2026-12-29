@@ -72,6 +72,7 @@ from starpulse.board.model.writes import (
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
 from starpulse.contracts.values import spelling
+from starpulse.contracts.values.pull_values import Conflict, ProposalState, ReadLinkRole, TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.database.location import project_folder
 from starpulse.event_log.readmodel.queries import delivered_by_open
@@ -178,7 +179,7 @@ def _settled_conflict(reads: PullReads | None, repo: str, number: int) -> str | 
         found = reads.verdicts(repo, number)
     except OSError:
         return None
-    return found.conflict if found.state == "open" and found.conflict != "unknown" else None
+    return found.conflict if found.state == ProposalState.OPEN and found.conflict != Conflict.UNKNOWN else None
 
 
 def _listed(store: _Store) -> Callable[[str], list[str]]:
@@ -207,8 +208,9 @@ def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
         if verdict is None:
             return None
         pull = {key: verdict[key] for key in ("state", "draft", "checks", "settled", "conflict")}
-        if pull["state"] == "open" and pull["conflict"] == "unknown":
-            pull["conflict"] = _settled_conflict(store.reads() if store.reads else None, repo, number) or "unknown"
+        if pull["state"] == ProposalState.OPEN and pull["conflict"] == Conflict.UNKNOWN:
+            settled = _settled_conflict(store.reads() if store.reads else None, repo, number)
+            pull["conflict"] = settled or Conflict.UNKNOWN
         return {"number": number, **pull, "threads": verdict["unresolved"]}
 
     return read
@@ -239,15 +241,15 @@ def _linked(store: _Store) -> Callable[[str], list[tuple[str, str, int]]]:
         if (
             store.engine is None
         ):  # no store to read: not that none is linked, so one unreadable pull request holds ready back
-            return [("delivers", "", 0)]
+            return [(TaskLinkRole.DELIVERS, "", 0)]
         if (read_once := _LINKS.get()) is not None and uuid in read_once:
             return read_once[uuid]
-        cited_elsewhere = and_(task_links.c.role == "cites", delivered_by_open(task_links.c.ref))
-        role = case((cited_elsewhere, "reference"), else_=task_links.c.role)
+        cited_elsewhere = and_(task_links.c.role == TaskLinkRole.CITES, delivered_by_open(task_links.c.ref))
+        role = case((cited_elsewhere, ReadLinkRole.REFERENCE), else_=task_links.c.role)
         with store.engine.connect() as db:
             rows = db.execute(
                 select(role, task_links.c.ref)
-                .where(task_links.c.task_id == uuid, task_links.c.role.in_(("delivers", "cites")))
+                .where(task_links.c.task_id == uuid, task_links.c.role.in_(tuple(TaskLinkRole)))
                 .order_by(task_links.c.at)
             ).all()
         found_links = [(role, found[1], int(found[2])) for role, ref in rows if (found := _CHANGE.fullmatch(ref))]

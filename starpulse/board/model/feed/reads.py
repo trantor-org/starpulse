@@ -18,6 +18,7 @@ from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
 from starpulse.board.model.feed.views import CARD_READS, done_dot, read_model_detail, summary_task
 from starpulse.contracts.pulls.pull_urls import Changes, link_url
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -391,7 +392,7 @@ class ReadMethods:
         return [
             url
             for link in self.links(task_id)
-            if link["role"] == "cites"
+            if link["role"] == TaskLinkRole.CITES
             and (url := link_url(self.changes, link["ref"]))
             and not any(url in self.delivered(other) for other in self.citing(link["ref"]))
         ]

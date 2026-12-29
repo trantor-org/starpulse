@@ -11,6 +11,7 @@ from starpulse.contracts.api.dto.requests import NewCriterion
 from starpulse.contracts.policies.guards import ADAPTER_MODELS
 from starpulse.contracts.tasks.classification import Size
 from starpulse.contracts.tasks.task_events import StartCriteria
+from starpulse.contracts.values.pull_values import CommitStatus
 from starpulse.contracts.values.task_values import AskCase
 
 Text = Annotated[str, Field(min_length=1)]
@@ -298,7 +299,9 @@ class OpenIncidentAction(_Request):
 class PostPullRequestStatusAction(_Request):
     kind: Literal["post_pull_request_status"] = _kind("posts a status on the task's pull requests")
     context: Text = Field(description="The status's name on the pull request.")
-    state: Literal["pending", "success", "failure"] = Field(description="What the status says.")
+    state: Literal[CommitStatus.PENDING, CommitStatus.SUCCESS, CommitStatus.FAILURE] = Field(
+        description="What the status says."
+    )
     description: str | None = Field(None, description="A line shown beside it; null for none.")
 
 

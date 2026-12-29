@@ -14,6 +14,7 @@ from typing import Any
 import _starpulse_board
 from sqlalchemy import Connection, Engine, select
 
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.schema.tables import from_stored, task_links
 from starpulse.event_log.writer.client import send
@@ -87,7 +88,7 @@ class TaskLinks:
 
     def delivering(self, ref: str) -> str | None:
         """The UUID of the one task that delivers `ref`, or None."""
-        query = select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == "delivers")
+        query = select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role == TaskLinkRole.DELIVERS)
         with self._engine.connect() as db:
             return db.execute(query).scalar()
 
@@ -112,7 +113,7 @@ def cite_by_ref(links: TaskLinks, relinked: Callable[[str], None]) -> Callable[[
     def cite(name: str, uuid: str, refs: Sequence[str]) -> None:
         wrote = False
         for ref in refs:
-            wrote = links.put(uuid, "cites", ref, WRITER)[1] or wrote
+            wrote = links.put(uuid, TaskLinkRole.CITES, ref, WRITER)[1] or wrote
         if wrote:
             relinked(name)
 

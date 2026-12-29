@@ -3,6 +3,7 @@
 from enum import StrEnum
 from typing import Any, Literal
 
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.task_values import CriteriaKind, EffortLevel, ProofKind
 
 __all__ = [
@@ -154,7 +155,7 @@ class ActionOutcome(_FieldSet):
 #: The end of a binding's Transition hook a policy state names.
 PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request.
-LinkRole = Literal["delivers", "cites"]
+LinkRole = Literal[TaskLinkRole.DELIVERS, TaskLinkRole.CITES]
 CriterionKind = Literal["ac", "dod"]
 #: What proves an Acceptance Criterion: the agent's word, an event a machine posts or the operator's sign-off.
 Proof = Literal[ProofKind.WORD, ProofKind.EVENT, ProofKind.SIGN_OFF]

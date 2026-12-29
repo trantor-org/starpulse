@@ -3,6 +3,7 @@
 from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, TaskLinkRole
 from starpulse.contracts.values.state_values import Lane
 from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.contracts.values.task_values import EffortLevel, ModelClass, ProofKind, Rating, TierName
@@ -20,9 +21,9 @@ _PULL = {
     "number": 12,
     "state": "OPEN",
     "isDraft": False,
-    "checksVerdict": "passed",
+    "checksVerdict": ChecksVerdict.PASSED,
     "checksSettled": True,
-    "conflictVerdict": "mergeable",
+    "conflictVerdict": Conflict.MERGEABLE,
     "threads": 0,
     "url": s.PULL,
 }
@@ -208,7 +209,7 @@ BODIES: dict[str, Any] = {
     "TaskFinishPhaseRequest": {"phase": "build", "outcome": "passed"},
     "TaskSwitchRequestV1": {"account": "spare"},
     "TaskTakeRequestV1": {"session": s.SESSION, "harness": "claude-code"},
-    "TaskLinkRequestV1": {"url": s.PULL, "role": "delivers", "session": s.SESSION, "harness": "claude-code"},
+    "TaskLinkRequestV1": {"url": s.PULL, "role": TaskLinkRole.DELIVERS, "session": s.SESSION, "harness": "claude-code"},
     "TaskLinkAnswerV1": {"written": True},
     "IncidentRequest": {
         "actor": "operator",

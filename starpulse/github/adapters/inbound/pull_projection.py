@@ -12,6 +12,7 @@ board reads a pull request as checks passed only when the rollup of its current 
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckResult, CheckState
 from starpulse.contracts.values.store_values import RunStatus
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.model.records import REPORT_RESULTS, unjudged
@@ -24,7 +25,7 @@ PULL_MACHINE = "pull-request"
 JOB_MACHINE = "ci-job"
 CHECKS_MACHINE = "pr-checks"
 # A canceled or unknown job says nothing of its check.
-JOB_RESULTS = {RunStatus.SUCCEEDED: "pass", RunStatus.FAILED: "failing"}
+JOB_RESULTS = {RunStatus.SUCCEEDED: CheckResult.PASS, RunStatus.FAILED: CheckResult.FAILING}
 # A `ci-job` event as the result `ci:jobs` names.
 JOB_EVENTS = {"JOB_SUCCEEDED": RunStatus.SUCCEEDED, "JOB_FAILED": RunStatus.FAILED}
 ROLLUPS = {(CHECKS_MACHINE, f"ROLLUP_{state}") for state in ("PASSED", "FAILING", "PENDING")}
@@ -104,7 +105,7 @@ def _pushed(record: Record, fields: Mapping[str, Any], at: float) -> Record:
         "detail": (record.get("detail") or bare_detail(at)) | {"headAt": at},  # a check can name the head first
         "requiredChecks": [],
         "mergeable": "UNKNOWN",
-        "rollup": {"sha": "", "state": "pending", "at": at},
+        "rollup": {"sha": "", "state": CheckState.PENDING, "at": at},
     }
 
 

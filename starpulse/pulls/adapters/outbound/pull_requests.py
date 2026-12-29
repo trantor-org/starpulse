@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.values.pull_values import CheckResult, ChecksVerdict, Conflict, ProposalState
 from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
@@ -26,7 +27,11 @@ logger = logging.getLogger(__name__)
 PULL_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)/?")
 DEFAULT_BASE = "main"
 #: A verdict's `checks` as a row says them.
-_CHECKS = {"passed": "pass", "failed": "failing", "pending": "pending"}
+_CHECKS = {
+    ChecksVerdict.PASSED: CheckResult.PASS,
+    ChecksVerdict.FAILED: CheckResult.FAILING,
+    ChecksVerdict.PENDING: CheckResult.PENDING,
+}
 
 
 def pull_record(store: PullStore, url: str, detailed: bool = False) -> dict[str, Any] | None:
@@ -152,10 +157,10 @@ class PullRequests:
             "repo": record["repo"],
             "url": url,
             "checks": _CHECKS[verdict["checks"]],
-            "merged": verdict["state"] == "merged",
-            "closed": verdict["state"] == "closed",
-            "conflicting": verdict["state"] == "open" and verdict["conflict"] == "conflicted",
-            "draft": verdict["state"] == "open" and verdict["draft"],
+            "merged": verdict["state"] == ProposalState.MERGED,
+            "closed": verdict["state"] == ProposalState.CLOSED,
+            "conflicting": verdict["state"] == ProposalState.OPEN and verdict["conflict"] == Conflict.CONFLICTED,
+            "draft": verdict["state"] == ProposalState.OPEN and verdict["draft"],
             "merge_sha": verdict["merge_commit"] or None,
             "merged_at": verdict["merged_at"],
             "threads": verdict["unresolved"],

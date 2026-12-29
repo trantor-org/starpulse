@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckState
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.adapters.outbound.rest import RateLimited
 from starpulse.github.model.checks import HeadRequired, Report, dict_of, no_head_checks, report_of, rollup
@@ -33,10 +34,14 @@ __all__ = ["HeadChecks", "Plan"]
 MACHINE = "pr-checks"
 PULL_MACHINE = "pull-request"
 #: The checks verdict event of each rollup state.
-_VERDICTS = {"pending": "CHECKS_PENDING", "passed": "CHECKS_PASSED", "failing": "CHECKS_FAILED"}
+_VERDICTS: dict[str, str] = {
+    CheckState.PENDING: "CHECKS_PENDING",
+    CheckState.PASSED: "CHECKS_PASSED",
+    CheckState.FAILING: "CHECKS_FAILED",
+}
 #: The `pull_request` actions that move a head or make it ready, and so call for a fresh rollup.
 _HEAD_MOVED = frozenset({"opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft"})
-_FINAL = frozenset({"passed", "failing"})
+_FINAL = frozenset({CheckState.PASSED, CheckState.FAILING})
 #: The most heads whose pull requests and results are kept.
 _KEPT = 512
 
@@ -233,7 +238,7 @@ class HeadChecks:
             self.forget(event, body)
         rerun = (
             report is not None
-            and report.state == "pending"
+            and report.state == CheckState.PENDING
             and self._results.get((report.repository, report.sha), {}).get(report.name) in _FINAL
         )
         events: list[dict[str, Any]] = []
@@ -275,21 +280,23 @@ class HeadChecks:
                 continue
             last = self._last_of(task, repository, head.number)
             if (
-                rerun and last is not None and last[:2] == (sha, "failing")
+                rerun and last is not None and last[:2] == (sha, CheckState.FAILING)
             ):  # a check posted again: the head's run restarted, so its failures are being redone
-                results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
+                results.update(
+                    {name: CheckState.PENDING for name, seen in results.items() if seen == CheckState.FAILING}
+                )
             state, unfinished = self._rollup(required, results)
             # the failure the head's rollup last named, which a cancelled check does not replace
             named_before = last[2] if last and last[:2] == (sha, state) else ""
             summed = (  # a summary check is no news once another required check has failed
                 report is not None
                 and report.name in self._summaries(repository)
-                and any(results.get(name) == "failing" for name in required - {report.name})
+                and any(results.get(name) == CheckState.FAILING for name in required - {report.name})
             )
             refailed = (
-                state == "failing"
+                state == CheckState.FAILING
                 and report is not None
-                and report.state == "failing"
+                and report.state == CheckState.FAILING
                 and report.name in required
                 and not (report.cancelled and named_before)
                 and not summed
@@ -300,7 +307,7 @@ class HeadChecks:
             verdict = (sha, state, settled, head.draft)
             if verdict != self._told.get((repository, head.number)):
                 told[repository, head.number] = verdict
-                failed = sorted(name for name in required if results.get(name) == "failing")
+                failed = sorted(name for name in required if results.get(name) == CheckState.FAILING)
                 events.append(
                     self._verdict(task, repository, head.number, verdict, key, answer or named_before, failed)
                 )
@@ -362,14 +369,14 @@ class HeadChecks:
         sha, state, settled, draft = verdict
         data: dict[str, Any] = {"repository": repository, "pull_request": number, "key": sha}
         data |= {"draft": True} if draft else {}
-        if state == "failing":
+        if state == CheckState.FAILING:
             data |= {"settled": settled, "failed": failed}
             check, named, at = failure.rpartition("@")
             if named:
                 data |= {"check": check, "at": at}
-        named_by = failure or key if state == "failing" else key
+        named_by = failure or key if state == CheckState.FAILING else key
         return _event(_VERDICTS[state], task, (repository, number, sha, state, settled, named_by), data, PULL_MACHINE)
 
     @staticmethod
     def _rollup(required: frozenset[str], seen: Mapping[str, str]) -> tuple[str, list[str]]:
-        return rollup(required, seen), sorted(name for name in required if seen.get(name) != "passed")
+        return rollup(required, seen), sorted(name for name in required if seen.get(name) != CheckState.PASSED)

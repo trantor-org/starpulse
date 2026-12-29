@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 use starpulse_engine::holder::CLAIMED;
+use starpulse_engine::pull_values::{conflict, link_role, proposal_state, read_link_role};
 use starpulse_engine::{Row, Store, Value as Sql, bound};
 
 use crate::guard::Config;
@@ -304,10 +305,13 @@ impl Stored<'_> {
 /// The pull request links of the task `uuid`, as `(role, repository, number)`.
 pub(crate) fn linked(db: &dyn Store, uuid: &str) -> rusqlite::Result<Vec<(String, String, i64)>> {
     let query = format!(
-        "SELECT CASE WHEN l.role = 'cites' AND EXISTS (SELECT 1 FROM task_links o JOIN tasks t ON t.id = o.task_id \
-         WHERE o.ref = l.ref AND o.role = 'delivers' AND t.archived_on IS NULL \
-         AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0)) THEN 'reference' ELSE l.role END, l.ref \
-         FROM task_links l WHERE l.task_id = ?1 AND l.role IN ('delivers', 'cites') ORDER BY l.at"
+        "SELECT CASE WHEN l.role = '{cites}' AND EXISTS (SELECT 1 FROM task_links o JOIN tasks t ON t.id = o.task_id \
+         WHERE o.ref = l.ref AND o.role = '{delivers}' AND t.archived_on IS NULL \
+         AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0)) THEN '{reference}' ELSE l.role END, l.ref \
+         FROM task_links l WHERE l.task_id = ?1 AND l.role IN ('{delivers}', '{cites}') ORDER BY l.at",
+        delivers = link_role::DELIVERS,
+        cites = link_role::CITES,
+        reference = read_link_role::REFERENCE
     );
     let links = texts(db, &query, bound![uuid])?;
     Ok(links
@@ -451,8 +455,8 @@ impl Board for Stored<'_> {
         for key in ["state", "draft", "checks", "settled", "conflict"] {
             pull.insert(key.to_owned(), verdict[key].clone());
         }
-        if pull["state"] == "open"
-            && pull["conflict"] == "unknown"
+        if pull["state"] == proposal_state::OPEN
+            && pull["conflict"] == conflict::UNKNOWN
             && let Some(conflict) = self.conflicts.get(&format!("{repo}#{number}"))
         {
             pull.insert("conflict".to_owned(), json!(conflict));

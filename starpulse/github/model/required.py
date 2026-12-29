@@ -9,6 +9,8 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckResult, CheckState
+
 __all__ = ["SELECTION", "contexts", "rollup_state", "with_missing"]
 
 SELECTION = """
@@ -82,4 +84,6 @@ def with_missing(
 def rollup_state(checks: Iterable[Mapping[str, Any]]) -> str:
     """The rollup state `checks` make: `failing` when any failed, `passed` when all passed, else `pending`."""
     results = {check["result"] for check in checks}
-    return "failing" if "failing" in results else "passed" if results <= {"pass"} else "pending"
+    if CheckResult.FAILING in results:
+        return CheckState.FAILING
+    return CheckState.PASSED if results <= {CheckResult.PASS} else CheckState.PENDING

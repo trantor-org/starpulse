@@ -29,6 +29,7 @@ from starpulse.contracts.tasks.operator_ask import (
     render,
     unasked,
 )
+from starpulse.contracts.values.pull_values import CheckState, ChecksVerdict, Conflict
 from starpulse.contracts.values.task_values import AskCase, Choice, LiftName, ProofKind
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -297,7 +298,11 @@ def unpushed(facts: TaskFacts, agent: Agent) -> bool:
 
 
 #: What an unready reason calls each checks verdict that holds a pull request back.
-_UNREADY = {"pending": "pending", "failed": "failing", "passed": "passed"}
+_UNREADY = {
+    ChecksVerdict.PENDING: CheckState.PENDING,
+    ChecksVerdict.FAILED: CheckState.FAILING,
+    ChecksVerdict.PASSED: CheckState.PASSED,
+}
 
 
 def why_unready(record: dict[str, Any], held: bool, stale: bool = False) -> list[str]:
@@ -308,9 +313,9 @@ def why_unready(record: dict[str, Any], held: bool, stale: bool = False) -> list
         reason
         for reason, holds in (
             ("draft", verdict["draft"]),
-            ("conflicting", verdict["conflict"] == "conflicted"),
-            ("mergeability not settled", verdict["conflict"] == "unknown"),
-            (f"checks {_UNREADY[verdict['checks']]}", verdict["checks"] != "passed"),
+            ("conflicting", verdict["conflict"] == Conflict.CONFLICTED),
+            ("mergeability not settled", verdict["conflict"] == Conflict.UNKNOWN),
+            (f"checks {_UNREADY[verdict['checks']]}", verdict["checks"] != ChecksVerdict.PASSED),
             (OPEN_CRITERIA_HOLD, held),
             ("head not pushed since the pushback", stale),
         )
@@ -737,7 +742,7 @@ def pr_checks_failed(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         facts,
         agent,
         "Pull request checks failed",
-        lambda record: record["verdict"]["checks"] == "failed",
+        lambda record: record["verdict"]["checks"] == ChecksVerdict.FAILED,
     )
 
 
@@ -753,7 +758,7 @@ def draft_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 
 def _conflicts(record: dict[str, Any]) -> bool:
-    return record["verdict"]["conflict"] == "conflicted"
+    return record["verdict"]["conflict"] == Conflict.CONFLICTED
 
 
 def conflicting_pulls(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:

@@ -10,6 +10,7 @@ can return at the same tip, and its answer must not collapse on the one given be
 from collections.abc import Mapping
 from typing import Any
 
+from starpulse.contracts.values.pull_values import Conflict
 from starpulse.github.model.events import Fact, cloudevent
 from starpulse.github.model.verdict import CONFLICTS
 from starpulse.github.ports.events import Ingest, Links
@@ -40,7 +41,7 @@ class Conflicts:
         if task is None:
             return
         key = f"{head}@{tip}"
-        if verdict is not None and verdict["conflict"] == "unknown":
+        if verdict is not None and verdict["conflict"] == Conflict.UNKNOWN:
             held = (record["detail"] or {}).get("verdictAt")
             # a record kept with one time for all fields holds a number, as `verdict_said` reads it
             if reset_at := held.get("conflict") if isinstance(held, Mapping) else held:

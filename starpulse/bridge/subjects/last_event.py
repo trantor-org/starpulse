@@ -14,6 +14,7 @@ from functools import cache
 from sqlalchemy import Engine, select
 
 from starpulse.bridge.subjects.naming import token
+from starpulse.contracts.values.pull_values import ChecksVerdict
 from starpulse.event_log.machines.machine_refs import id_of
 from starpulse.event_log.schema.tables import machine_events, pull_requests
 from starpulse.event_log.tasks.incident_scope import wait_key
@@ -54,8 +55,9 @@ def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
         return None
     [row] = rows
     verdict = row.verdict or {}
-    checks = verdict.get("draft_checks" if verdict.get("draft") else "checks", "pending")
-    return row.state, "failing" if checks == "failed" else checks
+    checks = verdict.get("draft_checks" if verdict.get("draft") else "checks", ChecksVerdict.PENDING)
+    # A subject names a failed verdict `checks.failing`, after the `CHECKS_FAILED` subject `naming` publishes.
+    return row.state, "failing" if checks == ChecksVerdict.FAILED else checks
 
 
 def _stored_run(engine: Engine, entity: str, run: str) -> str:

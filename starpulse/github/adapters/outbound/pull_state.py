@@ -4,6 +4,7 @@ through here (`ForgeState`)."""
 import logging
 from collections.abc import Callable
 
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict
 from starpulse.event_log.schema.stamps import epoch_of
 from starpulse.github.adapters.outbound.pull_reads import PullReads, read_files
 from starpulse.github.model.events import Fact, event_id
@@ -101,7 +102,7 @@ class GitHubState:
         moved = new_head(record, head, at)
         if not record.get("said"):  # its verdict is read off the fields above
             return moved
-        unjudged = {"head": head, "checks": "pending", "settled": False, "conflict": "unknown"}
+        unjudged = {"head": head, "checks": ChecksVerdict.PENDING, "settled": False, "conflict": Conflict.UNKNOWN}
         return moved | told(record | moved, at, lambda _: unjudged)
 
     def checks(self, record: Record) -> tuple[tuple[str, str], ...]:

@@ -9,6 +9,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckState
+
 __all__ = [
     "FAILED",
     "PASSED",
@@ -28,8 +30,13 @@ HeadRequired = Callable[[str, str], frozenset[str]]
 #: The conclusions of a completed check run that count as a pass, and as a failure; any other leaves it pending.
 PASSED = frozenset({"success", "neutral", "skipped"})
 FAILED = frozenset({"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"})
-_STATUS = {"success": "passed", "pending": "pending", "failure": "failing", "error": "failing"}
-_WORST = ("failing", "pending", "passed")
+_STATUS = {
+    "success": CheckState.PASSED,
+    "pending": CheckState.PENDING,
+    "failure": CheckState.FAILING,
+    "error": CheckState.FAILING,
+}
+_WORST = (CheckState.FAILING, CheckState.PENDING, CheckState.PASSED)
 
 
 @dataclass(frozen=True)
@@ -62,8 +69,10 @@ def _text(value: object) -> str:
 
 def _run_state(status: object, conclusion: object) -> str:
     if status != "completed":
-        return "pending"
-    return "passed" if conclusion in PASSED else "failing" if conclusion in FAILED else "pending"
+        return CheckState.PENDING
+    if conclusion in PASSED:
+        return CheckState.PASSED
+    return CheckState.FAILING if conclusion in FAILED else CheckState.PENDING
 
 
 def report_of(event: str, body: bytes) -> Report | None:
@@ -112,7 +121,7 @@ def required_of(rules: Iterable[Mapping[str, Any]]) -> frozenset[str]:
 def results_of(runs: Iterable[Mapping[str, Any]], statuses: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     """Each posted check's state by name, from a head's check runs and commit statuses; the worse of two of one name."""
     seen = [(_text(r.get("name")), _run_state(r.get("status"), r.get("conclusion"))) for r in runs]
-    seen += [(_text(s.get("context")), _STATUS.get(_text(s.get("state")), "pending")) for s in statuses]
+    seen += [(_text(s.get("context")), _STATUS.get(_text(s.get("state")), CheckState.PENDING)) for s in statuses]
     results: dict[str, str] = {}
     for name, state in seen:
         if name not in results or _WORST.index(state) < _WORST.index(results[name]):
@@ -124,7 +133,9 @@ def no_head_checks(_repository: str, _head_ref: str) -> frozenset[str]:
     return frozenset()
 
 
-def rollup(required: frozenset[str], results: Mapping[str, str]) -> str:
+def rollup(required: frozenset[str], results: Mapping[str, str]) -> CheckState:
     """`passed` when every required check passed (or none is required), `failing` on any failure, else `pending`."""
-    states = {results.get(name, "pending") for name in required}
-    return "failing" if "failing" in states else "pending" if "pending" in states else "passed"
+    states = {results.get(name, CheckState.PENDING) for name in required}
+    if CheckState.FAILING in states:
+        return CheckState.FAILING
+    return CheckState.PENDING if CheckState.PENDING in states else CheckState.PASSED
