@@ -152,13 +152,15 @@ describe("what proves a criterion", () => {
 });
 
 describe("approving a sign-off", () => {
-  /** A board that answers each approval with `answers` in turn and reads the criterion as `now`. */
-  const board = (answers: Response[], now: object) => {
+  /** A board that answers each approval with `answers` in turn and reads the criterion as `now`, the rest of the task as `others` has it; with `others` null no read is answered. */
+  const board = (answers: Response[], now: object, others: object | null = {}) => {
     const writes: object[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (init?.method !== "PATCH")
-        return url.startsWith("/api/v1/tasks/")
-          ? new Response(JSON.stringify(spelled(v1Detail(detailOf({ ...record, acceptanceCriteria: [now] })))))
+        return others && url.startsWith("/api/v1/tasks/")
+          ? new Response(
+              JSON.stringify(spelled(v1Detail(detailOf({ ...record, ...others, acceptanceCriteria: [now] })))),
+            )
           : new Response("{}", { status: 404 });
       writes.push(JSON.parse(String(init.body)));
       return answers.shift()!;
@@ -239,6 +241,27 @@ describe("approving a sign-off", () => {
     expect(host.querySelector('.announce[role="status"]')?.textContent).toBe("Approved by operator · just now");
     expect(approveButton(host, 2)).toBeUndefined();
     expect(writes).toHaveLength(1);
+  });
+
+  it("keeps a sign-off approved when the task cannot be read back after Merge when ready", async () => {
+    board([new Response(JSON.stringify(spelled({ etag: "e1" })))], signOff, null);
+    const host = inReview();
+
+    pressMerge(host);
+
+    await vi.waitFor(() => expect(host.textContent).toContain("✓ Merge when ready"));
+    expect(approveButton(host, 2)).toBeUndefined();
+  });
+
+  it("keeps a label added elsewhere in the open Details edit that Merge when ready is pressed over", async () => {
+    const approved = { ...signOff, ...met("operator", NOW) };
+    board([new Response(JSON.stringify(spelled({ etag: "e1" })))], approved, { labels: ["urgent"] });
+    const host = inReview();
+    act(() => host.querySelector<HTMLElement>('[aria-label="Edit details"]')!.click());
+
+    pressMerge(host);
+
+    await vi.waitFor(() => expect(host.querySelector('[aria-label="Remove urgent"]')).not.toBeNull());
   });
 
   it("says to read a sign-off that changed before Merge when ready approves its new text", async () => {

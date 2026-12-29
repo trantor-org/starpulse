@@ -1347,9 +1347,18 @@ export function TaskView(p: TaskViewProps) {
     setWriting(false);
     setFlagging(false);
     if (result.ok) {
-      const saved = reread ?? result.record;
+      // the write that answered approved the sign-offs, so they stay approved when the task cannot be read back
+      const saved = reread ?? {
+        ...result.record,
+        acceptanceCriteria: result.record.acceptanceCriteria.map((item) =>
+          signOffs.includes(item) ? { ...item, checked: true } : item,
+        ),
+      };
       setBase(saved);
-      setDraft((mine) => rebased(saved, base, { ...mine, labels: toggled(mine.labels) }));
+      setDraft((mine) => {
+        const kept = rebased(saved, base, mine);
+        return { ...kept, labels: toggled(kept.labels) };
+      });
       p.onSaved?.(saved, result.changed);
       const met = reread?.acceptanceCriteria.find((c) => c.n === signOffs[0].n);
       if (met) setApproved(proofLine(met, p.now));

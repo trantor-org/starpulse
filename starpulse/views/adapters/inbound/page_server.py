@@ -47,6 +47,14 @@ SWITCH_INTERVAL_S = 0.002
 #: Seconds a stopping server keeps a connection it took before the stop that has sent no request yet, under `DRAIN_S`.
 FIRST_REQUEST_S = 1.0
 
+#: Seconds a connection has left once the requests are answered and the streams ended, before the server aborts it:
+#: over `FIRST_REQUEST_S`, and with `DRAIN_S` under the supervisor's 10 s.
+CLOSE_S = 1.5
+
+
+class _Config(Config):
+    connections: weakref.WeakSet[TCPServer]
+
 
 def _tolerate_tls_close_race() -> None:
     """Make a client's request on a TLS connection the server is closing end that connection quietly.
@@ -96,6 +104,21 @@ def _answer_a_connection_taken_before_the_stop() -> None:
     TCPServer._idle_timeout = _idle_timeout  # type: ignore[method-assign]
 
 
+def _keep_each_connection() -> None:
+    """Make each connection of a `_Config` join its `connections`, once per process."""
+    run = TCPServer.run
+    if getattr(run, "keeps_connections", False):
+        return
+
+    async def _run(self: TCPServer) -> None:
+        if isinstance(self.config, _Config):
+            self.config.connections.add(self)
+        await run(self)
+
+    setattr(_run, "keeps_connections", True)  # noqa: B010
+    TCPServer.run = _run  # type: ignore[method-assign]
+
+
 def _reset_an_unfinished_h2_response() -> None:
     """Make an HTTP/2 response the app leaves unfinished reset its stream, once per process.
 
@@ -128,7 +151,8 @@ class PageServer:
     before its streams end, so a page learns the server is restarting before it loses the stream. `serving`, when
     set, is called once from the loop as the server accepts connections, so what it announces is true.
 
-    A stopping server finishes the requests taken (up to `drain_s` seconds), ends every open stream and closes.
+    A stopping server finishes the requests taken (up to `drain_s` seconds), ends every open stream and closes,
+    aborting a connection still open `CLOSE_S` later.
     """
 
     def __init__(
@@ -147,6 +171,7 @@ class PageServer:
         _tolerate_tls_close_race()
         _answer_a_connection_taken_before_the_stop()
         _reset_an_unfinished_h2_response()
+        _keep_each_connection()
         self.app, self.stopping, self.serving, self._drain_s = app, stopping, serving, drain_s
         self.socket = (
             listening if listening is not None else socket.create_server(address or ("127.0.0.1", 0), backlog=BACKLOG)
@@ -156,9 +181,12 @@ class PageServer:
         self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.server_address = self.socket.getsockname()
         self.server_port: int = self.server_address[1]
-        self._config = Config()
+        self._config = _Config()
         self._config.backlog = BACKLOG if listening is None else INHERITED_BACKLOG
-        self._config.graceful_timeout = drain_s
+        # waited only once every connection is closed, so only for an app call whose caller is gone
+        self._config.graceful_timeout = 0.2
+        self._connections: weakref.WeakSet[TCPServer] = weakref.WeakSet()
+        self._config.connections = self._connections
         self._config.accesslog = None
         self._config.errorlog = logging.getLogger("hypercorn.error")
         if tls is not None:
@@ -249,3 +277,9 @@ class PageServer:
         # last, as Hypercorn closes the idle connections on return: a page reconnecting as its stream ends holds no
         # connection to this server, so the next one answers its reads
         await self.app.end_streams()
+        # Hypercorn's `wait_closed` lasts as long as any connection does, whatever `graceful_timeout` says
+        asyncio.get_running_loop().call_later(CLOSE_S, self._abort_connections)
+
+    def _abort_connections(self) -> None:
+        for connection in list(self._connections):
+            connection.writer.transport.abort()
