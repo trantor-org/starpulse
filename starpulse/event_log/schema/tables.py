@@ -659,9 +659,31 @@ task_links = Table(
     Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text(f"role = '{TaskLinkRole.DELIVERS}'")),
 )
 
-#: One row per run of a policy binding's action, `waiting` until it ends. `key` names the moment, policy and binding, so a
-#: moment handed again takes no action twice; `depth` is how many policy actions led to the moment its failure raises.
-#: A task's runs go with its row; a run of no task, such as a milestone's, names none.
+#: One row per action the task actor ran, `waiting` until it ends, and per failure of its own, which names no policy.
+#: `key` names the moment, policy and binding, so a moment handed again takes no action twice; `depth` is how many policy
+#: actions led to the moment its failure raises. A task's rows go with it; an action on no task, such as a milestone's,
+#: names none.
+actor_history = Table(
+    "actor_history",
+    metadata,
+    uuid_id(),
+    Column("key", String, nullable=False, unique=True),
+    Column("task_id", String, task_key(), nullable=True),
+    Column("policy", String),
+    Column("policy_version", Integer),
+    Column("rule", String),
+    Column("kind", String, nullable=False),
+    Column("outcome", String, nullable=False),
+    Column("reason", String),
+    Column("depth", Integer, nullable=False),
+    Column("started_on", UtcDateTime, nullable=False),
+    Column("ended_on", UtcDateTime),
+    one_of("actor_history", "outcome", map(str, ActionOutcome)),
+    Index("ix_actor_history_task", "task_id"),
+    Index("ix_actor_history_waiting", "task_id", sqlite_where=text(f"outcome = '{ActionOutcome.WAITING}'")),
+)
+
+#: Dead: `actor_history` holds its rows.
 action_runs = Table(
     "action_runs",
     metadata,

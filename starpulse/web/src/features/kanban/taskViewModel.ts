@@ -311,7 +311,7 @@ const SESSION_LINK = /^\*\*Session Link:\*\* (\S+)/;
 /** The harness logs every tool call a session makes, and a checkpoint step only echoes the comment that carries its evidence. */
 const QUIET_MACHINE = "harness";
 const QUIET_EVENT = "AC_CHECKPOINTED";
-/** The fold the task actor's failures that moved no task draw in: they are action runs, no machine's steps. */
+/** The fold the task actor's failures that moved no task draw in: they are actor history, no machine's steps. */
 const FAULT_GROUP = "task-actor";
 
 /** A comment as a row: `task checkpoint-ac` evidence, a session's claim and the board's own notes are activity; the rest is conversation. */

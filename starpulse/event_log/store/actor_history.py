@@ -1,4 +1,4 @@
-"""The runs of policy actions: opened before an action, closed once it ends, and read newest first."""
+"""What the task actor did: each action kept before it runs, closed once it ends, and read newest first."""
 
 from collections.abc import Collection, Sequence
 from operator import eq, ge, gt, le, lt
@@ -11,32 +11,32 @@ from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.schema import fixed_sql
-from starpulse.event_log.schema.tables import action_runs
+from starpulse.event_log.schema.tables import actor_history
 
-__all__ = ["ACTOR_FAULT", "ActionRuns"]
+__all__ = ["ACTOR_FAULT", "ActorHistory"]
 
-#: The kind of the failed run that keeps a task actor fault.
+#: The kind of the failed entry that keeps a task actor fault.
 ACTOR_FAULT = "actor_fault"
 
 #: The column each field of a filter compares.
 _FIELDS = {
-    "taskId": action_runs.c.task_id,
-    "policy": action_runs.c.policy,
-    "rule": action_runs.c.rule,
-    "kind": action_runs.c.kind,
-    "outcome": action_runs.c.outcome,
-    "startedOn": action_runs.c.started_on,
+    "taskId": actor_history.c.task_id,
+    "policy": actor_history.c.policy,
+    "rule": actor_history.c.rule,
+    "kind": actor_history.c.kind,
+    "outcome": actor_history.c.outcome,
+    "startedOn": actor_history.c.started_on,
 }
 _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
-#: The kind whose run stays `waiting` after its action returned, until the start it asked for is made or fails.
+#: The kind whose entry stays `waiting` after its action returned, until the start it asked for is made or fails.
 _START = "launch"
-#: The kinds whose run stays `waiting` until a settle, which a restart does not lose.
+#: The kinds whose entry stays `waiting` until a settle, which a restart does not lose.
 SETTLE_KINDS = ("sleep", "wake")
-#: The kinds whose run waits while the operator's last message keeps a session, which a restart does not lose either.
+#: The kinds whose entry waits while the operator's last message keeps a session, which a restart does not lose either.
 HELD_KINDS = ("stop", "remove_workspace")
 #: The task record's faults as fixed SQL.
 _FAULTS = (
-    f'SELECT "reason", "started_on" FROM "{action_runs.name}" '
+    f'SELECT "reason", "started_on" FROM "{actor_history.name}" '
     f'WHERE "task_id" = {task_uuid.stored_sql(":task")} AND "kind" = :kind ORDER BY "id"'
 )
 
@@ -45,21 +45,21 @@ def _matches(term: Term) -> ColumnElement[bool]:
     column = _FIELDS[term.field]
     if term.field == "taskId":  # a task is named by its key or its UUID
         term = term._replace(value=task_uuid.of(term.value))
-    if term.op == "!=":  # a run naming no task is not the one named
+    if term.op == "!=":  # an entry naming no task is not the one named
         return column.is_distinct_from(term.value)
     if term.op == ":":
         return func.instr(column, term.value) > 0
     return _COMPARED[term.op](column, term.value)
 
 
-class ActionRuns:
+class ActorHistory:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
     def open(
         self, *, key: str, task_id: str | None, policy: str, version: str, rule: str, kind: str, depth: int
     ) -> str | None:
-        """The id of the run `key` names, kept waiting; None when it ended, so its action is not taken again."""
+        """The id of the entry `key` names, kept waiting; None when it ended, so its action is not taken again."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
         from starpulse.event_log.writer.writes import OpenRun  # noqa: PLC0415 -- loading a board loads no pydantic
 
@@ -78,7 +78,7 @@ class ActionRuns:
         return client.write(self._engine, CloseRuns(ids=list(ids), outcome=outcome, reason=failed or note))
 
     def fail(self, task: str, kind: str, reason: str) -> None:
-        """Keep a failed run of `kind` on the task keyed `task`, of no policy, for a failure no action made."""
+        """Keep a failed entry of `kind` on the task keyed `task`, of no policy, for a failure no action made."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
         from starpulse.event_log.writer.writes import KeepFailedRun  # noqa: PLC0415 -- loading a board loads no pydantic
 
@@ -88,15 +88,15 @@ class ActionRuns:
         """The `reason` and `startedOn` of each task actor fault kept on the task `task` names, oldest first."""
         with self._engine.connect() as db:
             found = db.exec_driver_sql(_FAULTS, {"task": task, "kind": ACTOR_FAULT}).mappings()
-            rows = [fixed_sql.decode(action_runs, row) for row in found]
+            rows = [fixed_sql.decode(actor_history, row) for row in found]
         return [{"reason": row["reason"], "startedOn": row["started_on"]} for row in rows]
 
     def waiting(self, task: str, *kinds: str) -> dict[str, list[str]]:
-        """The waiting runs of `kinds` on the task `task` names, by kind."""
-        query = select(action_runs.c.kind, action_runs.c.id).where(
-            action_runs.c.outcome == ActionOutcome.WAITING,
-            action_runs.c.kind.in_(kinds),
-            action_runs.c.task_id == task_uuid.of(task),
+        """The waiting entries of `kinds` on the task `task` names, by kind."""
+        query = select(actor_history.c.kind, actor_history.c.id).where(
+            actor_history.c.outcome == ActionOutcome.WAITING,
+            actor_history.c.kind.in_(kinds),
+            actor_history.c.task_id == task_uuid.of(task),
         )
         found: dict[str, list[str]] = {}
         with self._engine.connect() as db:
@@ -105,25 +105,25 @@ class ActionRuns:
         return found
 
     def waiting_starts(self, task: str) -> list[str]:
-        """The runs that wait on a start of the task `task` names."""
+        """The entries that wait on a start of the task `task` names."""
         return self.waiting(task, _START).get(_START, [])
 
     def waiting_but(self, resent: Collection[str]) -> list[str]:
-        """Every waiting run a restart cuts off: not those on a settle or a kept session, nor on the start of a task `resent` names by key."""
-        key = task_uuid.key_of(action_runs.c.task_id).label("task")
-        query = select(action_runs.c.id, action_runs.c.kind, key).where(
-            action_runs.c.kind.not_in(SETTLE_KINDS + HELD_KINDS)
+        """Every waiting entry a restart cuts off: not those on a settle or a kept session, nor on the start of a task `resent` names by key."""
+        key = task_uuid.key_of(actor_history.c.task_id).label("task")
+        query = select(actor_history.c.id, actor_history.c.kind, key).where(
+            actor_history.c.kind.not_in(SETTLE_KINDS + HELD_KINDS)
         )
         with self._engine.connect() as db:
-            found = db.execute(query.where(action_runs.c.outcome == ActionOutcome.WAITING)).all()
+            found = db.execute(query.where(actor_history.c.outcome == ActionOutcome.WAITING)).all()
         return [run.id for run in found if not (run.kind == _START and run.task in resent)]
 
     def page(self, groups: Sequence[Sequence[Term]], after: str | None, size: int) -> tuple[list[dict[str, Any]], int]:
-        """Up to `size` runs that meet `groups`, newest first, starting past the run `after`, and how many meet them."""
+        """Up to `size` entries that meet `groups`, newest first, starting past the entry `after`, and how many meet them."""
         kept = and_(True, *(or_(*map(_matches, group)) for group in groups))
-        query = select(action_runs).where(kept).order_by(action_runs.c.id.desc()).limit(size)
+        query = select(actor_history).where(kept).order_by(actor_history.c.id.desc()).limit(size)
         if after:
-            query = query.where(action_runs.c.id < after)  # ids are UUIDv7s, so the newest run has the greatest
+            query = query.where(actor_history.c.id < after)  # ids are UUIDv7s, so the newest entry has the greatest
         with self._engine.connect() as db:
-            total = db.execute(select(func.count()).select_from(action_runs).where(kept)).scalar_one()
+            total = db.execute(select(func.count()).select_from(actor_history).where(kept)).scalar_one()
             return [dict(row) for row in db.execute(query).mappings()], total
