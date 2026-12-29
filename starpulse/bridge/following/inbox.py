@@ -13,11 +13,6 @@ from starpulse.sessions import Registry, directory
 from starpulse.sessions.ports.notify import Registration
 lazy from starpulse import sessions
 
-# Only a caller that posts a line pays for them; a registration does not.
-lazy from starpulse.event_log.sessions import claude_sessions
-
-#: How long a line waits for its session's running process to register its inbox.
-_REGISTRATION_WAIT_S = 30.0
 #: How long a registration's wake holds its hook, which runs on every prompt, once for each id a session is known by.
 _WAKE_WAIT_S = 1.0
 
@@ -29,7 +24,12 @@ def _given(environ: Mapping[str, str]) -> tuple[str, str] | None:
 
 def registry_of(config: Path | None, configured: str | None) -> Registry:
     """The registrations beside the config at `config`, or in the `configured` directory."""
-    return Registry(directory(config.parent if config else Path.cwd(), configured))
+    return registry_in(config.parent if config else Path.cwd(), configured)
+
+
+def registry_in(base: Path, configured: str | None) -> Registry:
+    """`registry_of` the config in the folder `base`."""
+    return Registry(directory(base, configured))
 
 
 def register(
@@ -43,18 +43,27 @@ def register(
         settings = read_settings(config)
     except (OSError, ValueError) as exc:
         raise ValueError(f"config: {exc}") from exc
-    record(config, settings, session, *given, str(Path.cwd()))
+    entrypoint = environ.get("CLAUDE_CODE_ENTRYPOINT", "")
+    record(config, settings, Registration(session, *given, str(Path.cwd()), entrypoint=entrypoint))
     return True
 
 
-def record(
-    config: Path | None, settings: Any, session: str, socket: str, secret: str, cwd: str, turn_ended: bool = False
-) -> None:
-    """Keep the inbox of `session`, on `socket` behind the token `secret`, in the registry of `config` and its `[bridge]`
-    `settings`, and tell delivery of the route. `turn_ended` says the hook that ends a turn posted it."""
-    registration = Registration(session, socket, secret, cwd, turn_ended)
-    registry_of(config, settings.sessions_dir).put(token(session), registration)
+def record(config: Path | None, settings: Any, registration: Registration) -> None:
+    """Keep `registration` in the registry of `config` and its `[bridge]` `settings`, and tell delivery of the route."""
+    registry_of(config, settings.sessions_dir).put(token(registration.session), registration)
     _wake_delivery(settings)
+
+
+def entrypoint(registry: Registry, session: str) -> str:
+    """How `session` was opened, as its hooks registered it in `registry`; empty when they did not say."""
+    held = registry.get(token(session))
+    return held.entrypoint if held else ""
+
+
+def turn_ended(registry: Registry, session: str) -> bool:
+    """Whether the hooks of `session` last posted to `registry` as a turn of it ended."""
+    held = registry.get(token(session))
+    return held is not None and held.turn_ended
 
 
 def post_own(environ: Mapping[str, str], text: str) -> bool:
@@ -69,31 +78,16 @@ def post_own(environ: Mapping[str, str], text: str) -> bool:
     return True
 
 
-def post_line(session: str, text: str, records: Path, registry: Registry, settings: Any) -> bool:
-    """Post `text` to the inbox `session` registered in `registry`, at the socket its process holds now by the harness's
-    process records in `records`; False when no registration names that socket or the socket refuses the line."""
-    registration = _current_registration(settings, registry, session, records)
-    if registration is None:
+def post_line(session: str, text: str, registry: Registry) -> bool:
+    """Post `text` to the inbox `session` registered in `registry`; False when it registered none or the socket refuses
+    the line, as an earlier process's does until the one that resumed the session registers."""
+    if (registration := registry.get(token(session))) is None:
         return False
     try:
         sessions.post_inbox(registration.socket, registration.token, sessions.attested(text))
     except OSError:
         return False
     return True
-
-
-def _current_registration(settings: Any, registry: Registry, session: str, records: Path) -> Registration | None:
-    socket = claude_sessions.live_socket(records)(session)
-
-    def current() -> Registration | None:
-        held = registry.get(token(session))
-        return held if held and socket in (None, held.socket) else None
-
-    if socket is None or current():
-        return current()
-    # A process just launched is in the records before its hook registers it: the registry holds an earlier process's
-    # token, or none, until the registration that signals the wake.
-    return _awaited(settings, current, _REGISTRATION_WAIT_S)
 
 
 def awaited_registration(settings: Any, registry: Registry, session: str, within_s: float) -> Registration | None:

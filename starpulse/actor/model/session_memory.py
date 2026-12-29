@@ -89,6 +89,8 @@ def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = Fal
         changes["slot_wanted"] = None  # a holder seen working waits for no slot
     if event != derivation.SESSION_DISPATCHED:  # a session sent to the task says nothing of the one at work
         changes["at_work"] = True if works else None
+    if event == STARTED:
+        changes["prompted_at"] = at
     turn, looped = _turn_changes(kept, event, works, blocked)
     changes.update(turn)
     if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for

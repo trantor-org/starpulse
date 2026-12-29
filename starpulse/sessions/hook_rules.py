@@ -13,6 +13,8 @@ SESSION_HEADER = "X-Starpulse-Session"
 #: The headers a hook posting a session's inbox carries: its socket, and the token the socket takes.
 INBOX_HEADER = "X-Starpulse-Inbox"
 INBOX_TOKEN_HEADER = "X-Starpulse-Inbox-Token"
+#: The header such a hook names its session's `CLAUDE_CODE_ENTRYPOINT` with, which tells a Remote Control session.
+ENTRYPOINT_HEADER = "X-Starpulse-Entrypoint"
 #: The tool server's request headers and the launch variables that fill them.
 TOOL_HEADERS = {
     "X-Starpulse-Task": "STARPULSE_TASK",
@@ -39,9 +41,18 @@ def claude_code_hook(server: str) -> dict[str, Any]:
     }
 
 
+def inbox_headers(environ: Mapping[str, str]) -> dict[str, str]:
+    """The headers `claude_code_inbox_hook` sends from `environ`; none for a session with no inbox."""
+    socket, token = environ.get("CLAUDE_CODE_MESSAGING_SOCKET"), environ.get("CLAUDE_CODE_MESSAGING_TOKEN")
+    if not socket or not token:
+        return {}
+    opened = environ.get("CLAUDE_CODE_ENTRYPOINT", "")
+    return {INBOX_HEADER: socket, INBOX_TOKEN_HEADER: token, ENTRYPOINT_HEADER: opened}
+
+
 def claude_code_inbox_hook(server: str) -> dict[str, Any]:
-    """Claude Code's command hook posting its input, with the session's inbox socket and token, to the StarPulse at
-    `server`. `curl` reads the input on stdin and the token from a here-document, so no command line holds either."""
+    """Claude Code's command hook posting its input, with the session's inbox socket and token and how it was opened, to
+    the StarPulse at `server`. `curl` reads the input on stdin and the token from a here-document, so no command line holds either."""
     url = shlex.quote(f"{server}/api/v1/sessions:hook?harness=claude-code")
     # `-q` ignores a curlrc, which could trace the headers, and no proxy is handed the token. Exit 1 never blocks a turn.
     command = (
@@ -50,6 +61,7 @@ def claude_code_inbox_hook(server: str) -> dict[str, Any]:
         f"--data-binary @- {url} 3<<END || exit 1\n"
         f"{INBOX_HEADER}: $CLAUDE_CODE_MESSAGING_SOCKET\n"
         f"{INBOX_TOKEN_HEADER}: $CLAUDE_CODE_MESSAGING_TOKEN\n"
+        f"{ENTRYPOINT_HEADER}: $CLAUDE_CODE_ENTRYPOINT\n"
         "END"
     )
     return {"type": "command", "command": command, "timeout": 15}

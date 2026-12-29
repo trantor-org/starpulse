@@ -20,6 +20,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.scheduler.ports.controls import SchedulerControls
     from starpulse.sessions.ports.accounts import AccountDirectory
     from starpulse.sessions.ports.harness import SessionRestarts
+    from starpulse.sessions.ports.notify import Registration
     from starpulse.views.ports.signal_folds import SignalFoldReader
 
 
@@ -49,8 +50,8 @@ class Services:
     """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
-    register_inbox: Callable[[str, str, str, str, bool], None] | None = None
-    """Keeps the inbox a session's hook posted: `(session, socket, token, cwd)`."""
+    register_inbox: Callable[[Registration], None] | None = None
+    """Keeps the inbox a session's hook posted."""
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
@@ -76,7 +77,7 @@ class Services:
     incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The ref kinds an open of each incident type must cite; `POST /api/v1/incidents` refuses one citing none of a kind."""
     entrypoint: Callable[[str], str] | None = None
-    """The `claude_code.entrypoint` of a session's running process, empty when none runs: a project thread's is `sdk-cli`."""
+    """How a session was opened, by what its hooks registered, empty when they did not say: a project thread's is `sdk-cli`."""
     live: Callable[[str], bool] | None = None
     """Whether the harness confirms the session an id names is running: a dispatch of any other id is refused."""
     running: Callable[[], Collection[str]] | None = None

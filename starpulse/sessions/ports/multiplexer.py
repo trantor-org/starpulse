@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Protocol
 
+from starpulse.event_log.wakes.wake import StopEvent
+
 #: The task and the reason of the calls made here, each empty where none is named (`called_for`).
 CALLED_FOR: ContextVar[tuple[str, str]] = ContextVar("multiplexer_called_for", default=("", ""))
 
@@ -52,6 +54,12 @@ class Multiplexer(Protocol):
 
     def running(self, name: str) -> bool:
         """Whether the command started as `name` has not exited."""
+        ...
+
+    def ended(self, name: str, stop: StopEvent) -> bool:
+        """Block until the machine says `name`'s command ended, however it did, and answer True; at once for one that is
+        not running. False once `stop` is set, and at once from an adapter whose machine tells of no end: `running`
+        answers there."""
         ...
 
     def close(self, name: str) -> None:

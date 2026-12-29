@@ -262,10 +262,10 @@ is recorded `anonymous`. A write no request makes (an import, a scan, the task a
 `assign` with it only when named. It answers 202 with the task's `BASIC` view, `etag` included, before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
 The `assignee` filter of `GET /api/v1/tasks` keeps the tasks a session holds under any id the harness knows it by (its
-session id, bridge id or Remote Control URL). `POST /api/v1/tasks/{id}:restart` hands the restart of the session holding
+session id, or one a branch or resume gave it). `POST /api/v1/tasks/{id}:restart` hands the restart of the session holding
 the task to the task actor, which comments a `Restart checkpoint` as the holder, ends the session's process and reopens
 it under the same session id in the `terminal`, or through its account's `adapter`; a busy session is restarted at its
-next settle. With a `plain` terminal and no `adapter`, the session is left running. Only Claude Code sessions are restarted: Cursor Agent keeps no process registry.
+next settle. With a `plain` terminal and no `adapter`, the session is left running. Only Claude Code sessions are restarted: Cursor Agent does not list its running sessions.
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename) and `key` (the handle it is filed
 under). Every `{id}` path (`/api/v1/tasks/{id}`, `/api/v1/docs/{id}`, `/api/v1/milestones/{id}`) takes the UUID, the key

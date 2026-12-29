@@ -10,22 +10,49 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from starpulse.contracts.values.store_values import SessionState
+from starpulse.contracts.values.store_values import Activity, SessionState
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.log.events import STREAM
 from starpulse.event_log.readmodel.machine.fold import event_of
+from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.stamps import iso
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions.claude_sessions import MISS_TTL_S
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
+from starpulse.sessions.identity import conversation
 from starpulse.sessions.ports.harness import SessionHarness
 
-__all__ = ["SessionChanges", "SessionStates"]
+__all__ = ["SessionChanges", "SessionStates", "holder_activity"]
 
 
-def _asked(bound: Any) -> tuple[str, float | None]:
-    stopped = max(filter(None, (bound.settled_on, bound.ended_on)), default=None)
-    return bound.runs, stopped and stopped.timestamp()
+def _asked(bound: Any, now: float) -> tuple[str, float]:
+    """The id `bound` runs under, and the moment since which a missing transcript is known to be missing: when it settled
+    or ended, else halfway back to when it was bound, so one that never appears is looked for ever less often."""
+    if stopped := max(filter(None, (bound.settled_on, bound.ended_on)), default=None):
+        return bound.runs, stopped.timestamp()
+    since = bound.bound_on.timestamp() if bound.bound_on else 0.0
+    return bound.runs, now - max((now - since) / 2, MISS_TTL_S)
+
+
+def holder_activity(
+    engine: Engine, harnesses: Mapping[str, SessionHarness], holder: str, continuation: str, now: float
+) -> dict[str, Any]:
+    """What the conversation holding a task is doing, as its hooks last told and its row keeps: at work since its newest
+    start, or idle since its settle; `unknown` for one that ended or has no row. Its last message is its transcript's."""
+    rows = (session_tasks.session_row(engine, session) for session in conversation(holder, continuation))
+    found = next((named for named in rows if named and session_tasks.is_open(named[1])), None)
+    if found is None:
+        return {"state": Activity.UNKNOWN}
+    harness, row = found
+    session = row.harness_ids[-1] if row.harness_ids else row.session
+    said = {"session": session, **harnesses[harness].last_message(session)}
+    if row.state == SessionState.SETTLED:
+        idle_s = max(0, int(now - row.settled_on.timestamp()))
+        return {"state": Activity.IDLE, "last_turn_at": iso(row.settled_on), "idle_s": idle_s, **said}
+    trail = (ReadModel(engine).machine_task(HARNESS.name, row.task) or {}).get("trail") or ()
+    starts = [step["at"] for step in trail if step["event"] == "SESSION_STARTED"]
+    return {"state": Activity.WORKING, **({"last_turn_at": iso(max(starts))} if starts else {}), **said}
 
 
 class SessionStates:
@@ -58,7 +85,7 @@ class SessionStates:
                 bound for name in planned if name not in held for bound in session_tasks.listed(self._engine, name)
             ]
         turns = {
-            name: iter(harness.last_turns([_asked(bound) for bound in listed if bound.harness == name], now))
+            name: iter(harness.last_turns([_asked(bound, now) for bound in listed if bound.harness == name], now))
             for name, harness in self._harnesses.items()
         }
         return [self._row(bound, next(turns[bound.harness]), planned.get(bound.key)) for bound in listed]

@@ -64,12 +64,15 @@ def run(
     stop: StopEvent,
     woke: Callable[[], None] = lambda: None,
     published: Published | None = None,
+    heard: Callable[[float], None] = lambda _at: None,
 ) -> None:
-    """Publish and subscribe until `stop` is set; `woke` runs after each entry, when a session's consumer may have news."""
+    """Publish and subscribe until `stop` is set; `woke` runs after each entry, when a session's consumer may have news, and
+    `heard` as each arrives, with its time."""
 
     published = published or Published()
 
     def handle(entry: Entry) -> None:
+        heard(entry.at)
         subject = subject_for(board, entry, subscriber.uuid_of)
         # an event no session asks for is left out of the stream: each publish costs the bridge a round trip, and each one
         # waiting on a wildcard consumer a delivery pass
@@ -128,7 +131,7 @@ def start(
     stop: StopEvent,
     route: Route | None = None,
     settle: Settle | None = None,
-    registered: Callable[[], None] = lambda: None,
+    registered: Callable[..., None] = lambda _at=None: None,
     events: ingest.Request | None = None,
     running: Callable[[str], bool] | None = None,
     held: Callable[[str], bool] | None = None,
@@ -141,7 +144,7 @@ def start(
     The board-down incidents it takes are asked of the task actor through `state` (`incident_requests`).
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
-    (`bridge.following.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind while `held` says an open task names it as holder; `halted` picks the sessions that hold a frozen task, whose events all wait; `bound` is the task it was bound to, whose finish costs an ended session its explicit subscriptions. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
+    (`bridge.following.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind while `held` says an open task names it as holder; `halted` picks the sessions that hold a frozen task, whose events all wait; `bound` is the task it was bound to, whose finish costs an ended session its explicit subscriptions. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers, and with its time for each event the bridge handles: it must not hold its caller up. `events` applies what producers publish to the
     board's ingest (`bridge.following.ingest`); without it none is applied.
     """
     stream = f"starpulse-{board}"
@@ -185,7 +188,10 @@ def start(
     consumer_lag = ConsumerLag(*lagged)
     given_up = GivenUp()
     threading.Thread(
-        target=run, args=(log, publisher, board, subscriber, stop, wake, published), name="bridge", daemon=True
+        target=run,
+        args=(log, publisher, board, subscriber, stop, wake, published, registered),
+        name="bridge",
+        daemon=True,
     ).start()
     threading.Thread(
         target=serve,

@@ -22,6 +22,7 @@ from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
+from starpulse.sessions.ports.notify import Registration
 from starpulse.views.adapters.inbound.api.answering import query, seams
 from starpulse.views.adapters.inbound.api.tasks import history_key
 from starpulse.views.adapters.inbound.api.writing import model_body, whole
@@ -119,8 +120,10 @@ def _registered(request: Request, payload: dict[str, Any], secret: str) -> Sessi
     if not isinstance(session, str) or not session or not socket:
         return _unreadable()
     register = seams(request).services.register_inbox
-    cwd, turn_ended = str(payload.get("cwd") or ""), payload.get("hook_event_name") == "Stop"
-    _or_refused(register, session, socket, secret, cwd, turn_ended)
+    cwd = str(payload.get("cwd") or "")
+    turn_ended = payload.get("hook_event_name") == "Stop" and hook_rules.turn_end(payload) == SessionReport.SETTLED
+    entrypoint = request.headers.get(hook_rules.ENTRYPOINT_HEADER) or ""
+    _or_refused(register, Registration(session, socket, secret, cwd, turn_ended, entrypoint))
     return SessionHookAnswerV1({})
 
 

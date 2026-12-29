@@ -30,8 +30,10 @@ class Registration:
     socket: str
     token: str
     cwd: str
-    #: Whether the post that made it came from the hook that ends a turn.
+    #: Whether the post that made it came from the hook that ends a turn, with no job of the turn's left running.
     turn_ended: bool = False
+    #: How the harness says the session was opened, `sdk-cli` for a Remote Control one; empty when its hook does not say.
+    entrypoint: str = ""
 
 
 class Notifier(Protocol):

@@ -1,7 +1,7 @@
 """What StarPulse's runtime, scheduler and views ask of the harness a session runs in: the configured adapter answers, never a read of its files by the core."""
 
 import math
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -67,14 +67,12 @@ class AccountUsage:
 
 @dataclass(frozen=True)
 class RunningSession:
-    """The running process of a session: its local id, pid, working directory and why it cannot be cut off now, empty
-    when it is idle. `since` is when it took that status, never (`inf`) where the host does not say."""
+    """The running process of a session: its local id, pid and working directory. Whether its turn runs is what its hooks
+    say."""
 
     session: str
     pid: int
     cwd: str
-    busy: str
-    since: float = math.inf
 
 
 class SessionRestarts(Protocol):
@@ -88,6 +86,10 @@ class SessionRestarts(Protocol):
     def stopped(self, holder: str, continuation: str) -> str:
         """The id of the conversation a task's holder names when its user's last action was to stop it, so a message
         from a program leaves it stopped; empty otherwise, or where no prompt of the user's can be submitted to it."""
+        ...
+
+    def interrupted_at(self, session: RunningSession) -> float | None:
+        """When its user interrupted `session`, if they have written nothing since; None otherwise."""
         ...
 
     def stop(self, session: RunningSession) -> None:
@@ -168,25 +170,26 @@ class SessionHarness(Protocol):
         A `prompt` is submitted as its user's own. None where the harness reopens none."""
         ...
 
-    def activity(self, assignee: str, now: float) -> dict[str, Any]:
-        """What the session holding a task is doing, `{"state": "unknown"}` when the holder is no running session."""
+    def last_message(self, session: str) -> dict[str, str]:
+        """`{"last_message", "last_message_at"}` of the newest message `session`'s transcript holds; empty for none."""
         ...
 
     def background_active_at(self, assignee: str) -> float | None:
         """When the background command the session holding a task runs last wrote its output; None when it runs none."""
         ...
 
-    def last_turns(self, asked: Sequence[tuple[str, float | None]], now: float) -> list[str | None]:
+    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
         """The `last_turn_at` each asked session's transcript says, whether or not it runs; None when it says none.
-        Each is a session and when it last settled or ended, if it has."""
+        Each is a session and the moment since which a transcript it lacks is known to be missing."""
         ...
 
     def transcript_written(self, session: str) -> float | None:
         """When the session's transcript was last written; None for no session or no transcript."""
         ...
 
-    def user_stopped(self, session: str) -> bool:
-        """Whether the user's last action in the session was to stop it; False where the harness records no stop."""
+    def user_stopped_at(self, session: str) -> float | None:
+        """When the user stopped the session, if that was their last action in it; None otherwise, or where the harness
+        records no stop."""
         ...
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
@@ -198,28 +201,26 @@ class SessionHarness(Protocol):
         `StartFailedError` when it belongs to none of them."""
         ...
 
-    def entrypoint(self, session: str) -> str:
-        """How the session's running process was started, empty when none runs."""
-        ...
-
     def local_id(self, session: str) -> str:
-        """The id of the running session `session` names, under any of its ids; empty when none runs."""
+        """`session` when it can be an id of this harness's, else empty."""
         ...
 
-    def consumer_id(self, name: str) -> str:
-        """The local id of the running session a consumer named for a holder URL resolves to; empty for any other name."""
+    def runs(self, session: str) -> bool:
+        """Whether the harness lists `session` as running on this machine; one it cannot answer for counts as running.
+        False where the harness lists none."""
         ...
 
-    def consumer_ids(self, names: Collection[str]) -> set[str]:
-        """`consumer_id` of each of `names` that names a holder URL, from one read."""
+    def processes(self, fresh: bool = False) -> Mapping[int, str] | None:
+        """Each process the harness lists on this machine, to its session, with `fresh` as it lists them now; None when
+        it does not say."""
         ...
 
-    def process(self, session: str) -> tuple[str, int] | None:
-        """The local id and pid of the session's running process, None when none runs."""
+    def named(self, session: str) -> str:
+        """The name the harness lists the running `session` under, which may be a minute old; empty for none."""
         ...
 
     def running_session(self, holder: str) -> RunningSession | None:
-        """The running process of the session `holder` names, under any of its ids; None when none runs."""
+        """`holder`'s running process, as the harness lists it on this machine; None when it lists none."""
         ...
 
     def stop(self, running: RunningSession) -> None:
@@ -240,14 +241,6 @@ class SessionHarness(Protocol):
 
     def thaw_through(self, task: str, route: Multiplexer) -> None:
         """`thaw` on the machine `route` reaches."""
-        ...
-
-    def socket(self, session: str) -> str | None:
-        """The inbox socket of the session's running process, None when none runs."""
-        ...
-
-    def socket_runs(self, socket: str) -> bool:
-        """Whether a running process's record carries the inbox `socket`, under whatever session id it holds now."""
         ...
 
     def notifier(

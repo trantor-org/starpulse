@@ -43,21 +43,15 @@ class HarnessHost:
         return self._can_watch(session)
 
     def running(self, session: str) -> bool:
-        """Whether the session has a running process, or the harness confirms it live where it keeps none (Cursor); as
-        its account's adapter says for a session one opened."""
-        return self._routes.runs(
-            self._harness.consumer_id(session) or session,
-            lambda local: self._harness.process(local) is not None or self._harness.identity().live(session),
-        )
+        """Whether the harness confirms the session live; as its account's adapter says for a session one opened."""
+        return self._routes.runs(session, self._harness.identity().live)
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
-        return self._harness.user_wrote_at(self._harness.consumer_id(session) or session, since)
+        return self._harness.user_wrote_at(session, since)
 
     def message(self, session: str, text: str) -> None:
         self._needs("send_message")
-        names = filter(None, {session, self._harness.local_id(session)})
-        registration = next(filter(None, (self._registry.get(token(name)) for name in names)), None)
-        if registration is None:
+        if (registration := self._registry.get(token(session))) is None:
             # a session just launched registers only once its startup hook runs: the bridge holds its line until then
             if self.running(session) and self._queue(session, text):
                 return
@@ -73,8 +67,7 @@ class HarnessHost:
     def pause(self, task: str, holder: str) -> None:
         """A holder with no running process has nothing to halt, unless another harness runs it. One opened through an
         adapter is halted on that adapter's machine, where a session whose processes are not found is refused."""
-        name = holder and (self._harness.consumer_id(holder) or holder)
-        if name and (far := self._holding(name)):
+        if holder and (far := self._holding(holder)):
             if far.harness != self._harness.name:
                 raise SessionRefused(f"{holder} is a {far.harness} session, which {self._harness.name} cannot freeze")
             if not far.ended:
@@ -86,7 +79,7 @@ class HarnessHost:
         self._needs("freeze")
         if not holder:
             return
-        if running := self._harness.running_session(name):
+        if running := self._harness.running_session(holder):
             try:
                 self._harness.freeze(task, running)
             except OSError as exc:
@@ -116,7 +109,7 @@ class HarnessHost:
     def stop(self, session: str) -> None:
         """A session with no running process has nothing to end, unless another harness runs it."""
         self._needs("stop")
-        if running := self._harness.running_session(self._harness.consumer_id(session) or session):
+        if running := self._harness.running_session(session):
             self._harness.stop(running)
             return
         self._refuse_other_harness(session, "stop")

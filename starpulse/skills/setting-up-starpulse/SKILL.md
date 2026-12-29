@@ -56,11 +56,20 @@ A policy's `make_workspace` and `remove_workspace` actions run them, on the mach
 ## Let a session the owner opens take a task
 
 The line `init` prints registers this for Claude Code, and its Cursor files for Cursor. A project set up by hand adds
-an HTTP hook that posts to StarPulse before the `board_take` tool, or the tool cannot tell which session calls it.
+three hooks: an HTTP one before the `board_take` tool, or the tool cannot tell which session calls it; an HTTP one at
+each prompt and stop, or StarPulse never learns that a turn started or finished; and a command one at each prompt and
+stop. The command registers the session's inbox, so board events reach it, and posts how the session was opened.
+Otherwise a Remote Control session, which may take no task, could take one.
 Claude Code, in its settings, with StarPulse's address:
 
 ```json
-{"hooks": {"PreToolUse": [{"matcher": "mcp__starpulse__board_take",
+{"hooks": {"UserPromptSubmit": [{"hooks": [
+             {"type": "http", "timeout": 45, "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"},
+             {"type": "command", "command": "[ -n \"$CLAUDE_CODE_MESSAGING_SOCKET\" ] && [ -n \"$CLAUDE_CODE_MESSAGING_TOKEN\" ] || exit 0\ncurl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 --data-binary @- 'http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code' 3<<END || exit 1\nX-Starpulse-Inbox: $CLAUDE_CODE_MESSAGING_SOCKET\nX-Starpulse-Inbox-Token: $CLAUDE_CODE_MESSAGING_TOKEN\nX-Starpulse-Entrypoint: $CLAUDE_CODE_ENTRYPOINT\nEND", "timeout": 15}]}],
+           "Stop": [{"hooks": [
+             {"type": "http", "timeout": 45, "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"},
+             {"type": "command", "command": "[ -n \"$CLAUDE_CODE_MESSAGING_SOCKET\" ] && [ -n \"$CLAUDE_CODE_MESSAGING_TOKEN\" ] || exit 0\ncurl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 --data-binary @- 'http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code' 3<<END || exit 1\nX-Starpulse-Inbox: $CLAUDE_CODE_MESSAGING_SOCKET\nX-Starpulse-Inbox-Token: $CLAUDE_CODE_MESSAGING_TOKEN\nX-Starpulse-Entrypoint: $CLAUDE_CODE_ENTRYPOINT\nEND", "timeout": 15}]}],
+           "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
                            "hooks": [{"type": "http",
                                       "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
 ```
@@ -71,7 +80,9 @@ Cursor runs a hook only as a command, so in its `hooks.json` it is one `curl` li
 {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": "curl -sSf -m 45 -H \"Content-Type: application/json\" --data-binary @- \"http://127.0.0.1:8766/api/v1/sessions:hook?harness=cursor\""}]}}
 ```
 
-Done when `board_take` from a session opened by hand answers that session's row.
+Done when `board_take` from a session opened by hand answers that session's row and, for Claude Code,
+`GET /api/v1/sessions` shows the session `working` during its next turn and `settled` after it, and
+`starpulse-sessions/` beside `starpulse.toml` (or the folder `[bridge] sessions_dir` names) holds a file for it.
 
 ## Show Claude Code sessions
 

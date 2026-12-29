@@ -43,6 +43,30 @@ session id, and no branch or command names its task.
 The receiver decodes each export but publishes only which session moved, on which event and when; prompt,
 reply and tool text is never stored.
 
+## Know whether a session runs
+
+StarPulse opens no session record and reads no process id from a file. Two sources answer:
+
+- **Whether the session runs** comes from what opened it. The account's multiplexer adapter answers for a session it
+  opened. For any other Claude Code session, Claude Code's own listing does (`claude agents --json`, run on StarPulse's
+  machine with the config directory it runs with). The listing takes about 0.4 s of CPU, so nothing asks it on a timer,
+  and the questions of one second share an answer. While Claude Code does not answer, a session counts as running. A
+  machine without `claude` runs none. An account with another `CLAUDE_CONFIG_DIR` must share that directory's `sessions`
+  folder. A Cursor session runs while its transcript is written.
+- **Whether a turn runs** comes from the session's hooks alone: `UserPromptSubmit` opens one and `Stop` settles it.
+  A card's working or idle state, and since when, is what they last told. No hook tells of a turn the user interrupted,
+  so that turn reads as running until the next hook. A restart asked for after an interrupt waits until the session is
+  sent another message and that turn ends. An answer to a session its user stopped is the one exception: it reads the
+  stop from the transcript, so it is submitted at once.
+
+A session that ends without a hook, by a kill, a crash or its machine stopping, is ended by what opened it, and its turn
+with it. herdr tells StarPulse of the end at once. An SSH account, and a session no adapter opened, are asked when the
+bridge handles an event of any task or session and when a session posts its inbox, as it does at each prompt and stop,
+at most once every 30 seconds. A session no check has seen yet is checked at once, as its end can be told only after it
+was seen running, and so is every session when an account comes back. No check runs once every registered session has
+told its end. So such an end is told at the latest at the first event or inbox post at least 30 seconds after the last
+check, and on a board where nothing happens it waits for the next one.
+
 ## Read a session's tool calls
 
 The MCP tool `board_session_records` answers a Claude Code session's transcript records, each tool call's input and

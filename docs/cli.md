@@ -50,12 +50,25 @@ neither. The line `starpulse init` prints registers these hooks for Claude Code,
 hand, in Claude Code's settings, with StarPulse's address:
 
 ```json
-{"hooks": {"Stop": [{"hooks": [{"type": "http", "timeout": 45,
-                                "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}],
+{"hooks": {"UserPromptSubmit": [{"hooks": [
+             {"type": "http", "timeout": 45, "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"},
+             {"type": "command", "command": "[ -n \"$CLAUDE_CODE_MESSAGING_SOCKET\" ] && [ -n \"$CLAUDE_CODE_MESSAGING_TOKEN\" ] || exit 0\ncurl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 --data-binary @- 'http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code' 3<<END || exit 1\nX-Starpulse-Inbox: $CLAUDE_CODE_MESSAGING_SOCKET\nX-Starpulse-Inbox-Token: $CLAUDE_CODE_MESSAGING_TOKEN\nX-Starpulse-Entrypoint: $CLAUDE_CODE_ENTRYPOINT\nEND", "timeout": 15}]}],
+           "Stop": [{"hooks": [
+             {"type": "http", "timeout": 45, "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"},
+             {"type": "command", "command": "[ -n \"$CLAUDE_CODE_MESSAGING_SOCKET\" ] && [ -n \"$CLAUDE_CODE_MESSAGING_TOKEN\" ] || exit 0\ncurl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 --data-binary @- 'http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code' 3<<END || exit 1\nX-Starpulse-Inbox: $CLAUDE_CODE_MESSAGING_SOCKET\nX-Starpulse-Inbox-Token: $CLAUDE_CODE_MESSAGING_TOKEN\nX-Starpulse-Entrypoint: $CLAUDE_CODE_ENTRYPOINT\nEND", "timeout": 15}]}],
            "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
                            "hooks": [{"type": "http",
                                       "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
 ```
+
+The HTTP hooks tell StarPulse when a turn starts and ends, which nothing else does. The command hook registers the
+session's inbox and how it was opened. StarPulse needs it to refuse a task to a Remote
+Control session, which may take none; `session take` posts the same from the session's own shell.
+
+Release note: a Claude Code session a person opens needs the command hook above at each prompt and stop. Run
+`starpulse init` again, which changes no settings file, and replace the line in your shell's startup file with the one
+it prints, or add the hook to settings written by hand. Until then a session opened through the older line or hooks does
+not say how it was opened, so StarPulse cannot refuse a task to a Remote Control session.
 
 Cursor runs a hook only as a command, so in its `hooks.json` it is one `curl` line:
 

@@ -1,4 +1,4 @@
-"""A restart over the harness's own seams: its process registry, and what reopens its conversation."""
+"""A restart over the harness's own seams: its listing of what runs, and what reopens its conversation."""
 
 import logging
 from collections.abc import Callable, Sequence
@@ -102,7 +102,10 @@ class HarnessRestarts:
     def stopped(self, holder: str, continuation: str) -> str:
         running = self.running(holder, continuation)
         session = running.session if running else self.harness.local_id(continuation or holder)
-        return session if self.prompts and session and self.harness.user_stopped(session) else ""
+        return session if self.prompts and session and self.harness.user_stopped_at(session) is not None else ""
+
+    def interrupted_at(self, session: RunningSession) -> float | None:
+        return self.harness.user_stopped_at(session.session)
 
     def stop(self, session: RunningSession) -> None:
         if not self.reopen:  # a stopped session nothing reopens would be lost

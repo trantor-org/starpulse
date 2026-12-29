@@ -31,7 +31,6 @@ The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.m
 """
 
 import logging
-import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -206,7 +205,7 @@ def limit_reporter(state: Bucket, engine: Engine) -> Callable[[dict[str, Any]], 
 
 def _bound_task(
     log: EventLog,
-    sessions: Path,
+    named: Callable[[str], str],
     session: str,
     issued: str = "",
     *,
@@ -214,7 +213,7 @@ def _bound_task(
 ) -> str | None:
     """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again.
     An unbound session is listed under `issued`, the id the board issued its launch; with none, as the board did not
-    launch it, it binds, with the reason `woken` takes for that start, to the task its running record is named for."""
+    launch it, it binds, with the reason `woken` takes for that start, to the task it is `named` for."""
     # A holder stored before the board issued ids is a bridge URL, which no link names: it counts as no issued id.
     issued = "" if "://" in issued else issued
     try:
@@ -226,8 +225,7 @@ def _bound_task(
             if task:
                 session_tasks.bind(log.engine, CLAUDE_CODE, session, task, under=issued)
             return task
-        record = claude_sessions.record_of(sessions, session)
-        name = str(record.get("name", "")) if record else ""
+        name = named(session)
         task = TASKS.canonical(name) if TASKS.matches(name) else None
         if task:
             reason = None if woken is None else woken(task)
@@ -250,9 +248,9 @@ def configured(
     handed to `exports`, usage-limit reports kept in `state`, and each session a terminal halt ended to `end`, which
     closes what its exports opened. `turn_end` answers each turn end."""
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
-    sessions = claude_sessions.sessions_dir(os.environ)
+    named = config.session_harnesses()[CLAUDE_CODE].named
     adapter = ClaudeCodeAdapter(
-        partial(_bound_task, log, sessions, woken=partial(session_tasks.woken, state, within=config.session.attach_s)),
+        partial(_bound_task, log, named, woken=partial(session_tasks.woken, state, within=config.session.attach_s)),
         halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
     )
     publish = publisher(log)

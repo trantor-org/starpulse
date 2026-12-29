@@ -1192,10 +1192,12 @@ def routes(api: Api) -> list[ApiRoute]:
                     hook_rules.SESSION_HEADER,
                     hook_rules.INBOX_HEADER,
                     hook_rules.INBOX_TOKEN_HEADER,
+                    hook_rules.ENTRYPOINT_HEADER,
                 ),
                 description="A harness posts one hook input, as the harness wrote it. "
                 "A post carrying `X-Starpulse-Inbox-Token`, the token of the inbox socket "
-                "`X-Starpulse-Inbox` names, registers that inbox as the session's and records nothing else. Any other "
+                "`X-Starpulse-Inbox` names, registers that inbox as the session's, with the "
+                "`CLAUDE_CODE_ENTRYPOINT` `X-Starpulse-Entrypoint` names, and records nothing else. Any other "
                 "post records opened, active or settled from the hook's event and session id. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
                 "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "

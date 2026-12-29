@@ -7,7 +7,6 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from starpulse.agent_tools.client import api_client
 from starpulse.agent_tools.client.api_client import CliError
 from starpulse.bridge.following import inbox
 from starpulse.bridge.following.requests import ask
@@ -88,17 +87,15 @@ def register(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
 
 
 def subscribed(session: str, task: str, event: str, uuid: str, config: Path | None = None) -> bool:
-    """Whether the consumer of `session`, or of the local session a claude.ai URL names, filters `event` of the task the
-    key `task` names, on the subject the bridge publishes it on: under `uuid`, the `uuid` `board_task` reads (its
-    `id` is the key), else the key. False when the bridge is off or unreachable."""
+    """Whether the consumer of `session` filters `event` of the task the key `task` names, on the subject the
+    bridge publishes it on: under `uuid`, the `uuid` `board_task` reads (its `id` is the key), else the key. False when the bridge is off or unreachable."""
     try:
         settings = bridge(argparse.Namespace(config=config))
         stream = f"starpulse-{settings.board}"
         link = Publisher(f"nats://127.0.0.1:{settings.port}", stream, stream_subjects(settings.board))
         with closing(link):
             consumers = Consumers(link, stream)
-            names = filter(None, {session, api_client.session_harness(config).local_id(session)})
-            filters = [held for name in names for held in consumers.get(token(name)).filters]
+            filters = consumers.get(token(session)).filters
     except CliError, Unavailable, OSError:
         return False
     subject = task_subject(settings.board, uuid or task, event)

@@ -1,14 +1,14 @@
 """Claude Code's notify capability: one line per subject, the newest, in the session's inbox socket, else a resume of the session.
 
-A live session takes each line as a message on its inbox socket (the path and token are its registration; a process
-the sessions directory shows alive is posted at the socket it holds now). A session on an account's machine has that
-socket written there, by a command its multiplexer adapter runs, and is never typed to. The text is wrapped in the envelope that
-attests a sender in `bypassPermissions`, as Claude Code holds a peer message that attests none for approval. A session
-whose process has exited is resumed under the same session id with those lines as its next turn, so ten events on
-one pull request while it was away read as one line. A live session's `refresh` runs first: it asks to restart a
-process started before the served MCP tools changed that holds no listen stream told of them. An accepted restart
-has not stopped that process yet, so nothing is posted and the events are delivered again, to the new one.
-A session resumed a moment ago and not yet visible in the sessions directory is not resumed again, which would fork it: its events wait for the next delivery.
+A live session takes each line as a message on its inbox socket, the one its hooks last registered with its token. A
+session on an account's machine has that socket written there, by a command its multiplexer adapter runs, and is never
+typed to. The text is wrapped in the envelope that attests a sender in `bypassPermissions`, as Claude Code holds a peer
+message that attests none for approval. A session whose inbox refuses the lines and that no longer runs is resumed under
+the same session id with them as its next turn, so ten events on one pull request while it was away read as one line. A
+session's `refresh` runs first: it asks to restart a process started before the served MCP tools changed that holds no
+listen stream told of them. An accepted restart has not stopped that process yet, so nothing is posted and the events are
+delivered again, to the new one. A session resumed a moment ago and not yet registered is not resumed again, which would
+fork it: its events wait for the next delivery.
 """
 
 import json
@@ -92,8 +92,10 @@ def refresh_with(
     `listening` names holds an open listen stream that was told of the change, so it has listed the tools again."""
 
     def refresh(registration: Registration) -> bool:
-        changed, began = since(), started(registration.session)
-        if changed is None or began is None or began >= changed or listening(registration.session):
+        if (changed := since()) is None or listening(registration.session):
+            return False
+        began = started(registration.session)  # asked last: it lists the harness's sessions
+        if began is None or began >= changed:
             return False
         task = task_of(registration.session)
         return bool(task) and restart(task, "")
@@ -107,13 +109,13 @@ class ClaudeCodeNotifier:
         *,
         post: Callable[[str, str, str], None],
         resume: Callable[[Registration, str], bool | None],
-        alive: Callable[[str], str | None],
+        runs: Callable[[str], bool],
         now: Callable[[], float],
         delivered: Callable[[str, Sequence[Line]], None] = lambda session, lines: None,
         refresh: Callable[[Registration], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
     ) -> None:
-        self._post, self._resume, self._alive, self._now = post, resume, alive, now
+        self._post, self._resume, self._runs, self._now = post, resume, runs, now
         self._delivered, self._refresh, self._routes = delivered, refresh, routes
         self._resumed: dict[str, float] = {}
         self._posted: dict[str, set[Line]] = {}
@@ -127,18 +129,17 @@ class ClaudeCodeNotifier:
         newest = list({line.subject: line for line in lines}.values())
         done = self._posted.get(registration.session, set())
         lines = [line for line in newest if line not in done]
-        live = self._alive(registration.session)
         # the delivery after an accepted restart asks no other: a process still there is one the restart left running
         restarting_socket = self._restarting.pop(registration.session, None)
-        if live and live != restarting_socket and self._refresh and self._refresh(registration):
-            self._restarting[registration.session] = live
+        if registration.socket != restarting_socket and self._refresh and self._refresh(registration):
+            self._restarting[registration.session] = registration.socket
             return False
         route = self._routes.of(registration.session)
         post = partial(post_inbox_through, route) if route else self._post
         posted: list[Line] = []
         try:
             for line in lines:
-                post(live or registration.socket, registration.token, attested(line.text))
+                post(registration.socket, registration.token, attested(line.text))
                 posted.append(line)
         except MultiplexerError:  # a route that is down is no ended session: nothing is resumed
             self._delivered(registration.session, posted)
@@ -146,7 +147,8 @@ class ClaudeCodeNotifier:
             raise
         except OSError:
             self._delivered(registration.session, posted)
-            running = live or self._routes.running(registration.session)  # a second process is never opened beside one
+            # a second process is never opened beside one: a conversation resumed by hand runs outside its adapter
+            running = self._routes.running(registration.session) or self._runs(registration.session)
             if running or not self._resume_once(registration, lines[len(posted) :]):
                 self._posted[registration.session] = done.union(posted)
                 return False

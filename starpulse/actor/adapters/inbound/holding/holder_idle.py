@@ -236,7 +236,7 @@ class HolderIdleMixin:
         def again() -> None:
             self._submit_answer(name)
 
-        if self._busy(name, running):
+        if self._busy_since_stopped(name, running):
             self._retry_later(name, again)
             return
         with self._lock:

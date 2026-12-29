@@ -35,6 +35,7 @@ from starpulse.sessions.adapters.outbound.probe import LocalProbe
 from starpulse.sessions.adapters.outbound.registry import directory
 from starpulse.sessions.capacity import Capacity
 from starpulse.sessions.harness import ROOM_ALERTED
+from starpulse.sessions.ports.notify import Registration
 
 
 def session_capacity(
@@ -100,9 +101,9 @@ def inbox_registration(
     base: Path,
     log: EventLog,
     routes: AccountRoutes,
-    record: Callable[[str, str, str, str, bool], None],
+    record: Callable[[Registration], None],
     report: Callable[[str, str, datetime, bool], None],
-) -> Callable[[str, str, str, str, bool], None]:
+) -> Callable[[Registration], None]:
     """What a session's posted inbox does: `record` keeps it, and the session is handed the line held for it,
     by the bridge when the account's route refuses it now."""
     lines = directory(base, config.bridge.sessions_dir)

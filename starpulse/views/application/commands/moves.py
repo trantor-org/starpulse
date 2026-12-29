@@ -58,7 +58,7 @@ def done_hint(refused: Refusal, task: str) -> Refusal:
 Dispatcher = Callable[..., bool]
 
 
-#: Names the `claude_code.entrypoint` of a session's record, empty when none runs under that id.
+#: Names how a session was opened, by what its hooks registered; empty when they did not say.
 Entrypoint = Callable[[str], str]
 #: Whether the harness confirms the session an id names is running.
 Live = Callable[[str], bool]

@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from starpulse.runtime.config.loading import AccountFile
-from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags
+from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags, claude_code_inbox_hook
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 #: The program each harness and terminal is found by on `PATH`, in the order `init` suggests them.
@@ -77,8 +77,10 @@ def telemetry(server: str, receiver_port: int) -> dict[str, str]:
 
 
 def opened_line(server: str, receiver_port: int) -> str:
-    """The one line that gives a Claude Code session a person opens StarPulse's hooks, tools and telemetry."""
-    command = ["claude", *claude_code_flags(server, {}, telemetry(server, receiver_port))]
+    """The one line that gives a Claude Code session a person opens StarPulse's hooks, tools and telemetry. Each prompt
+    and turn end posts its inbox, and with it how the session was opened: a Remote Control one may take no task."""
+    inbox = claude_code_inbox_hook(server)
+    command = ["claude", *claude_code_flags(server, {}, telemetry(server, receiver_port), [inbox])]
     return f"alias claude={shlex.quote(shlex.join(command))}"
 
 

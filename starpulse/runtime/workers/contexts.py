@@ -14,6 +14,7 @@ This module is part of the composition root (`starpulse.runtime`): it imports ea
 
 import argparse
 import logging
+import math
 import os
 import sys
 import threading
@@ -296,14 +297,17 @@ def default_starters(
         )
         return lambda: logger.info("flow-aggregates: the board config is read at start; restart to apply a change")
 
-    def bridge(own: threading.Event) -> Callable[[], None]:
+    def bridge(own: StopEvent) -> Callable[[], None]:
+        from starpulse.bridge.following import inbox
         from starpulse.bridge.publishing import worker
         from starpulse.event_log.sessions import tasks as session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime.sessions.delivery import (
             bound_task,
+            checked_on_events,
             continuation_of,
-            exit_watcher,
+            elsewhere,
+            end_watcher,
             forget_ended,
             handing,
             held_task,
@@ -312,7 +316,7 @@ def default_starters(
             running,
             successor_of,
         )
-        from starpulse.sessions.adapters.outbound.registry import Registry, directory
+        from starpulse.sessions.adapters.outbound.account_routes import AccountStates
         from starpulse.sessions.adapters.outbound.wake_metrics import Wakes
 
         def lane_of(task: str) -> str | None:
@@ -353,16 +357,28 @@ def default_starters(
             heard,
         )
         task_of = bound_task(log.engine, harness)
-        routes = session_reopen.account_routes(config).sessions(
-            log.engine, harness.name, config.accounts, starts=config.start_sessions
-        )
+        adapters = session_reopen.account_routes(config)
+        routes = adapters.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
         notifier = harness.notifier(
             wakes,
             refresh,
             reopen=session_reopen.reopener(config, harness, log, base),
             routes=routes,
         )
-        registry = Registry(directory(base, config.bridge.sessions_dir))
+        registry = inbox.registry_in(base, config.bridge.sessions_dir)
+        check_ends, unwatched = end_watcher(
+            log,
+            registry,
+            harness,
+            partial(adapters.holding, log.engine),
+            held_by,
+            session_ledger(),
+            own,
+            elsewhere(config.accounts, os.environ),
+        )
+        watch_ends = checked_on_events(own, check_ends, unwatched)
+        if adapters.adapters:  # a wait an account's route dropped is opened again as that account comes back
+            AccountStates(state).follow(partial(watch_ends, math.inf), own)
         events = None
         if config.producers:
             from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
@@ -409,7 +425,7 @@ def default_starters(
                 task_of=task_of,
             ),
             forget_ended(registry, harness, routes),
-            exit_watcher(log, registry, harness, held_by, session_ledger()),
+            watch_ends,
             events,
             running(harness, routes),
             lambda name: shared.peek() is None or held_by(name) is not None,

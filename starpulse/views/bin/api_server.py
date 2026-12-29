@@ -53,6 +53,7 @@ from starpulse.scheduler.ports.controls import SchedulerControls
 from starpulse.sessions import identity
 from starpulse.sessions.ports.accounts import AccountDirectory, SessionRoutes
 from starpulse.sessions.ports.harness import SessionRestarts
+from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
@@ -105,7 +106,7 @@ class Host:
     account_seams: Callable[[Any, Any, Any], tuple[AccountDirectory, SessionRoutes]]
     #: what a session's posted inbox does, over the config, the base folder, those routes, the call that keeps the inbox
     #: and the call that reports the session (`runtime.sessions.capacity`)
-    inbox_registration: Callable[..., Callable[[str, str, str, str, bool], None]]
+    inbox_registration: Callable[..., Callable[[Registration], None]]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -299,7 +300,7 @@ def serve_page(
         tell_holder=host.teller(log, feed),
         open_incident=partial(incident_requests.request, state) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,
-        entrypoint=config.session_harness().entrypoint,
+        entrypoint=partial(inbox.entrypoint, inbox.registry_of(path, config.bridge.sessions_dir)),
         live=identity.current().live,
         running=identity.current().running,
         restarts=host.restarts(config.session_harness()) if config.start_sessions else None,

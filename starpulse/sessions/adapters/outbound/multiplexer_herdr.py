@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -18,9 +19,12 @@ import time
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
+from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions.adapters.outbound.herdr_records import Recorded, hc_error
 from starpulse.sessions.ports.multiplexer import Completed, MultiplexerError
 
+#: How the line of an event that says a terminal's program exited closes.
+_END = re.compile(rb'"type":"(?:finished|removed)"\}\}\s*$')
 #: Seconds herdr may take to answer, on top of a command's own run.
 _TIMEOUT_S = 30.0
 #: Seconds one wait on a running command lasts before it is asked for again.
@@ -67,6 +71,35 @@ class HerdrMultiplexer:
         if kind == "not_found":
             return False
         raise MultiplexerError(f"herdr could not tell whether {name} runs: {message}")
+
+    def ended(self, name: str, stop: StopEvent) -> bool:
+        self._check_herdr()
+        follow = ["hc", "events", "--json", "--terminal", terminal_name(name)]
+        try:
+            # standard error joins the output: `hc` names a terminal that is not there on it
+            events = subprocess.Popen(
+                follow, env=self._env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+        except OSError as error:
+            raise MultiplexerError(f"cannot run `hc`: {error.strerror}") from error
+        stop.listen(events.kill)
+        try:
+            if stop.is_set():
+                return False
+            for line in events.stdout or ():
+                if stop.is_set():
+                    break
+                if _END.search(line):
+                    return True
+        finally:
+            stop.unlisten(events.kill)
+            events.kill()
+            events.communicate()
+        if stop.is_set():
+            return False
+        if self.running(name):
+            raise MultiplexerError(f"herdr at {self._socket} stopped telling of {name}")
+        return True
 
     def close(self, name: str) -> None:
         done = self._hc("kill", terminal_name(name), purpose="close a session", name=name)
@@ -157,6 +190,11 @@ class HerdrMultiplexer:
             oldest = ".".join(map(str, _OLDEST))
             raise MultiplexerError(f"herdr {version} at {self._socket} is too old: update it to {oldest} or newer")
 
+    def _env(self) -> dict[str, str]:
+        # nothing of a herdr terminal StarPulse itself may run in: only the account's socket is reached
+        env = {name: value for name, value in os.environ.items() if not name.startswith("HC_")}
+        return env | {"HC_SOCKET": str(self._socket)}
+
     def _hc(
         self, *args: str, stdin: str = "", wait: float = _TIMEOUT_S, purpose: str, name: str = ""
     ) -> subprocess.CompletedProcess[str]:
@@ -167,12 +205,15 @@ class HerdrMultiplexer:
 
     def _answered(self, args: Sequence[str], stdin: str, wait: float) -> subprocess.CompletedProcess[str]:
         self._check_herdr()
-        # nothing of a herdr terminal StarPulse itself may run in: only the account's socket is reached
-        env = {name: value for name, value in os.environ.items() if not name.startswith("HC_")}
-        env["HC_SOCKET"] = str(self._socket)
         try:
             return subprocess.run(
-                ["hc", *args], env=env, input=stdin, capture_output=True, encoding="utf-8", timeout=wait, check=False
+                ["hc", *args],
+                env=self._env(),
+                input=stdin,
+                capture_output=True,
+                encoding="utf-8",
+                timeout=wait,
+                check=False,
             )
         except OSError as error:
             raise MultiplexerError(f"cannot run `hc`: {error.strerror}") from error

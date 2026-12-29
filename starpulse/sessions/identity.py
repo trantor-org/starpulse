@@ -18,7 +18,7 @@ _identity: SessionIdentity | None = None
 
 class _EveryHarness:
     """A session judged by every adapter this install ships: live while any one of them confirms it, so a Cursor id
-    is confirmed by its own transcript and a Claude id by its own registry, with no env to say in advance which
+    is confirmed by its own transcript and a Claude id by Claude's own listing, with no env to say in advance which
     harness a given session runs under (the fleet mixes both against one server)."""
 
     def __init__(self, identities: tuple[SessionIdentity, ...]) -> None:
@@ -66,10 +66,9 @@ def running_session(harness: SessionHarness, holder: str | None, continuation: s
 
 
 def running_id(harness: SessionHarness, holder: str | None, continuation: str) -> str | None:
-    """The id of the conversation holding a task that has a running process, the stored `holder`'s first: the one to
+    """The id of the conversation holding a task that `harness` lists as running, the stored `holder`'s first: the one to
     read its transcript and background work under. None when none runs."""
-    ids = conversation(holder, continuation)
-    return next((each for each in ids if harness.process(harness.consumer_id(each) or each) is not None), None)
+    return next(filter(harness.runs, conversation(holder, continuation)), None)
 
 
 def holds(holder: str | None, session: str, continuation: str) -> bool:
