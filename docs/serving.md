@@ -1673,7 +1673,8 @@ matches the published one whatever its case and punctuation, so a wait spelled `
 titled `Disk Full`; a uid that differs from its title by more than that names no published rule. With `[board] alert_rules`
 set, a park on an alert subject no declared rule publishes is refused and writes nothing, naming the published subject when
 one spells alike. The key names a Grafana alerting provisioning file (`groups[].rules[].title`), from beside the config; a
-named file that does not exist is refused at load, and unset accepts any rule name. A subject the log cannot answer is
+named file that does not exist is refused at load, and unset accepts any rule name. Each park reads the file as it is then:
+when `--config` is an absolute path through a link to the current release, moving the link is enough, with no restart. A subject the log cannot answer is
 refused at the park, as is one whose alert, deploy component or job has never recorded an event, or whose pull request the pull store does not hold:
 it may never release. The first `.firing` of a rule that `alert_rules` declares is accepted, though the rule has recorded no event. A park is also refused on the
 merge of the parked task's own pull request, or of one it cites that would be its own once its word criteria are met:

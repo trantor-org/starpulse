@@ -487,10 +487,17 @@ def _file(written: Mapping[str, Any]) -> ConfigFile:
 
 
 def _alert_rules(file: ConfigFile, path: Path | None) -> Path | None:
-    """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park."""
+    """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park.
+
+    Only the config file's own link is followed: a link above it, which a deploy moves to a new release, is followed again
+    at each read."""
     name = file.board.get("alert_rules")
-    found = _folder(path) / name if name else None
-    if found and not found.is_file():
+    if not name:
+        return None
+    while path and path.is_symlink():
+        path = path.parent / path.readlink()
+    found = (path.absolute().parent if path else Path.cwd()) / name
+    if not found.is_file():
         raise ConfigError(f"board: alert_rules {found} does not exist")
     return found
 
@@ -643,8 +650,8 @@ def _accounts(file: ConfigFile, path: Path | None) -> tuple[Account, ...]:
     )
 
 
-def load(path: Path | None, *, adapters: bool = True) -> Config:
-    """The config in `path`, or the defaults when there is none.
+def load(path: Path | None, *, adapters: bool = True, named: Path | None = None) -> Config:
+    """The config in `path`, or the defaults when there is none. `named` is `path` before its links were resolved.
 
     The `github` and `claude_code` adapters come from the enabled rows of the store `database_url` names; a caller that
     reads none of them passes `adapters=False` and never opens the store."""
@@ -709,7 +716,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         task_actor="actor" in file.board,
         board_repo=file.board.get("actor", {}).get("repo"),
         merge_label=file.board.get("actor", {}).get("merge_label"),
-        alert_rules=_alert_rules(file, path),
+        alert_rules=_alert_rules(file, named or path),
         owner_source=file.board.get("actor", {}).get("owner_source", ""),
         sequences=_sequences(file.sequences),
         awaits=tuple(file.awaits or ()),
