@@ -3,6 +3,7 @@ write governs as soon as it commits; an archive only leaves the policy with no g
 
 import json
 import threading
+import weakref
 from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -31,6 +32,11 @@ REVISION = (
     f' (SELECT group_concat("name") FROM (SELECT "name" FROM "{adapter_config.name}" WHERE "enabled" ORDER BY "name"))'
     f' FROM "{policies.name}" ORDER BY "id"'
 )
+
+
+#: How many policy writes this process made on each engine: `kept` reads again after one before the commit watch sees it.
+_WRITES: weakref.WeakKeyDictionary[Engine, int] = weakref.WeakKeyDictionary()
+_WRITES_LOCK = threading.Lock()
 
 
 class StateRef(NamedTuple):
@@ -103,13 +109,17 @@ class PolicyRegistry:
         """What `write` answered, made by the store's writer, or here by its `rules` when none holds the store."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
 
-        if (answer := client.send(self._engine.url.database, write)) is not None:
-            drop(self._engine)
-            return answer
-        # under the write lock from the rules' first read, so two cannot both create a name
-        with writing(self._engine) as db:
-            forget(db)
-            return json.loads(rules(db, write.model_dump_json()))
+        try:
+            if (answer := client.send(self._engine.url.database, write)) is not None:
+                drop(self._engine)
+                return answer
+            # under the write lock from the rules' first read, so two cannot both create a name
+            with writing(self._engine) as db:
+                forget(db)
+                return json.loads(rules(db, write.model_dump_json()))
+        finally:  # after the commit, and after a failure too: a write of unknown outcome may have landed
+            with _WRITES_LOCK:
+                _WRITES[self._engine] = _WRITES.get(self._engine, 0) + 1
 
     @staticmethod
     def running(db: Connection) -> bool:
@@ -202,16 +212,18 @@ def revision(engine: Engine) -> tuple[Any, ...]:
 
 
 def kept(log: EventLog) -> Callable[[], tuple[Any, ...]]:
-    """`revision(log.engine)`, read again only after a commit moved it: the commit watch reads `REVISION` once per commit
-    for every reader of it, so a caller that asks for each task it judges pays no statement. A store in memory has no watch
-    and reads each time."""
+    """`revision(log.engine)`, read again only after a commit moved it or a policy write in this process was answered: the
+    commit watch reads `REVISION` once per commit for every reader of it, so a caller that asks for each task it judges pays
+    no statement. A write in another process is seen once the watch wakes. A store in memory has no watch and reads each
+    time."""
     if log.file is None:
         return lambda: revision(log.engine)
     lock, held = threading.Lock(), []
 
     def read() -> tuple[Any, ...]:
         with lock:
-            moved = log.signal_version(REVISION)  # before the read, so a commit during it reads again next time
+            # before the read, so a commit during it reads again next time
+            moved = (log.signal_version(REVISION), _WRITES.get(log.engine, 0))
             if not held or held[0] != moved:
                 held[:] = [moved, revision(log.engine)]
             return held[1]
