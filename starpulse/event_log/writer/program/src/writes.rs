@@ -6,8 +6,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
-use crate::action_runs::{CloseRuns, KeepFailedRun, OpenRun};
 use crate::activation::{ActivateMachine, RetireMachine};
+use crate::actor_history::{CloseRuns, KeepFailedRun, OpenRun};
 use crate::create::CreateTasks;
 use crate::docs::PutDocs;
 use crate::edit::EditTask;

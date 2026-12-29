@@ -18,7 +18,7 @@ from starpulse.contracts.api.dto.pages import TaskMoves
 from starpulse.contracts.api.dto.task.record import TaskRecordDoc, TaskRecordMilestone
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions.dispatched import started as started_by
-from starpulse.event_log.store.action_runs import ActionRuns
+from starpulse.event_log.store.actor_history import ActorHistory
 from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.policies import accepted_machines
@@ -94,7 +94,7 @@ def beside_task(api: Api, key: str, milestone: Mapping[str, Any] | None, documen
         "moves": move_rows(api.feed.moves_of(key)),
         "milestone": held,
         "docs": _docs(api, [*(held.specs if held else []), *documentation]),
-        "faults": ActionRuns(api.history.engine).actor_faults(key),
+        "faults": ActorHistory(api.history.engine).actor_faults(key),
     }
 
 

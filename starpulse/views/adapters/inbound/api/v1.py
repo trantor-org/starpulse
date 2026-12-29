@@ -118,7 +118,7 @@ from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.database.pinned import pin
-from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
+from starpulse.event_log.store.actor_history import ACTOR_FAULT, ActorHistory
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
@@ -403,7 +403,7 @@ def action_run_list(request: Request) -> ActionRunListV1:
     groups = _parsed(asked.filter, _ACTION_RUN_FIELDS)
     after = page_place(asked.pageToken, asked.filter, NAMED)[0] if asked.pageToken else None
     size = min(asked.pageSize or PAGE_SIZE, _MAX_SIZE)
-    rows, total = ActionRuns(api.history.engine).page(groups, after, size + 1)  # one past: whether another follows
+    rows, total = ActorHistory(api.history.engine).page(groups, after, size + 1)  # one past: whether another follows
     token = page_token((rows[size - 1]["id"],), asked.filter) if len(rows) > size else ""
     items = [
         {

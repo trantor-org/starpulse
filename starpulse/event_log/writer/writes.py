@@ -707,7 +707,7 @@ class PutRunError(Write):
 
 
 class OpenRun(Write):
-    """Keep the run of `key` waiting; the answer is its id, or None for one that ended, whose action is not taken again."""
+    """Keep the action of `key` waiting; the answer is its id, or None for one that ended, whose action is not taken again."""
 
     name: ClassVar[str] = "open_run"
     repeatable: ClassVar[bool] = True
@@ -736,7 +736,7 @@ class CloseRuns(Write):
 
 
 class KeepFailedRun(Write):
-    """Keep a failure no policy's action made as a run of no policy, already failed, which raises no moment."""
+    """Keep a failure no policy's action made in actor history, already failed, which raises its task's moment."""
 
     name: ClassVar[str] = "keep_failed_run"
     repeatable: ClassVar[bool] = True

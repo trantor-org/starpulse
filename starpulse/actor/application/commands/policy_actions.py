@@ -2,10 +2,10 @@
 the actions they name, each counted on `/metrics` as `starpulse_policy_actions_total`.
 
 A moment arrives as an entry the engine raised (`event_log.readers.moments`): a task Event or a machine's move. The task's facts
-are read from its row as it stands when the action runs, so no History is read. Each action is kept as a run
-(`event_log.store.action_runs`): a failed one raises the task's `failed_action` moment and is never taken again. The
-moment is acked after its actions, so one cut short by a crash is handed again, and only an action with no ended run is
-taken. Every write is made as the task actor.
+are read from its row as it stands when the action runs, so no History is read. Each action is kept in
+actor history (`event_log.store.actor_history`): a failed one raises the task's `failed_action` moment and is never
+taken again. The moment is acked after its actions, so one cut short by a crash is handed again, and only an action with
+no ended entry is taken. Every write is made as the task actor.
 
 The built-in starter opens a session the same way (`launch`): the facts of the launch are recorded one by one, and the
 rules on them make the workspace and launch.
@@ -44,7 +44,7 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import tasks as session_tasks
-from starpulse.event_log.store.action_runs import HELD_KINDS, SETTLE_KINDS, ActionRuns
+from starpulse.event_log.store.actor_history import HELD_KINDS, SETTLE_KINDS, ActorHistory
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
@@ -173,7 +173,7 @@ class PolicyActions:
         self._milestone = milestone
         self._links = links
         self._policies = PolicyRegistry(log.engine)
-        self._runs = ActionRuns(log.engine)
+        self._runs = ActorHistory(log.engine)
         project = (cwd or Path.cwd()).resolve()
         self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project, adapters)
         self._held = held  # each session of a task, by UUID, as its workspace reaches it

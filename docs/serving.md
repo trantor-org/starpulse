@@ -1441,7 +1441,7 @@ A rule of the policy decides each start the task actor makes: the scheduler's pi
 button, a task moved back to In Progress and a resume. A start waits among the stored start requests until there is room
 under the scheduler's session limit. The `launch` machine then records `START_ASKED`, `ROOM_FOUND` and, once a
 `make_workspace` rule has run, `WORKSPACE_READY`. A `make_workspace` or `launch` rule on one of these, by a `transition`
-hook, runs as it is recorded and leaves an action run; the scaffolded policy makes the workspace on `ROOM_FOUND` and
+hook, runs as it is recorded and leaves an actor history entry; the scaffolded policy makes the workspace on `ROOM_FOUND` and
 launches on `WORKSPACE_READY`. A start the config cannot make records nothing.
 The session opens in the workspace, else in the config directory, and the `harness` machine records `SESSION_STARTED`.
 A failed workspace records `WORKSPACE_FAILED` and launches nothing. With no `launch` rule no session starts, and the
@@ -1535,7 +1535,7 @@ A session step happens only where a rule tests its field: a condition hook on a 
 `harness`. A new install's rules test `idle_settle` (`NUDGE`, which also has the end of a turn refused),
 `silent_session` (`NUDGE`, a session silent past the silence setting) and `lost_session` (`SESSION_RESUMED`); with no
 such rule the actor takes none of them, and no park for no progress follows one never taken. `ended_session`,
-`dispatch_held` and `open_session` are the other session fields a rule may test. Each step taken is an action run naming its
+`dispatch_held` and `open_session` are the other session fields a rule may test. Each step taken is an actor history entry naming its
 rule. Neither a lost session nor a policy's `launch` replaces a holder whose harness has no `watch` ability.
 
 The rules pick a task's lane, and each rule's own condition tests that no rule it gives way to holds, so the order they
@@ -1771,9 +1771,9 @@ anyway is a fault (below) and no other lane is tried (the move's other effects
 run only after a move lands). A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
 check that waits on time after the merge. A command that exits nonzero is logged; the move stands.
 
-A start a task needed and could not have is kept as a failed action run of no policy, whose `reason` says why, and the
-actor parks no task for it: a policy's rule on the run's `failed_action` moves the task and words the reason and the
-question (see [Policies](endpoints/policies.md)), and with no rule the run is all there is. The kinds are `start_fault`
+A start a task needed and could not have is kept as a failed actor history entry of no policy, whose `reason` says why, and the
+actor parks no task for it: a policy's rule on the entry's `failed_action` moves the task and words the reason and the
+question (see [Policies](endpoints/policies.md)), and with no rule the entry is all there is. The kinds are `start_fault`
 (a start the scheduler could not make), `release_fault` (a task that left Waiting with no session started),
 `resume_fault` (a session no session can resume), `dispatch_fault` (a dispatch that never started) and `restart_fault`
 (a restart that did not resume).
@@ -1799,7 +1799,7 @@ the restart handover and the idle nudge read a refusal from it, not from the com
 record is repaired, a hold or flag on the first pass that finds none. A refused move is a fault, as those below.
 A step that raises (a fact read, a comment read), a move with no route or into a closed
 lane, and a write the board refuses (a locked database is not a fault)
-are faults. Each is kept as a failed action run of kind `actor_fault`, naming no policy, with `<step>: <error>` as its
+are faults. Each is kept as a failed actor history entry of kind `actor_fault`, naming no policy, with `<step>: <error>` as its
 `reason`, and the log line at ERROR names the task, step and error. The actor moves no task for one: a rule on
 `failed_action` `actor_fault` does, by posting the `ACTOR_FAULT` event with the reason it words. With no such rule, or
 where its move is refused or the lane has no such edge, the task keeps its lane. A rule that writes a reason opening

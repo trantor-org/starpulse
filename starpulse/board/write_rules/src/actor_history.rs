@@ -1,4 +1,4 @@
-//! The runs of policy actions: one row each, closed once, a failed one raising the moment a rule reacts to.
+//! What the task actor did: one row per action, closed once, a failed one raising the moment a rule reacts to.
 
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
@@ -47,7 +47,7 @@ pub struct KeepFailedRun {
 }
 
 impl KeepFailedRun {
-    /// Keep the run of `key` and queue its task's moment; a task no row holds gets a run of no task.
+    /// Keep the entry of `key` and queue its task's moment; a task no row holds gets an entry of no task.
     ///
     /// # Errors
     /// When the store refuses a statement.
@@ -57,7 +57,7 @@ impl KeepFailedRun {
         let kept: Option<Option<String>> = db
             .query_row(
                 &format!(
-                    "INSERT OR IGNORE INTO action_runs \
+                    "INSERT OR IGNORE INTO actor_history \
                      (id, key, task_id, kind, outcome, reason, depth, started_on, ended_on) \
                      VALUES (?1, ?2, (SELECT id FROM tasks WHERE key = ?3), ?4, '{FAILED}', ?5, 0, ?6, ?6) \
                      RETURNING task_id"
@@ -90,7 +90,7 @@ struct Closed {
 }
 
 impl OpenRun {
-    /// Keep the run of `key` waiting and answer its id; null when it already ended, so its action is not taken again.
+    /// Keep the entry of `key` waiting and answer its id; null when it already ended, so its action is not taken again.
     /// Its policy version is the count of the writes of its policy up to the last one of that hash.
     ///
     /// # Errors
@@ -98,7 +98,7 @@ impl OpenRun {
     pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
         let held: Option<(String, String)> = db
             .query_row(
-                "SELECT id, outcome FROM action_runs WHERE key = ?1",
+                "SELECT id, outcome FROM actor_history WHERE key = ?1",
                 bound![self.key],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -113,7 +113,7 @@ impl OpenRun {
         let id = Uuid::now_v7().to_string();
         db.execute(
             &format!(
-                "INSERT INTO action_runs \
+                "INSERT INTO actor_history \
                  (id, key, task_id, policy, policy_version, rule, kind, outcome, depth, started_on) \
                  VALUES (?1, ?2, ?3, ?4, \
                  (SELECT count(*) FROM policies p JOIN policy_versions v ON v.policy_id = p.id WHERE p.name = ?4 \
@@ -149,7 +149,7 @@ impl CloseRuns {
             let found = db
                 .query_row(
                     &format!(
-                        "UPDATE action_runs SET outcome = ?2, reason = ?3, ended_on = ?4 \
+                        "UPDATE actor_history SET outcome = ?2, reason = ?3, ended_on = ?4 \
                          WHERE id = ?1 AND outcome = '{WAITING}' RETURNING task_id, policy, rule, kind, depth"
                     ),
                     bound![id, self.outcome, self.reason, ended],
@@ -176,7 +176,7 @@ impl CloseRuns {
     }
 }
 
-/// Queue the moment a failed run of a task raises; a run of no task has none to raise.
+/// Queue the moment a failed entry of a task raises; an entry of no task has none to raise.
 fn failed(db: &dyn Store, id: &str, run: &Closed, reason: Option<&str>) -> Result<(), Stop> {
     let Some(task) = &run.task_id else {
         return Ok(());

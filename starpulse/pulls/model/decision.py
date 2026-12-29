@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 from _starpulse_machines import Conditions
 
 from starpulse.contracts.values.state_values import LaunchState
-from starpulse.event_log.store.action_runs import SETTLE_KINDS
+from starpulse.event_log.store.actor_history import SETTLE_KINDS
 from starpulse.event_log.store.policy_registry import PolicyVersion
 from starpulse.harness.model.harness import LAUNCH
 from starpulse.pulls.model.hooks import matches

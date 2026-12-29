@@ -1,11 +1,11 @@
-"""What the task actor does with its own failure: it is kept as a failed action run, which a policy's rule reacts to."""
+"""What the task actor does with its own failure: it is kept failed in actor history, which a policy's rule reacts to."""
 
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import PASS, logger, note_unsettled
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.outbox.stream import Unavailable
-from starpulse.event_log.store.action_runs import ACTOR_FAULT, ActionRuns
+from starpulse.event_log.store.actor_history import ACTOR_FAULT, ActorHistory
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -25,8 +25,8 @@ class FaultsMixin:
         )
 
     def _fault(self: TaskActor, agent: dict[str, Any], step: str, error: object) -> None:
-        """Keep the failed `step` and `error` of the task as a failed run of kind `actor_fault`; a rule moves it. A fault
-        is kept once: not again on another trigger, unless the store refused its run. A bus gone under a stopping actor
+        """Keep the failed `step` and `error` of the task as a failed entry of kind `actor_fault`; a rule moves it. A fault
+        is kept once: not again on another trigger, unless the store refused its entry. A bus gone under a stopping actor
         is the stop's, not the task's: the next start derives it."""
         name, lane = agent["id"], agent["state"]
         if (this := PASS.get()) is not None:
@@ -64,12 +64,12 @@ class FaultsMixin:
         )
 
     def _keep_failure(self: TaskActor, name: str, kind: str, reason: str) -> bool:
-        """Keep a failure of `name` that no policy's action made as a failed run of `kind`. False when the store refused
-        the run, so the caller leaves the failure to be kept again."""
+        """Keep a failure of `name` that no policy's action made as a failed entry of `kind`. False when the store refused
+        it, so the caller leaves the failure to be kept again."""
         if self._log is None:
             return True
         try:
-            ActionRuns(self._log.engine).fail(name, kind, reason)
+            ActorHistory(self._log.engine).fail(name, kind, reason)
         except Exception:
             logger.warning("task actor: the failure of %s was not kept", name, exc_info=True)
             return False

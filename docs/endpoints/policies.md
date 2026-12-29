@@ -67,7 +67,7 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    With no `ask`, the park says only what the fact found.
                    An action that fails on a task raises the `task_change` of `failed_action`, whose value is
                    the action's kind, and is not taken again; a `remove_workspace` a restart cut off has not
-                   failed, and is taken again. The task actor's own failed runs raise it too:
+                   failed, and is taken again. The task actor's own failures raise it too:
                    `actor_fault`, `start_fault`, `release_fault`, `resume_fault`, `dispatch_fault` and
                    `restart_fault`.
                    `add_criterion` adds an unchecked acceptance criterion, `{text, proof?, machine?, event?}`:
