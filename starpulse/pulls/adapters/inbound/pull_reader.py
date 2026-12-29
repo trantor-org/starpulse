@@ -25,6 +25,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckResult, ChecksVerdict, Conflict, ProposalState
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.verdicts import Verdicts
@@ -170,7 +171,7 @@ class PullReader:
 
     def _verdict_lapsed(self, url: str) -> bool:
         record = pull_record(self._store, url)
-        if not (record and record["state"] == "OPEN" and record["verdict"]["conflict"] == "unknown"):
+        if not (record and record["state"] == "OPEN" and record["verdict"]["conflict"] == Conflict.UNKNOWN):
             return False  # it ended, or the event arrived
         if (held := self._unheard.get(url)) is None or held[0] != self._stored_version(url):
             return False  # its answer for the new version arms its own bound
@@ -254,7 +255,7 @@ class PullReader:
     ) -> None:
         """Post the stored answer a verdict reads unknown on, as a corrected head leaves it: no read would, as the
         record already holds it. An answer for another head than the verdict's is not posted."""
-        if verdict["conflict"] != "unknown":
+        if verdict["conflict"] != Conflict.UNKNOWN:
             self._posted.pop(url, None)
         elif verdict["head"] in ("", version[0]) and self._posted.get(url) != (version, verdict["head"]):
             self._posted[url] = version, verdict["head"]
@@ -302,7 +303,8 @@ class PullReader:
         if record["state"] != "OPEN" or not record["verdict"]["draft"]:
             return False
         listed = self._checks_of(record)
-        return record["verdict"]["checks"] == "passed" or bool(listed) and all(result == "pass" for _, result in listed)
+        passed = bool(listed) and all(result == CheckResult.PASS for _, result in listed)
+        return record["verdict"]["checks"] == ChecksVerdict.PASSED or passed
 
     def _await_checks(self, url: str, record: dict[str, Any] | None) -> None:
         """Arm the bound of the pending head's result deliveries once; the end of the await cancels it."""
@@ -363,7 +365,7 @@ class PullReader:
                 self._later(RETRY_S, self._hand_in, url, "checks retry")  # no PR event may follow to derive again
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
                 moved = self._checks_of(read_back) != self._checks_of(record)
-                if read_back["verdict"]["draft"] and moved and read_back["verdict"]["checks"] != "passed":
+                if read_back["verdict"]["draft"] and moved and read_back["verdict"]["checks"] != ChecksVerdict.PASSED:
                     self._checked.pop(url, None)  # a later posted pass reads the draft again
                     return
                 # the heads the read began on, so one pushed or corrected while it ran is still due
@@ -405,7 +407,7 @@ class PullReader:
             if not isinstance(error, PullMissing):  # a pull request the forge does not know never ends
                 self._retry_ended(url)
             return False
-        if found.state == "open":
+        if found.state == ProposalState.OPEN:
             if self._store_open(url, repo, number, found, asked):
                 self._hand_in(url, "open read")
             return False

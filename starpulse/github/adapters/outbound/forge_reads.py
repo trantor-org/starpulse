@@ -1,8 +1,9 @@
 """The GitHub adapter of the reads port: one pull request's verdicts from GitHub now, and its end posted as the event the
 webhook would have produced."""
 
-from typing import Any, Literal, cast
+from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckState, Conflict, ProposalState
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import GitHubError, Transport
 from starpulse.github.model.checks import rollup
@@ -14,10 +15,10 @@ from starpulse.pulls.ports.forge import PullMissing
 __all__ = ["GitHubReads"]
 
 #: GitHub's `mergeable`: null while it computes.
-_CONFLICT: dict[bool | None, Literal["mergeable", "conflicted", "unknown"]] = {
-    True: "mergeable",
-    False: "conflicted",
-    None: "unknown",
+_CONFLICT: dict[bool | None, Conflict] = {
+    True: Conflict.MERGEABLE,
+    False: Conflict.CONFLICTED,
+    None: Conflict.UNKNOWN,
 }
 _THREADS = (
     "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name)"
@@ -32,10 +33,10 @@ def _thread(comment: dict[str, Any]) -> ReviewThread:
     return ReviewThread(str(comment["fullDatabaseId"]), author["login"] + bot if author else None)
 
 
-def _state(pull: dict[str, Any]) -> Literal["open", "merged", "closed"]:
+def _state(pull: dict[str, Any]) -> ProposalState:
     if pull.get("merged"):
-        return "merged"
-    return "open" if pull["state"] == "open" else "closed"
+        return ProposalState.MERGED
+    return ProposalState.OPEN if pull["state"] == "open" else ProposalState.CLOSED
 
 
 class GitHubReads:
@@ -62,11 +63,11 @@ class GitHubReads:
             draft=bool(pull.get("draft")),
             head_sha=sha,
             head_branch=pull["head"].get("ref", ""),
-            checks=cast(Literal["pending", "passed", "failing"], rollup(required, results)),
-            settled="pending" not in {results.get(name, "pending") for name in required},
+            checks=rollup(required, results),
+            settled=CheckState.PENDING not in {results.get(name, CheckState.PENDING) for name in required},
             conflict=_CONFLICT[pull.get("mergeable")],
             threads=self._threads(repo, number),
-            merge_commit=pull.get("merge_commit_sha") if state == "merged" else None,
+            merge_commit=pull.get("merge_commit_sha") if state == ProposalState.MERGED else None,
             merged_at=pull.get("merged_at"),
             base_branch=pull["base"]["ref"],
         )
@@ -99,9 +100,9 @@ class GitHubReads:
     def _post_end(self, repo: str, number: int, pull: dict[str, Any]) -> None:
         """Post the merge or the close a pull request linked to a task has, keyed as `events.facts_of` keys the delivery."""
         state = _state(pull)
-        if state == "merged" and (merge_commit := pull.get("merge_commit_sha")):
+        if state == ProposalState.MERGED and (merge_commit := pull.get("merge_commit_sha")):
             fact = Fact("PR_MERGED", repo, number, merge_commit)
-        elif state == "closed":
+        elif state == ProposalState.CLOSED:
             sha, stamp = pull["head"]["sha"], pull.get("closed_at")
             fact = Fact("PR_CLOSED", repo, number, f"{sha}@{stamp}" if stamp else sha)
         else:

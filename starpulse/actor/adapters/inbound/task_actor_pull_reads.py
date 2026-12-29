@@ -7,6 +7,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, HOLDER_RES
 from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict
 from starpulse.contracts.values.state_values import MachineState
 from starpulse.history.adapters.outbound import sieve
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, landed
@@ -222,7 +223,7 @@ class PullReadsMixin:
             state, _, _, _, conflict, _, _, _, settled, *_ = self._pull_state(url)
             unjudged = self._unjudged(url) and not self.reads.unheard(url)  # an answer no event delivered ends no wait
             # a pending head, or a failure while a required check still runs, is a wait: its verdict is not settled
-            waits = not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged
+            waits = not state or state == "OPEN" and not settled and conflict != Conflict.CONFLICTED or unjudged
             if waits and not (bounded and self.reads.checks_overdue(url)):
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
                 # mergeability still computing hold Review, whose read lands as the event, until the event is past its bound
@@ -258,7 +259,7 @@ class PullReadsMixin:
     def _unjudged(self: TaskActor, url: str) -> bool:
         """Whether the pull request is ready and green with no verdict yet on whether it merges."""
         state, _, draft, _, conflict, checks, *_ = self._pull_state(url)
-        return state == "OPEN" and not draft and checks == "passed" and conflict == "unknown"
+        return state == "OPEN" and not draft and checks == ChecksVerdict.PASSED and conflict == Conflict.UNKNOWN
 
     def _dead_wait(self: TaskActor, agent: dict[str, Any]) -> str:
         """What the holder is told of an own pull request whose mergeability no event will deliver, "" with none."""

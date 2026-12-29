@@ -10,6 +10,7 @@ from typing import Any
 
 import _starpulse_pulls
 
+from starpulse.contracts.values.pull_values import CheckResult, CheckState, ChecksVerdict, Conflict
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.pulls.model.verdict import verdict_said
 from starpulse.pulls.model.verdicts import Verdicts
@@ -28,9 +29,13 @@ __all__ = [
 ]
 
 #: GitHub's `mergeable` answer as the verdict's `conflict`.
-CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
+CONFLICTS = {"MERGEABLE": Conflict.MERGEABLE, "CONFLICTING": Conflict.CONFLICTED}
 #: GitHub's answer about a head's required checks (its rollup state) as the verdict's `checks`.
-READ_CHECKS = {"passed": "passed", "failing": "failed", "pending": "pending"}
+READ_CHECKS: dict[str, ChecksVerdict] = {
+    CheckState.PASSED: ChecksVerdict.PASSED,
+    CheckState.FAILING: ChecksVerdict.FAILED,
+    CheckState.PENDING: ChecksVerdict.PENDING,
+}
 
 
 def checks_verdict(
@@ -94,7 +99,7 @@ def opened(repo: str, number: int, body: str, at: float) -> dict[str, Any]:
         "baseRefName": "main",
         "headRefOid": "",
         "body": body,
-        "checks": "none",
+        "checks": CheckResult.NONE,
         "rollup": None,
         "requiredChecks": [],
         "threads": 0,
@@ -122,7 +127,7 @@ def as_read(record: dict[str, Any], found: Verdicts, at: float) -> dict[str, Any
         "checks": READ_CHECKS[found.checks],
         "settled": found.settled,
         "unresolved": len(found.threads),
-    } | ({} if found.conflict == "unknown" else {"conflict": found.conflict})
+    } | ({} if found.conflict == Conflict.UNKNOWN else {"conflict": found.conflict})
     if not (patch := told(record, at, lambda _current: said)):
         return record
     verdict = patch["verdict"]

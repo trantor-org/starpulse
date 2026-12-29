@@ -22,6 +22,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse import contracts
+from starpulse.contracts.values.pull_values import CheckState
 from starpulse.event_log.log import events
 from starpulse.event_log.readers.readers import BRIDGE_STREAMS
 from starpulse.event_log.sessions import lines as session_lines
@@ -67,7 +68,11 @@ def pull_of(text: str) -> str | None:
 
 
 #: The checks state each `pull-request` checks event publishes as.
-_VERDICTS = {"checks_pending": "pending", "checks_passed": "passed", "checks_failed": "failing"}
+_VERDICTS = {
+    "checks_pending": CheckState.PENDING,
+    "checks_passed": CheckState.PASSED,
+    "checks_failed": CheckState.FAILING,
+}
 #: The `pull-request` events whose producers name the pull request only as `data.pull_request`.
 _NAMED_BY_PULL_REQUEST = frozenset({*_VERDICTS, "conflicted", "threads_changed"})
 

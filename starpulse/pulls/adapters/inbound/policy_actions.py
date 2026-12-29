@@ -33,6 +33,7 @@ from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.contracts.tasks.risk import risk_state
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import LaunchState
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.log import changes, events
@@ -598,7 +599,11 @@ class PolicyActions:
 
     def _pulls_of(self, task: Mapping[str, Any], pull: tuple[str, int] | None) -> list[Mapping[str, Any]]:
         """The stored pull request the hook point names, else those `task` delivers."""
-        keys = [pull] if pull else [self._pull_of(each.ref) for each in self._links.of(task["uuid"], "delivers")]
+        keys = (
+            [pull]
+            if pull
+            else [self._pull_of(each.ref) for each in self._links.of(task["uuid"], TaskLinkRole.DELIVERS)]
+        )
         return list(self._pulls.cited([key for key in keys if key]).values())
 
     @staticmethod

@@ -10,9 +10,11 @@ from pydantic import ValidationError
 from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import InvalidBody, LinkUnconfirmed, NoTaskActor
-from starpulse.contracts.api.dto.requests import LinkAsk, LinkRole
+from starpulse.contracts.api.dto.requests import LinkAsk
 from starpulse.contracts.api.dto.v1_tasks import TaskLinkAnswerV1, TaskLinkRequestV1
 from starpulse.contracts.events.adapter_records import ChangeRef
+from starpulse.contracts.values.pull_values import ProposalState, TaskLinkRole
+from starpulse.contracts.values.store_values import LinkRole
 from starpulse.event_log.asks import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
@@ -85,7 +87,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: StoredPulls, reads: Standin
         merged = record["state"] == "MERGED"
     else:
         try:
-            merged = reads.standing(repo, int(number)).state == "merged"
+            merged = reads.standing(repo, int(number)).state == ProposalState.MERGED
         except PullMissing:
             raise LinkRefused(
                 "pull-missing", {"error": f"{ref} is a pull request GitHub does not know", "ref": ref}
@@ -94,7 +96,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: StoredPulls, reads: Standin
             raise LinkRefused(
                 "pull-unreadable", {"error": f"{ref} could not be read from GitHub: {error}", "ref": ref}
             ) from None
-    if merged and role == "delivers":
+    if merged and role == TaskLinkRole.DELIVERS:
         raise LinkRefused(
             "pull-merged", {"error": f"{ref} is already merged: only an unmerged pull request is linked", "ref": ref}
         )
@@ -190,7 +192,7 @@ def _release(
         return False
     if keys.for_branch(_head_branch(named, pulls, reads)) != keys.canonical(asker):
         return False
-    if links.remove(owner, "delivers", _text(named), who) is not None:
+    if links.remove(owner, TaskLinkRole.DELIVERS, _text(named), who) is not None:
         logger.info("%s's delivers link of %s moves to %s, asked by %s", handle, _text(named), asker, who)
         relink(handle)
     return True

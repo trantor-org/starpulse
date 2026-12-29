@@ -17,6 +17,7 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.task_values import CriteriaKind, Gate, TierName
 from starpulse.event_log.readmodel import task_uuid
@@ -52,6 +53,7 @@ Shape = tuple[tuple[str, str, "Shape | None"], ...]
 
 _T = f'"{tasks.name}"'
 _STATES = f'"{machine_states.name}"'
+_LINK_ROLES = ", ".join(f"'{role}'" for role in TaskLinkRole)
 
 
 def _state_id(key: str) -> str:
@@ -729,7 +731,7 @@ def _links_to(name: str) -> str:
     open Tasks cite."""
     return (
         f'({_OPEN} AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
-        f"WHERE lower(\"ref\") = lower(:{name}) AND \"role\" IN ('delivers', 'cites')))"
+        f'WHERE lower("ref") = lower(:{name}) AND "role" IN ({_LINK_ROLES})))'
     )
 
 
@@ -797,7 +799,7 @@ FILTER_FACTS = (
     f"'milestone', {_milestone_key()}, "
     f"'ended', json(CASE WHEN {_ENDED} THEN 'true' ELSE 'false' END), "
     f'\'pulls\', json((SELECT json_group_array(lower("ref")) FROM "{task_links.name}" '
-    f"WHERE \"task_id\" = {_column('uuid')} AND \"role\" IN ('delivers', 'cites') AND {_OPEN})), "
+    f'WHERE "task_id" = {_column("uuid")} AND "role" IN ({_LINK_ROLES}) AND {_OPEN})), '
     f"'completed', {_column('completed_on')}, 'updated', {_column('updated_on')}, 'archived', {_column('archived_on')})) "
     f"FROM {_T} WHERE {_column('id')} IN (SELECT value FROM json_each(:ids))"
 )

@@ -5,6 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 use starpulse_contracts::task_values::criteria_kind;
+use starpulse_engine::pull_values::{
+    checks_verdict, conflict, link_role, proposal_state, read_link_role,
+};
 use starpulse_machine::{Subjects, rules, same, text, texts};
 
 pub(crate) use starpulse_machine::strip;
@@ -44,7 +47,11 @@ pub trait Board {
 
 const WAITS: [&str; 2] = [criteria_kind::EVENT, criteria_kind::MILESTONE];
 /// The roles a linked pull request is read under: `reference` is a `cites` link to one another open task delivers.
-const ROLES: &[&str] = &["delivers", "cites", "reference"];
+const ROLES: &[&str] = &[
+    link_role::DELIVERS,
+    link_role::CITES,
+    read_link_role::REFERENCE,
+];
 
 /// How a block reads `field` in each record of its subject.
 type Read = for<'f, 'r> fn(&Facts<'f, 'r>, &str) -> Result<Vec<Value>, String>;
@@ -346,11 +353,11 @@ impl Facts<'_, '_> {
     /// else, with a merge criterion, each it `cites` that no other open task delivers. An open word criterion is the
     /// lane rules' to refuse.
     fn work_pulls(&self) -> Vec<(String, i64)> {
-        let own = self.linked(&["delivers"]);
+        let own = self.linked(&[link_role::DELIVERS]);
         if !own.is_empty() || self.record.values("merge_criteria").is_empty() {
             return own;
         }
-        self.linked(&["cites"])
+        self.linked(&[link_role::CITES])
     }
 
     /// The pull requests this write adds to `references`.
@@ -390,7 +397,7 @@ impl Facts<'_, '_> {
             .iter()
             .map(|(repo, number)| self.board.pull_of(repo, *number))
             .collect();
-        let closed = |pull: &Value| pull["state"] == "closed";
+        let closed = |pull: &Value| pull["state"] == proposal_state::CLOSED;
         // a closed one is not judged ready or clear while another is not closed
         let another_open = pulls
             .iter()
@@ -402,22 +409,25 @@ impl Facts<'_, '_> {
                     let judged = ["ready", "clear", "ended"].contains(&field);
                     return if judged { json!(false) } else { Value::Null };
                 };
-                let merged = pull["state"] == "merged";
-                let open = pull["state"] == "open";
+                let merged = pull["state"] == proposal_state::MERGED;
+                let open = pull["state"] == proposal_state::OPEN;
                 match field {
                     "state" => pull["state"]
                         .as_str()
                         .map_or(Value::Null, |state| json!(state.to_uppercase())),
-                    "failing" => json!(open && pull["checks"] == "failed"),
+                    "failing" => json!(open && pull["checks"] == checks_verdict::FAILED),
                     "ready" | "clear" if closed(pull) && another_open => Value::Null,
                     "ready" => json!(
-                        merged || (open && !truthy(&pull["draft"]) && pull["checks"] == "passed")
+                        merged
+                            || (open
+                                && !truthy(&pull["draft"])
+                                && pull["checks"] == checks_verdict::PASSED)
                     ),
                     "clear" => json!(
                         merged
                             || (!truthy(&pull["threads"])
-                                && pull["conflict"] != "conflicted"
-                                && pull["conflict"] != "unknown")
+                                && pull["conflict"] != conflict::CONFLICTED
+                                && pull["conflict"] != conflict::UNKNOWN)
                     ),
                     "ended" => json!(merged || closed(pull)),
                     _ => pull[field].clone(),

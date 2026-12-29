@@ -4,6 +4,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from starpulse.contracts.values.pull_values import TaskLinkRole
+
 #: Whether a restart resends this feed kind. Only `snapshot`: a reconnecting page needs the Board
 #: the replay built. Every other kind is a delta of that Board, so resending it would make consumers act twice.
 FEED_EVENT_RESEND = {
@@ -24,8 +26,8 @@ SETTLED_WINDOW = 86400.0
 
 
 #: The link roles that tie a pull request to a task: `delivers` the one it ships through, `cites` any other it names.
-LINKED = ("delivers", "cites")
-DELIVERS = ("delivers",)
+LINKED = tuple(TaskLinkRole)
+DELIVERS = (TaskLinkRole.DELIVERS,)
 
 
 #: How long a Done Task stays in the snapshot, with its jobs and machine instances, after it finishes.

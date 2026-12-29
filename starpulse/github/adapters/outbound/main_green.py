@@ -3,6 +3,7 @@
 import time
 from collections.abc import Callable
 
+from starpulse.contracts.values.pull_values import CheckState
 from starpulse.github.model.checks import rollup
 from starpulse.github.ports.events import Reader
 
@@ -39,7 +40,8 @@ class MainGreen:
         if self._read is None or self._read[0] != sha or not (self._read[1] or now - self._read[2] < _PENDING_TTL_S):
             required = self._reader.required(self._repository, self._branch)
             passed = (
-                bool(required) and rollup(required, self._reader.results(self._repository, sha, required)) == "passed"
+                bool(required)
+                and rollup(required, self._reader.results(self._repository, sha, required)) == CheckState.PASSED
             )
             self._read = (sha, passed, now)
         return sha if self._read[1] else None

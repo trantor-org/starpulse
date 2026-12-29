@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use starpulse_contracts::task_values::{criteria_kind, lift_name, proof_kind};
+use starpulse_engine::pull_values::link_role;
 use starpulse_engine::{Stop, Store, bound};
 
 use crate::ask_rules;
@@ -620,18 +621,19 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
             |row| row.get::<String>(0),
         )
     };
-    let mut work = linked("delivers")?;
+    let mut work = linked(link_role::DELIVERS)?;
     let merges_count = items(parking.record, "acceptanceCriteria")
         .iter()
         .any(counts_merge);
     if work.is_empty() && merges_count {
         let elsewhere = format!(
             "SELECT EXISTS (SELECT 1 FROM task_links l JOIN tasks t ON t.id = l.task_id \
-             WHERE l.ref = ?1 AND l.role = 'delivers' AND t.archived_on IS NULL \
+             WHERE l.ref = ?1 AND l.role = '{}' AND t.archived_on IS NULL \
              AND NOT coalesce(t.state_id IN ({}), 0))",
+            link_role::DELIVERS,
             board::END_STATE_IDS
         );
-        for cited in linked("cites")? {
+        for cited in linked(link_role::CITES)? {
             let taken: bool = parking
                 .db
                 .query_row(&elsewhere, bound![cited], |row| row.get(0))?;

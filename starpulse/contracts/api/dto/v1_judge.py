@@ -5,8 +5,10 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
-from starpulse.contracts.api.dto.requests import CreateSpec, LinkRole, NonBlank
+from starpulse.contracts.api.dto.requests import CreateSpec, NonBlank
 from starpulse.contracts.api.dto.task_fields import ProposedChanges, TaskState
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
+from starpulse.contracts.values.store_values import LinkRole
 
 
 class ProposedPull(_Request):
@@ -15,11 +17,11 @@ class ProposedPull(_Request):
     role: LinkRole
     repo: NonBlank
     number: int = Field(ge=1)
-    state: Literal["open", "closed", "merged"] = "open"
+    state: Literal[ProposalState.OPEN, ProposalState.CLOSED, ProposalState.MERGED] = ProposalState.OPEN
     draft: bool = False
-    checks: Literal["pending", "passed", "failed"] = "pending"
+    checks: Literal[ChecksVerdict.PENDING, ChecksVerdict.PASSED, ChecksVerdict.FAILED] = ChecksVerdict.PENDING
     settled: bool = Field(False, description="Whether every required check of the head has finished.")
-    conflict: Literal["unknown", "mergeable", "conflicted"] = "unknown"
+    conflict: Literal[Conflict.UNKNOWN, Conflict.MERGEABLE, Conflict.CONFLICTED] = Conflict.UNKNOWN
     threads: int = Field(0, ge=0, description="The unresolved review threads.")
 
 

@@ -17,6 +17,7 @@ from functools import partial
 from operator import itemgetter
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckResult, CheckState
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply, Transport
@@ -225,8 +226,8 @@ def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state:
     def say(verdict: dict[str, Any]) -> dict[str, Any]:
         if verdict["head"] and verdict["head"] != head:
             return {}  # a push has named a newer head than the one read
-        finished = all(check["result"] in {"pass", "failing"} for check in checks)
-        settled = state == "passed" or state == "failing" and finished
+        finished = all(check["result"] in {CheckResult.PASS, CheckResult.FAILING} for check in checks)
+        settled = state == CheckState.PASSED or state == CheckState.FAILING and finished
         return {"head": head, "checks": READ_CHECKS[state], "settled": settled}
 
     return told(current, at, say) if current.get("said") else {}
@@ -438,7 +439,12 @@ def settle_checks(
     )
     state = rollup(required, results)
     held = record["rollup"] or {}
-    if failed and state == "failing" and not pull["draft"] and (held.get("sha"), held.get("state")) != (head, state):
+    if (
+        failed
+        and state == CheckState.FAILING
+        and not pull["draft"]
+        and (held.get("sha"), held.get("state")) != (head, state)
+    ):
         failed(record, head, required, results)
 
     def settled(current: dict[str, Any]) -> dict[str, Any]:

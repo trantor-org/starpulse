@@ -10,6 +10,7 @@ lacks writes nothing: the reconcile brings that record in whole.
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from starpulse.contracts.values.pull_values import CheckResult, CheckState
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.required import rollup_state, with_missing
@@ -31,7 +32,7 @@ def unkept(_repository: str, _base: str, _head_ref: str) -> frozenset[str]:
 
 
 _PASSED = frozenset({"success", "neutral", "skipped"})
-_STATUS_RESULTS = {"success": "pass", "pending": "pending"}  # any other state fails
+_STATUS_RESULTS = {"success": CheckResult.PASS, "pending": CheckResult.PENDING}  # any other state fails
 
 
 def _write(store: PullStore, records: list[Record], edit: Edit, now: float, head: str | None = None) -> bool:
@@ -62,9 +63,10 @@ def _posted(name: str, result: str, kept: Kept) -> Edit:
         posted = [{**check, "result": result, "at": now} if check["name"] == name else check for check in checks]
         changed = {"requiredChecks": posted, "fetchedAt": max(now, record["fetchedAt"])}
         rollup = {"sha": record["headRefOid"], "state": rollup_state(posted), "at": now}
-        if result == "pass":  # a pass is the head rollup's to say (`HeadChecks`, `settle_checks`)
+        if result == CheckResult.PASS:  # a pass is the head rollup's to say (`HeadChecks`, `settle_checks`)
             held = record["rollup"] or {}
-            if (held.get("sha"), held.get("state"), rollup["state"]) != (rollup["sha"], "failing", "pending"):
+            held_now = (held.get("sha"), held.get("state"), rollup["state"])
+            if held_now != (rollup["sha"], CheckState.FAILING, CheckState.PENDING):
                 return changed
             rollup["at"] = held["at"]  # clears the failure, dated no later, so a pass planned earlier still applies
         return changed | {"rollup": rollup}
@@ -78,7 +80,7 @@ def _check_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any],
         "conclusion"
     ):  # created already completed arrives as `created`; a rerequest repeats an old conclusion
         return False
-    result = "pass" if run["conclusion"] in _PASSED else "failing"
+    result = CheckResult.PASS if run["conclusion"] in _PASSED else CheckResult.FAILING
     return _write(
         store,
         _at_head(store, delivery.repository, run["head_sha"]),
@@ -89,7 +91,7 @@ def _check_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any],
 
 
 def _status(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
-    result = _STATUS_RESULTS.get(payload["state"], "failing")
+    result = _STATUS_RESULTS.get(payload["state"], CheckResult.FAILING)
     return _write(
         store,
         _at_head(store, delivery.repository, payload["sha"]),

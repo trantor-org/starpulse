@@ -16,6 +16,7 @@ from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateRequest, TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.assembly import assemble, declared
@@ -176,8 +177,9 @@ def declared_board(
     def red_pull(task: str, role: str) -> None:
         uuid = (built.read(task) or {})["uuid"]
         task_links(placed.log).put(uuid, role, "change:github:acme/app:5", "test")
-        verdict: dict[str, Any] = {"state": "open", "draft": False, "head": "abc", "branch": "", "checks": "failed"}
-        verdict |= {"settled": True, "conflict": "mergeable", "unresolved": 0, "merge_commit": "", "merged_at": None}
+        verdict: dict[str, Any] = {"state": ProposalState.OPEN, "draft": False, "head": "abc", "branch": ""}
+        verdict |= {"checks": ChecksVerdict.FAILED, "settled": True, "conflict": Conflict.MERGEABLE, "unresolved": 0}
+        verdict |= {"merge_commit": "", "merged_at": None}
         record: dict[str, Any] = {"repo": "acme/app", "number": 5, "state": "OPEN", "isDraft": False, "body": ""}
         record |= {"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": "abc", "headRefName": None}
         record |= {"checks": "fail"}

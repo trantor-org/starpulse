@@ -15,6 +15,7 @@ from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.writes import Written
 from starpulse.contracts.pulls.pull_urls import pull_url
+from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState, TaskLinkRole
 from starpulse.event_log.database.migrate import migrate
 from starpulse.event_log.database.opening import database_url
 from starpulse.event_log.log.event_log import EventLog, store_engine
@@ -33,7 +34,7 @@ def review_after_push(
     config: Path,
     bindings: Sequence[Mapping[str, Any]],
     *,
-    conflict: str = "mergeable",
+    conflict: str = Conflict.MERGEABLE,
     only: str = "clear",
     positions: tuple[int, ...] = (),
     trail: Sequence[Mapping[str, str]] = (),
@@ -89,11 +90,11 @@ def review_after_push(
                 "state": "OPEN",
                 "updated_on": "2026-11-02T00:00:00Z",
                 "verdict": {
-                    "state": "open",
+                    "state": ProposalState.OPEN,
                     "draft": False,
                     "head": "abc",
                     "branch": "",
-                    "checks": "passed",
+                    "checks": ChecksVerdict.PASSED,
                     "settled": True,
                     "conflict": conflict,
                     "unresolved": 0,
@@ -113,6 +114,6 @@ def review_after_push(
     ):
         board.start(Placed().draw(), "test", log)
         import_task_files(Path(board.source), log.engine)
-        TaskLinks(log.engine).put(_TASK_UUID, "delivers", "change:github:acme/app:5", "test")
+        TaskLinks(log.engine).put(_TASK_UUID, TaskLinkRole.DELIVERS, "change:github:acme/app:5", "test")
         assert board.writer is not None
         return board.writer("task-1", "Review", "agent")

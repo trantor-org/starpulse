@@ -30,6 +30,7 @@ from sqlalchemy import (
     union_all,
 )
 
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
@@ -268,7 +269,7 @@ def delivered_by_open(ref: ColumnElement[str]) -> ColumnElement[bool]:
     return exists(
         select(other.c.task_id)
         .join(tasks, tasks.c.uuid == other.c.task_id)
-        .where(other.c.ref == ref, other.c.role == "delivers", is_open())
+        .where(other.c.ref == ref, other.c.role == TaskLinkRole.DELIVERS, is_open())
     )
 
 
@@ -367,14 +368,14 @@ def cited() -> Select[Any]:
         select(tasks.c.id)
         .distinct()
         .join(task_links, task_links.c.task_id == tasks.c.uuid)
-        .where(is_open(), task_links.c.role.in_(("delivers", "cites")))
+        .where(is_open(), task_links.c.role.in_(tuple(TaskLinkRole)))
         .order_by(tasks.c.id)
     )
 
 
 def linking(ref: str) -> Select[Any]:
     """The Tasks, archived or not, with a `delivers` or `cites` link to the change `ref`, in id order."""
-    linked = select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role.in_(("delivers", "cites")))
+    linked = select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role.in_(tuple(TaskLinkRole)))
     return select(tasks.c.id).where(tasks.c.uuid.in_(linked)).order_by(tasks.c.id)
 
 
@@ -396,7 +397,7 @@ def citing(ref: str, any_case: bool = False) -> Select[Any]:
 def citers(refs: Collection[str], done: str | None = None) -> Select[Any]:
     """The Tasks, archived or not, with a `cites` link to any of `refs`, matched exactly, in id order, less those in the
     `done` lane when given: a seek of the links' reference per ref."""
-    linked = select(task_links.c.task_id).where(task_links.c.ref.in_(refs), task_links.c.role == "cites")
+    linked = select(task_links.c.task_id).where(task_links.c.ref.in_(refs), task_links.c.role == TaskLinkRole.CITES)
     found = select(tasks.c.id).where(tasks.c.uuid.in_(linked)).order_by(tasks.c.id)
     return found if done is None else found.where(tasks.c.state_id.is_not(state_named(done)))
 

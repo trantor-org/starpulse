@@ -15,7 +15,6 @@ from starpulse.contracts.api._base import REQUEST_ID_MAX, RequestId, _Api, _Requ
 from starpulse.contracts.api.dto.requests import (
     BATCH_MAX,
     CreateRequest,
-    LinkRole,
     NonBlank,
     PatchChangesV1,
     TaskPatchRequest,
@@ -32,7 +31,9 @@ from starpulse.contracts.tasks.lens_note import LensNote
 from starpulse.contracts.tasks.risk import Risk, RiskState
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.tiers import Tier
+from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.store_values import Effort as SpentEffort
+from starpulse.contracts.values.store_values import LinkRole
 
 View = Literal["BASIC", "FULL"]
 #: The mark of a field the server sets: no write takes it.
@@ -44,7 +45,7 @@ class TaskLinkRequestV1(_Request):
     """The pull request to link or unlink, and the session that asks."""
 
     url: str = Field(..., description="The pull request's URL.")
-    role: LinkRole = Field("delivers", description="How the task relates to the pull request.")
+    role: LinkRole = Field(TaskLinkRole.DELIVERS, description="How the task relates to the pull request.")
     session: SessionId
     harness: Harness
     requestId: RequestId = None

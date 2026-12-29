@@ -3,6 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
+from starpulse.contracts.values.pull_values import CheckResult
 from starpulse.github.application.commands.ci_trail import PullHistory, parse
 from starpulse.github.model.verdict import checks_verdict
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
@@ -25,7 +26,7 @@ def _passed(record: Mapping[str, Any]) -> bool:
         or checks_verdict(
             record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
         )
-        == "pass"
+        == CheckResult.PASS
     )
 
 
