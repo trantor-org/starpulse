@@ -375,6 +375,11 @@ def _resumer(
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
             raise StartFailedError(f"{task} is running at {session} but was not pinned: the log did not answer")
 
+    def undispatched(session: str) -> bool:
+        """Whether `session` is bound to its task with no dispatch recorded, which is what moves a Ready task."""
+        row = session_tasks.session_row(log.engine, session)
+        return row is not None and row[1].dispatched_on is None
+
     def bound_to(task: str) -> session_tasks.Listed | None:
         """The session last bound to `task` whose row is still open."""
         open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != SessionState.ENDED]
@@ -433,6 +438,8 @@ def _resumer(
         holder = str(agent.get("assignee") or "")
         if holder not in (bound.session, bound.runs) and not holds_already(task, holder, bound.session):
             pin(task, bound.session, holder, agent.get("state"), bound.harness)
+        elif agent.get("state") == feed.roles.ready and undispatched(bound.session):
+            pin(task, bound.session, "", agent.get("state"), bound.harness)  # the start that opened it was cut short
         if not text and not quiet and bound.state != SessionState.WORKING:
             text = f"Resume {task}"
         if text and not session_lines.publish(log, bound.session, text):
@@ -457,9 +464,14 @@ def _resumer(
         # a start the operator asked for names its own verb, and opens a new session
         reopen = {"reopen": earlier.runs} if earlier and "verb" not in asked else {}
         query = {"harness": selected(), "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
+        before = str((feed.task(task, lean=True) or {}).get("assignee") or "")
         session = start(task, **query, **closing)
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
+        if holder == session and undispatched(session):
+            # the starter bound the session it opened, so the board already shows it as the holder
+            pin(task, session, before if before != session else "", agent.get("state"), query["harness"])
+            return
         if holder == session or (earlier and (session, holder) == (earlier.session, earlier.runs)):
             return  # the start reused the holder's session
         closed = replaced is not None and holder in (replaced.session, replaced.runs)
