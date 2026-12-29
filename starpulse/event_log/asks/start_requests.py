@@ -42,10 +42,11 @@ _UNDER_WAY = (
     r"a live terminal is already named|duplicate session: |starpulse-\S+ is already running"
     r"|was already loaded or has a fragment file"
 )
-#: A start held up rather than failed: no room for it yet, an earlier one under way or its session still coming up.
+#: A start held up rather than failed: no room for it yet, herdr running its most commands at once, an earlier one under
+#: way or its session still coming up.
 _HELD_UP = (
     rf"{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
-    rf"|has no \S.* yet|is not a session its harness confirms live|{_UNDER_WAY}"
+    rf"|\d+ execs are running already|has no \S.* yet|is not a session its harness confirms live|{_UNDER_WAY}"
 )
 _HELD = re.compile(_HELD_UP, re.IGNORECASE)
 _TRANSIENT = re.compile(rf"did not answer|timed out|{_HELD_UP}", re.IGNORECASE)

@@ -1,6 +1,8 @@
 // The task view: every section reads in place and edits in place, one at a time, each Save a guarded write of that section's diff.
 import {
   Fragment,
+  memo,
+  startTransition,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -359,20 +361,30 @@ function PullRow({ p, ci, mapped, counted }: { p: Pull; ci?: CiPull; mapped?: st
   );
 }
 
+/** The rail lists whose fade the next frame reads. */
+const fading = new Set<HTMLElement>();
+/** Fades each list in `fading` that has rows below its edge: every list is read before any is written, so all of them cost one layout. */
+function fadeAll() {
+  const read = [...fading].map((box) => [box, box.scrollTop + box.clientHeight >= box.scrollHeight - 2] as const);
+  fading.clear();
+  for (const [box, end] of read) box.classList.toggle("end", end);
+}
+const fadeSoon = (box: HTMLElement) => {
+  if (!fading.size) requestAnimationFrame(fadeAll);
+  fading.add(box);
+};
+
 /** A rail list that scrolls inside a capped height, fading its lower edge until the last row is in view. The fade is read a frame after
  *  the commit, where the layout the paint needs is read once, not forced inside the commit's effects against a document the commit just changed. */
 function Box({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const fade = useCallback(() => {
-    const box = ref.current;
-    if (box) box.classList.toggle("end", box.scrollTop + box.clientHeight >= box.scrollHeight - 2);
-  }, []);
   useEffect(() => {
-    const frame = requestAnimationFrame(fade);
-    return () => cancelAnimationFrame(frame);
+    const box = ref.current!;
+    fadeSoon(box);
+    return () => void fading.delete(box);
   });
   return (
-    <div ref={ref} className="box" onScroll={fade}>
+    <div ref={ref} className="box" onScroll={(e) => fadeSoon(e.currentTarget)}>
       {children}
     </div>
   );
@@ -645,6 +657,35 @@ function jump(event: MouseEvent<HTMLAnchorElement>, n: number) {
   row.classList.add("flash");
   setTimeout(() => row.classList.remove("flash"), 1400);
 }
+
+/** One row of Activity or Comments. */
+// memo: the dialog draws again as each of its reads lands, and a long thread's text is split only when a row changes
+const EventRow = memo(function EventRow({ open, ...e }: Omit<ActivityEvent, "key"> & { open: (id: string) => void }) {
+  return (
+    <div className="ev" data-kind={e.kind}>
+      <span className="dot" />
+      <div className="hd">
+        <span className="who">{e.who}</span>
+        <span>{fmtAt(e.at)}</span>
+        {e.ac !== undefined && (
+          <a className="tag" href={`#ac${e.ac}`} onClick={(event) => jump(event, e.ac!)}>
+            AC #{e.ac}
+          </a>
+        )}
+        {e.kind === "system" && <span>event</span>}
+      </div>
+      <div className="bd">
+        <Inline text={e.body} open={open} />
+      </div>
+      {e.detail && (
+        <details className="out">
+          <summary>output</summary>
+          <pre>{e.detail}</pre>
+        </details>
+      )}
+    </div>
+  );
+});
 
 /** What became of a struck criterion, linking to where it went, then when and why, and under them who struck it and who approved it. */
 function Struck({ item, reason, open }: { item: Item; reason: string; open: (id: string) => void }) {
@@ -1101,8 +1142,11 @@ export function TaskView(p: TaskViewProps) {
     const comments = await read(task);
     if (turn !== asked.current) return;
     // a failed read keeps what an earlier one drew
-    setThread((had) =>
-      comments ? { task, comments } : { task, comments: had?.task === task ? had.comments : [], failed: true },
+    // a transition, so a long thread's draw yields to the record's
+    startTransition(() =>
+      setThread((had) =>
+        comments ? { task, comments } : { task, comments: had?.task === task ? had.comments : [], failed: true },
+      ),
     );
   }, []);
   useEffect(() => void readComments(p.task.id, openComments), [p.task.id, readComments]);
@@ -1251,30 +1295,7 @@ export function TaskView(p: TaskViewProps) {
   // a comment's Session Link line outranks the notes', and the holder outranks both
   const link = !p.detail?.assignee && linkedSession(written.map((c) => c.text));
   const sessionRecord = p.record && link ? { ...p.record, session: link } : p.record;
-  const ev = (e: ActivityEvent) => (
-    <div key={e.key} className="ev" data-kind={e.kind}>
-      <span className="dot" />
-      <div className="hd">
-        <span className="who">{e.who}</span>
-        <span>{fmtAt(e.at)}</span>
-        {e.ac !== undefined && (
-          <a className="tag" href={`#ac${e.ac}`} onClick={(event) => jump(event, e.ac!)}>
-            AC #{e.ac}
-          </a>
-        )}
-        {e.kind === "system" && <span>event</span>}
-      </div>
-      <div className="bd">
-        <Inline text={e.body} open={p.open} />
-      </div>
-      {e.detail && (
-        <details className="out">
-          <summary>output</summary>
-          <pre>{e.detail}</pre>
-        </details>
-      )}
-    </div>
-  );
+  const ev = ({ key, ...e }: ActivityEvent) => <EventRow key={key} {...e} open={p.open} />;
   const { waits, holders, follows, ...linksRead } = useLinks(p.task.id, !p.reading);
   const waited = { dependencies: waits ?? [], pending: !!p.reading || (!waits && !linksRead.failed) };
   // a change the stream carried is newer than the links read, which the card's stand in for until they land
