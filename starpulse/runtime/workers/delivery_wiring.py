@@ -22,7 +22,7 @@ from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import Ability, Activity, SessionState
-from starpulse.event_log.asks import link_events, session_end_requests, start_intents, usage_limits
+from starpulse.event_log.asks import link_events, start_intents, usage_limits
 from starpulse.event_log.asks.incident_requests import follow_requested
 from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
 from starpulse.event_log.asks.usage_limits import follow as follow_limits
@@ -218,7 +218,7 @@ def _incident_publisher(config: Config) -> Callable[[str, bytes], None]:
 
 
 def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[str, Any]], None]:
-    """Publishes a link, start or session-end answer on its subject as the bridge would, now: the bridge reaches it behind every other
+    """Publishes a link or start answer on its subject as the bridge would, now: the bridge reaches it behind every other
     event, after the asker stopped waiting. The bridge's own publish of it is then dropped as a duplicate. It is sent on
     a thread of its own: the connection it opens would hold the next ask behind it."""
 
@@ -783,7 +783,6 @@ def start_delivery(
         follow_requested(actor.incidents_requested, state, stop)
         link_events.follow(actor.link_requested, log, stop)
         start_intents.follow(actor.start_requested, log, stop)
-        session_end_requests.follow(actor.session_end_requested, log, stop)
     projected = None
     if config.pull_requests:
         pull_requests = PullRequests(

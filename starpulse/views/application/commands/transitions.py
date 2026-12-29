@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 
 from starpulse.actor.model.move_rules import reads_field
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.writes import AGENT, ANONYMOUS
+from starpulse.board.model.writes import AGENT, ANONYMOUS, OPERATOR
 from starpulse.contracts.api.dto.errors import (
     NoSuchTransition,
     NotAWriter,
@@ -157,7 +157,7 @@ def transition(
     clock: Callable[[], float],
 ) -> TransitionV1:
     """Send `request`'s event as the header's `writer`; the move has no `occurredOn` while the task actor has to make it."""
-    feed, actor = onto.feed, actor_of(writer)
+    feed, actor, comment = onto.feed, actor_of(writer), (request.comment or "").strip()
     # held from the read of its state to the write: two calls that leave one state land once
     with feed.recording_of(_found(machine, request.key, feed, kinds).key):
         thing = _found(machine, request.key, feed, kinds)
@@ -165,19 +165,35 @@ def transition(
         if (unsent := _unsent(thing, edge.event, actor, feed)) is not None:
             raise unsent
         if machine == BOARD:
-            pending, warnings = _moved_task(thing, edge, writer, (request.comment or "").strip(), onto)
+            pending, warnings = _moved_task(thing, edge, writer, comment, onto)
             return _task_move(thing, edge, actor, pending, warnings, feed, clock)
-        if (request.comment or "").strip():
-            raise Unprocessable(error=f"a move of {machine} takes no comment: only a task's lane move does").refused()
+        if comment and not thing.is_task:
+            raise Unprocessable(error=f"{thing.key} is no task, so a move of it takes no comment").refused()
         if (off_path := _off_path(thing, edge.event)) is not None:
             raise off_path
         if record is None:
             raise Unimplemented().refused()
+        if comment:  # ahead of the move: a comment the board refuses moves nothing
+            move_task_v1(writer, thing.key, onto, comment=comment)
         at, (task, run) = clock(), (thing.key, None) if thing.is_task else (None, thing.key)
         for event in thing.ends or [edge.event]:
             if record(machine, event, actor, task, run, at) is None:
                 raise TransitionNotAppended(key=thing.key, event=event).refused()
+        if comment and actor == OPERATOR:
+            _tell_holder(thing, edge.event, onto)
         return _entry(thing, edge, feed, by=actor, at=iso(at), warnings=[])
+
+
+def _tell_holder(thing: _Thing, event: str, onto: Onto) -> None:
+    """Wake the running holder of the task to read the comment a person sent with `event`. A session that ended, or that
+    the task's lane closes, finds it when it resumes: a wake would open it again. A Board move needs none: its own
+    `moved` event wakes the holder, once the task actor has written the move and its comment."""
+    roles, held = onto.feed.roles, held_fields(onto.feed, thing.key)
+    if onto.tell is None or onto.live is None or held is None:
+        return
+    keeps_session = held["state"] in (roles.working, roles.review, roles.attention)
+    if keeps_session and held["assignee"] and onto.live(held["assignee"]):
+        onto.tell(thing.key, f"Read the operator's newest comment on {thing.key}, sent with {event} of {thing.machine}")
 
 
 def _moved_task(thing: _Thing, edge: _Edge, writer: str, comment: str, onto: Onto) -> tuple[bool, list[str]]:

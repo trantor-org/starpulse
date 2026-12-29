@@ -30,10 +30,6 @@ with the CloudEvent id as its `request`, for the task actor to answer.
 A hand-started session's start intent is one too: `type` is `start-requested`, there is no `machine` and `data` carries the `task`
 and the `session` that starts it; one missing either is refused. It lands on the `task:intents` stream the same way.
 
-So is the signal that a task's session looks ready to end: `type` is `session-end-requested`, there is no `machine` and
-`data` carries the `task`, `idle` and, once the operator wrote to the session, `operator_at`; one that does not fit
-`SessionEndRequest` is a 422. It lands on the `task:session-ends` stream the same way.
-
 Answers 201, 400 (the entry is wrong), 401 (no known token), 403 (a machine the adapter does not keep), 413 (`data` over the cap) or 503 (the log did not take an entry; every entry carries a stable id, so the sender
 posts the batch again and the log keeps each entry once).
 """
@@ -48,9 +44,9 @@ from pydantic import ValidationError
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
-from starpulse.contracts.events.adapter_records import CloudEvent, LinkRequest, SessionEndRequest, StartIntent
+from starpulse.contracts.events.adapter_records import CloudEvent, LinkRequest, StartIntent
 from starpulse.contracts.requests.refusals import InvalidBody
-from starpulse.event_log.asks import link_events, session_end_requests, start_intents
+from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.log.events import STREAM
 from starpulse.event_log.metrics import sieve
 from starpulse.intake.declaration import Kept, project
@@ -172,12 +168,6 @@ class CloudEventsIngest:
             return link_events.STREAM, f"{parsed.source}/{parsed.id}", self._link_entry(parsed)
         if parsed.machine is None and parsed.type == start_intents.EVENT:
             return start_intents.STREAM, f"{parsed.source}/{parsed.id}", self._start_entry(parsed)
-        if parsed.machine is None and parsed.type == session_end_requests.EVENT:
-            return (
-                session_end_requests.STREAM,
-                f"{parsed.source}/{parsed.id}",
-                self._session_end_entry(parsed),
-            )
         fields = self._machine_entry(producer, parsed)
         return STREAM, fields["event_id"], fields
 
@@ -233,16 +223,6 @@ class CloudEventsIngest:
         if not all(isinstance(data.get(key), str) and data[key] for key in ("task", "session")):
             raise _Refused(400, "a start intent carries data with the task and the session that starts it")
         return start_intents.entry(event.id, data, self._at(event), event.source)
-
-    def _session_end_entry(self, event: CloudEvent) -> dict[str, Any]:
-        """The `task:session-ends` fields of a session-end signal."""
-        data = project(event.data or {}, SessionEndRequest.model_fields)
-        fields = {**data, "request": event.id, "time": self._at(event), "source": event.source}
-        try:
-            SessionEndRequest.model_validate(fields)
-        except ValidationError as invalid:
-            raise _Refused(422, InvalidBody.of(invalid)) from None
-        return fields
 
     def _machine_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:
         """The `machine:events` fields of one machine CloudEvent."""

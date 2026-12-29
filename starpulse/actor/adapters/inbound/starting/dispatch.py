@@ -1,4 +1,4 @@
-"""Link, start and session-end requests, and the dispatch that pins a session to a task."""
+"""Link and start requests, and the dispatch that pins a session to a task."""
 
 from collections.abc import Callable, Mapping
 from functools import partial
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import ACTOR, logger
 from starpulse.actor.model import derivation
-from starpulse.event_log.asks import link_events, session_end_requests, start_intents
+from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.log import events as machine_events
 
 if TYPE_CHECKING:  # annotation only
@@ -75,14 +75,6 @@ class DispatchMixin:
                 self.queued(str(ask["task"]), partial(self._publish_answer, ask, answering, start_intents.MACHINE))
         elif answer := self._answer_start:
             self._publish_answer(ask, partial(self._pinned_start, answer), start_intents.MACHINE)
-
-    def session_end_requested(self: TaskActor, signal: Mapping[str, Any]) -> None:
-        """A task's session looks ready to end (a `session-end-requested` entry's fields): publish `session-keep` on the
-        task's topic, since only a rule of the owner's policy ends a session."""
-        data = {"request": signal["request"], "reason": "only a rule of the policy ends a session"}
-        self._publish_answer(
-            signal, lambda asked: (session_end_requests.KEEP, asked["task"], data), session_end_requests.MACHINE
-        )
 
     def _pinned_start(
         self: TaskActor, answer: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]], ask: Mapping[str, Any]
