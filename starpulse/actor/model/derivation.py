@@ -70,7 +70,7 @@ SESSION_SETTLED = "SESSION_SETTLED"
 #: The resumes or wakes a task's holder is owed at one progress: a loss after it parks the task.
 ONE_RESUME = 1
 #: What lifts the mark of a holder that made no progress: finished work, or a wait that replaces it.
-_NO_PROGRESS_LIFTS: tuple[Lift, ...] = (LiftName.PULL_REQUEST, LiftName.WAIT)
+NO_PROGRESS_LIFTS: tuple[Lift, ...] = (LiftName.PULL_REQUEST, LiftName.WAIT)
 
 
 class SessionEvent(NamedTuple):
@@ -1335,7 +1335,7 @@ def refusal_spent(refused_at: float, zone: tzinfo) -> StartFailure:
     """The failure of a holder that ended its turn again with no progress after its stop was refused at `refused_at`."""
     at = f"{datetime.fromtimestamp(refused_at, zone):%Y-%m-%d %H:%M %Z}"
     why = f"{SPENT_REFUSAL}: its stop was refused {at}"
-    return StartFailure(why, "made no progress after a refused stop", lifted_by=_NO_PROGRESS_LIFTS)
+    return StartFailure(why, "made no progress after a refused stop", lifted_by=NO_PROGRESS_LIFTS)
 
 
 def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
@@ -1498,7 +1498,7 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
     if count >= ONE_RESUME:
         if operators:
             return None
-        spent = StartFailure(SPENT_RESUME, "keeps ending", lifted_by=_NO_PROGRESS_LIFTS)
+        spent = StartFailure(SPENT_RESUME, "keeps ending", lifted_by=NO_PROGRESS_LIFTS)
     return Lost(seq, operators, owed, unreachable, key, count, spent, boot)
 
 
@@ -1585,7 +1585,7 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
     return StartFailure(
         f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}{refused}",
         "was nudged with no progress",
-        lifted_by=_NO_PROGRESS_LIFTS,
+        lifted_by=NO_PROGRESS_LIFTS,
     )
 
 

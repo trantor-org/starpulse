@@ -24,7 +24,6 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
     type: r.type ?? "",
     kind: r.kind ?? null,
     size: r.size ?? null,
-    follows: r.follows || null,
     model: r.model ?? null,
     effort: r.effort ?? null,
     labels: r.labels ?? [],

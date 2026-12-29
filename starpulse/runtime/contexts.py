@@ -228,7 +228,11 @@ def default_starters(
         from starpulse.views.adapters.outbound.signal_folds import counting
 
         return SessionLedger(
-            log, buckets.ledgers(config), buckets.state(config), counting(lambda tasks: shared()[1].titled(tasks))
+            log,
+            buckets.ledgers(config),
+            buckets.state(config),
+            counting(lambda tasks: shared()[1].titled(tasks)),
+            reviewers=config.analytics.reviewers,
         )  # the board's feed starts at the first fold
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
@@ -306,6 +310,7 @@ def default_starters(
             only_waiting,
             route,
             running,
+            successor_of,
         )
         from starpulse.sessions.adapters.outbound.registry import Registry, directory
         from starpulse.sessions.adapters.outbound.wake_metrics import Wakes
@@ -399,6 +404,9 @@ def default_starters(
                 else None,
                 continuation=continuation_of(lambda: built[1] if (built := shared.peek()) else None),
                 routes=routes,
+                successor=successor_of(
+                    lambda: built[1] if (built := shared.peek()) else None, bound_task(log.engine, harness)
+                ),
             ),
             forget_ended(registry, harness, routes),
             exit_watcher(log, registry, harness, held_by, session_ledger()),

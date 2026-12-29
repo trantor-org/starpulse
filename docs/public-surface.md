@@ -31,7 +31,7 @@ what this page lists, and imports none of them.
 - **Configuration file.** The config file's keys, among them
   `start_stored_adapters` (false serves a store without starting its stored adapters or binding their ports, for a copy of
   another server's store), the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
-  `completion_skill`, `completion_call`, `command_runner`, `commands`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
+  `completion_skill`, `completion_call`, `command_runner`, `commands`, `eval_attribute`, `ladder`, `phases`, `reviewers`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
   `criteria` and `timeout` ([Config file](serving.md#config-file)), `[project]`'s `always_load`, the names of the tools
   the MCP server marks to load up front ([cli.md](cli.md)).
 - **Metrics endpoint.** The series `GET /metrics` serves and their labels ([metrics](#metrics-endpoint)).

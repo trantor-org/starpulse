@@ -450,7 +450,7 @@ class DeriveMixin:
             return True
         if reads_field(fact, "finished_merge", "finished_unmerged", "unproven"):
             return derivation.lifts_ask(self._port, agent)
-        return reads_field(fact, "open_dependencies") and derivation.no_progress_ask(agent)
+        return reads_field(fact, "open_dependencies", "requests:wait") and derivation.no_progress_ask(agent)
 
     def _take(
         self: TaskActor, agent: dict[str, Any], pick: Pick, event: str, observed: float, digest: str

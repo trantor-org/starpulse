@@ -434,6 +434,39 @@ def continuation_of(feed: Callable[[], BoardFeed | None]) -> Callable[[str], str
     return of
 
 
+def successor_of(
+    feed: Callable[[], BoardFeed | None], bound: Callable[[str], str | None]
+) -> Callable[[str], tuple[str, str] | None]:
+    """The session that holds the open task `session` was bound to (`bound_task`) and no longer holds, with the token
+    that task's subjects carry; None for none, or while the board is not built. A holder bound to no task is not told
+    from `session` under another name, so it is none."""
+
+    def of(session: str) -> tuple[str, str] | None:
+        if (board := feed()) is None or not (task := bound(session)):
+            return None
+        row = board.task(task, lean=True)
+        holder = str(row.get("assignee") or "") if row and not board.roles.finished(row["state"]) else ""
+        if not holder or holder == session or not bound(holder):
+            return None
+        if held_task(board, session):  # asked last: it reads every open task
+            return None
+        return holder, board.uuid_of(task) or task
+
+    return of
+
+
+def _inherited(events: Sequence[Event], task: str) -> list[Event]:
+    """The events waiting on a replaced session as its successor hears them: without the lines meant for the session
+    itself, and with each move of `task` as one the successor's own claim brings, so a quiet one stays quiet."""
+    return [
+        dataclasses.replace(event, origins=event.origins - {EXPLICIT})
+        if event.subject.endswith(f".task.{task}.moved")
+        else event
+        for event in events
+        if session_lines.MACHINE not in event.origins
+    ]
+
+
 def handing(
     state: Bucket,
     feed: Callable[[], BoardFeed | None],
@@ -478,8 +511,11 @@ def route(
     continuation: Callable[[str], str] | None = None,
     routes: SessionReach = THIS_MACHINE,
     quiet_checks: Collection[str] = (),
+    successor: Callable[[str], tuple[str, str] | None] | None = None,
 ) -> Route:
-    """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
+    """A session with no registration has no route, so its events stay on its consumer. The events of an ended session
+    whose task another session holds (`successor`, from `successor_of`) take that session's route, which sends none it
+    already heard: nothing is sent to the ended one or left waiting on it. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
     under its local id. `head` is the
     store's head of a repository's pull request by number, empty or None when it holds none. An event the session
@@ -526,7 +562,13 @@ def route(
         local = harness.consumer_id(name)
         return local, store.get(local) if local else None
 
+    runs = running(harness, routes)
+
     def find(name: str):
+        if successor and not runs(name) and (found := successor(name)):
+            holder, task = found
+            taker = find(holder)
+            return taker and (lambda events: taker(_inherited(events, task)))
         key, registration = registered(registry, name)
         if registration is None:
             key, registration = registered(kept, name)
@@ -587,7 +629,7 @@ def route(
                 received.update(before)
                 keep_heard()
 
-            recipient, alive = target, running(harness, routes)(key)
+            recipient, alive = target, runs(key)
             if (
                 lines
                 and not alive

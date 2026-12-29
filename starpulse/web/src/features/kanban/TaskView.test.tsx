@@ -497,19 +497,6 @@ describe("the task view's right rail", () => {
     expect(headings(draw({ task: free }))).not.toContain("Dependencies");
   });
 
-  it("draws a Follows group naming the task the record follows up, and none when it follows nothing", () => {
-    const free = { ...task, dependencies: [] };
-    const html = rows(draw({ task: free, tasks: many, record: { ...record, follows: "TASK-101" } }), "Dependencies");
-
-    expect(html).toContain("Follows");
-    expect(html).toContain("TASK-101");
-    expect(html.indexOf("Follows")).toBeLessThan(html.indexOf("Holds"));
-    expect(rows(draw({ task: free, tasks: many, record: { ...record, follows: "" } }), "Dependencies")).not.toContain(
-      "Follows",
-    );
-    expect(headings(draw({ task: { ...free }, record: { ...record, follows: "TASK-101" } }))).toContain("Dependencies");
-  });
-
   it("caps Holds at six rows and counts the rest", () => {
     const html = rows(draw({ tasks: many }), "Dependencies");
 
@@ -592,6 +579,21 @@ describe("the task view's right rail", () => {
       expect(host.querySelector(".deps")!.textContent).toContain("incident.x");
       expect(group("Holds")).toEqual(["TASK-101"]);
       expect(calls).toEqual([RELATIONS]);
+    });
+
+    it("draws the task it follows from its relations, above what it holds, and no group when it follows none", async () => {
+      await show();
+      const drawn = host.querySelector(".deps")!.textContent!;
+      const follows = group("Follows");
+
+      relations = held.slice(1);
+      await act(async () => {
+        streamedLinks.clear();
+        await new Promise((done) => setTimeout(done));
+      });
+
+      expect([follows, group("Follows")]).toEqual([["TASK-101"], []]);
+      expect(drawn.indexOf("Follows")).toBeLessThan(drawn.indexOf("Holds"));
     });
 
     it("draws the title and lane of an open link, finished ones and an incident wait no card holds, from one list read", async () => {

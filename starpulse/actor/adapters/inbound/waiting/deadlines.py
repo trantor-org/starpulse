@@ -133,7 +133,7 @@ class DeadlinesMixin:
         why = f"no phase-final event in {span} since it entered its {phase} phase at {entered}"
         if lacking := self._phase_lacks(agent, phase):
             why = f"{why}; {lacking}"
-        self._fail_start(name, why, "stalled in its phase")
+        self._fail_start(name, why, "stalled in its phase", lifted_by=derivation.NO_PROGRESS_LIFTS)
 
     def _phase_lacks(self: TaskActor, agent: dict[str, Any], phase: str) -> str | None:
         """What `phase` still waits on: why the task's open pull requests are not ready, else an exit reached but not
