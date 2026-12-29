@@ -593,6 +593,12 @@ def card_row(shape: Shape) -> tuple[str, list[str]]:
     return card, columns
 
 
+def card_of_key(shape: Shape) -> str:
+    """The SQL of the card in `shape` and the row parts of the one Task whose key `:task` binds, its `etag` apart."""
+    card, columns = card_row(tuple(f for f in shape if f[1] in CARD_JSON and f[1] != "etag"))
+    return f"SELECT {card}, json_array({', '.join(columns)}) FROM {_T} WHERE {_column('id')} = :task"
+
+
 @dataclass(frozen=True)
 class Selection:
     """Which Tasks a Task list keeps: every field named must hold, and None names none. `states` are state keys, `pull`

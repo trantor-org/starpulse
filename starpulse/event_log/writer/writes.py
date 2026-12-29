@@ -372,6 +372,9 @@ class EditTask(Write):
     #: Asks for the task's card as the edit leaves it, answered in `card`: the key of the lane whose card draws its ask,
     #: empty on a board with none. Sent only when set.
     card: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    #: The read model's SQL of the `card` and of the `editable` values an etag hashes, which an edit that answers the card
+    #: or checks an etag needs. Sent only when set.
+    queries: dict[str, str] | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class WriteTogether(Write):
@@ -398,8 +401,9 @@ class CommentTask(Write):
     actor: str
     by: str
     depth: str
-    #: As `EditTask.card`.
+    #: As `EditTask.card` and `EditTask.queries`.
     card: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
+    queries: dict[str, str] | None = Field(default=None, exclude_if=lambda unset: unset is None)
 
 
 class RememberTask(Write):

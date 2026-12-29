@@ -12,7 +12,14 @@ from starpulse.board.model.feed.views import ViewMethods, _project, assigned
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.readmodel.changes import Change, outdated
-from starpulse.event_log.readmodel.hot_sql import CARD_JSON, CardRow, Selection, Shape
+from starpulse.event_log.readmodel.hot_sql import (
+    CARD_JSON,
+    EDITABLE_OF_KEY,
+    CardRow,
+    Selection,
+    Shape,
+    card_of_key,
+)
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.cells import Budgets, Cells
@@ -54,6 +61,8 @@ _HELD = frozenset({"awaiting", "blockedReason", "pauseReason"})
 #: The fields the feed draws from a Task's kind, size and holder.
 _DRAWN = frozenset({"model", "effort", "timeBudget"})
 _SHAPES = {name: shape for _, name, shape in V1_FIELDS}
+#: What the store's writer reads a Task it wrote with, sent with the write (`EditTask.queries`) so it keeps no copy.
+WRITER_QUERIES = {"card": card_of_key(V1_FIELDS), "editable": EDITABLE_OF_KEY}
 
 
 class SummaryMethods(ViewMethods):

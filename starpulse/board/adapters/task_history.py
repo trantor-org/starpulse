@@ -156,6 +156,15 @@ class Refused(Exception):
 _write: ContextVar[str | None] = ContextVar("task_write", default=None)
 
 
+def _queries(reads: bool) -> dict[str, str] | None:
+    """The queries of a write that `reads` its task's card or etag, None for one that reads neither."""
+    if not reads:
+        return None
+    from starpulse.board.model.feed.summaries import WRITER_QUERIES  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return WRITER_QUERIES
+
+
 def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: str) -> bool | None:
     """Whether the store's writer added `texts` to `task`'s comments; None when no writer holds the store."""
     from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
@@ -163,8 +172,15 @@ def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: s
 
     if not client.routes(engine.url.database):
         return None
+    card = task_asked()
     write = CommentTask(
-        task=task, texts=list(texts), actor=actor, by=writer(), depth=str(chain_depth() or ""), card=task_asked()
+        task=task,
+        texts=list(texts),
+        actor=actor,
+        by=writer(),
+        depth=str(chain_depth() or ""),
+        card=card,
+        queries=_queries(card is not None),
     )
     sent = client.send(engine.url.database, write)
     if not isinstance(sent, dict):
@@ -440,6 +456,7 @@ class TaskHistory:
         own = made_for is not None and task.casefold() == made_for.casefold() and not edit.get("archived")
         request = None if (asked := checked_request()) is None else dict(asked)
         moving = None if request is None else request.pop("moving", None)
+        card = task_asked()
         return EditTask(
             board={**board(), **judged_as},
             task=task,
@@ -453,7 +470,8 @@ class TaskHistory:
             request=request,
             moving=moving,
             park=None if (park := park_request()) is None else dict(park),
-            card=task_asked(),
+            card=card,
+            queries=_queries(card is not None or request is not None or edit.get("reopening") is not None),
             **edit,
         )
 

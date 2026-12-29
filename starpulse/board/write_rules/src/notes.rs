@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::board;
-use crate::card;
+use crate::card::Queries;
 use crate::create::{add_comment, raise, touched};
 use crate::task_write::now;
 use starpulse_engine::time::stored;
@@ -26,6 +26,9 @@ pub struct CommentTask {
     /// The key of the lane whose card draws its ask, of a comment that answers the task's card as it leaves it.
     #[serde(default)]
     card: Option<String>,
+    /// The queries that draw it.
+    #[serde(default)]
+    queries: Option<Queries>,
 }
 
 #[derive(Deserialize)]
@@ -73,7 +76,11 @@ impl CommentTask {
             events.collect(),
         )?;
         match &self.card {
-            Some(attention) => Ok(json!({ "card": card::drawn(db, &key, attention)? })),
+            Some(attention) => {
+                let queries = self.queries.as_ref();
+                let card = queries.map(|queries| queries.drawn(db, &key, attention));
+                Ok(json!({ "card": card.transpose()? }))
+            }
             None => Ok(Value::Bool(true)),
         }
     }

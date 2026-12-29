@@ -13,7 +13,7 @@ use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
 
 use crate::board;
-use crate::card;
+use crate::card::Queries;
 use crate::create::{
     DOCUMENTS, add_comment, child_rows, document, mark_done, newest, raise, save_entry_waits,
 };
@@ -174,6 +174,9 @@ pub struct EditTask {
     /// The key of the lane whose card draws its ask, of an edit that answers the task's card as it leaves it.
     #[serde(default)]
     card: Option<String>,
+    /// The queries that draw the card and the etag, of an edit that answers the one or checks the other.
+    #[serde(default)]
+    queries: Option<Queries>,
 }
 
 /// What the store holds of the task beyond the record the rules read.
@@ -389,7 +392,7 @@ impl EditTask {
         let version = board::version(db, &self.task)?;
         if let Some(request) = &self.request
             && request.etag.is_some()
-            && request.etag != request::etag(db, &self.task)?
+            && request.etag != self.etag(db)?
         {
             return Ok(json!({ "refused": "stale_etag" }));
         }
@@ -433,7 +436,9 @@ impl EditTask {
             answer["changed"] = json!(Self::changed(&record, &made));
         }
         if let Some(attention) = &self.card {
-            answer["card"] = card::drawn(db, &self.task, attention)?;
+            let queries = self.queries.as_ref();
+            let card = queries.map(|queries| queries.drawn(db, &self.task, attention));
+            answer["card"] = json!(card.transpose()?);
         }
         Ok(answer)
     }
@@ -559,6 +564,13 @@ impl EditTask {
         }
     }
 
+    /// The etag the task now holds, none for a write sent without the queries that read it.
+    fn etag(&self, db: &Transaction) -> Result<Option<String>, Stop> {
+        let queries = self.queries.as_ref();
+        let etag = queries.map(|queries| queries.etag(db, &self.task));
+        Ok(etag.transpose()?.flatten())
+    }
+
     /// Judge and plan the reopen over the task as it stands and make the edit it adds up to, answering as `apply` does
     /// with `parked`, the status it landed in; or `{refused, ...}`.
     fn reopen(
@@ -568,7 +580,7 @@ impl EditTask {
         log: &mut dyn EventLog,
         cache: &mut Cache,
     ) -> Result<Value, Stop> {
-        let etag = request::etag(db, &self.task)?;
+        let etag = self.etag(db)?;
         let held = match board::found(db, &self.task)? {
             Some(uuid) => Some((uuid.clone(), held(db, uuid)?)),
             None => None,

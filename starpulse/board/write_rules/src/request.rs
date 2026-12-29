@@ -1,37 +1,12 @@
 //! What an API edit that keeps its task's lane asks to be checked over the task as it stands, so its caller reads
 //! nothing of the task first. A refusal is `{refused, ...}`, in the fields the caller's error takes.
 
-use std::fmt::Write as _;
-
-use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use starpulse_contracts::task_values::{criteria_kind, proof_kind};
 
 use crate::edit::{OPERATOR, asks};
 use crate::guard::{TASK_ACTOR, freeze_refusal, session_of, unfreeze_refusal};
-
-/// The editable columns, criteria and dependencies of the task keyed `?1` as one JSON array, which the `etag` hashes;
-/// the read model's `EDITABLE_OF_KEY`.
-const EDITABLE: &str = r#"SELECT json_array("tasks"."title", "tasks"."type", "tasks"."priority", "tasks"."impact", "tasks"."urgency", "tasks"."tier", "tasks"."kind", "tasks"."size", "tasks"."model", "tasks"."effort", "tasks"."milestone_id", "tasks"."source", "tasks"."follows", "tasks"."caused_by", json("tasks"."risks"), json("tasks"."lens_notes"), "tasks"."adr_needed", "tasks"."duplicate_search", "tasks"."duplicate_resolution", json(CASE WHEN NOT EXISTS (SELECT 1 FROM "task_waits" AS w WHERE w."task_id" = "tasks"."id" AND w."depends_on_task_id" IS NULL) THEN "tasks"."start_criteria" ELSE (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (SELECT w."entry" AS entry, w."n" - row_number() OVER (ORDER BY w."n") + 1 AS slot, 0 AS kept, w."n" AS n FROM "task_waits" AS w WHERE w."task_id" = "tasks"."id" AND w."depends_on_task_id" IS NULL UNION ALL SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each("tasks"."start_criteria"))) END), json("tasks"."ask"), json("tasks"."stuck"), "tasks"."description", "tasks"."plan", "tasks"."notes", "tasks"."final_summary", json("tasks"."labels"), json("tasks"."references"), json("tasks"."documentation"), json("tasks"."modified_files"), (SELECT json_group_array(json_array("kind", "n", "text", "checked", "evidence", "proof", "machine", "event")) || '' FROM (SELECT "kind", "n", "text", "checked", "evidence", "proof", "machine", "event" FROM "task_criteria" WHERE "task_id" = "tasks"."id" ORDER BY "kind", "n")), (SELECT json_group_array(json_array("depends_on_task_id")) || '' FROM (SELECT "depends_on_task_id" FROM "task_waits" WHERE "task_id" = "tasks"."id" AND "depends_on_task_id" IS NOT NULL ORDER BY "depends_on_task_id")), ((SELECT json_group_array(target."key" || '#' || c."n" ORDER BY d."n", c."n") FROM "task_waits" AS d JOIN "tasks" AS target ON target."id" = d."depends_on_task_id" JOIN "task_wait_criteria" AS w ON w."task_wait_id" = d."id" JOIN "task_criteria" AS c ON c."id" = w."task_criterion_id" WHERE d."task_id" = "tasks"."id") || '')) FROM "tasks" WHERE "tasks"."key" = ?1"#;
-
-/// The etag of the task keyed `key`, none for a task no row holds. It hashes the values written compactly, as the read
-/// model's `etag_of` does.
-pub(crate) fn etag(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
-    let editable: Option<String> = db
-        .prepare_cached(EDITABLE)?
-        .query_row([key], |row| row.get(0))
-        .optional()?;
-    Ok(editable.map(|editable| {
-        let values: Value = serde_json::from_str(&editable).unwrap_or_default();
-        let digest = Sha256::digest(values.to_string().as_bytes());
-        digest.iter().take(8).fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
-    }))
-}
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
