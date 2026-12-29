@@ -4,7 +4,7 @@ import json
 from functools import cache
 from typing import Annotated, Any, Self
 
-from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, ValidationInfo
+from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, ValidationError, ValidationInfo
 from pydantic_core import from_json, to_json
 
 from starpulse.contracts.requests.refusals import Sent as _Api
@@ -66,21 +66,29 @@ class _Request(_Api):
 
     @classmethod
     def model_validate(cls, obj: Any, **how: Any) -> Self:
-        schema = _fixed(cls)
-        return super().model_validate(obj if schema is None else respelled(schema, obj), **how)
+        # a body spelled as declared is read as it is: the walk for other spellings costs more than the read
+        try:
+            return super().model_validate(obj, **how)
+        except ValidationError:
+            if (schema := _fixed(cls)) is None:
+                raise
+        return super().model_validate(respelled(schema, obj), **how)
 
     @classmethod
     def model_validate_json(cls, json_data: str | bytes | bytearray, **how: Any) -> Self:
-        # respelled as JSON, so a strict read of the body stays a read of JSON
-        if (schema := _fixed(cls)) is not None:
+        try:
+            return super().model_validate_json(json_data, **how)
+        except ValidationError:
+            if (schema := _fixed(cls)) is None:
+                raise
             try:
                 sent = from_json(json_data)
             except ValueError:
-                pass  # the model refuses it
-            else:
-                if (read := respelled(schema, sent)) != sent:
-                    json_data = to_json(read)
-        return super().model_validate_json(json_data, **how)
+                sent = None
+            if sent is None or (read := respelled(schema, sent)) == sent:
+                raise
+        # respelled as JSON, so a strict read of the body stays a read of JSON
+        return super().model_validate_json(to_json(read), **how)
 
 
 @cache

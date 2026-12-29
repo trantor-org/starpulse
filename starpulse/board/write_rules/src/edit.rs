@@ -18,6 +18,7 @@ use crate::create::{
     DOCUMENTS, add_comment, child_rows, document, mark_done, newest, raise, save_entry_waits,
 };
 use crate::criteria;
+use crate::criterion_rows;
 use crate::event_log::EventLog;
 use crate::guard::{Config, Task};
 use crate::loaded::Cache;
@@ -321,6 +322,27 @@ fn rows_of(kind: &str, sent: &[Value], old: &[Value]) -> (Vec<Value>, Vec<i64>) 
         new.push(Value::Object(row));
     }
     (new, given)
+}
+
+/// The criteria `held` with each Definition of Done entry `done` after them as a new word criterion, but one they hold
+/// already, struck or not.
+fn with_done(held: &[Value], done: &[Value]) -> Result<Vec<Value>, String> {
+    let mut grown = held.to_vec();
+    for entry in done {
+        if !proof_of(entry).is_empty() {
+            return Err("only an Acceptance Criterion names a proof".to_owned());
+        }
+        let text = entry["text"].as_str().unwrap_or_default().trim();
+        let struck = format!("~~{text}~~");
+        let holds = |item: &Value| {
+            let written = item["text"].as_str().unwrap_or_default().trim();
+            proof_of(item).is_empty() && (written == text || written.starts_with(&struck))
+        };
+        if !grown.iter().any(holds) {
+            grown.push(json!({ "text": text, "checked": entry["checked"] == true }));
+        }
+    }
+    Ok(grown)
 }
 
 /// The number each of `new` had in `old`, none for a new one: the one of its number and text, else of its text, else of
@@ -1139,6 +1161,22 @@ impl EditTask {
             && lane != self.board.final_lane
     }
 
+    /// The checklist of `kind` the edit sends over the `old` one, none when it sends none. No edit writes a Definition of
+    /// Done: what it sends as one joins the criteria.
+    fn checklist_sent(&self, kind: &str, old: &[Value]) -> Result<Option<Vec<Value>>, String> {
+        if kind != "ac" {
+            return Ok(None);
+        }
+        let named = |field: &str| self.changes.get(field).and_then(Value::as_array);
+        let sent = named("acceptanceCriteria");
+        let Some(done) = named("definitionOfDone") else {
+            return Ok(sent.cloned());
+        };
+        let base = sent.map_or(old, Vec::as_slice);
+        let grown = with_done(base, done)?;
+        Ok((sent.is_some() || grown.len() > base.len()).then_some(grown))
+    }
+
     /// The criteria the edit leaves, numbered, and the events that take the held ones to them.
     fn set_checklists(
         &self,
@@ -1164,12 +1202,8 @@ impl EditTask {
                     || reopened
                     || !request::unchanged(&old, &rows_of(kind, sent, &old).0)
             };
-            let sent = match self
-                .changes
-                .get(field)
-                .and_then(Value::as_array)
-                .filter(changes)
-            {
+            let written = self.checklist_sent(kind, &old)?;
+            let sent = match written.as_ref().filter(changes) {
                 Some(sent) => sent,
                 None if met || reopened => &old,
                 None => {
@@ -1189,9 +1223,6 @@ impl EditTask {
                     "{} has no {heading} item #{unknown}: it has {numbers}",
                     self.task
                 ));
-            }
-            if kind == "dod" && sent.iter().any(|item| !proof_of(item).is_empty()) {
-                return Err("only an Acceptance Criterion names a proof".to_owned());
             }
             let (mut new, given) = rows_of(kind, sent, &old);
             if kind == "ac" {
@@ -1640,10 +1671,11 @@ impl EditTask {
             .flatten()
             .map(|(key, mark)| (key.to_lowercase(), mark.clone()))
             .collect();
+        let criteria = made.criteria.as_ref().unwrap_or(&held.criteria);
+        criterion_rows::save_criteria(db, &held.uuid, criteria)?;
         child_rows(
             db,
             &held.uuid,
-            made.criteria.as_ref().unwrap_or(&held.criteria),
             (&listed("dependencies"), &listed("dependencyNeeds")),
             &marks,
             true,

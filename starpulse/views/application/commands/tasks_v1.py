@@ -6,6 +6,7 @@ the `X-StarPulse-Writer` header."""
 
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
+from functools import cache
 from typing import Any, NamedTuple
 
 from pydantic_core import to_json
@@ -87,8 +88,10 @@ def _unstale(request: TaskPatchRequestV1, task: str, onto: Onto) -> None:
 
 
 def _read_by(board: object) -> dict[str, Any]:
-    """The validation context a task write is read in: the board's task `keys` and how it spells its own values."""
-    return {"keys": getattr(board, "keys", None), "spell": getattr(board, "spell", None)}
+    """The validation context a task write is read in: the board's task `keys` and how it spells its own values, each
+    looked up once however many of a batch's tasks hold it."""
+    spell = getattr(board, "spell", None)
+    return {"keys": getattr(board, "keys", None), "spell": spell and cache(spell)}
 
 
 def _pinned(request: CreateRequestV1, made: Created) -> bool:

@@ -25,8 +25,9 @@ const REACH = 0.98;
 /** The plastic number, the R2 sequence's base. */
 const PLASTIC = 1.324717957244746;
 
-const SIDES = 64,
-  RADIUS = 1 - 1e-8;
+/** The sides of the polygon the circle is laid out as. */
+export const SIDES = 64;
+const RADIUS = 1 - 1e-8;
 export const CIRCLE: Polygon = Array.from({ length: SIDES }, (_, side) => [
   RADIUS * Math.cos((2 * Math.PI * side) / SIDES),
   RADIUS * Math.sin((2 * Math.PI * side) / SIDES),

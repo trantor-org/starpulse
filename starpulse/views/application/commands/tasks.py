@@ -701,10 +701,12 @@ def create_details(request: CreateSpec) -> dict[str, Any]:
     details |= {field: getattr(request, field) for field in SHAPE if getattr(request, field) is not None}
     details["description"] = request.description
     details["startCriteria"] = _stops(request.description)
-    if criteria := details.get("acceptanceCriteria"):
-        details["acceptanceCriteria"] = [each if isinstance(each, str) else dict(each) for each in criteria]
-    if "definitionOfDone" in details:
-        details["definitionOfDone"] = [{"text": item, "checked": False} for item in details["definitionOfDone"]]
+    listed = [each if isinstance(each, str) else dict(each) for each in details.get("acceptanceCriteria") or ()]
+    named = ({"text": each} if isinstance(each, str) else each for each in listed)
+    words = {each["text"].strip() for each in named if not proof_of(each)}
+    done = dict.fromkeys(item.strip() for item in details.pop("definitionOfDone", ()))
+    if criteria := [*listed, *(item for item in done if item not in words)]:
+        details["acceptanceCriteria"] = criteria
     return details
 
 
@@ -793,6 +795,7 @@ def _on_board(
                 kept[key] = answer.task
     write_steps.step("land")
     made: list[Created | Refusal] = []
+    blocking = any(one.spec.blocks for one in sent)
     for one, answer in zip(sent, answers, strict=True):
         if isinstance(answer, Refusal):
             made.append(answer)
@@ -800,7 +803,11 @@ def _on_board(
         earlier = None if one.repeats is None else answers[one.repeats]
         replayed = one.filed is not None or (not isinstance(earlier, Refusal | None) and earlier.task == answer.task)
         answered = Created(task=answer.task) if replayed else _settled(one.spec, answer.task, into, answer.unblocked)
-        made.append(answered.model_copy(update=_waits(one.spec, answer.task, feed)))
+        # a task just filed waits on what its spec names, or on one of its batch that blocks it by the key it guessed;
+        # an earlier send's may have gained a wait since
+        if replayed or answer.again or blocking or one.spec.dependencies or getattr(one.spec, "dependsOnNew", []):
+            answered = answered.model_copy(update=_waits(one.spec, answer.task, feed))
+        made.append(answered)
     return made
 
 

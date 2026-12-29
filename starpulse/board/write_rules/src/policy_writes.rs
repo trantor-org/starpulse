@@ -51,22 +51,29 @@ enum Act {
     },
 }
 
-/// A policy as the store holds it: its governing version, or its last where it is archived.
+/// A policy as the store holds it: its governing version, or its last where it is archived. Its document is parsed only
+/// where a write reads it.
+#[derive(Clone)]
 struct Held {
     id: String,
     name: String,
     hash: String,
-    document: Value,
+    document: String,
     archived: bool,
 }
 
 impl Held {
     /// The policy as writing `given` over it would leave it, and the version that is made over. Nothing is written.
-    fn under(mut self, given: &Map<String, Value>) -> Value {
-        if let Value::Object(fields) = &mut self.document {
+    fn under(&self, given: &Map<String, Value>) -> Result<Value, Halt> {
+        let mut document = self.read()?;
+        if let Value::Object(fields) = &mut document {
             fields.extend(given.clone());
         }
-        json!({"document": self.document, "version": self.hash})
+        Ok(json!({"document": document, "version": self.hash}))
+    }
+
+    fn read(&self) -> Result<Value, Halt> {
+        serde_json::from_str(&self.document).map_err(malformed)
     }
 
     /// The policy's name, where the version the caller's model `judged` is still the one it holds.
@@ -80,50 +87,46 @@ impl Held {
 }
 
 fn governing(db: &dyn Store) -> Result<Vec<Held>, Halt> {
-    let rows = db.query_map(
+    Ok(db.query_map(
         "SELECT p.id, p.name, p.hash, v.document FROM policies p JOIN policy_versions v ON v.id = \
          (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1) ORDER BY p.name",
         bound![],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<String>(3)?)),
-    )?;
-    rows.into_iter()
-        .map(|(id, name, hash, document)| {
+        |row| {
             Ok(Held {
-                id,
-                name,
-                hash,
-                document: serde_json::from_str(&document).map_err(malformed)?,
+                id: row.get(0)?,
+                name: row.get(1)?,
+                hash: row.get(2)?,
+                document: row.get(3)?,
                 archived: false,
             })
-        })
-        .collect()
+        },
+    )?)
 }
 
 /// The policy `of` names by name or id, a governing one before an archived one.
-fn found(db: &dyn Store, governing: Vec<Held>, of: &str) -> Result<Held, Halt> {
+fn found(db: &dyn Store, governing: &[Held], of: &str) -> Result<Held, Halt> {
     if let Some(held) = governing
-        .into_iter()
+        .iter()
         .find(|each| each.name == of || each.id == of)
     {
-        return Ok(held);
+        return Ok(held.clone());
     }
     // ids are UUIDv7s, so the last write comes first
     let rows = db.query_map(
         "SELECT p.id, p.name, v.hash, v.document FROM policies p JOIN policy_versions v ON v.policy_id = p.id \
          WHERE p.hash IS NULL AND (p.name = ?1 OR p.id = ?1) ORDER BY p.name, v.id DESC LIMIT 1",
         bound![of],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<String>(3)?)),
+        |row| {
+            Ok(Held {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                hash: row.get(2)?,
+                document: row.get(3)?,
+                archived: true,
+            })
+        },
     )?;
-    let Some((id, name, hash, document)) = rows.into_iter().next() else {
-        return Err(not_here(of));
-    };
-    Ok(Held {
-        id,
-        name,
-        hash,
-        document: serde_json::from_str(&document).map_err(malformed)?,
-        archived: true,
-    })
+    rows.into_iter().next().ok_or_else(|| not_here(of))
 }
 
 fn not_here(of: &str) -> Halt {
@@ -237,7 +240,6 @@ impl WritePolicy {
 
     fn made(&self, db: &dyn Store) -> Result<Value, Halt> {
         let held = governing(db)?;
-        let others: Vec<Value> = held.iter().map(|each| each.document.clone()).collect();
         let (name, document) = match &self.act {
             Act::Put { name } => (name.clone(), self.document.clone()),
             Act::Create => {
@@ -252,7 +254,7 @@ impl WritePolicy {
                 (name.to_owned(), self.document.clone())
             }
             Act::Edit { of, etag, judged } => {
-                let found = found(db, held, of)?;
+                let found = found(db, &held, of)?;
                 if found.archived {
                     return Err(not_here(of));
                 }
@@ -261,21 +263,22 @@ impl WritePolicy {
                 }
                 match judged {
                     Some(judged) => (found.still(judged)?, self.document.clone()),
-                    None => return Ok(found.under(&self.document)),
+                    None => return found.under(&self.document),
                 }
             }
             Act::Restore { of, judged } => {
-                let found = found(db, held, of)?;
+                let found = found(db, &held, of)?;
                 if !found.archived {
                     return Err(conflict(&format!("{} is not archived", found.name)));
                 }
                 match judged {
                     Some(judged) => (found.still(judged)?, self.document.clone()),
-                    None => return Ok(found.under(&Map::new())),
+                    None => return found.under(&Map::new()),
                 }
             }
-            Act::Archive { of, reason } => return self.archived(db, held, of, reason.as_deref()),
+            Act::Archive { of, reason } => return self.archived(db, &held, of, reason.as_deref()),
         };
+        let others = held.iter().map(Held::read).collect::<Result<Vec<_>, _>>()?;
         self.stored(db, &name, Value::Object(document), &others)
     }
 
@@ -315,7 +318,7 @@ impl WritePolicy {
     fn archived(
         &self,
         db: &dyn Store,
-        held: Vec<Held>,
+        held: &[Held],
         of: &str,
         reason: Option<&str>,
     ) -> Result<Value, Halt> {

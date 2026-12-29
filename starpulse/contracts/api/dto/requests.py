@@ -273,7 +273,7 @@ class CreateSpec(_Request):
     )
     references: list[str] | None = None
     documentation: list[DocLink] | None = None
-    definitionOfDone: list[str] | None = None
+    definitionOfDone: list[str] | None = Field(None, description="Each one joins `acceptanceCriteria`, once.")
 
     @model_validator(mode="before")
     @classmethod

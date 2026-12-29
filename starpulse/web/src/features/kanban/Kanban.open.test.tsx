@@ -47,7 +47,6 @@ const record: TaskRecord = {
   plan: "1. Write the test",
   notes: "the full record's notes",
   acceptanceCriteria: [],
-  definitionOfDone: [],
   session: "",
 };
 

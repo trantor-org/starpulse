@@ -35,7 +35,6 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
     references: r.references ?? [],
     documentation: r.documentation ?? [],
     criteria: r.acceptanceCriteria ?? [],
-    definitionOfDone: r.definitionOfDone ?? [],
     planRevisions: 0,
     rel: { incident: null },
     ...over,
@@ -104,7 +103,6 @@ export const record: TaskRecord = {
     { n: 1, text: "A Vitest test failed first", checked: true },
     { n: 2, text: "make lint-changed passes", checked: false },
   ],
-  definitionOfDone: [{ n: 1, text: "The completing-tasks skill was invoked", checked: false }],
   session: "",
 };
 export const board = [card("TASK-1", "done"), task];

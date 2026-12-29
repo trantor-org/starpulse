@@ -610,7 +610,6 @@ function DepRows({
 
 interface ChecksProps {
   name: string;
-  field: "acceptanceCriteria" | "definitionOfDone";
   items: Item[];
   editing: boolean;
   bad: boolean;
@@ -734,7 +733,6 @@ function Criterion({ item, name, open, now, phone, approve, approving, approvalR
 /** A checklist: rows with an inert checkbox showing the state, or in its editor a checkbox, a growing text field and a ✕ per row. */
 function Checks({
   name,
-  field,
   items,
   editing,
   bad,
@@ -746,25 +744,11 @@ function Checks({
   open,
   ...criterionProps
 }: ChecksProps) {
-  const word = field === "acceptanceCriteria" ? "criterion" : "item";
-  const criteria = field === "acceptanceCriteria";
   if (!editing) {
     return (
       <div className="rlist">
         {items.length ? (
-          items.map((item) =>
-            criteria ? (
-              <Criterion key={item.n} item={item} name={name} open={open} {...criterionProps} />
-            ) : (
-              <div key={item.n} className={`ritem${resolved(item) ? " done" : ""}`}>
-                <input type="checkbox" checked={item.checked} disabled aria-label={`${name} #${item.n} done`} />
-                <span className="nn">#{item.n}</span>
-                <span className="tx">
-                  <Inline text={item.text} open={open} />
-                </span>
-              </div>
-            ),
-          )
+          items.map((item) => <Criterion key={item.n} item={item} name={name} open={open} {...criterionProps} />)
         ) : (
           <span className="none">—</span>
         )}
@@ -775,23 +759,22 @@ function Checks({
     <div className="list">
       {items.map((item, at) => (
         <Fragment key={at}>
-          <div className={`item${criteria ? " chk" : ""}`}>
+          <div className="item chk">
             <span className="nn">{item.n ? `#${item.n}` : "new"}</span>
-            {criteria &&
-              (item.n ? (
-                <input
-                  type="checkbox"
-                  checked={item.checked}
-                  aria-label={`${name} #${item.n || "new"} done`}
-                  onChange={(e) =>
-                    change(items.map((old, i) => (i === at ? { ...old, checked: e.currentTarget.checked } : old)))
-                  }
-                />
-              ) : (
-                <span />
-              ))}
+            {item.n ? (
+              <input
+                type="checkbox"
+                checked={item.checked}
+                aria-label={`${name} #${item.n || "new"} done`}
+                onChange={(e) =>
+                  change(items.map((old, i) => (i === at ? { ...old, checked: e.currentTarget.checked } : old)))
+                }
+              />
+            ) : (
+              <span />
+            )}
             <Txt
-              field={field}
+              field="acceptanceCriteria"
               editing
               bad={bad}
               value={item.text}
@@ -807,7 +790,7 @@ function Checks({
               ✕
             </button>
           </div>
-          {criteria && item.checked && !wasChecked.has(item.n) && (
+          {item.checked && !wasChecked.has(item.n) && (
             <label className={`evidence${tried.has(item.n) && !evidence[item.n]?.trim() ? " missing" : ""}`}>
               Evidence for #{item.n}
               <textarea value={evidence[item.n] ?? ""} onChange={(e) => setEvidence(item.n, e.currentTarget.value)} />
@@ -816,7 +799,7 @@ function Checks({
         </Fragment>
       ))}
       <button className="add" onClick={() => change([...items, { n: 0, text: "", checked: false }])}>
-        + Add {word}
+        + Add criterion
       </button>
     </div>
   );
@@ -971,11 +954,9 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
   plan: "",
   notes: "",
   acceptanceCriteria: task.acceptanceCriteria ?? [],
-  definitionOfDone: task.definitionOfDone ?? [],
 });
 
-const CHECKLIST_FIELDS = ["acceptanceCriteria", "definitionOfDone"] as const;
-const unnumbered = (r: TaskRecord) => CHECKLIST_FIELDS.some((field) => r[field].some((item) => !item.n));
+const unnumbered = (r: TaskRecord) => r.acceptanceCriteria.some((item) => !item.n);
 
 /** A read that failed (the task's record unless `what` names another), with the button that reads it again. */
 export function UnreadNote({
@@ -1369,21 +1350,20 @@ export function TaskView(p: TaskViewProps) {
       {editing === section && bar}
     </section>
   );
-  const checks = (section: (typeof CHECKLIST_FIELDS)[number], name: string) => {
-    const items = draft[section];
+  const criteriaSection = () => {
+    const items = draft.acceptanceCriteria;
     return sec(
-      section,
-      name,
+      "acceptanceCriteria",
+      "Acceptance criteria",
       <Checks
-        name={name}
-        field={section}
+        name="Acceptance criteria"
         items={items}
-        editing={editing === section}
-        bad={invalid.has(section)}
-        wasChecked={new Set(base[section].filter((i) => i.checked).map((i) => i.n))}
+        editing={editing === "acceptanceCriteria"}
+        bad={invalid.has("acceptanceCriteria")}
+        wasChecked={new Set(base.acceptanceCriteria.filter((i) => i.checked).map((i) => i.n))}
         evidence={evidence}
         tried={tried}
-        change={(value) => change(section, value)}
+        change={(value) => change("acceptanceCriteria", value)}
         setEvidence={(n, value) => setEvidence((all) => ({ ...all, [n]: value }))}
         open={p.open}
         now={p.now}
@@ -1392,7 +1372,7 @@ export function TaskView(p: TaskViewProps) {
         approving={unavailable}
         approvalRefusal={approvalRefusal}
       />,
-      section === "acceptanceCriteria" ? checkCount(items) : `${items.filter((i) => i.checked).length}/${items.length}`,
+      checkCount(items),
     );
   };
   // A section the record has yet to fill: a placeholder while it loads, nothing once the read failed.
@@ -1908,9 +1888,7 @@ export function TaskView(p: TaskViewProps) {
                         ),
                       )
                     : loading("Description")}
-                  {p.record || p.task.acceptanceCriteria
-                    ? checks("acceptanceCriteria", "Acceptance criteria")
-                    : loading("Acceptance criteria")}
+                  {p.record || p.task.acceptanceCriteria ? criteriaSection() : loading("Acceptance criteria")}
                   {p.record ? prose("plan", "Implementation plan") : loading("Implementation plan")}
                   {p.record ? prose("notes", "Notes") : loading("Notes")}
                   <section className="sec" id="activity">

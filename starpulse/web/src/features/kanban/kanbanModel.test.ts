@@ -346,23 +346,18 @@ describe("the cards drawn from a snapshot", () => {
     expect([paused.pauseReason, other.pauseReason]).toEqual(["Task actor fault: x", ""]);
   });
 
-  it("carry the numbered criteria and Definition of Done a snapshot entry keeps, and none it slimmed off", () => {
+  it("carry the numbered criteria a snapshot entry keeps, and none it slimmed off", () => {
     const snap = snapshot();
     const [first] = snap.flows[0].agents;
     snap.flows[0].agents[0] = {
       ...first,
       criteria: [{ n: 2, text: "Ships", checked: true }],
-      definition_of_done: [{ n: 3, text: "Docs", checked: false }],
     };
 
     const [kept, slimmed] = kanbanTasks(merge(snap));
 
-    expect(kept).toMatchObject({
-      acceptanceCriteria: [{ n: 2, text: "Ships", checked: true }],
-      definitionOfDone: [{ n: 3, text: "Docs", checked: false }],
-    });
+    expect(kept.acceptanceCriteria).toEqual([{ n: 2, text: "Ships", checked: true }]);
     expect(slimmed.acceptanceCriteria).toBeUndefined();
-    expect(slimmed.definitionOfDone).toBeUndefined();
   });
 
   it("carry the task's closed stays in the working lane", () => {
@@ -555,7 +550,6 @@ describe("the cards drawn from a snapshot", () => {
       plan: "plan",
       notes: "notes",
       acceptanceCriteria: [],
-      definitionOfDone: [],
     };
 
     expect(applyTaskRecord(before, record)).toMatchObject({
@@ -910,7 +904,6 @@ describe("a Done task the snapshot leaves out", () => {
     plan: "",
     notes: "",
     acceptanceCriteria: [],
-    definitionOfDone: [],
     references: ["https://github.com/o/r/pull/7", "https://example.com/doc"],
   };
 

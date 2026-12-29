@@ -62,18 +62,6 @@ describe("the task dialog's description", () => {
 
     expect(sectionOf(draw({ record: { ...record, description } }), "Scope")).toContain(" open");
   });
-
-  it("draws no Definition of done section", () => {
-    const html = draw({
-      record: {
-        ...record,
-        definitionOfDone: [{ n: 1, text: "The completing-tasks skill was invoked", checked: false }],
-      },
-    });
-
-    expect(html).not.toContain("Definition of done");
-    expect(html).not.toContain("The completing-tasks skill was invoked");
-  });
 });
 
 describe("the dialog's controls", () => {

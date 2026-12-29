@@ -17,29 +17,23 @@ fn was(item: &Value) -> Option<i64> {
 }
 
 /// Make the criteria rows of the task `uuid` the ones `criteria` lists; a row no item continues is removed. A task
-/// whose wait names a criterion that went or took another number moves on a version, so it reads as changed. Only a
-/// task `held` before has rows to read.
+/// whose wait names a criterion that went or took another number moves on a version, so it reads as changed.
 pub(crate) fn save_criteria(
     db: &dyn Store,
     uuid: &str,
     criteria: &[Value],
-    held: bool,
 ) -> rusqlite::Result<()> {
-    let stored = if held {
-        db.query_map(
-            "SELECT id, kind, n FROM task_criteria WHERE task_id = ?1",
-            bound![uuid],
-            |row| {
-                Ok((
-                    row.get::<String>(0)?,
-                    row.get::<String>(1)?,
-                    row.get::<i64>(2)?,
-                ))
-            },
-        )?
-    } else {
-        Vec::new()
-    };
+    let stored = db.query_map(
+        "SELECT id, kind, n FROM task_criteria WHERE task_id = ?1",
+        bound![uuid],
+        |row| {
+            Ok((
+                row.get::<String>(0)?,
+                row.get::<String>(1)?,
+                row.get::<i64>(2)?,
+            ))
+        },
+    )?;
     let mut lost = Vec::new();
     let mut moved = Vec::new();
     for (id, kind, n) in stored {
@@ -91,14 +85,18 @@ pub(crate) fn save_criteria(
             )?;
         }
     }
-    for item in criteria {
-        db.execute(
-            "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id, proof, machine, event) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (task_id, kind, n) DO UPDATE SET \
-             text = excluded.text, checked = excluded.checked, evidence = excluded.evidence, proof = excluded.proof, \
-             machine = excluded.machine, event = excluded.event",
-            bound![
-                uuid,
+    let rows: Vec<(&str, &Value)> = criteria.iter().map(|item| (uuid, item)).collect();
+    add_criteria(db, &rows)
+}
+
+/// Write each of `criteria`, a task's UUID and an item, over the row of its number, in as few statements as take them.
+pub(crate) fn add_criteria(db: &dyn Store, criteria: &[(&str, &Value)]) -> rusqlite::Result<()> {
+    // a statement binds at most 32,766 values
+    for some in criteria.chunks(1000) {
+        let mut values = Vec::new();
+        for (uuid, item) in some {
+            values.extend_from_slice(bound![
+                (*uuid),
                 item["kind"].as_str().map(str::to_owned),
                 item["n"].as_i64(),
                 item["text"].as_str().map(str::to_owned),
@@ -108,20 +106,37 @@ pub(crate) fn save_criteria(
                 item["proof"].as_str().unwrap_or(proof_kind::WORD),
                 item["machine"].as_str().unwrap_or_default(),
                 item["event"].as_str().unwrap_or_default(),
-            ],
+            ]);
+        }
+        let marks = vec!["(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"; some.len()].join(", ");
+        db.execute(
+            &format!(
+                "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id, proof, machine, event) \
+                 VALUES {marks} ON CONFLICT (task_id, kind, n) DO UPDATE SET text = excluded.text, \
+                 checked = excluded.checked, evidence = excluded.evidence, proof = excluded.proof, \
+                 machine = excluded.machine, event = excluded.event"
+            ),
+            &values,
         )?;
     }
     Ok(())
 }
 
 /// Link the dependencies of the task `uuid` to the criteria `needs` names as `TASK-N#K`, and to no others. A need naming
-/// no criterion of a dependency links nothing.
-pub(crate) fn save_waits(db: &dyn Store, uuid: &str, needs: &[String]) -> rusqlite::Result<()> {
-    db.execute(
-        "DELETE FROM task_wait_criteria WHERE task_wait_id IN \
-         (SELECT id FROM task_waits WHERE task_id = ?1)",
-        bound![uuid],
-    )?;
+/// no criterion of a dependency links nothing. Only a task `held` before has links to drop.
+pub(crate) fn save_waits(
+    db: &dyn Store,
+    uuid: &str,
+    needs: &[String],
+    held: bool,
+) -> rusqlite::Result<()> {
+    if held {
+        db.execute(
+            "DELETE FROM task_wait_criteria WHERE task_wait_id IN \
+             (SELECT id FROM task_waits WHERE task_id = ?1)",
+            bound![uuid],
+        )?;
+    }
     for need in needs {
         let (name, number) = need.split_once('#').unwrap_or((need, ""));
         let (Ok(number), Some(target)) = (number.parse::<i64>(), board::found(db, name)?) else {

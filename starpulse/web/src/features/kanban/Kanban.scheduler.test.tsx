@@ -21,7 +21,6 @@ const record: TaskRecord = {
   plan: "",
   notes: "the full record's notes",
   acceptanceCriteria: [],
-  definitionOfDone: [],
   session: "",
 };
 

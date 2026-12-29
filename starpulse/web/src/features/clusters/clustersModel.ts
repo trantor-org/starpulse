@@ -7,6 +7,8 @@ export type Point = readonly [number, number];
 export interface Stage {
   w: number;
   h: number;
+  /** The page's text size, 1 at 100% (`--fs`). */
+  fs: number;
 }
 /** Where a cell is drawn in one scope: its outline and its own cell when it holds others. */
 export type Shape = Pick<ClusterPlace, "polygon" | "own">;
@@ -95,7 +97,7 @@ export const blockersOf = (model: ClustersModel, scope: Scope): ClustersModel["b
 
 /** The chart's circle in the stage, as the mockup places it: inside a margin of 56 px above, 34 below and 20 aside, 34 px in from the
  * nearer edge for the rim and its names, and 6 px below the middle; `at` moves a point of the unit circle onto it. */
-export function circleOf(stage: Stage) {
+export function circleOf(stage: Pick<Stage, "w" | "h">) {
   const w = stage.w - 40,
     h = stage.h - 90,
     cx = stage.w / 2,
