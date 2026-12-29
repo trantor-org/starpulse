@@ -57,7 +57,9 @@ StarPulse opens no session record and reads no process id from a file. Two sourc
   A card's working or idle state, and since when, is what they last told. No hook tells of a turn the user interrupted,
   so that turn reads as running until the next hook. A restart asked for after an interrupt waits until the session is
   sent another message and that turn ends. An answer to a session its user stopped is the one exception: it reads the
-  stop from the transcript, so it is submitted at once.
+  stop from the transcript, on the machine and by the way [a session's tool calls](#read-a-sessions-tool-calls) are
+  read, so it is submitted at once. While that machine cannot be read, or a session that only its account's adapter
+  reaches has a background command running, the answer goes to the session's inbox.
 
 A session that ends without a hook, by a kill, a crash or its machine stopping, is ended by what opened it, and its turn
 with it. herdr tells StarPulse of the end at once. An SSH account, and a session no adapter opened, are asked when the

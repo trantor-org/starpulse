@@ -11,7 +11,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ __all__ = [
     "last_turn",
     "listed_turns",
     "owner_uuid",
+    "stopped_at",
     "terminal_halt",
     "transcript_written",
     "user_stopped_at",
@@ -223,21 +224,30 @@ def _typed(entry: dict[str, Any]) -> bool:
 
 def user_stopped_at(root: Path, session: str) -> float | None:
     """When the user stopped `session`, if that was the last thing they did in it: an interrupt with no message of theirs
-    after it; None otherwise. A program's line reaches a session through its inbox, so its turn is a peer's, never the
-    user's."""
+    after it; None otherwise."""
     if (path := transcript_path(root, session)) is None:
         return None
     try:
         lines = path.read_text(errors="replace").splitlines()
     except OSError:
         return None
-    for line in reversed(lines):
-        if '"user"' not in line:
-            continue
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
+
+    def entries() -> Iterator[dict[str, Any]]:
+        for line in reversed(lines):
+            if '"user"' not in line:
+                continue
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+    return stopped_at(entries())
+
+
+def stopped_at(newest_first: Iterable[dict[str, Any]]) -> float | None:
+    """`user_stopped_at` of a transcript's entries. A program's line reaches a session through its inbox, so its turn is
+    a peer's, never the user's."""
+    for entry in newest_first:
         if _by_user(entry) and _text(entry).startswith(INTERRUPT):
             return _seconds(entry["timestamp"]) if entry.get("timestamp") else 0.0
         if _typed(entry):
@@ -339,6 +349,10 @@ def last_message(root: Path, session: str) -> dict[str, str]:
     return dict(_read_report(root, session, *version)) if version else {}
 
 
+#: The start hooks of a process; a `/clear` or a compaction runs one in the same process.
+_PROCESS_STARTS = frozenset({"SessionStart:startup", "SessionStart:resume"})
+
+
 def background_active_at(root: Path, session: str, *, since: float) -> float | None:
     """When a command or subagent `session` runs in the background last wrote its output file, its launch when the file
     is gone; None when it runs none. One runs when `session` put it in the background since `since`, when its running
@@ -355,22 +369,37 @@ def background_active_at(root: Path, session: str, *, since: float) -> float | N
 
 
 def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[float, str]]:
-    """Each background command or subagent `session` launched since `since` that has not ended, by id: its launch and
-    output path."""
+    """`backgrounds` of `session`'s transcript under `root`."""
     path = transcript_path(root, session)
+
+    def entries() -> Iterator[dict[str, Any]]:
+        for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
+            if any(
+                mark in line
+                for mark in ('"backgroundTaskId"', '"async_launched"', '"resumedAgentId"', "<task-id>", '"task_id"')
+            ):
+                try:
+                    yield json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+    return backgrounds(entries(), since=since)
+
+
+def process_started(entries: Iterable[dict[str, Any]]) -> float:
+    """When the newest process of a transcript's session started, as its start hook left it in `entries`; 0.0 with none."""
+    marks = (entry for entry in entries if entry.get("type") == "attachment")
+    starts = (each for each in marks if (each.get("attachment") or {}).get("hookName") in _PROCESS_STARTS)
+    return max((_seconds(each["timestamp"]) for each in starts), default=0.0)
+
+
+def backgrounds(entries: Iterable[dict[str, Any]], *, since: float) -> dict[str, tuple[float, str]]:
+    """Each background command or subagent that `entries` of a transcript, oldest first, launched since `since` and that
+    has not ended, by id: its launch and output path."""
     running: dict[str, tuple[float, str]] = {}
     # a launch made by a script is recorded when the script returns, which can follow its notice
     ended: set[str] = set()
-    for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
-        if not any(
-            mark in line
-            for mark in ('"backgroundTaskId"', '"async_launched"', '"resumedAgentId"', "<task-id>", '"task_id"')
-        ):
-            continue
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for entry in entries:
         result = entry.get("toolUseResult")
         if isinstance(result, dict):
             resumed = result.get("resumedAgentId")  # a message to an ended subagent runs it again

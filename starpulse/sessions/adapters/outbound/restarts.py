@@ -13,7 +13,7 @@ from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name, told
-from starpulse.sessions.identity import running_session
+from starpulse.sessions.identity import conversation, running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
 from starpulse.sessions.ports.multiplexer import MultiplexerError
 from starpulse.sessions.ports.notify import Registration
@@ -110,31 +110,61 @@ def _registration(session: RunningSession) -> Registration:
 
 @dataclass(frozen=True)
 class HarnessRestarts:
-    """Stops a session through `harness` and resumes it with `reopen`, when `reopens` says that can."""
+    """Stops a session through `harness` and resumes it with `reopen`, when `reopens` says that can. One of an account
+    `routes` reaches is asked of that account's machine: whether its user stopped it, and, where this machine does not
+    list it, whether it runs."""
 
     harness: SessionHarness
     reopen: Callable[[Registration, str], bool] | None = None
     prompts: bool = True
     """Whether what starts sessions can resume one on a prompt of its user's."""
     reopens: Callable[[Registration], bool] = lambda registration: True
+    engine: Engine | None = None
+    accounts: Sequence[Account] = ()
+    routes: AccountRoutes = AccountRoutes()  # noqa: RUF009 - frozen, and empty
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
-        return running_session(self.harness, holder, continuation)
+        if (here := running_session(self.harness, holder, continuation)) or self.engine is None:
+            return here
+        for session in conversation(holder, continuation):
+            held = self.routes.opened(self.engine, session)
+            if held and not held.ended and self.routes.running(self.engine, session):
+                return RunningSession(held.ids[-1], 0, "")
+        return None
 
     def stopped(self, holder: str, continuation: str) -> str:
         running = self.running(holder, continuation)
         session = running.session if running else self.harness.local_id(continuation or holder)
-        return session if self.prompts and session and self.harness.user_stopped_at(session) is not None else ""
+        return session if self.prompts and session and self._stopped_at(session, running) is not None else ""
 
     def interrupted_at(self, session: RunningSession) -> float | None:
-        return self.harness.user_stopped_at(session.session)
+        return self._stopped_at(session.session, session)
+
+    def _stopped_at(self, session: str, running: RunningSession | None) -> float | None:
+        # the actor waits for a background command of a session this machine lists, and sees none of any other
+        spare_jobs = running is not None and not running.pid
+        machine = self.routes.machine_of(self.engine, session, self.accounts) if self.engine else None
+        if machine is None:
+            return self.harness.user_stopped_at(session)
+        account, route = machine
+        try:
+            return self.harness.user_stopped_through(session, route, account.env, spare_jobs=spare_jobs)
+        except MultiplexerError as error:  # a machine that does not answer takes no prompt either
+            logger.warning("cannot tell whether the user stopped session %s: %s", session, error)
+            return None
 
     def stop(self, session: RunningSession) -> None:
         if not self.reopen:  # a stopped session nothing reopens would be lost
             raise SessionRefused("no account names a multiplexer adapter, so nothing would reopen it")
         if not self.reopens(_registration(session)):
             raise SessionRefused("no multiplexer adapter reaches the session's account, so nothing would reopen it")
-        self.harness.stop(session)
+        if session.pid or self.engine is None:
+            self.harness.stop(session)
+        elif held := self.routes.opened(self.engine, session.session):
+            try:
+                held.route.close(held.name)
+            except MultiplexerError as error:
+                raise SessionRefused(str(error)) from error
 
     def resume(self, session: RunningSession, prompt: str) -> bool | None:
         return bool(self.reopen) and self.reopen(_registration(session), prompt)

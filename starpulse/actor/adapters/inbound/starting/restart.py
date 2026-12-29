@@ -84,6 +84,10 @@ class RestartMixin:
         # the read model may not have folded the one this actor heard
         return max([*starts, *filter(None, [self._memory.of(name).get("prompted_at")])], default=math.inf)
 
+    def _restartable(self: TaskActor, name: str, holder: str, sessions: SessionRestarts) -> RunningSession | None:
+        running = sessions.running(holder, self._feed.continuation(name))
+        return running if running and running.cwd else None  # one of no known folder would reopen in the wrong one
+
     def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
         """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended since the
         request, or does not stop, is said on the task and left alone; one that does not resume parks the task. False
@@ -92,7 +96,7 @@ class RestartMixin:
             agent = self._feed.task(name, lean=True)
         if agent is None or agent.get("assignee") != holder:
             return True
-        running = sessions.running(holder, self._feed.continuation(name))
+        running = self._restartable(name, holder, sessions)
         if running is None:
             if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
                 self._not_restarted(name, holder, f"session {holder} is not running")
@@ -111,7 +115,7 @@ class RestartMixin:
             logger.warning("task actor: %s is not restarted, its checkpoint was not written: %s", name, written.output)
             return not written.transient
         # it may have turned busy or ended while the checkpoint was written
-        running = sessions.running(holder, self._feed.continuation(name))
+        running = self._restartable(name, holder, sessions)
         if running is None:
             self._not_restarted(name, holder, f"session {holder} is not running")  # an end heard from here on is a loss
             self._restart_unstarted(name)  # one already heard as that stop is a lost session now

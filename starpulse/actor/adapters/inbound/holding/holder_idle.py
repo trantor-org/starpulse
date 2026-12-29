@@ -168,13 +168,16 @@ class HolderIdleMixin:
         with self._lock:
             agent = self._feed.task(name, lean=True)
         if agent and (holder := self._holder(name)) and holder == derivation.answer_session(agent):
+            with self._lock:
+                self._memory.keep(name, answer_due=None)
             self._send_held(name)
             return
+        self._owe_answer(name)
         if self._stopped(name):
-            with self._lock:
-                self._memory.keep(name, answer_due=True)
             self._submit_answer(name)
             return
+        with self._lock:
+            self._memory.keep(name, answer_due=None)
         if self._wakes_answered(name):
             self._wake_answered(name)
             return
@@ -182,6 +185,12 @@ class HolderIdleMixin:
             self._unsend_held_answer(name)
             return
         self._revive_answered(name)
+
+    def _owe_answer(self: TaskActor, name: str) -> None:
+        # kept before the stop is read, which can take seconds: the next actor sends an answer this one was cut off on
+        if self._idle is not None and self._session_restarts is not None:
+            with self._lock:
+                self._memory.keep(name, answer_due=True)
 
     def _unsend_held_answer(self: TaskActor, name: str) -> None:
         with self._lock:  # a held answer moved nothing: a later derivation of the task tells of it

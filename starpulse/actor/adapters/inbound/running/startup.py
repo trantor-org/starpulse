@@ -6,12 +6,13 @@ import time
 from collections import deque
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import shared
 from starpulse.actor.adapters.inbound.shared import _LEASE, _RESTARTED, logger, one_pass
 from starpulse.actor.model import TaskTouched, Trigger
-from starpulse.actor.model.derivation import SESSION_DISPATCHED, SESSION_SETTLED, SessionEvent
+from starpulse.actor.model.derivation import SESSION_DISPATCHED, SESSION_SETTLED, SessionEvent, held_answer
 from starpulse.actor.model.session_memory import AT_WORK, STOPPED
 from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.contracts.sessions.signals import waiting
@@ -138,8 +139,11 @@ class StartupMixin:
         except Exception:  # the changes below still have to be handled
             logger.exception("task actor: cannot send the phase exits the open tasks were owed at start")
         try:
-            self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
-            self._reopen_parked([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.attention])
+            working = [agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working]
+            parked = [agent["id"] for agent in tasks if agent["state"] == self._feed.roles.attention]
+            owed = self._submit_owed([*working, *parked])
+            self._resume_dropped([name for name in working if name not in owed])
+            self._reopen_parked([name for name in parked if name not in owed])
         except Exception:
             logger.exception("task actor: cannot resume the open tasks a stop left owed at start")
         self.ready.set()
@@ -336,6 +340,22 @@ class StartupMixin:
                     self._queue(name, lambda name=name: self._lose(name, resumed=None, reopened=None))
             except Exception:  # one task's failure leaves the others their session
                 logger.exception("task actor: cannot reopen %s at start", name)
+
+    def _submit_owed(self: TaskActor, names: Sequence[str]) -> set[str]:
+        """Send each answer a stop left owed to a task's holder, and return the tasks owed one. A Needs attention task is
+        owed only one that keeps it there (`held_answer`): for any other its session is not started to act."""
+        memories = self._memories() if self._memories else None  # one read, not one per open task
+        kept = {name: self._memory.of(name) if memories is None else memories.get(name) or {} for name in names}
+        owed = {name for name in names if kept[name].get("answer_due") and self._hears_answer(name)}
+        for name in owed:
+            # the resume that would have followed its stop went with the process, so nothing waits on one
+            self._memory.keep(name, restarting=None, resumed=None)
+            self._queue(name, partial(self._submit_answer, name))
+        return owed
+
+    def _hears_answer(self: TaskActor, name: str) -> bool:
+        agent = self._feed.task(name, lean=True)  # a listed task's criteria do not say how each is proven
+        return agent is not None and (agent["state"] == self._feed.roles.working or held_answer(agent) is not None)
 
     def _resume_dropped(self: TaskActor, names: Sequence[str]) -> None:
         """Resume each In Progress task a stop left owed its release hook or its session's revival, and bound again the

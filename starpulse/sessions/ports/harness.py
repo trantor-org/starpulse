@@ -68,7 +68,7 @@ class AccountUsage:
 @dataclass(frozen=True)
 class RunningSession:
     """The running process of a session: its local id, pid and working directory. Whether its turn runs is what its hooks
-    say."""
+    say. One only its account's adapter reaches has pid 0 and no directory."""
 
     session: str
     pid: int
@@ -189,6 +189,14 @@ class SessionHarness(Protocol):
     def user_stopped_at(self, session: str) -> float | None:
         """When the user stopped the session, if that was their last action in it; None otherwise, or where the harness
         records no stop."""
+        ...
+
+    def user_stopped_through(
+        self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
+    ) -> float | None:
+        """`user_stopped_at` as the machine `route` reaches says it, for an account opened with `env`;
+        `MultiplexerError` when that machine cannot be read. With `spare_jobs`, None too while its running process has a
+        background command, which closing the session would end."""
         ...
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
