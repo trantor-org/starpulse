@@ -133,7 +133,6 @@ export interface Read {
     items: GqlTask[];
     settled: GqlSettled[];
     milestoneDone: { milestone: string; done: number }[];
-    archivedToday: number;
     machineTasks?: GqlRow[];
   };
   board: {
@@ -235,18 +234,21 @@ export const settledOf = (s: GqlSettled): Settled => ({
   title: s.title,
 });
 
-/** The milestone a settled task counts toward in `milestone_done`: the one it completed in (settled in the `final` State), if any. */
-const completedIn = (final: string | null | undefined, entry: Settled | null | undefined) =>
-  final && entry?.state === final && entry.milestone ? entry.milestone : null;
+/** The State an archived task is in, when the Board keeps it apart from Done. */
+export const archivedLane = ({ done, final }: Pick<Roles, "done" | "final">) => (done && final !== done ? final : null);
+
+/** The milestone a settled task counts toward in `milestone_done`: the one it completed in (settled in the `completing` State), if any. */
+const completedIn = (completing: string | null | undefined, entry: Settled | null | undefined) =>
+  completing && entry?.state === completing && entry.milestone ? entry.milestone : null;
 
 /** `done` with a task's settling `was` taken back and `now` counted; `done` itself when neither counts. */
 export function recount(
   done: Record<string, number>,
-  final: string | null | undefined,
+  completing: string | null | undefined,
   was: Settled | undefined,
   now: Settled | undefined,
 ): Record<string, number> {
-  const [from, to] = [completedIn(final, was), completedIn(final, now)];
+  const [from, to] = [completedIn(completing, was), completedIn(completing, now)];
   if (from === to) return done;
   const next = { ...done };
   if (from) next[from] = (next[from] ?? 0) - 1;
@@ -267,7 +269,6 @@ export interface Held {
   pulls: Record<string, Pull[]>;
   settled: Record<string, Settled>;
   done: Record<string, number>;
-  archived: number;
   roles: Roles;
   machines: GraphMachine[];
   layout: BoardLevel[];
@@ -315,7 +316,6 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     pulls: {},
     settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])),
-    archived: read.tasks.archivedToday,
     roles: read.board.roles,
     machines: read.board.machines,
     layout: read.board.layout,
@@ -532,7 +532,6 @@ export function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     lanePaths: held.lanePaths,
     settled: held.settled,
     milestone_done: held.done,
-    archived_today: held.archived,
     run_totals: held.runTotals,
     pulls: held.pulls,
     jobsRead: held.jobsRead,

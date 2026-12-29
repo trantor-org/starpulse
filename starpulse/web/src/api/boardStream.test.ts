@@ -3,6 +3,9 @@ import { GRACE_MS, LOST_MS, QUIET_MS, RETRY_CAP_MS } from "./retry";
 import { READ_TIMEOUT_MS } from "./jobReads";
 import { openStream } from "./pageStream";
 import type { Snapshot } from ".";
+import { build } from "../render/scene";
+import { merge, Moves } from "../render/sky";
+import { laidOut } from "../tests/sceneFixtures";
 import { jobsData } from "../tests/jobsFixtures";
 import { keepBootRead } from "../shared/bootRead";
 import { v1Change, v1Milestones, v1Relations, v1Session, v1Tasks } from "../tests/v1Answers";
@@ -67,7 +70,7 @@ const READ = {
     items: [task("TASK-1", "ready")],
     settled: [],
     milestoneDone: [],
-    archivedToday: 0,
+    archived: [] as { id: string; archiveTime: number; model?: string }[],
     machineTasks: [],
   },
   board: {
@@ -159,6 +162,15 @@ const recorded = (name: string, ids: string[], record: object) => ({
 });
 /** READ with the role that says which State a finished Task settles in. */
 const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
+/** A Board whose Archived State is apart from Done. */
+const ARCHIVING = {
+  ...FINISHING,
+  board: {
+    ...FINISHING.board,
+    roles: { ...FINISHING.board.roles, final: "archived" },
+    machines: [{ ...MACHINE, states: [...MACHINE.states, state("archived", false, true)] }],
+  },
+};
 /** The steps of `PHASED`'s qa machine, as its read lays them out. */
 const STEPS = [{ name: "qa" }];
 const PHASED = {
@@ -231,9 +243,12 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   // as the server answers `archivedOn`: the Archived Tasks and every Done one that left the board
   const archived = () =>
     [
-      ...Array.from({ length: tasks.archivedToday }, (_, i) => task(`TASK-${900 + i}`, board.roles.final)),
-      ...(tasks.settled as { id: string }[]).map((done) => task(done.id, "done")),
-    ].map((t) => ({ ...summary(t), archiveTime: Date.now() / 1000 }));
+      ...tasks.archived.map((t) => ({ ...task(t.id, board.roles.final), ...t })),
+      ...(tasks.settled as { id: string }[]).map((done) => ({
+        ...task(done.id, "done"),
+        archiveTime: Date.now() / 1000,
+      })),
+    ].map((t) => ({ ...summary(t), archiveTime: t.archiveTime }));
   if (path === "/api/v1/taskRelations")
     return Response.json(spelled(v1Relations(tasks.position, tasks.items.map(summary))));
   if (path === "/api/v1/tasks") {
@@ -1271,19 +1286,18 @@ describe("openStream", () => {
     s.push("tasks", { position: 10, id: "TASK-1", card: null, event: null });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([
-      lanes(skies.at(-1)!),
-      skies.at(-1)!.milestone_done,
-      skies.at(-1)!.archived_today,
-      skies.at(-1)!.settled["TASK-1"]?.state,
-    ]).toEqual([[], { "m-1": 1 }, 0, said("done")]);
+    expect([lanes(skies.at(-1)!), skies.at(-1)!.milestone_done, skies.at(-1)!.settled["TASK-1"]?.state]).toEqual([
+      [],
+      { "m-1": 1 },
+      said("done"),
+    ]);
     // a card joining a milestone the page has not read reads its key, then its counts; nothing else is asked
     const read = `/api/v1/milestones?pageSize=250&filter=${encodeURIComponent('id = "m-1"')}`;
     expect([s.seen.slice(requests), s.operations]).toEqual([[read, read], []]);
     stream.close();
   });
 
-  it("counts a Task that left the list from an open State as archived, and takes back a settled one that reopens", async () => {
+  it("takes back a settled Task that reopens", async () => {
     const settled = {
       id: "TASK-2",
       state: "done",
@@ -1302,15 +1316,10 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    s.push("tasks", { position: 8, id: "TASK-1", card: null, event: null });
     s.push("tasks", changed("TASK-2", {}, 9));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([lanes(skies.at(-1)!), skies.at(-1)!.archived_today, skies.at(-1)!.settled]).toEqual([
-      ["TASK-2:ready"],
-      1,
-      {},
-    ]);
+    expect([lanes(skies.at(-1)!), skies.at(-1)!.settled]).toEqual([["TASK-1:ready", "TASK-2:ready"], {}]);
     stream.close();
   });
 
@@ -1707,11 +1716,7 @@ describe("openStream", () => {
         labels: [],
         milestone: "",
       };
-      const roles = { ...FINISHING.board.roles, final: "archived" };
-      const s = server({
-        board: { ...FINISHING.board, roles },
-        tasks: { ...READ.tasks, settled: [gone] as never, archivedToday: 2 },
-      });
+      const s = server({ ...ARCHIVING, tasks: { ...READ.tasks, settled: [gone] as never } });
       const asked: string[] = [];
       const skies: Snapshot[] = [];
       const stream = openStream(
@@ -1728,10 +1733,87 @@ describe("openStream", () => {
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`completedOn >= "${since}"`)}`,
         `/api/v1/tasks?pageSize=250&filter=${encodeURIComponent(`archivedOn >= "${since}"`)}`,
       ]);
-      expect([Object.keys(skies.at(-1)!.settled), skies.at(-1)!.archived_today]).toEqual([["TASK-2"], 2]);
+      expect(Object.keys(skies.at(-1)!.settled)).toEqual(["TASK-2"]);
       // a task made and finished today stays one of the day's arrivals after a reload
       expect(skies.at(-1)!.settled["TASK-2"]!.created).toBe(100);
       stream.close();
+    });
+
+    describe("the tasks archived today", () => {
+      /** What the Archived star draws of the newest sky, on the Board and on its own level: its dots and its counts. */
+      const drawn = (sky: Snapshot) => {
+        const S = merge(laidOut({ ...sky, layout: undefined })),
+          id = sky.roles!.final!,
+          ctx = { S, moves: new Moves(), W: 1920, H: 1080, T: sky.now };
+        const board = build(ctx, { kind: "board" }),
+          level = build(ctx, { kind: "state", id });
+        const star = board.galaxies[id];
+        const dots = (tasks: typeof board.tasks) => tasks.map((k) => `${k.id}:${lower(k.model)}`).sort();
+        return {
+          board: dots(board.tasks.filter((k) => k.host === star)),
+          level: dots(level.tasks),
+          counts: [star.n, star.today, level.sun!.n, level.sun!.today],
+        };
+      };
+      const opened = async (tasks: Partial<typeof READ.tasks>) => {
+        vi.setSystemTime(new Date(2026, 11, 19, 12));
+        const s = server({ ...ARCHIVING, tasks: { ...READ.tasks, ...tasks } });
+        const skies: Snapshot[] = [];
+        const stream = openStream(
+          { snapshot: (sky) => void skies.push(sky), live: () => {} },
+          s.post,
+          undefined,
+          "star-map",
+        );
+        await settle();
+        s.push("health", HEALTH);
+        await settle();
+        return { s, stream, last: () => drawn(skies.at(-1)!), sky: () => skies.at(-1)! };
+      };
+      const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime() / 1000;
+
+      it("are the dots of the Archived star, leaving out one archived before midnight and a Done one", async () => {
+        const { stream, last } = await opened({
+          items: [{ ...task("TASK-1", "done"), entered: at(19, 9) }],
+          archived: [
+            { id: "TASK-2", archiveTime: at(19, 1), model: "deep" },
+            { id: "TASK-3", archiveTime: at(19, 11), model: "standard" },
+            { id: "TASK-4", archiveTime: at(18, 23) },
+          ],
+        });
+
+        const dots = ["TASK-2:deep", "TASK-3:standard"];
+        expect(last()).toEqual({ board: dots, level: dots, counts: [2, 2, 2, 2] });
+        stream.close();
+      });
+
+      it("gain a dot when a task is archived and lose it when it is restored, none counted in a milestone", async () => {
+        const { s, stream, last, sky } = await opened({
+          items: [{ ...task("TASK-1", "ready"), model: "deep", milestone: { key: "m-1" } }],
+          archived: [{ id: "TASK-2", archiveTime: at(19, 1) }],
+        });
+
+        s.push("tasks", { position: 8, id: "TASK-1", card: null, event: null });
+        await settle();
+        expect(last()).toEqual({
+          board: ["TASK-1:deep", "TASK-2:p"],
+          level: ["TASK-1:deep", "TASK-2:p"],
+          counts: [2, 2, 2, 2],
+        });
+        expect(sky().milestone_done).toEqual({});
+
+        s.push("tasks", changed("TASK-1", {}, 9));
+        await settle();
+        expect(last()).toEqual({ board: ["TASK-2:p"], level: ["TASK-2:p"], counts: [1, 1, 1, 1] });
+        expect(sky().milestone_done).toEqual({});
+
+        // a Done task that leaves the Board counts in its milestone and stays off the Archived star
+        s.push("tasks", changed("TASK-1", { state: "done", milestone: { key: "m-1" } }, 10));
+        s.push("tasks", { position: 11, id: "TASK-1", card: null, event: null });
+        await settle();
+        expect([last().board, sky().milestone_done]).toEqual([["TASK-2:p"], { "m-1": 1 }]);
+        stream.close();
+      });
     });
 
     it("reads a hovered task's trail once, and a move it makes after keeps every step", async () => {
@@ -2384,21 +2466,20 @@ describe("openStream", () => {
       return it;
     };
 
-    it("counts a task the board no longer holds and no settled entry shows as archived, once, and a task that settles in the final lane as completed in its milestone", async () => {
+    it("drops a task the board no longer holds, and counts one that settles in the final lane as completed in its milestone", async () => {
       const { s, last, stream } = await shown();
 
       s.push("tasks", gone("TASK-1"));
       s.push("tasks", gone("TASK-1"));
       await settle();
-      expect([lanes(last()), last().archived_today, last().milestone_done]).toEqual([[], 1, {}]);
+      expect([lanes(last()), last().milestone_done]).toEqual([[], {}]);
 
       s.push("tasks", changed("TASK-2", { state: "done", milestone: { key: "m1" } }, 9));
       s.push("tasks", gone("TASK-2", 10));
       await settle();
 
-      expect([lanes(last()), last().archived_today, last().milestone_done, last().settled["TASK-2"]?.state]).toEqual([
+      expect([lanes(last()), last().milestone_done, last().settled["TASK-2"]?.state]).toEqual([
         [],
-        1,
         { m1: 1 },
         said("done"),
       ]);

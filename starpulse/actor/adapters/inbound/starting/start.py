@@ -179,13 +179,19 @@ class StartMixin:
             judged = row["verb"] == _ASK or waits_on_its_sender(row)
             past = name in refused and _past_slots(row, refused[name])
             if name in refused and not (judged or past or self._resume_answered(name, row)):
-                self._await_headroom(refused[name][0])
+                self._hold_start(name, row, refused[name][0])
                 continue
             with self._hooks.lock:
                 if name in self._hooks.checking:
                     continue  # the queued check reads the start as it is when it runs
                 self._hooks.checking.add(name)
             self._queue(name, partial(self._start_waiting, name))
+
+    def _hold_start(self: TaskActor, name: str, row: dict[str, Any], dimension: str) -> None:
+        self._await_headroom(dimension)
+        # written only on a change: each write of a waiting start calls `capacity_changed` again
+        if self._capacity is not None and row["verb"] == _PICK and row["dimension"] != dimension:
+            self._capacity.hold(name, dimension)
 
     def _resume_answered(self: TaskActor, name: str, row: dict[str, Any]) -> bool:
         """Whether a session since answered the resume waiting as `row`."""
@@ -215,7 +221,7 @@ class StartMixin:
                     start_requests.forget_start(self._state, name)  # nothing launched: no cooldown
                 self._stop_waiting(name, _PICK)  # picks never queue for a slot: the scheduler ranks it afresh
             else:
-                self._await_headroom(refused[0])
+                self._hold_start(name, row, refused[0])
             return  # still no room: what waits keeps its place
         blocked: set[str] = set()
         token = BLOCKED.set(blocked)

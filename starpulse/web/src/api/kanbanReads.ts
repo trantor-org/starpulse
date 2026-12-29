@@ -414,7 +414,6 @@ export function kanbanReads(ask: Ask) {
           position: Math.min(open.position, relations.position),
           items: cardsOf(open.items),
           milestoneDone: [],
-          archivedToday: 0,
           machineTasks: [],
           settled: [],
         },

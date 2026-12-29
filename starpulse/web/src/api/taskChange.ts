@@ -1,7 +1,7 @@
 // One change of the Tasks stream applied to what a page holds.
 
 import type { TaskEventV1 } from ".";
-import { linksOf, recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
+import { archivedLane, linksOf, recount, settledOf, upsertCard, type GqlTask, type Held } from "./pageStream";
 import { streamedLinks } from "./streamedLinks";
 import { taskWrites } from "./taskWrites";
 
@@ -44,20 +44,22 @@ function moveRow(
   return true;
 }
 
-/** A Task that left the list: one that left from a finished State counts toward its milestone, any other was archived. */
+/** The State whose settled Tasks count toward their milestone: an archived one never does. */
+const completing = ({ roles }: Held) => roles.done ?? roles.final;
+
+/** A Task that left the list: one that left from a finished State settles there, any other was archived just now. */
 function leave(held: Held, id: string): boolean {
   const card = held.cards.get(id);
   if (!card) return false;
   held.cards.delete(id);
   held.pulls = Object.fromEntries(Object.entries(held.pulls).filter(([task]) => task !== id));
-  if (card.state !== held.roles.done && card.state !== held.roles.final) {
-    held.archived += 1;
-    return true;
-  }
+  const ended = card.state === held.roles.done || card.state === held.roles.final,
+    state = ended ? card.state : archivedLane(held.roles);
+  if (!state) return true;
   const entry = settledOf({
     id,
-    state: card.state,
-    at: card.entered ?? null,
+    state,
+    at: ended ? (card.entered ?? null) : Date.now() / 1000,
     created: card.created ?? null,
     title: card.title,
     model: card.model,
@@ -65,7 +67,7 @@ function leave(held: Held, id: string): boolean {
     milestone: card.milestone ?? "",
     labels: card.labels ?? [],
   });
-  held.done = recount(held.done, held.roles.final, held.settled[id], entry);
+  held.done = recount(held.done, completing(held), held.settled[id], entry);
   held.settled = { ...held.settled, [id]: entry };
   return true;
 }
@@ -78,7 +80,7 @@ export function foldTaskChange(held: Held, { id, event, card }: PageChange): boo
   streamedLinks.mark(card.id, linksOf(card.dependencies));
   const reopened = held.settled[id];
   if (reopened) {
-    held.done = recount(held.done, held.roles.final, reopened, undefined);
+    held.done = recount(held.done, completing(held), reopened, undefined);
     held.settled = Object.fromEntries(Object.entries(held.settled).filter(([task]) => task !== id));
   }
   const upserted = upsertCard(held, card);

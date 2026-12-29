@@ -294,10 +294,21 @@ describe("the Admin view's Autopilot card", () => {
     expect(q(".inflight.blocked")).toBeNull();
   });
 
-  it("says nothing is eligible when the server names no pick", async () => {
-    await draw({ next: null });
+  it.each([
+    [[], "Nothing eligible"],
+    [["TASK-31"], "Starting TASK-31"],
+    [["TASK-31", "TASK-32", "TASK-33", "TASK-34"], "Starting TASK-31 and 3 more"],
+  ])("with no next pick and %j launching, says %s", async (tasks, text) => {
+    await draw({ next: null, launching: tasks.map((task) => ({ task })) });
 
-    expect(q(".nx.none")?.textContent).toBe("Nothing eligible");
+    expect(q(".nx")?.textContent).toBe(text);
+  });
+
+  it("names the next pick, not the launching tasks, when there is one", async () => {
+    await draw({ launching: [{ task: "TASK-31" }] });
+
+    expect(q(".nx")?.textContent).toContain("TASK-21");
+    expect(q(".nx")?.textContent).not.toContain("TASK-31");
   });
 
   it("counts the sessions in flight from the Sessions dimension, with no list of them", async () => {

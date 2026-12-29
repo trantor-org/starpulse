@@ -181,6 +181,16 @@ def mark_unanswered(state: Bucket, task: str) -> None:
     )
 
 
+def mark_held(state: Bucket, task: str, dimension: str) -> None:
+    """Note on `task`'s waiting pick the full `dimension` that holds it, which tells it from one being sent."""
+    kept.swap_entry(
+        state,
+        WAITING,
+        task,
+        lambda row: {**row, "dimension": dimension} if isinstance(row, dict) and row.get("verb") == "pick" else row,
+    )
+
+
 def forget_start(state: Bucket, task: str) -> None:
     """Drop `task`'s start time: its pick was withdrawn with no session launched, so it leaves no cooldown. The
     scheduler reads this before it writes the times again."""

@@ -107,7 +107,6 @@ export type KanbanModel = {
   machines: GraphMachine[];
   settled: SettledTask[];
   milestoneDone: MilestoneCount[];
-  archivedToday: number;
   stacks: WaitingStack[];
   holds: {
     [key: string]: number;

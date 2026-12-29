@@ -186,8 +186,8 @@ _APPEND_NOTES = "appendNotes"
 _PLAN_REASON = "planReason"
 #: The edit change that is the operator's answer to the stored ask; it meets the ask's criterion and is no record field.
 _ANSWER = "answer"
-#: The edit change that is the operator's approval of a sign-off criterion; it is no record field.
-_APPROVE = "approve"
+#: The edit changes that are the operator's approval of one sign-off criterion and of several; neither is a record field.
+_APPROVE, _APPROVALS = "approve", "approvals"
 
 
 def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
@@ -281,7 +281,7 @@ def _not_editable(task: str, etag: str | None, fields: Mapping[str, Any]) -> Ref
 def record_fields(changes: Mapping[str, Any]) -> dict[str, Any]:
     """The `changes` that set a record field. `appendNotes` is none: it adds to the notes as they are when the write
     lands, so no etag guards it. An `IGNORED` field sets nothing."""
-    apart = (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE, *IGNORED)
+    apart = (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _APPROVE, _APPROVALS, *IGNORED)
     return {field: value for field, value in changes.items() if field not in apart}
 
 
@@ -409,7 +409,9 @@ def _checks(request: TaskPatchRequest, feed: BoardFeed, who: Who, accepted: Call
     """What the writer checks of an edit over its task as it stands."""
     changes, sent = request.changes, request.changes.get("acceptanceCriteria")
     answer = changes.get(_ANSWER) or {}
-    approve = changes.get(_APPROVE) or answer.get("approves")
+    own = list(changes.get(_APPROVALS, []))
+    if _APPROVE in changes:
+        own.append(changes[_APPROVE])
     named_events = (proof_of(item) for item in sent or [] if not isinstance(item, str))
     events = [proof for proof in named_events if proof.get("proof") == ProofKind.EVENT]
     # the named machines alone: every tick of a task with an event criterion looks this up
@@ -418,8 +420,8 @@ def _checks(request: TaskPatchRequest, feed: BoardFeed, who: Who, accepted: Call
         "etag": request.etag if _COMPARING.get() else None,
         "working": feed.roles.meant(WORKING),
         "ask": answer.get("ask"),
-        "approve": approve,
-        "own_approval": _APPROVE in changes,
+        "approve": own or ([answer["approves"]] if "approves" in answer else []),
+        "own_approval": bool(own),
         "said": {key: answer[key] for key in ("citation", "words") if "approves" in answer},
         "criteria": sent,
         "unaccepted": [(proof["machine"], proof["event"]) for proof in events if not _accepts(known, proof)],

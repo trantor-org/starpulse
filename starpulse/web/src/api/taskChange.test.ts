@@ -72,7 +72,6 @@ describe("a change carrying the card a list read held", () => {
           items: [card()],
           settled: [],
           milestoneDone: [],
-          archivedToday: 0,
         },
         board: { taskPrefix: "PROJ", roles, machines: [], layout: [] },
       } as never,
@@ -85,7 +84,7 @@ describe("a change carrying the card a list read held", () => {
 
 describe("a change's card", () => {
   const board = () => ({
-    tasks: { position: 1, items: [card()], settled: [], milestoneDone: [], archivedToday: 0 },
+    tasks: { position: 1, items: [card()], settled: [], milestoneDone: [] },
     board: { taskPrefix: "PROJ", roles, machines: [], layout: [] },
   });
 

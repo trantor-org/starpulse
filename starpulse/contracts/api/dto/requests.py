@@ -161,7 +161,7 @@ class TaskPatchRequest(_Writer):
         None,
         description=(
             "The etag the caller read; 409 ABORTED when the record changed since. A field edit must send it (400 "
-            "without it). None is needed for `appendNotes`, `answer`, `approve`, `frozen`, "
+            "without it). None is needed for `appendNotes`, `answer`, `approve`, `approvals`, `frozen`, "
             "`archived`, a `comment` with no `changes`, or a wait "
             "(`dependencies`, `ask` or `startCriteria`) named alone, which parks the task on it."
         ),

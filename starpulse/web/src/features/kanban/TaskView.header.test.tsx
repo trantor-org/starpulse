@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
-import { props, stubWrites, task } from "../../tests/taskViewFixtures";
+import { props, record, stubWrites, task } from "../../tests/taskViewFixtures";
 import { spelled } from "../../tests/spelled";
 
 const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "waiting for the new host" };
@@ -75,6 +75,42 @@ describe("Merge when ready", () => {
     expect(one(".editrefusal").textContent).toBe("Save refused. The task changed.");
     expect(merge()!.textContent).toBe("Merge when ready");
     expect(merge()!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("approves every open sign-off in the write that asks for the merge, and neither when it is refused", async () => {
+    const signOff = (n: number, over: object = {}) => ({
+      ...{ n, text: `Sign-off ${n}`, checked: false, proof: "sign-off" as const },
+      ...over,
+    });
+    const acceptanceCriteria = [
+      { n: 1, text: "It works", checked: false },
+      signOff(2),
+      signOff(3, { checked: true }),
+      signOff(4, { text: "~~Sign-off 4~~ dropped" }),
+      signOff(5),
+    ];
+    Element.prototype.scrollIntoView = vi.fn();
+    write.mockResolvedValueOnce(
+      new Response(JSON.stringify(spelled({ error: { message: "The board said no." } })), { status: 422 }),
+    );
+    show(inLane("review", { record: { ...record, acceptanceCriteria } }));
+    await click(merge()!);
+
+    expect(one(".editrefusal").textContent).toBe("Save refused. The board said no.");
+    expect(merge()!.getAttribute("aria-pressed")).toBe("false");
+
+    await click(merge()!);
+
+    const approvals = [
+      { n: 2, text: "Sign-off 2" },
+      { n: 5, text: "Sign-off 5" },
+    ];
+    const press = { labels: ["needs-review", "automerge"], approvals };
+    expect(sent().map((body) => body.changes)).toEqual([press, press]);
+    expect(merge()!.getAttribute("aria-pressed")).toBe("true");
+
+    await click(merge()!);
+    expect(sent()[2].changes).toEqual({ labels: ["needs-review"] });
   });
 
   it("leaves an edit in progress open with what was typed", async () => {

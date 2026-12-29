@@ -179,6 +179,9 @@ const struck = (item: Item): boolean => strikeOf(item) !== null;
 /** Whether nothing is left to do for a criterion: it is met or struck. */
 export const resolved = (item: Item): boolean => item.checked || struck(item);
 
+/** Whether a criterion is a sign-off the operator has yet to approve. */
+export const openSignOff = (item: Item): boolean => upper(item.proof) === "SIGN_OFF" && !resolved(item);
+
 /** What a draft does to the saved criterion `was`: `strike` it (✕, or its text cleared), `rewrite` it, or neither. */
 export function deedOf(item: Item, was: Item | undefined): "strike" | "rewrite" | null {
   if (!was || struck(was)) return null;
@@ -421,7 +424,8 @@ export async function approveCriterion(
 }
 
 /** Save one task diff. Validation happens before the sole request, and a refusal returns the caller's draft intact.
- * `planReason` says why a plan edit rewrites the plan; the board records it as a revision once work has begun and refuses the edit without one. */
+ * `planReason` says why a plan edit rewrites the plan; the board records it as a revision once work has begun and refuses the edit without one.
+ * `signOffs` are the sign-off criteria the same write approves, as the page read them. */
 export async function saveTask(
   task: string,
   base: TaskRecord,
@@ -430,6 +434,7 @@ export async function saveTask(
   fetcher: typeof apiFetch = apiFetch,
   planReason = "",
   roles?: CriteriaLanes,
+  signOffs: Item[] = [],
 ): Promise<SaveResult> {
   const diff = changedFields(base, draft);
   const checked = newlyChecked(base, draft);
@@ -452,8 +457,11 @@ export async function saveTask(
     return { fresh: unchecked.record, ...result, reason: `${numbers} unchecked, but not struck: ${result.reason}` };
   }
   const reason = diff.fields.includes("plan") ? planReason.trim() : "";
-  const sent = sentChanges(diff.changes, base.acceptanceCriteria);
-  const changes = reason ? { ...sent, planReason: reason } : sent;
+  const changes = {
+    ...sentChanges(diff.changes, base.acceptanceCriteria),
+    ...(reason && { planReason: reason }),
+    ...(signOffs.length > 0 && { approvals: signOffs.map(({ n, text }) => ({ n, text })) }),
+  };
   const comment = checked.map((n) => `AC #${n}: ${evidence[n].trim()}`).join("\n");
   let response: Response;
   try {
@@ -487,9 +495,14 @@ export async function saveTask(
   // the server's wording names the etag: the page names the fields of this edit that moved, having read the task again
   const fresh = await fetchRecord(task, fetcher, roles);
   const moved = fresh ? diff.fields.filter((field) => !equal(fresh[field], base[field])) : [];
+  const read = (items: Item[]) => items.map(({ n, text }) => ({ n, text }));
+  const unread =
+    signOffs.length > 0 && fresh && !equal(read(fresh.acceptanceCriteria.filter(openSignOff)), read(signOffs));
   return {
     ...refusal,
-    reason: `${task} changed since it was opened${moved.length ? `: ${moved.join(", ")}` : ""}`,
+    reason: unread
+      ? "A sign-off changed since you opened the task. Read it again, then press again."
+      : `${task} changed since it was opened${moved.length ? `: ${moved.join(", ")}` : ""}`,
     fields: moved.length ? moved : diff.fields,
     ...(fresh && { fresh }),
   };

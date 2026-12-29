@@ -143,7 +143,7 @@ ALIASES: dict[str, dict[str, str]] = {
 #: bookkeeping.
 EXTRA: dict[str, frozenset[str]] = {
     "create": frozenset({"task", "skill", "blocks"}),
-    "edit": frozenset({"appendNotes", "parkNote", "planReason", "answer", "approve"}),
+    "edit": frozenset({"appendNotes", "parkNote", "planReason", "answer", "approve", "approvals"}),
     "response": frozenset(
         {
             "session_activity",
