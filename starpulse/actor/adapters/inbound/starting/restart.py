@@ -1,0 +1,354 @@
+"""Restarting or resuming a lost or unstarted session, and the restart a request asked for."""
+
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from starpulse.actor.adapters.inbound.shared import _RESTARTED, _STARTED, logger
+from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.actor.model.move_rules import watches_field
+from starpulse.board.model.acceptance import resolved
+from starpulse.board.model.writes import Raced, locked
+from starpulse.event_log.asks import start_requests
+from starpulse.pulls.adapters.inbound.task_memory import digest
+from starpulse.pulls.adapters.outbound.pull_requests import pull_record
+from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
+from starpulse.sessions.ports.session import SessionRefused
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.event_log.state.bucket import Bucket
+    from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
+
+#: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
+#: refused one.
+_OPERATOR_RESUME = "operator"
+
+
+class RestartMixin:
+    def restarts_asked(self: TaskActor) -> None:
+        """The follower's callback for the restarts requests asked for: each is done in its task's own turn."""
+        if self._state is None:
+            return
+        for holder, name in start_requests.restarts(self._state).items():
+            self.queued(name, partial(self._restart_asked, name, holder))
+
+    def _restart_asked(self: TaskActor, name: str, holder: str) -> None:
+        """Do the restart of `holder` asked on `name`, then take the ask back. A failure no retry mends is said on the
+        task, so the ask never stays behind to refuse the next one."""
+        state, sessions = self._state, self._session_restarts
+        if state is None or sessions is None or start_requests.restart_asked(state, holder) != name:
+            return  # ended since this call was queued
+        try:
+            done = self._hand_over(name, holder, sessions, state)
+        except Exception as error:
+            if isinstance(error, Raced) or locked(str(error)):
+                raise  # `queued` runs it again
+            logger.exception("task actor: the restart of %s failed", name)
+            self._not_restarted(name, holder, str(error))
+            done = True
+        if done:
+            start_requests.restarted(state, holder)
+
+    def _busy(self: TaskActor, name: str, running: RunningSession) -> str:
+        """Why `running` cannot be cut off now, empty when it can. Its record still reads busy while the Stop hook that
+        reports the settle runs, so a settle heard since it took that status, with nothing waking it after, is idle."""
+        if (
+            running.busy
+            and (heard := self._session_of(name)) is not None
+            and heard.event == derivation.SESSION_SETTLED
+            and not heard.waiting
+            and heard.session in ("", running.session)
+            and heard.at >= running.since
+            and not self._woke(name)
+        ):
+            return ""
+        return running.busy
+
+    def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
+        """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended since the
+        request, or does not stop, is said on the task and left alone; one that does not resume parks the task. False
+        keeps the restart asked: the session is busy, until it settles, or a locked database holds the checkpoint back."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        if agent is None or agent.get("assignee") != holder:
+            return True
+        running = sessions.running(holder, self._feed.continuation(name))
+        if running is None:
+            if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
+                self._not_restarted(name, holder, f"session {holder} is not running")
+            return True
+        if self._busy(name, running):
+            return False
+        pulls = [found for url in self._feed.cited(name) if (found := pull_record(self._store, url))]
+        kept = {"actorMemory": self._memory.of(name), "pulls": pulls}  # the memory kept may not be on the record yet
+        checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), **kept})
+        start_requests.keep_checkpoint(state, name, checkpoint)
+        written = self._apply(
+            name, {}, text, again=lambda: self.queued(name, partial(self._restart_asked, name, holder)), session=holder
+        )
+        if not written.ok:
+            start_requests.keep_checkpoint(state, name, None)
+            logger.warning("task actor: %s is not restarted, its checkpoint was not written: %s", name, written.output)
+            return not written.transient
+        # it may have turned busy or ended while the checkpoint was written
+        running = sessions.running(holder, self._feed.continuation(name))
+        if running is None:
+            self._not_restarted(name, holder, f"session {holder} is not running")  # an end heard from here on is a loss
+            self._restart_unstarted(name)  # one already heard as that stop is a lost session now
+            return True
+        if self._busy(name, running):
+            self._withdraw_restart_checkpoint(name)
+            return False
+        try:
+            sessions.stop(running)
+        except SessionRefused as refused:
+            self._not_restarted(name, holder, f"session {running.session} did not stop: {refused}")
+            return True
+        resumed = sessions.resume(running, resume_prompt(name, checkpoint))
+        if resumed is None:
+            self._await_report(name, running.session)
+        elif not resumed:
+            self._not_resumed(name, holder, running.session)
+        return True
+
+    def _await_report(self: TaskActor, name: str, session: str) -> None:
+        """The resume of `session` was still under way at its command's limit: the restart's start bound, not this limit,
+        parks the task unless the session reports in first."""
+        with self._lock:
+            if self._restart_checkpoint(name) is not None:  # its stop is not heard yet: the restart begins here
+                self._restart_began(name, session)
+            if self._memory.has(name, "restarting"):
+                self._memory.keep(name, resume_unanswered=True)
+
+    def _not_restarted(self: TaskActor, name: str, holder: str, why: str) -> None:
+        self._withdraw_restart_checkpoint(name)  # no stop of this restart is left to hear
+        self._apply(name, {}, f"Not restarted: {why}", session=holder)
+
+    def _not_resumed(self: TaskActor, name: str, holder: str, session: str) -> None:
+        """Park the task whose stopped `session` did not resume; a lane that parks no failed start says it on the task."""
+        why = f"session {session} was stopped for a restart and did not resume"
+        with self._lock:
+            # the restart is over: its start bound resumes nothing past the park, and no stop of it is left to hear
+            self._memory.keep(name, restarting=None, resumed=True)
+            self._withdraw_restart_checkpoint(name)
+            agent = self._feed.task(name, lean=True)
+            if agent is not None and watches_field(self._waits.get(agent["state"], {}), "failed_start"):
+                self._fail_start(name, why, "could not be restarted", fault=derivation.RESTART_FAULT)
+                return
+        self._not_restarted(name, holder, why)
+
+    def _lose(self: TaskActor, name: str, **flags: Any) -> None:
+        """`name` lost its holder with no end heard, as the `flags` say (a release owed its start, a resume the room held, a
+        nudge no session could take): the loss is marked on its record, which a
+        restart keeps, and the task touched; its `lost_session` row answers it."""
+        with self._lock:
+            self._memory.keep(name, lost=True, **flags)
+            self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])
+
+    def _say_stays_closed(self: TaskActor, name: str) -> None:
+        why = "reopened session ended again with no turn run in it, so it stays closed until the question is answered."
+        self._apply(name, {}, f"{name}'s {why}", again=lambda: self._say_stays_closed(name))
+
+    def _resume_lost(self: TaskActor, name: str, lost: derivation.Lost) -> None:
+        """Resume the holder of `name` once, by the actor's `resume` verdict, the session-start service's one start (a
+        transcript to reopen is resumed, none starts fresh), which moves the claim to the session; the task keeps its lane.
+        One held for room, or whose start the service did not answer, is asked again by its own timer."""
+        with self._lock:
+            if (answered := self._session_of(name)) is not None:
+                self._memory.keep(name, lost_answered=answered.seq)
+            if lost.stays_closed:
+                self._memory.keep(name, resume_held=None, unreachable=None, lost=None)
+                self._say_stays_closed(name)
+                return
+            if (holder := self._holder(name)) and not self._replaceable(holder):
+                self._memory.keep(name, resume_held=None, unreachable=None, lost=None, awaited=None)
+                logger.warning("task actor: %s is not resumed: %s cannot be watched", name, holder)
+                return
+            if lost.boot:  # the host's boot is no fault of the task's: its one resume is whole again
+                self._memory.keep(name, resumed=None, resumes=None, rebooted=self._wall())
+            memory = self._memory.of(name)
+            unreachable = bool(memory.get("unreachable"))
+            self._memory.keep(name, resume_held=None, unreachable=None, lost=None, awaited=None)
+            if not lost.operators and isinstance(memory.get("resumed"), str):
+                self._memory.keep(
+                    name, resumed=None
+                )  # a lane's mark, "operator" or an older "review"; the working lane's is True
+            if lost.owed:  # its start is owed whatever resumed predates it; this resume is that start, sent once
+                self._memory.keep(name, release_due=None, resumed=None)
+
+            def again() -> None:
+                self._lose(name, unreachable=True if unreachable else None, reopened=None)
+
+            verb = "revive" if self._memory.has(name, "revive") else "resume"
+            lane = (self._feed.task(name, lean=True) or {}).get("state", "")
+        # a Review task takes no slot, and waits for headroom
+        if not self._room(name, verb, slot=not lost.operators, at_once=not lost.operators):
+            logger.info("task actor: %s has no live session and its resume waits for room", name)
+            with (
+                self._lock
+            ):  # held: a reconciler reading the task row leaves it to the actor rather than starting past it
+                self._memory.keep(
+                    name,
+                    resume_held=True,
+                    unreachable=True if unreachable else None,
+                    **({"release_due": True} if lost.owed else {}),  # still owed: the send at room asks again
+                )
+            return
+        with self._lock:
+            flag = _OPERATOR_RESUME if lost.operators else True
+            self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
+            if lost.parked:
+                self._memory.keep(name, reopened=True)  # until a turn runs in it, or the task leaves the lane
+        cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
+        if not (resumed := self._resume(name, again, cause=cause)):
+            with self._lock:  # refused, nothing was reopened; unanswered (None), the start may still come
+                self._memory.keep(name, reopened="unanswered" if resumed is None and lost.parked else None)
+            return
+        with self._lock:
+            if not lost.parked:
+                self._memory.count(name, lost.key, lost.count + 1)
+            self._memory.keep(name, revive=None)
+            if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
+                self._count_phase_resume(name)
+        self._ran_watch(name, lane, "lost_session")
+
+    def _count_phase_resume(self: TaskActor, name: str) -> None:
+        """Count a working holder's resume against the phase it is in: a phase-final event since starts the count anew."""
+        if (agent := self._feed.task(name, lean=True)) is None:
+            return
+        _, resumes = self._port.phase_resumes(agent)
+        self._memory.keep(name, phase_resumes=[self._phase_entry(agent)[1], resumes + 1])
+
+    def _restart_checkpoint(self: TaskActor, name: str) -> str | None:
+        """The restart checkpoint when the end heard is the stop of that restart: the one its route kept, withdrawn once
+        heard. The route resumes the same session itself, so the end is no loss of the holder."""
+        return None if self._state is None else start_requests.checkpoint_of(self._state, name)
+
+    def _withdraw_restart_checkpoint(self: TaskActor, name: str) -> None:
+        if self._state is not None:
+            start_requests.keep_checkpoint(self._state, name, None)
+
+    def _under_restart(self: TaskActor, name: str) -> bool:
+        """Whether a client is stopping and resuming the task's holder: its checkpoint is kept and no stop heard yet,
+        or its stop is heard and no session started. The actor then starts no session of its own."""
+        return self._memory.has(name, "restarting") or self._restart_checkpoint(name) is not None
+
+    def _resume(
+        self: TaskActor,
+        name: str,
+        again: Callable[[], None],
+        before: str = "",
+        *,
+        cause: str,
+        unsent: Callable[[str], None] | None = None,
+    ) -> bool | None:
+        """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
+        the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
+        bound has passed, unless a session started meanwhile; None then, `unsent` having heard why. One refused because another session holds the
+        task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
+        after `before`; False then. The session it starts names `cause` as why."""
+        # armed before the call, which can outlast a settle: a start on its way is not one that never came
+        self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
+        try:
+            with self._caused(name, cause):
+                self._idle(name, "resume")
+        except Exception as error:
+            if start_requests.held_elsewhere(str(error)):
+                self._deadlines.cancel(_STARTED + name)  # refused, not lost: no start is on its way
+                logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
+                with self._lock:
+                    self._memory.keep(name, resumed=None)  # no resume of this actor's: the holder's end is a new loss
+                return False
+            if start_requests.transient(str(error)):
+                logger.warning(
+                    "task actor: %s has no live session and its resume (%s) is tried again: %s", name, cause, error
+                )
+                self._deadlines.cancel(_STARTED + name)  # `again` arms its own
+                with self._lock:
+                    self._memory.keep(name, resumed=None)
+                self._retry_later(name, again)
+                if unsent is not None:
+                    unsent(str(error))
+                return None
+            logger.warning("task actor: %s has no live session and could not be resumed: %s", name, error)
+            with self._lock:
+                now = self._feed.task(name, lean=True)
+                if now and now["state"] == self._feed.roles.working:  # a parked task is already with the operator
+                    # no session started, so a later return to In Progress resumes it
+                    self._memory.keep(name, resumed=None)
+                    why = f"{before}no session can start for it: {error}"
+                    if not self._carries_on(name, why):
+                        self._fail_start(
+                            name,
+                            why,
+                            "could not be resumed",
+                            board_fault=getattr(error, "board_fault", False),
+                            fault=derivation.RESUME_FAULT,
+                        )
+            return False
+        return True
+
+    def _restarted(self: TaskActor, name: str, agent: dict[str, Any], before: str) -> bool:
+        """Whether the board's one restart of a dispatch that never started is spent at `agent`'s progress and criteria, so
+        the caller moves the task to Needs attention. Otherwise, or while a restart still waits for room, the restart is
+        kept for the caller to send once it releases the lock (`_send_restart`): a `resume` once Sessions has room,
+        whose park on a failure names why after `before`."""
+        memory = self._memory.of(name)
+        key = digest((self._progress(agent), tuple(resolved(item) for item in agent.get("criteria", ()))))
+        if memory.get("restart") is None and memory.get("restarted") == key:
+            self._memory.keep(name, restarted=None)
+            return True
+        self._memory.keep(name, restarted=key, restart=memory.get("restart") or before)
+        return False
+
+    def _send_restart(self: TaskActor, name: str) -> None:
+        with self._lock:
+            before = self._memory.of(name).get("restart")
+            now = self._feed.task(name, lean=True)
+        if before is None or now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
+            self._stop_waiting(name)  # sent already, or the task left In Progress or was frozen while it waited
+            with self._lock:
+                self._memory.keep(name, restart=None)
+            return
+        if not self._room(name, "restart", at_once=True):
+            logger.info("task actor: %s's restart waits for room", name)
+            return
+        with self._lock:
+            self._memory.keep(name, restart=None)
+        if self._resume(name, lambda: self._restart_again(name, before), before, cause="restart") is False:
+            # parked: a return to In Progress starts its nudges and restart afresh
+            with self._lock:
+                self._memory.keep(name, resumes=None, restarted=None)
+
+    def _restart_again(self: TaskActor, name: str, before: str) -> None:
+        with self._lock:
+            self._memory.keep(name, restart=before)
+        self._send_restart(name)
+
+    def _restart_began(self: TaskActor, name: str, session: str) -> None:
+        """Keep the restart of `session`: it has its one resume anew, and one not started within the start bound is
+        lost."""
+        self._memory.keep(name, resumes=None, resumed=True, restarting=session, resume_unanswered=None)
+        self._deadlines.arm(_RESTARTED + name, self._wall() + self._limits.attach_s)
+        self._withdraw_restart_checkpoint(name)
+
+    def _restart_unstarted(self: TaskActor, name: str) -> None:
+        """The start bound on a restart fell with no `SESSION_STARTED` heard: its session, unless seen live, is lost, and
+        one whose resume never answered did not resume."""
+        with self._lock:
+            memory = self._memory.of(name)
+            session, unanswered = memory.get("restarting"), memory.get("resume_unanswered")
+            if not session:
+                return
+            self._memory.keep(name, restarting=None, resumed=None, resume_unanswered=None)
+            if self._session_live(name):
+                return
+            if unanswered:
+                self._not_resumed(name, self._holder(name), str(session))
+                return
+            # resumed with no open work too: no nudge is left to do it
+            self._memory.keep(name, lost=True, unreachable=True)
+            # under the lock: a session starting between would lose its lease
+            self.harness_event(name, derivation.SESSION_ENDED, session=str(session))
+            self._end_unanswered(name)  # its start had the bound already
