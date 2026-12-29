@@ -52,8 +52,8 @@ def _takes_items(name: str) -> ConfigDict:
         fields = schema["properties"]
         old = {"deprecated": True, "description": f"The old name of `{name}`: a body names one of the two."}
         fields["items"] = fields[name] | {"title": "Items"} | old
-        # a body that names neither is refused as one that lacks `name`
         schema["required"] = [each for each in schema["required"] if each != name]
+        schema["oneOf"] = [{"required": [name]}, {"required": ["items"]}]
 
     return ConfigDict(json_schema_extra=described)
 
