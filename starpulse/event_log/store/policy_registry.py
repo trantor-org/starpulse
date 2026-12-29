@@ -198,12 +198,6 @@ class PolicyRegistry:
         with self._engine.connect() as db:
             return db.execute(query).scalar()
 
-    def retire(self, name: str, reason: str | None = None) -> bool:
-        """Leave the policy `name` with no governing version, keeping every write and `reason`; False when it had none."""
-        from starpulse.event_log.writer.writes import RetirePolicy  # noqa: PLC0415 -- loading a board loads no pydantic
-
-        return self._saved(RetirePolicy(policy=name, by=writer(), reason=reason), _starpulse_board.retire_policy)
-
 
 def revision(engine: Engine) -> tuple[Any, ...]:
     """What `REVISION` reads now: it differs after each write or archive of a policy."""

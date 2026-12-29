@@ -75,7 +75,6 @@ __all__ = [
     "RecordLane",
     "RememberTask",
     "RetireMachine",
-    "RetirePolicy",
     "RemoveTaskLink",
     "SavePulls",
     "SetHarness",
@@ -798,15 +797,6 @@ class WritePolicy(Write):
     report_overlaps: bool
     declared: dict[str, Any]
     by: str
-
-
-class RetirePolicy(Write):
-    """Leave the policy `policy` with no governing version; the answer is whether it had one."""
-
-    name: ClassVar[str] = "retire_policy"
-    policy: str
-    by: str
-    reason: str | None
 
 
 class PutRoles(Write):

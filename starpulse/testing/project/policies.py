@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from starpulse.contracts.api.dto.policy_definition import PolicyDocument
+from starpulse.contracts.api.dto.v1.records import PolicyCreateV1
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -15,7 +15,7 @@ from starpulse.runtime.config.file import settings_path
 from starpulse.runtime.config.loading import Config, load
 from starpulse.runtime.store import machine_files
 from starpulse.testing.store.event_log import migrated
-from starpulse.views.application.commands.policies import put_policy
+from starpulse.views.application.commands.policies import create_policy
 
 __all__ = ["fresh_config", "written"]
 
@@ -39,8 +39,8 @@ def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]], name:
     report = config.overlapping_rules == "report"
     count = 0
     for policy in policies:
-        request = PolicyDocument.model_validate(dict(policy))
+        request = PolicyCreateV1.model_validate(dict(policy))
         files = partial(documents, config, folder)
-        put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine), GITHUB_MACHINES, report)
+        create_policy(request, files, MachineStore(engine), PolicyRegistry(engine), GITHUB_MACHINES, report)
         count += 1
     return count
