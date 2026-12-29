@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Final
 
-__all__ = ["CLOUD", "HEADER", "name_writer", "writer", "writer_name", "writing_as"]
+__all__ = ["CLOUD", "HEADER", "harness_of", "name_writer", "writer", "writer_name", "writing_as"]
 
 #: The request header a client names itself in: `operator`, or `<harness>:<session>`.
 HEADER = "X-StarPulse-Writer"
@@ -20,6 +20,12 @@ def writer_name(session: str, harness: str) -> str:
     if not session:
         return CLOUD if harness == CLOUD else ""
     return f"{harness}:{session}" if harness else session
+
+
+def harness_of(name: str) -> str:
+    """The harness the writer `name` names, "" for one that names none: the reverse of `writer_name`."""
+    harness, named, _ = name.partition(":")
+    return harness if named or harness == CLOUD else ""
 
 
 @contextmanager

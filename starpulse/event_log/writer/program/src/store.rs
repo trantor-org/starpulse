@@ -3,7 +3,7 @@
 
 use std::io;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 use serde::Serialize;
@@ -63,6 +63,8 @@ pub struct Lock {
     waited: f64,
     /// From the start of the write's work to this answer: the rest of the caller's send is its wait for the writer.
     worked: f64,
+    /// When this answer was made, in seconds since the Unix epoch, which the caller's clock shares.
+    answered: f64,
     /// How long its batch held the write lock: none for one that never got it.
     #[serde(skip_serializing_if = "Option::is_none")]
     held: Option<f64>,
@@ -187,6 +189,9 @@ impl<C> Done<C> {
         let lock = Lock {
             waited: self.waited.as_secs_f64(),
             worked: self.started.elapsed().as_secs_f64(),
+            answered: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0.0, |since| since.as_secs_f64()),
             held: self.held.map(|held| held.as_secs_f64()),
         };
         let answer = Answer {

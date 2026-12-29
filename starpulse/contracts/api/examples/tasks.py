@@ -63,7 +63,14 @@ _LISTED: dict[str, Any] = {
     "rel": {"pullRequests": [_PULL]},
 }
 _SUMMARY = _LISTED | {"dependencies": [_DEPENDENCY], "etag": s.ETAG}
-_COMMENT = {"n": 1, "at": s.UPDATED, "actor": "operator", "text": "Keep the old sort order.", "parkNote": False}
+_COMMENT = {
+    "n": 1,
+    "at": s.UPDATED,
+    "actor": "operator",
+    "text": "Keep the old sort order.",
+    "parkNote": False,
+    "harness": "",
+}
 _DETAIL = _SUMMARY | {
     "impact": Rating.MEDIUM,
     "urgency": Rating.LOW,

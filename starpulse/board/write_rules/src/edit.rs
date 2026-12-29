@@ -15,7 +15,8 @@ use starpulse_engine::{Stop, Store, to_text};
 use crate::board;
 use crate::card::Queries;
 use crate::create::{
-    DOCUMENTS, add_comment, child_rows, document, mark_done, newest, raise, save_entry_waits,
+    DOCUMENTS, add_comment, child_rows, document, harness_of, mark_done, newest, raise,
+    save_entry_waits,
 };
 use crate::criteria;
 use crate::criterion_rows;
@@ -1139,7 +1140,7 @@ impl EditTask {
         if let Some(answer) = &self.answer
             && asks(&stored).eq(asks(&before))
         {
-            stored = criteria::meet_answer(&stored, answer)?;
+            stored = criteria::meet_answer(&stored, answer, harness_of(&self.by))?;
         }
         if self.withdraw_ask {
             stored = criteria::withdrawn(&stored);
@@ -1534,7 +1535,7 @@ impl EditTask {
             let park = made.events.iter().any(|(kind, payload)| {
                 kind == "CommentAdded" && payload["parkNote"] == true && payload["text"] == *comment
             });
-            add_comment(db, &held.uuid, (&at, &self.actor, comment), park)?;
+            add_comment(db, &held.uuid, (&at, &self.actor, &self.by, comment), park)?;
         }
         mark_done(db, &held.uuid)?;
         let mut names: Vec<String> = made

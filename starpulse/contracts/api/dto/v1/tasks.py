@@ -257,6 +257,11 @@ class TaskCommentV1(_Api):
     actor: str = Field(..., description="Who wrote it; empty for one that names none.")
     text: str = Field(..., description="What it says, as written.")
     parkNote: bool = Field(..., description="Whether it is where a park left the work and its next step.")
+    harness: str = Field(
+        ...,
+        description="The harness of the request that wrote it, such as `claude-code` or `claude-cloud`; empty for one "
+        "no harness's request wrote, or written before harnesses were kept.",
+    )
 
 
 class CommentListRequestV1(_Request):

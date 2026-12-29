@@ -372,7 +372,8 @@ fn withdrawn(entries: &str) -> PyResult<String> {
 
 #[pyfunction]
 fn meet_answer(held: &str, answer: &str) -> PyResult<String> {
-    let met = criteria::meet_answer(&parsed::<Vec<Value>>(held)?, &parsed(answer)?)
+    // no request makes this call, so no harness wrote it
+    let met = criteria::meet_answer(&parsed::<Vec<Value>>(held)?, &parsed(answer)?, "")
         .map_err(PyValueError::new_err)?;
     spelled(&met)
 }

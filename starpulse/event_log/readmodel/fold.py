@@ -10,6 +10,7 @@ from dataclasses import replace
 from functools import cache
 from typing import Any
 
+from starpulse.contracts.requests.writer import harness_of
 from starpulse.contracts.tasks import routing
 from starpulse.contracts.tasks.classification import CHECKED, SHAPE, settled, split_profile
 from starpulse.contracts.values.spelling import respelled, spelled
@@ -223,7 +224,8 @@ def _remapped(row: Row, event: StoredEvent) -> None:
 def note(event: StoredEvent) -> dict[str, Any]:
     """The comment a `CommentAdded` adds."""
     kept = {"park_note": True} if event.payload.get("parkNote") else {}
-    return {"at": utc(event.at), "actor": event.actor, "text": event.payload["text"], **kept}
+    said = {"at": utc(event.at), "actor": event.actor, "text": event.payload["text"], "harness": harness_of(event.by)}
+    return said | kept
 
 
 def _comment(row: Row, event: StoredEvent) -> None:

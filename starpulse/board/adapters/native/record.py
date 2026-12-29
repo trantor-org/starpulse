@@ -646,6 +646,7 @@ def listed_comment(stored: Mapping[str, Any]) -> dict[str, Any]:
         "actor": stored["actor"] or "",
         "text": stored["text"],
         "parkNote": bool(stored["park_note"]),
+        "harness": stored["harness"],
     }
 
 

@@ -164,7 +164,7 @@ def send(database: str | None, change: Write, unheld: Any = None) -> Any:
     taken = False  # a writer may hold an earlier send of it
     while (left := deadline - _clock()) > 0:
         try:
-            reply = _exchange(path, message, left)
+            reply, sending = _exchange(path, message, left)
         except (FileNotFoundError, ConnectionRefusedError) as exc:
             if not taken:
                 return unheld
@@ -183,22 +183,29 @@ def send(database: str | None, change: Write, unheld: Any = None) -> Any:
             _record(reply.get("timed"))
             if lock := reply.get("lock"):  # what the writer timed, recorded here since it serves no metrics
                 # its wait runs from its first send to the start of its work; a writer of the release before names none
-                waited = _clock() - sent - lock["worked"] if "worked" in lock else lock["waited"]
+                took = _clock() - sent
+                waited = took - lock["worked"] if "worked" in lock else lock["waited"]
                 write_timing.observe("writer", waited, lock.get("held"))
-                _trace(change.name, _clock() - sent, waited, lock.get("held"))
+                _trace(change.name, took, waited, lock, sending)
             answer = _answered(reply)
             return change.resent(answer) if taken else answer
     raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
 
 
-def _trace(name: str, took: float, waited: float, held: float | None) -> None:
+def _trace(name: str, took: float, waited: float, lock: dict[str, float], sending: float) -> None:
     """Add a write that `took` seconds, ending now, to the trace of the request that made it, as a span of its own."""
     if not trace.get_current_span().is_recording():  # a write outside a request is no span of its own
         return
     ended = time.time_ns()
     attributes = {"starpulse.write": name, "starpulse.writer_wait_seconds": waited}
-    if held is not None:
-        attributes["starpulse.writer_hold_seconds"] = held
+    if "held" in lock:
+        attributes["starpulse.writer_hold_seconds"] = lock["held"]
+    if "answered" in lock:  # a writer of the release before names none
+        queued, answering = lock["waited"], max(0.0, ended / 1e9 - lock["answered"])
+        attributes["starpulse.writer_send_seconds"] = sending
+        attributes["starpulse.writer_unread_seconds"] = max(0.0, waited - sending - queued - answering)
+        attributes["starpulse.writer_queue_seconds"] = queued
+        attributes["starpulse.writer_answer_seconds"] = answering
     span = trace.get_tracer("starpulse").start_span(
         "store_write", start_time=ended - int(took * 1e9), attributes=attributes
     )
@@ -215,8 +222,9 @@ def _record(timed: dict[str, list] | None) -> None:
         write_timing.observe("writer", waited, held)
 
 
-def _exchange(path: Path, message: bytes, wait: float) -> dict[str, Any]:
-    """The writer's reply to `message`, over a connection of its own."""
+def _exchange(path: Path, message: bytes, wait: float) -> tuple[dict[str, Any], float]:
+    """The writer's reply to `message`, over a connection of its own, and the seconds it took to hand it over."""
+    started = _clock()
     if path.stat().st_uid != os.getuid():  # `/tmp` is every user's: another's socket must not take a write
         raise PermissionError(f"{path} is another user's socket")
     with socket.socket(socket.AF_UNIX) as connection:
@@ -224,12 +232,13 @@ def _exchange(path: Path, message: bytes, wait: float) -> dict[str, Any]:
         connection.connect(str(path))
         with suppress(BrokenPipeError):  # answered and closed before it read the whole request: the reply is waiting
             connection.sendall(message)
+        sending = _clock() - started
         received = bytearray()
         while not received.endswith(b"\n"):
             if not (chunk := connection.recv(65536)):
                 raise EOFError
             received += chunk
-    return json.loads(received)
+    return json.loads(received), sending
 
 
 def _answered(reply: dict[str, Any]) -> Any:

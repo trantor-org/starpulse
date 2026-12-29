@@ -39,6 +39,7 @@ class CommentRow(_Row):
     text: str
     created: str | None
     park_note: bool
+    harness: str
 
 
 class CriterionRow(_Row):

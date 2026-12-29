@@ -215,7 +215,7 @@ class ReadModel:
         makes of the actor column, oldest first, and how many meet them in all."""
         c = comments.c
         held = [c.task_id == uuid, *kept(c.actor)]
-        read = select(c.n, c.at, c.actor, c.text, c.created, c.park_note).where(*held, c.n > after)
+        read = select(c.n, c.at, c.actor, c.text, c.created, c.park_note, c.harness).where(*held, c.n > after)
         with self._reading() as db:
             found = db.execute(read.order_by(c.n).limit(limit)).mappings().all()
             return list(found), db.execute(select(func.count()).select_from(comments).where(*held)).scalar_one()
