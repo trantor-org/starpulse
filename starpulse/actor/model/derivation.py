@@ -1574,13 +1574,16 @@ def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -
     refusal = facts.refusal(name)
     refused = f". {refusal}" if refusal else ""
     if opened:
+        events_only = all(
+            each.get("proof") == ProofKind.EVENT for each in agent.get("criteria", ()) if not resolved(each)
+        )
         listing = "; ".join(f"#{number} {text}" for number, text in opened)
         return StartFailure(
             stalled(facts, name, "no criterion checked or struck through, phase event or new head followed") + refused,
             "has open criteria",
             AskCase.OPEN_CRITERIA,
             listing,
-            lifted_by=(LiftName.WAIT,),
+            lifted_by=NO_PROGRESS_LIFTS if events_only else (LiftName.WAIT,),
         )
     return StartFailure(
         f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}{refused}",
