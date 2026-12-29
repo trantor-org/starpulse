@@ -726,7 +726,8 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
     keys = ("labels", "milestone", "dependencies", "priority", "impact", "urgency", "created_by")
     frontmatter |= {key: details[key] for key in keys if key in details}
     if tier := _tier(str(details.get("tier") or "")):
-        frontmatter["tier"] = tier
+        others = [label for label in details.get("labels") or () if label != tier]
+        frontmatter |= {"tier": tier, "labels": [*others, tier]}  # the label alone decides the tier
     frontmatter |= {_FRONT_KEYS[field]: details[field] for field in _FRONT_KEYS if field in details}
     text = "\n"
     if description := details.get("description"):

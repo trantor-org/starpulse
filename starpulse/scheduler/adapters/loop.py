@@ -47,7 +47,6 @@ from starpulse.harness.model.harness import HARNESS
 from starpulse.machine_engine.model.phase import phase_machine, waits
 from starpulse.scheduler.adapters.run_metrics import RunMetrics
 from starpulse.scheduler.model.admission import (
-    REGRESSION,
     Decision,
     decide,
     demand,
@@ -305,7 +304,7 @@ class Loop:
     def _held_outside(self, waiting: Container[str]) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
-        task sent back with no live session is Ready work (`_candidate`) or waits for its start, not a held one."""
+        task with no live session that waits for its start is not a held one."""
         live = self._live()
         ended = self._once("ended", lambda: self._feed.ended_in(HARNESS.name, self._working))
         return {
@@ -314,7 +313,7 @@ class Loop:
             if agent["state"] == self._working
             and agent["id"] not in ended
             and agent["id"] not in self._running
-            and (agent["id"] in live or REGRESSION not in agent["labels"] and agent["id"] not in waiting)
+            and (agent["id"] in live or agent["id"] not in waiting)
         }
 
     def _waiting(self) -> dict[str, dict[str, Any]]:
@@ -380,7 +379,7 @@ class Loop:
             if data["id"] in self._running or (self._blocked and data["id"] in self._parked):
                 return not self._blocked or self._leaves(data["agent"]) and self._capacity_event()
             agent = data["agent"]
-            return not self._blocked and agent is not None and self._may_enter(agent)
+            return not self._blocked and agent is not None and agent["state"] == self._lane
         if kind == "move":
             if data["machine"] != HARNESS.name:
                 return False
@@ -396,12 +395,6 @@ class Loop:
         """A pressure crossing, a session ending or a run's own change: the one kind of event that retries a capacity refusal."""
         self._blocked = False
         return True
-
-    def _may_enter(self, agent: Mapping[str, Any]) -> bool:
-        """Whether the task is in the eligible lane, or In Progress with the `regression` label a verify miss sets."""
-        if agent["state"] == self._lane:
-            return True
-        return agent["state"] == self._working and REGRESSION in agent.get("labels", ())
 
     def wake(self) -> None:
         """Run a tick on the loop's thread: the toggle turned on, or a capacity dimension crossed its limit."""
@@ -763,8 +756,7 @@ class Loop:
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
         held |= self._waiting().keys()
-        live = self._live()
-        tasks = [self._candidate(agent, held, live) for agent in self._feed.scheduled_tasks()]
+        tasks = [self._candidate(agent, held) for agent in self._feed.scheduled_tasks()]
         decisions = decide(
             tasks,
             self._lane,
@@ -793,13 +785,9 @@ class Loop:
         outside = self._outside()
         return {*outside, *self._transcribed(outside)}
 
-    def _candidate(self, agent: dict[str, Any], held: set[str], live: set[str]) -> dict[str, Any]:
-        """`agent` as `decide` sees it: unworkable when held or delivered, and a task a verify miss sent back to In
-        Progress (the `regression` label) with no live session in the eligible lane, where it is picked as Ready work."""
-        if agent["id"] in held or self._delivered(agent):
-            return {**agent, "workable": False}
-        sent_back = agent["state"] == self._working and REGRESSION in agent["labels"]
-        return {**agent, "state": self._lane} if sent_back and agent["id"] not in live else agent
+    def _candidate(self, task: dict[str, Any], held: set[str]) -> dict[str, Any]:
+        """`task` as `decide` sees it: unworkable when held or delivered."""
+        return {**task, "workable": False} if task["id"] in held or self._delivered(task) else task
 
     def _delivered(self, agent: Mapping[str, Any]) -> bool:
         """Whether the eligible task's own pull request has merged: its work is done, so a session would only close it."""

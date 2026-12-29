@@ -2,9 +2,9 @@
 
 A task's demand is its prior: its points times its tier's weight. A `BLOCKER` task goes first and holds the room
 it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
-the order of the task's tier's position in `TIERS`, then the heaviest Priority weight, the most open tasks it holds
+the order of the task's `derived_tier` (a `regression` label, a bug, the rest, a `decide` task), then the heaviest Priority weight, the most open tasks it holds
 alone (those whose unfinished dependencies lead back to it and no other task), the deepest critical path and the id;
-nothing but its derived tier ranks a task, and no count lifts it across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
+nothing but that tier ranks a task, and no count lifts it across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
 headroom less the demand of every other task admitted, so it takes only the room the others leave. Its session frames the
 choice and parks for the operator.
 
@@ -19,7 +19,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from starpulse.contracts.tasks.tiers import DEFAULT_TIER, LEFTOVER_TIERS, TIERS
+from starpulse.contracts.tasks.tiers import LEFTOVER_TIERS, TIERS, Tier, derived_tier
 from starpulse.contracts.values.store_values import Dimension
 from starpulse.contracts.values.task_values import ModelClass
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, dependency_closure, holds
@@ -39,8 +39,6 @@ FROZEN = "frozen"
 #: The gate a task meets when an open incident holds it; its decision is `blocked_by` the incident's owner task.
 INCIDENT = INCIDENT_LABEL
 
-#: The label a post-merge QA miss puts on the task it sends back to In Progress: its fix goes before any other work.
-REGRESSION = "regression"
 #: The label a bug blocking deploys, the board or the scheduler carries: it is admitted before any other Ready task.
 BLOCKER = "blocker"
 
@@ -114,9 +112,13 @@ def needs_operator(task: Mapping[str, Any]) -> bool:
     return task.get("kind") == "decide"
 
 
+def _rank(task: Mapping[str, Any]) -> Tier:
+    return derived_tier(task["labels"], task.get("type") or "", task.get("kind"))
+
+
 def _leftover(task: Mapping[str, Any]) -> bool:
     """Whether `task`'s tier is a leftover one, so it goes last and takes only the room others leave."""
-    return task.get("tier") in LEFTOVER_TIERS
+    return _rank(task) in LEFTOVER_TIERS
 
 
 def _blocker(task: Mapping[str, Any]) -> bool:
@@ -145,13 +147,11 @@ def _held_alone(tasks: Collection[Mapping[str, Any]]) -> Counter[str]:
 
 
 def _enforced_key(task: Mapping[str, Any], held_alone: int, weight: float, depth: int) -> tuple[Any, ...]:
-    """Where `task` goes in the enforced order: a blocker first; a leftover tier last, else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the
-    default tier), then the heaviest weight, the tasks it holds alone, depth and id."""
-    tier = task.get("tier")
+    """Where `task` goes in the enforced order: a blocker first; a leftover tier last, else its tier's position in `TIERS`, then the heaviest weight, the tasks it holds alone, depth and id."""
     return (
         not _blocker(task),
         _leftover(task),
-        TIERS.index(tier if tier in TIERS else DEFAULT_TIER),
+        TIERS.index(_rank(task)),
         -weight,
         -held_alone,
         -depth,

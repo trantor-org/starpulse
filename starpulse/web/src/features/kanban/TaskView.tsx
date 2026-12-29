@@ -13,7 +13,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { ago, fmtAt, fmtDay } from "../../shared/clock";
+import { TaskAccountOffer } from "../../shared/accountSwitch";
+import { ago, fmtAt, fmtDay, type ClockMode } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
 import { columnsOf } from "../../host/derive";
@@ -97,6 +98,8 @@ export interface TaskViewProps {
   lane: string;
   /** The page's clock in epoch seconds, for the time in the lane and the ages in the rail. */
   now: number;
+  /** The clock Admin chose, which the down account's time is written in. */
+  clock: ClockMode;
   milestones: string[];
   refusal: ReactNode;
   startNote: ReactNode;
@@ -1021,6 +1024,7 @@ function useLinks(id: string, ready: boolean) {
 export function TaskView(p: TaskViewProps) {
   const phone = usePhone();
   const stacked = useMedia(STACKED);
+  const dialog = useRef<HTMLDivElement>(null);
   const opened = p.record ?? fromSnapshot(p.task);
   const [editing, setEditing] = useState<Section | null>(p.record ? (p.initialEditing ?? null) : null);
   const [seenRecord, setSeenRecord] = useState(p.record);
@@ -1561,6 +1565,15 @@ export function TaskView(p: TaskViewProps) {
           worked={p.task.lane === roles.working}
           startLane={startLane(p.task, roles)}
         />
+        <TaskAccountOffer
+          task={p.task}
+          waiting={roles.waiting}
+          clock={p.clock}
+          home={() => {
+            const find = (at: string) => dialog.current?.querySelector<HTMLElement>(at);
+            return find(".session a") ?? find(".tvx") ?? null;
+          }}
+        />
       </RailSection>
       {criteria.length > 0 && (
         <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}>
@@ -1774,6 +1787,7 @@ export function TaskView(p: TaskViewProps) {
     <RepoBase.Provider value={repoBase(p.task.prs)}>
       <div id="kbm" onClick={(event) => onScrim(event.target, event.currentTarget) && p.close()}>
         <div
+          ref={dialog}
           className="modal tv"
           role="dialog"
           aria-label={`${p.task.id} ${base.title}`}

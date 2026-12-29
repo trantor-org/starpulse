@@ -7,7 +7,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Transaction};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use starpulse_contracts::task_values::{criteria_kind, gate, proof_kind};
+use starpulse_contracts::task_values::{criteria_kind, gate, proof_kind, tier_name};
 use starpulse_engine::holder::{CLAIMED, hold, holder_sql};
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
@@ -989,6 +989,7 @@ impl EditTask {
                 made.record.insert(field.clone(), value.clone());
             }
         }
+        self.mark_regression(made);
         if let Some(added) = &self.append_notes {
             let notes = text_of(&made.record, "notes");
             let notes = if notes.is_empty() {
@@ -999,6 +1000,24 @@ impl EditTask {
             made.record.insert("notes".to_owned(), json!(notes));
         }
         Ok(())
+    }
+
+    /// The `regression` label, which alone decides the tier, follows a tier the edit sets, or clears with no labels.
+    fn mark_regression(&self, made: &mut Made) {
+        if !self.changes.contains_key("tier") {
+            return;
+        }
+        let marked = text_of(&self.changes, "tier") == tier_name::REGRESSION;
+        let mut labels = items(&made.record, "labels").to_vec();
+        let held = labels.iter().any(|label| label == tier_name::REGRESSION);
+        if marked && !held {
+            labels.push(json!(tier_name::REGRESSION));
+        } else if !marked && held && !self.changes.contains_key("labels") {
+            labels.retain(|label| label != tier_name::REGRESSION);
+        } else {
+            return;
+        }
+        made.record.insert("labels".to_owned(), Value::from(labels));
     }
 
     /// The Start Criteria the edit leaves: what it writes, then what it answers or withdraws.

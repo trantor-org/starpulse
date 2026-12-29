@@ -1,6 +1,7 @@
 // What a down account offers: switch its Tasks to another account, asked first and made one Task at a time, and try to
 // reconnect it. The board's strip draws it; the task view and Admin's Accounts card use the same.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { apiFetch } from "../api/apiFetch";
 import { refusalOf } from "../api/refusal";
 import type { AccountPickV1, AccountV1, Roles } from "../api";
@@ -18,11 +19,12 @@ export const RULES: Record<string, string> = {
 
 export const taskCount = (n: number) => `${n} Task${n === 1 ? "" : "s"}`;
 
+const sinceWords = ({ downSince }: AccountV1, clock: ClockMode) =>
+  downSince == null ? "" : `since ${clockHm(downSince, clock)}`;
+
 /** Why the account is down and since when. */
-export function downWords({ downReason, downSince }: AccountV1, clock: ClockMode) {
-  const since = downSince == null ? null : `since ${clockHm(downSince, clock)}`;
-  return [downReason, since].filter(Boolean).join(" · ");
-}
+export const downWords = (account: AccountV1, clock: ClockMode) =>
+  [account.downReason, sinceWords(account, clock)].filter(Boolean).join(" · ");
 
 /** What a held Task tells of the account it is on. */
 export interface Held {
@@ -100,8 +102,9 @@ export interface Down {
 }
 
 /** `clock` writes the times. `home` is what takes the focus once the pressed button is gone, its Tasks all moved. `done`
- *  is called once a switch or reconnect has ended, however it ended. */
-export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | null, done?: () => void) {
+ *  is called once a switch or reconnect has ended, however it ended. `lone` words the offers for the one Task they are
+ *  drawn on, not for however many the account holds. */
+export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | null, done?: () => void, lone = false) {
   const [offers, setOffers] = useState<Record<string, Offer>>({});
   const [asking, setAsking] = useState<string | null>(null);
   const [rule, setRule] = useState("");
@@ -139,7 +142,7 @@ export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | nu
     }
     const said = moved
       ? `Switched ${moved} of ${taskCount(tasks.length)}. ${tasks.length - moved} not switched: ${why}`
-      : `No Task switched: ${why}`;
+      : `${lone ? "Not" : "No Task"} switched: ${why}`;
     set(account, { note: why ? said : "" });
     done?.();
   };
@@ -167,7 +170,7 @@ export function useAccountOffers(clock: ClockMode, home?: () => HTMLElement | nu
       return (
         asked &&
         asked.tasks.length > 0 && (
-          <SwitchConfirm {...asked} clock={clock} rule={rule} cancel={cancel} confirm={() => move(asked)} />
+          <SwitchConfirm {...asked} {...{ clock, rule, lone, cancel }} confirm={() => move(asked)} />
         )
       );
     },
@@ -190,17 +193,51 @@ export function AccountButtons({ offer, ask, reconnect }: { offer: Offer; ask?: 
   );
 }
 
+/** Why a held Task's account is down, and the offers for that Task alone; nothing while the account is up. Stays mounted
+ *  then, to hand the focus to `home`. The confirm box is drawn on the page's body, clear of the styles around it. */
+export function TaskAccountOffer({
+  task,
+  waiting,
+  clock,
+  home,
+}: {
+  task: Held;
+  waiting: Roles["waiting"];
+  clock: ClockMode;
+  home: () => HTMLElement | null;
+}) {
+  const offers = useAccountOffers(clock, home, undefined, true);
+  const down = downAccounts([task], waiting);
+  if (!down[0]) return null;
+  const { account, tasks } = down[0];
+  const offer = offers.of(account);
+  const lead = [`Account ${account.name} is down`, sinceWords(account, clock)].filter(Boolean).join(" ");
+  return (
+    <div className="tdown">
+      <div className="txt">{[lead, account.downReason].filter(Boolean).join(" · ")}</div>
+      <AccountButtons
+        offer={offer}
+        ask={tasks.length || offer.busy === "switch" ? () => offers.ask(account) : undefined}
+        reconnect={() => void offers.reconnect(account)}
+      />
+      {offer.note && <div role="status">{offer.note}</div>}
+      {createPortal(offers.box(down), document.body)}
+    </div>
+  );
+}
+
 function SwitchConfirm({
   account,
   tasks,
   clock,
   rule,
+  lone,
   cancel,
   confirm,
-}: Down & { clock: ClockMode; rule: string; cancel: () => void; confirm: () => void }) {
+}: Down & { clock: ClockMode; rule: string; lone: boolean; cancel: () => void; confirm: () => void }) {
   useBoxKeys(cancel, confirm);
   const one = tasks.length === 1;
-  const what = taskCount(tasks.length);
+  const what = lone ? "this Task" : taskCount(tasks.length);
   return (
     <div id="efa" onClick={(event) => event.target === event.currentTarget && cancel()}>
       <div className="box" role="alertdialog" aria-modal="true" aria-label={`Switch ${what} to another account`}>
@@ -230,7 +267,7 @@ function SwitchConfirm({
             Cancel
           </button>
           <button type="button" className="danger" onClick={confirm}>
-            Switch {what}
+            Switch {lone ? "Task" : what}
           </button>
         </div>
       </div>

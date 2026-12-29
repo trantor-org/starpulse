@@ -166,6 +166,7 @@ describe("a Kanban task's model and effort", () => {
         record={null}
         lane=""
         now={0}
+        clock="24"
         open={() => {}}
         milestones={[]}
         refusal={null}
@@ -523,6 +524,7 @@ describe("a Kanban card's start control", () => {
         record={null}
         lane=""
         now={0}
+        clock="24"
         open={() => {}}
         milestones={[]}
         refusal={null}
@@ -703,6 +705,7 @@ describe("a Waiting stack in the task modal", () => {
         record={null}
         lane=""
         now={0}
+        clock="24"
         open={() => {}}
         milestones={[]}
         refusal={null}

@@ -268,7 +268,7 @@
     },
     "tier": {
       "default": "standard",
-      "description": "The `regression` override the task stores, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
+      "description": "`regression` when the task carries that label, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
       "enum": [
         "regression",
         "bug",

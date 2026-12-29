@@ -10,8 +10,10 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { TaskView } from "./TaskView";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
+import { props } from "../../tests/taskViewFixtures";
 import { said, spelled } from "../../tests/spelled";
 
 const SECOND = {
@@ -83,6 +85,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const waiting = { lane: "waiting" };
+const frozen = { frozen: { by: "operator", reason: "held for the new host" } as KanbanTask["frozen"] };
+
 describe("a down account's strip", () => {
   it("asks before it switches, and Cancel or Esc moves nothing and returns focus to the button", async () => {
     draw();
@@ -104,9 +109,6 @@ describe("a down account's strip", () => {
     expect(box()).toBeNull();
     expect(writes).toEqual([]);
   });
-
-  const waiting = { lane: "waiting" };
-  const frozen = { frozen: { by: "operator", reason: "held for the new host" } as KanbanTask["frozen"] };
 
   it("leaves Waiting and frozen Tasks out of the switch, and still counts them on the strip", async () => {
     draw({ over: { "TASK-1": waiting, "TASK-3": frozen } });
@@ -223,5 +225,71 @@ describe("a down account's strip", () => {
 
     expect(strip()).toBeNull();
     expect(document.activeElement).toBe(host.querySelector("#cols .card"));
+  });
+});
+
+describe("a down account's Task in its dialog", () => {
+  const show = (over: Partial<KanbanTask> = {}) => {
+    const task = card("TASK-1", "in_progress", { assignee: "s-1", downAccount: SECOND, ...over });
+    act(() => root.render(<TaskView {...props({ task, tasks: [task], record: null })} />));
+  };
+  const section = () => [...host.querySelectorAll(".rs")].find((s) => s.querySelector(".t")?.textContent === "Session");
+  const offer = () => section()?.lastElementChild?.textContent;
+  const switches = () => writes.filter((url) => url.endsWith(":switchAccount"));
+
+  it("ends the Session section with the reason and both buttons, and with neither for an account that is up", () => {
+    show();
+    expect(offer()).toBe(
+      "Account second is down since 07:31 · SSH connection refusedSwitch to another accountTry to reconnect",
+    );
+
+    show({ downAccount: null });
+    expect(section()?.textContent).not.toContain("is down");
+    expect(button("Try to reconnect")).toBeUndefined();
+  });
+
+  it("asks about this Task only, moves only it, and keeps the focus in the dialog once the offers leave", async () => {
+    show();
+    button("Switch to another account").focus();
+    await click("Switch to another account");
+
+    expect(box()?.textContent).toContain("Switch this Task to another account?");
+    expect(box()?.textContent).toContain("It restarts on the account Admin's rule picks: Closest refresh.");
+    expect(switches()).toEqual([]);
+
+    await click("Switch Task");
+    expect(switches()).toEqual(["/api/v1/tasks/TASK-1:switchAccount"]);
+
+    show({ downAccount: null });
+    expect(button("Switch to another account")).toBeUndefined();
+    expect(host.querySelector(".modal")?.contains(document.activeElement)).toBe(true);
+  });
+
+  it("says why a refused switch did not move the Task, and keeps the offers", async () => {
+    answer = (url) =>
+      url.endsWith(":switchAccount") ? refusal("no other account has room") : { status: 200, body: {} };
+    show();
+
+    await click("Switch to another account");
+    await click("Switch Task");
+
+    expect(offer()).toContain("Not switched: no other account has room");
+    expect(button("Switch to another account").disabled).toBe(false);
+  });
+
+  it("says a reconnect that leaves the account down was tried", async () => {
+    answer = () => ({ status: 200, body: SECOND });
+    show();
+
+    await click("Try to reconnect");
+
+    expect(offer()).toContain("Tried just now: still down");
+  });
+
+  it.each([waiting, frozen])("offers only the reconnect to a Task no switch moves: %o", (over) => {
+    show(over);
+
+    expect(button("Switch to another account")).toBeUndefined();
+    expect(button("Try to reconnect")).toBeDefined();
   });
 });

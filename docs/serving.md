@@ -1306,7 +1306,7 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   sessions, cpu, memory, review, so a `cpu` refusal of a new session means a slot was free. A task of kind `decide` (the `decide` tier)
   fits against the headroom less the demand of every other admitted task, so it never takes room a
   mitigation, bug or story task needs.
-- **Order.** The admitted tasks go first by tier: `regression` (a stored override), then `bug` (type `bug`), then
+- **Order.** The admitted tasks go first by tier: `regression` (the `regression` label), then `bug` (type `bug`), then
   `standard`, then `decide` (kind `decide`); a `blocker` task goes before every tier. Within a tier they go by the
   heaviest Priority weight, then the most open tasks they hold alone (those whose unfinished dependencies lead back to
   that task and no other), then the deepest critical path (the task itself plus the longest chain of open tasks waiting
@@ -1346,11 +1346,10 @@ each live session on an eligible-lane task, so a sent pick's session holds its s
 
 ### Dispatch
 
-While the switch is on, the loop calls `decide` and asks Sessions to start the admitted tasks. A task a post-merge QA miss sent back to
-`in_progress` (it carries the `regression` label) with no live session counts as eligible-lane work, so it is picked and
-ranked first; once its run ends it is held until the task leaves `in_progress`. The loop runs on events, never on a dispatch timer:
+While the switch is on, the loop calls `decide` and asks Sessions to start the admitted tasks. The loop
+picks no `in_progress` task: the task actor wakes or resumes the session of one sent back. The loop runs on events, never on a dispatch timer:
 
-- a task enters the eligible lane (or a task there becomes workable), or enters `in_progress` labelled `regression`;
+- a task enters the eligible lane (or a task there becomes workable);
 - a harness session stops, or a started task changes;
 - the switch turns on;
 - the sampler's reading of a dimension crosses its limit;

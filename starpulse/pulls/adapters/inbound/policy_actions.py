@@ -544,8 +544,8 @@ class PolicyActions:
         self._end(self._runs.waiting_starts(task), failed, note)
 
     def close_cut_off(self, resent: Collection[str]) -> None:
-        """Fail each run a restart cut off: every one still waiting but those on the start of a task in `resent`, which
-        the task actor sends again."""
+        """Fail each run a restart cut off, but those taken again: on a stop, workspace removal, sleep or wake, or on the
+        start of a task in `resent`, which the task actor sends again."""
         self._end(self._runs.waiting_but(resent), "cut off by a restart")
 
     def _end(self, runs: Sequence[str], failed: str | None, note: str | None = None) -> None:

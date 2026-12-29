@@ -206,7 +206,9 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "priority": str(frontmatter.get("priority") or ""),
         "impact": str(frontmatter.get("impact") or ""),
         "urgency": str(frontmatter.get("urgency") or ""),
-        "tier": derived_tier(frontmatter.get("tier"), str(frontmatter.get("type") or ""), frontmatter.get("kind")),
+        "tier": derived_tier(
+            _strings(frontmatter.get("labels")), str(frontmatter.get("type") or ""), frontmatter.get("kind")
+        ),
         **{field: frontmatter.get(field) for field in SHAPE},
         **assigned,
         "labels": list(_strings(frontmatter.get("labels"))),
@@ -708,7 +710,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "type": row["type"],
         "status": spelled.get(row["state_key"] or "", row["state"]),
         "priority": row["priority"] or "",
-        "tier": derived_tier(row["tier"], row["type"], row.get("kind")),
+        "tier": derived_tier(row["labels"], row["type"], row.get("kind")),
         **{field: row.get(field) for field in SHAPE},
         "labels": list(row["labels"]),
         "milestone": row["milestone"],

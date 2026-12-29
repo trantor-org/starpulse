@@ -167,7 +167,7 @@ def summary_task(
         "state": summary.get("state_key") or summary["state"],
         "impact": summary.get("impact") or "",
         "urgency": summary.get("urgency") or "",
-        "tier": derived_tier(summary.get("tier"), summary.get("type") or "", summary.get("kind")),
+        "tier": derived_tier(summary["labels"], summary.get("type") or "", summary.get("kind")),
         **{field: summary[field] for field in SHAPE if summary.get(field) is not None},
         "model": model or "",
         "effort": effort or "",

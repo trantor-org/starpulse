@@ -294,7 +294,7 @@ class NativeScan:
             labels=_strings(frontmatter.get("labels")),
             impact=str(frontmatter.get("impact") or "").strip().lower(),
             urgency=str(frontmatter.get("urgency") or "").strip().lower(),
-            tier=OVERRIDE if str(frontmatter.get("tier") or "").strip().lower() == OVERRIDE else DEFAULT_TIER,
+            tier=OVERRIDE if OVERRIDE in _strings(frontmatter.get("labels")) else DEFAULT_TIER,
             adr_needed=str(frontmatter.get("adr_needed") or "").strip(),
             duplicate_search=str(frontmatter.get("duplicate_search") or "").strip(),
             duplicate_resolution=str(frontmatter.get("duplicate_resolution") or "").strip(),
