@@ -51,7 +51,12 @@ def holder_activity(
         idle_s = max(0, int(now - row.settled_on.timestamp()))
         return {"state": Activity.IDLE, "last_turn_at": iso(row.settled_on), "idle_s": idle_s, **said}
     trail = (ReadModel(engine).machine_task(HARNESS.name, row.task) or {}).get("trail") or ()
-    starts = [step["at"] for step in trail if step["event"] == "SESSION_STARTED"]
+    ids = {row.session, *(row.harness_ids or ()), None}  # the task's trail also holds other sessions' starts
+    starts = [
+        step["at"]
+        for step in trail
+        if step["event"] == "SESSION_STARTED" and (step.get("data") or {}).get("session") in ids
+    ]
     return {"state": Activity.WORKING, **({"last_turn_at": iso(max(starts))} if starts else {}), **said}
 
 

@@ -1,10 +1,12 @@
 """A multiplexer adapter whose machine is this one, for a test of the port's callers."""
 
 import os
-import select
+import selectors
 import signal
 import subprocess
+import threading
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import PurePosixPath
 
 from starpulse.event_log.wakes.process_exit import ExitWatch
@@ -44,22 +46,28 @@ class StubMultiplexer:
     def ended(self, name: str, stop: StopEvent) -> bool:
         if not self.running(name):
             return True
-        told, over = os.pipe()
-        exit_watch = ExitWatch(self._started[name].pid)
+        with closing(ExitWatch(self._started[name].pid)) as exit_watch, selectors.DefaultSelector() as selector:
+            told, over = os.pipe()
+            guard, closed = threading.Lock(), False
 
-        def cut() -> None:
-            os.write(over, b"x")
+            def cut() -> None:  # a `set` that copied it before `unlisten` may call it after the close
+                with guard:
+                    if not closed:
+                        os.write(over, b"x")
 
-        stop.listen(cut)
-        try:
-            if stop.is_set():
-                return False
-            return exit_watch in select.select([exit_watch, told], [], [])[0]
-        finally:
-            stop.unlisten(cut)
-            exit_watch.close()
-            os.close(told)
-            os.close(over)
+            stop.listen(cut)
+            try:
+                selector.register(exit_watch, selectors.EVENT_READ)
+                selector.register(told, selectors.EVENT_READ)
+                if stop.is_set():
+                    return False
+                return any(key.fileobj is exit_watch for key, _ in selector.select())
+            finally:
+                stop.unlisten(cut)
+                with guard:
+                    closed = True
+                    os.close(told)
+                    os.close(over)
 
     def close(self, name: str) -> None:
         if self.running(name):
