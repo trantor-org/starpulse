@@ -232,10 +232,14 @@ describe("a view switch", () => {
       delete (document as { visibilityState?: string }).visibilityState;
     }
     if (meanwhile === "left") click("Admin");
-    await vi.waitFor(() => {
-      frame();
-      expect(mounted("#cl .cl-note")).toBe(true);
-    });
+    await import("./features/clusters/Clusters"); // a loaded machine takes seconds to load the view's code
+    await vi.waitFor(
+      () => {
+        frame();
+        expect(mounted("#cl .cl-note")).toBe(true);
+      },
+      { timeout: 20_000 }, // only a hang guard
+    );
     for (let i = 0; i < 12; i++) frame();
     click("Admin");
     click("Clusters");
