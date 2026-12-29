@@ -10,11 +10,12 @@ from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.tasks.incident_scope import token
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
 from starpulse.sessions.adapters.outbound.account_routes import account_routes as routed
-from starpulse.sessions.adapters.outbound.registry import directory
+from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_reopen, account_reopens
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Registration
@@ -102,6 +103,11 @@ def restarts(
     """What restarts a session on its account, on its task's model and effort; it stops none its account's adapter
     cannot reopen."""
     routes = account_routes(config)
+    registry = Registry(directory(base, config.bridge.sessions_dir))
+
+    def config_dir(session: str) -> str | None:
+        return registration.config_dir if (registration := registry.get(token(session))) else None
+
     return HarnessRestarts(
         harness,
         reopener(config, harness, log, base, feed),
@@ -110,6 +116,7 @@ def restarts(
         log.engine,
         config.accounts,
         routes,
+        config_dir,
     )
 
 

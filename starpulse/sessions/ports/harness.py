@@ -73,6 +73,8 @@ class RunningSession:
     session: str
     pid: int
     cwd: str
+    config_dir: str | None = None
+    """The settings folder it registered from, empty for the default one; None when it said none."""
 
 
 class SessionRestarts(Protocol):
