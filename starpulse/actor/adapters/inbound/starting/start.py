@@ -268,7 +268,7 @@ class StartMixin:
             self._stop_waiting(name)
 
     def close_cut_off_runs(self: TaskActor) -> None:
-        """Fail each policy action's run the last stop cut off, but those on a policy's start this one sends again."""
+        """Fail each policy action's run the last stop cut off, but those this start takes or sends again."""
         if self._policy is None:
             return
         waiting = {} if self._state is None or self._session_start is None else start_requests.waiting(self._state)

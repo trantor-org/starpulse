@@ -129,7 +129,7 @@ class BoardTask(Contract):
     )
     tier: Tier = Field(
         default=DEFAULT_TIER,
-        description="The `regression` override the task stores, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
+        description="`regression` when the task carries that label, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
     )
     adr_needed: str = Field(default="", description="Why the task needs an ADR; empty when it needs none.")
     duplicate_search: str = Field(

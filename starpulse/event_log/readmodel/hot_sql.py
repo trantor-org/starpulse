@@ -518,7 +518,7 @@ _PLAIN: dict[str, str] = {
     "impact": _text("impact"),
     "urgency": _text("urgency"),
     "source": _text("source"),
-    "tier": f"CASE WHEN {_column('tier')} = {_q(OVERRIDE)} THEN {_q(OVERRIDE)} "
+    "tier": f"CASE WHEN EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = {_q(OVERRIDE)}) THEN {_q(OVERRIDE)} "
     f"WHEN {_column('type')} = 'bug' THEN {_q(TierName.BUG)} "
     f"WHEN {_column('kind')} = 'decide' THEN {_q(TierName.DECIDE)} ELSE {_q(DEFAULT_TIER)} END",
     "assignee": holder_sql(_T),

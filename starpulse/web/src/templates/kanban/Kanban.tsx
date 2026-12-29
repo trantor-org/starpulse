@@ -745,6 +745,7 @@ function Modal({
   steps,
   marks,
   now,
+  clock,
   milestones,
   close,
   open,
@@ -769,6 +770,7 @@ function Modal({
   steps?: string[];
   marks: Marks;
   now: number;
+  clock: ClockMode;
   milestones: string[];
   drawn: (id: string, whole: boolean) => void;
   close: () => void;
@@ -876,6 +878,7 @@ function Modal({
       names={names}
       roles={roles}
       now={now}
+      clock={clock}
       open={open}
       milestones={milestones}
       saving={!!marks.saving}
@@ -1676,6 +1679,7 @@ function KanbanView({
           steps={hud.tree?.steps}
           marks={marksOf(task.id)}
           now={now}
+          clock={clock}
           milestones={milestones.map((o) => o.value).filter(Boolean)}
           close={() => setOpen(null)}
           hide={() => {
@@ -1726,6 +1730,7 @@ function KanbanView({
       roles,
       marksOf,
       now,
+      clock,
       milestones,
       starMap,
       setPrefs,

@@ -113,6 +113,7 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
   record,
   lane: "Ready",
   now: 1000,
+  clock: "24",
   tasks: board,
   open: () => {},
   milestones: [],

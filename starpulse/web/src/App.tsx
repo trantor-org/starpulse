@@ -323,6 +323,7 @@ export function App() {
               moves={moves}
               starts={starts}
               compact={false}
+              clock={prefs.clock}
               searchSlot={null}
               outlineSlot={null}
               starMap={flyToLane}

@@ -772,6 +772,8 @@ body.dragging, body.dragging * { user-select: none; }
 .offer button:hover { color: var(--ink); border-color: color-mix(in srgb, var(--slate) 55%, transparent); }
 .offer button:focus-visible { outline: 1px solid var(--agent); outline-offset: 1px; }
 .offer button:disabled { opacity: .45; cursor: default; }
+#kbm .tdown { display: flex; flex-direction: column; gap: 6px; margin-top: 7px; font-size: calc(11px * var(--fs)); color: var(--fail-text); overflow-wrap: anywhere; }
+#kbm .tdown > :not(.offer) { line-height: 1.45; }
 #kb #strips { flex: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 #kb .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--fail) 35%, transparent); background: color-mix(in srgb, var(--fail-bg) 60%, transparent); font-size: calc(12px * var(--fs)); color: var(--ink-2); }
 #kb .strip b { font-weight: 500; color: var(--ink); }
