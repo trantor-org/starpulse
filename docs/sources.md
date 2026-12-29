@@ -118,7 +118,9 @@ receives no telemetry answers 501. Its columns:
   In the `qa` Stays, `qa` keeps the reviewers' steps and the main session's work of running a round; building is
   `implement`. A round runs from a subagent launch until the next edit, so the main session's steps before the first
   launch, and from an edit until the next launch, are building, and a rejected call is no edit. So are all the steps of
-  a subagent that is no reviewer: the lenses and judge are the subagents named `qa-…`. An export that hides a
+  a subagent that is no reviewer. `reviewers` under `[analytics]` lists the reviewers' names as shell-style patterns, as
+  `reviewers = ["code-reviewer", "judge-*"]`; it is read at start and does not recount stored spend. With none
+  listed, every subagent's steps stay `qa`, so review may read too high and is never hidden. An export that hides a
   subagent's name calls it `custom`, and its steps stay `qa`; Claude Code sends the name with `OTEL_LOG_TOOL_DETAILS`
   on.
 - `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.

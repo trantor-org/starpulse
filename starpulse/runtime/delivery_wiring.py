@@ -612,6 +612,7 @@ def start_delivery(
             launched,
             left=partial(switched.left, state),
         )
+        died = switched.gone(state, routes.gone(log.engine, session_gone(harness)))
         actor = TaskActor(
             feed,
             pulls,
@@ -667,7 +668,7 @@ def start_delivery(
             memories=feed.actor_memories,
             idle=IN_PROCESS,
             resume=resume,
-            session_gone=switched.gone(state, routes.gone(log.engine, session_gone(harness))),
+            session_gone=died,
             alive=_holder_running(
                 harness,
                 board.read,
@@ -762,8 +763,9 @@ def start_delivery(
             unstarted=actor.unstarted,
             closed=actor.closed,
             parked=actor.parked,
-            parked_since=actor.parked_since,
+            startable_since=actor.startable_since,
             gone=actor.gone_holder,
+            session_gone=died,
             turn_ended=turn_ended(harness, feed),
             reviewing=actor.reviewing,
             replaying=actor.replaying,

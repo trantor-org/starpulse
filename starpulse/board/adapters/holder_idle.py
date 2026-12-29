@@ -205,8 +205,9 @@ def follow_holder_idle(
     unstarted: Callable[[], list[str]] = list,
     closed: Callable[[], list[str]] = list,
     parked: Callable[[], list[str]] = list,
-    parked_since: Callable[[], dict[str, float]] = dict,
+    startable_since: Callable[[], dict[str, float]] = dict,
     gone: Callable[[str], str] = lambda _task: "",
+    session_gone: Callable[[str], bool] = lambda _session: False,
     turn_ended: Callable[[str], bool] = lambda _task: False,
     reviewing: Callable[[], list[str]] = list,
     booted: Callable[[], float] = psutil.boot_time,
@@ -223,8 +224,8 @@ def follow_holder_idle(
     Once `ready` is set (the actor has indexed its tasks) it calls `heard` first, all inside one `replaying` block, with
     what the log holds of the tasks the actor was down for: each task of `working`, `unstarted`, `closed` or `reviewing`
     gets its newest harness event, a `SESSION_STOPPED` aside, with the time it occurred, after the dispatch the actor may
-    not have heard (the newest of an In Progress task, whose session no end followed, or of a task `parked_since` names
-    for one published since it entered).
+    not have acted on (the newest of an In Progress task, whose session no end followed, or of a task `startable_since` names
+    for one published since it entered, a Ready one whose `session_gone` aside).
     A task of `working` whose newest event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's
     turn as ended gets a settle: the board dropped that settle, so only the holder's transcript tells. A task of
     `working` whose newest event is a session's own and whose holder `gone` names (its process died while the actor was
@@ -279,15 +280,18 @@ def follow_holder_idle(
             found = _newest_many(log.engine, every, started)
             newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
             # pinned before any settle, so the settle is judged against the holder the dispatch named
-            in_progress = set(tasks) - set(held)  # a Ready task may be one released with its session alive: no pin
-            # a parked task has handled each dispatch before it entered its lane, so only a later one can be unheard
-            since = parked_since()
+            in_progress = set(tasks) - set(held)
+            # a dispatch before the task entered its lane was handled, as of a Ready task released with its session alive:
+            # only a later one can still be owed its move
+            since = startable_since()
             replaced: dict[str, str] = {}  # the holder each dispatch below ends: `gone` may still name it
             for task, (event, newest_data, at) in newest.items():
                 if event == DISPATCHED:
                     data: dict[str, str] | None = newest_data
                 elif event != ENDED and (task in in_progress or task in since):
                     data = _unended_dispatch(log.engine, task, started, since.get(task, 0.0))
+                    if data and task in ready_tasks and session_gone(data["session"]):
+                        data = None  # no end of a Ready task's holder is heard below
                 else:
                     data = None
                 if data is not None:

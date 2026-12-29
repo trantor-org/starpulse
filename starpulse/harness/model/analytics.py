@@ -40,6 +40,8 @@ More keys name the instance's vocabulary for reading its sessions and scoring it
   move up it is a raise, down it a lowering; a profile off it moves nothing, and with none declared no move counts.
 - `phases`: the lifecycle skills a task session loads, in order; a session's `role` is the furthest of them it loaded
   (`other` when none, and for every session when none is declared).
+- `reviewers`: shell-style patterns of the names of the subagents that review a change (`qa-*`). In the `qa` phase any
+  other subagent's steps count as `implement`; with none declared every subagent's steps there stay `qa`.
 - `weights`: a table of each task score part to its weight; no verb reads it now, and
   the key stays so a config that sets it loads.
 - `size_bands`: a table of each task size (`"5"`) to the `[steps, active minutes]` a task of that size lands within (its
@@ -73,6 +75,7 @@ _KEYS = {
     "eval_attribute",
     "ladder",
     "phases",
+    "reviewers",
     "weights",
     "size_bands",
     "default_repo",
@@ -127,6 +130,8 @@ class Analytics:
     """The `<family>-<effort>` profiles cheapest first; none: no profile move is a raise or a lowering."""
     phases: tuple[str, ...] = ()
     """The lifecycle skills in order; a session's role is the furthest loaded, `other` when none."""
+    reviewers: tuple[str, ...] = ()
+    """The name patterns of the subagents that review a change; none: every subagent's steps in `qa` count as `qa`."""
     weights: tuple[tuple[str, float], ...] = ()
     """Each task score part's weight over the built-in one, as `(part, weight)` pairs."""
     size_bands: tuple[tuple[int, int, float], ...] = ()
@@ -274,6 +279,7 @@ def parse_analytics(raw: object) -> Analytics:
         eval_attribute=_text(raw, "eval_attribute"),
         ladder=_texts(raw, "ladder"),
         phases=_texts(raw, "phases"),
+        reviewers=_texts(raw, "reviewers"),
         weights=_weights(raw.get("weights", {})),
         size_bands=_size_bands(raw.get("size_bands", {})),
         default_repo=_text(raw, "default_repo"),

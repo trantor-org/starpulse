@@ -23,15 +23,16 @@ no task whatever it claims or checks out. A row settled before a binding landed 
 
 The carry is the skill in force, the last shell command a call ran (the repeat check) and whether a review round runs:
 from a subagent launch until the next edit. A main-thread step outside a round is marked `building`, and so is every step
-of a subagent that is no reviewer: the `qa` round's lenses and judge are the subagents named `qa-…`, and one the export
-names `custom`, its own name hidden, may be one. The spend's phases read the mark in the `qa` Stays. A bound session's
-compaction signals are given out once, as `Folded.compacted`, for the task's Trajectory points to count; an unbound
-session's are not kept.
+of a subagent that is no reviewer: `reviewers` holds the name patterns the project declares, and with none declared any
+subagent may be one, as may one the export names `custom`, its own name hidden. The spend's phases read the mark in the
+`qa` Stays. A bound session's compaction signals are given out once, as `Folded.compacted`, for the task's Trajectory
+points to count; an unbound session's are not kept.
 """
 
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict
+from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
 
 from starpulse.contracts.sessions.signals import Signal, signal_of
@@ -87,16 +88,19 @@ def _repeats(calls: Iterable[Signal], before: str | None) -> tuple[set[str], str
     return repeated, before
 
 
-def _builds(o: Owned, reviewing: bool) -> bool:
+def _builds(o: Owned, reviewing: bool, reviewers: tuple[str, ...]) -> bool:
     if o.step["origin"] == "main":
         return not reviewing
-    return o.helper not in {"", "custom"} and not o.helper.startswith("qa-")
+    if not reviewers or o.helper in {"", "custom"}:
+        return False
+    return not any(fnmatchcase(o.helper, pattern) for pattern in reviewers)
 
 
 def _fold(
     signals: list[Signal],
     carry: dict[str, Any] | None,
     bound: str | None,
+    reviewers: tuple[str, ...],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The rows of `signals`, a stretch of one session, and the carry at its end, `carry` being the one its earlier
     stretch ended on (None for the session's first). Every signal belongs to `bound`, the task the session was
@@ -116,7 +120,7 @@ def _fold(
             reviewing = False
         rows.append(
             {
-                "step": o.step | {"building": True} if _builds(o, reviewing) else o.step,
+                "step": o.step | {"building": True} if _builds(o, reviewing, reviewers) else o.step,
                 "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
                 "wasted": any((c.kind in _OUTCOMES and not c.ok) or c.key in repeated for c in o.calls),
             }
@@ -155,10 +159,11 @@ def apply(
     *,
     bound: str | None,
     built: Mapping[str, Signal] | None = None,
+    reviewers: tuple[str, ...] = (),
 ) -> Folded:
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
-    dispatched it); see the module docstring."""
+    dispatched it), a subagent whose name matches one of `reviewers` being a reviewer; see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "opening": ""}
     cut, tail, done = held["cut"], held["tail"], held.get("done")
     known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
@@ -172,9 +177,9 @@ def apply(
     settled, carry = held["rows"], held["carry"]
     p = len(raw) if ended else _settle_point(raw)
     if p:
-        added, carry = _fold(raw[:p], carry, bound)
+        added, carry = _fold(raw[:p], carry, bound, reviewers)
         settled, cut = [*settled, *added], raw[p - 1].time
-    open_rows, end = _fold(raw[p:], carry, bound)
+    open_rows, end = _fold(raw[p:], carry, bound, reviewers)
     stored = {
         "rows": [],
         "tail": [known[s.key] or asdict(s) for s in raw[p:]],

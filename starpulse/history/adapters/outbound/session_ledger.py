@@ -93,9 +93,18 @@ class _Fold(NamedTuple):
 
 
 class SessionLedger:
-    """Advances the ledgers of the sessions an export names."""
+    """Advances the ledgers of the sessions an export names, `reviewers` being the project's `[analytics] reviewers`."""
 
-    def __init__(self, events: EventLog, ledgers: Bucket, state: Bucket, counting: Counting | None = None) -> None:
+    def __init__(
+        self,
+        events: EventLog,
+        ledgers: Bucket,
+        state: Bucket,
+        counting: Counting | None = None,
+        *,
+        reviewers: tuple[str, ...],
+    ) -> None:
+        self._reviewers = reviewers
         self._events = events
         self._ledgers = ledgers
         self._state = state
@@ -201,8 +210,8 @@ class SessionLedger:
             swap_entry(self._state, SPENT, task, lambda at: None if not isinstance(at, float) or at <= cutoff else at)
             del self._spent_at[task]
 
-    @staticmethod
     def _fold(
+        self,
         held: dict[str, Any] | None,
         bound: str | None,
         batch: list[Signal],
@@ -210,7 +219,7 @@ class SessionLedger:
         built: dict[str, Signal] | None,
     ) -> _Fold:
         state = held and held["ledger"]
-        folded = ledger.apply(state, batch, ended, bound=bound, built=built)
+        folded = ledger.apply(state, batch, ended, bound=bound, built=built, reviewers=self._reviewers)
         taken, untaken, given, pending = ledger.given(state, folded)
         keeping = {
             "ledger": {**folded.state, "given": given, "pending": pending},

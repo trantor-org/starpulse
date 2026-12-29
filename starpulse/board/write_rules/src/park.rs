@@ -317,17 +317,12 @@ impl Park {
                 .changes
                 .insert("startCriteria".to_owned(), json!([]));
         }
-        let kept = self.lanes.attention.as_deref() == Some(parking.state)
-            && self.outlives_wait(parking)?;
-        if !kept {
-            planned.without_reason(parking.record);
-        }
-        Ok(())
+        self.past_reason(parking, planned)
     }
 
     /// Wait for the first of the event criteria the value holds, which replace those the task waits on.
     fn on_events(&self, parking: &Parking, planned: &mut Planned) -> Result<(), Halt> {
-        planned.without_reason(parking.record);
+        self.past_reason(parking, planned)?;
         let found = self.value.as_array().filter(|found| !found.is_empty());
         let readable = |each: &Value| {
             each["kind"] == criteria_kind::EVENT && waits::readable(text(each, "subject"))
@@ -501,9 +496,19 @@ impl Park {
         Ok(())
     }
 
-    /// Whether the unanswered question of a task in Needs attention stays stored through a wait on the tasks the value
+    /// Drop the reason a new wait is past; a question that outlives the wait stays stored beside it.
+    fn past_reason(&self, parking: &Parking, planned: &mut Planned) -> Result<(), Halt> {
+        let kept = self.lanes.attention.as_deref() == Some(parking.state)
+            && self.outlives_wait(parking)?;
+        if !kept {
+            planned.without_reason(parking.record);
+        }
+        Ok(())
+    }
+
+    /// Whether the unanswered question of a task in Needs attention stays stored through a wait on what the value
     /// names: a session's or the operator's does, and the actor's own on a holder that made no progress; another of the
-    /// actor's only when every task named is a `blocker`, which fixes a board fault.
+    /// actor's only when every task named is a `blocker`, which fixes a board fault, and never through an event.
     fn outlives_wait(&self, parking: &Parking) -> Result<bool, Halt> {
         let Some(stored) = truthy_field(parking.record, "ask") else {
             return Ok(false);
@@ -520,6 +525,9 @@ impl Park {
             .any(|lift| lift == lift_name::WAIT)
         {
             return Ok(true);
+        }
+        if matches!(self.reason, Reason::Until) {
+            return Ok(false);
         }
         for name in self
             .value

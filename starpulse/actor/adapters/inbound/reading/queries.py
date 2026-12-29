@@ -34,14 +34,14 @@ class QueriesMixin:
         open_ = [agent["id"] for agent in self._feed.open_tasks(()) if agent["state"] in (roles.attention, roles.done)]
         return open_ + self._feed.settled_ids()
 
-    def parked_since(self: TaskActor) -> dict[str, float]:
-        """The tasks in the attention lane, with when each entered it: `follow_holder_idle` reads a dispatch published since
-        as one the actor may not have heard."""
+    def startable_since(self: TaskActor) -> dict[str, float]:
+        """The tasks in the ready or attention lane, which a dispatch moves in, with when each entered it:
+        `follow_holder_idle` reads a dispatch published since as one the actor may not have acted on."""
         feed = self._feed
         return {
             agent["id"]: agent["entered"]
             for agent in feed.open_tasks(("entered_on",))
-            if agent["state"] == feed.roles.attention
+            if agent["state"] in (feed.roles.ready, feed.roles.attention)
         }
 
     def closed(self: TaskActor) -> list[str]:

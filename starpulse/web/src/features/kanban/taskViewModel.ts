@@ -86,8 +86,6 @@ export interface TaskRecord {
   session?: string;
   /** The session that filed the task (`created_by`), empty when the board records none. Read-only: an edit never carries it. */
   createdBy?: string;
-  /** The id of the finished task this one follows up, empty when it follows none. Read-only: an edit never carries it. */
-  follows?: string;
   /** The lane as the board names it (`Done`). Read-only: a task moves through its moves, never an edit. */
   status?: string;
   /** The links the task cites, its pull requests among them. Read-only: an edit never carries it. */
@@ -104,7 +102,7 @@ export interface TaskComment {
 
 export type TaskField = Exclude<
   keyof TaskRecord,
-  "session" | "createdBy" | "follows" | "documentation" | "status" | "references" | "etag"
+  "session" | "createdBy" | "documentation" | "status" | "references" | "etag"
 >;
 export interface TaskDiff {
   fields: TaskField[];
@@ -554,7 +552,6 @@ export interface TaskDetail {
   type: string;
   kind: TaskRecord["kind"];
   size: TaskRecord["size"];
-  follows: string | null;
   /** The model and effort the task itself names, null for none: what an edit diffs against, not the board's default the card draws. */
   model: TaskRecord["model"];
   effort: TaskRecord["effort"];
@@ -575,12 +572,11 @@ export interface TaskDetail {
 
 /** A `FULL` task as the view holds it: the tasks and the milestone it names by key. */
 export function detailOfV1(task: TaskDetailV1): TaskDetail {
-  const { milestoneId, followsId: _followsId, followsKey, dependencies: _links, archivedOn, rel, ...fields } = task;
+  const { milestoneId, dependencies: _links, archivedOn, rel, ...fields } = task;
   const held = rel.incident;
   return {
     ...fields,
     milestone: milestoneKey(milestoneId) || null,
-    follows: followsKey,
     archiveTime: archivedOn,
     rel: {
       incident: held && {
@@ -660,7 +656,6 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
     definitionOfDone: d.definitionOfDone,
     start_criteria: startCriteria(d, roles),
     session: d.assignee || linkedSession([d.notes]),
-    follows: d.follows ?? "",
     etag: d.etag,
     status: d.state,
     references: d.references,
@@ -754,10 +749,11 @@ const relationsAsk =
 /** One thing a task waits on, as its relation names it. */
 type Dependency = ReturnType<typeof dependencyOfV1>;
 
-/** A task's links: what it waits on, and the keys of the tasks that wait on the whole of it, met waits too. */
+/** A task's links: what it waits on, the keys of the tasks that wait on the whole of it, met waits too, and the key of the one it follows. */
 export interface TaskLinks {
   waits: Dependency[];
   holders: Set<string>;
+  follows?: string;
 }
 
 /** The links of task `id` from its relations, both ends in one read; null when they could not be read. */
@@ -769,6 +765,7 @@ export async function fetchLinks(id: string, fetcher: typeof apiFetch = apiFetch
     return {
       waits: waits.filter((r) => r.taskKey === id).map((r) => dependencyOfV1(waitOf(r))),
       holders: new Set(waits.filter((r) => r.relatedTaskKey === id && r.criterion === null).map((r) => r.taskKey)),
+      follows: items.find((r) => r.type === "FOLLOWS" && r.taskKey === id)?.relatedTaskKey,
     };
   } catch {
     return null;

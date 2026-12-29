@@ -25,7 +25,6 @@ export function v1Card(summary: Fixture) {
     key: summary.id,
     milestoneId: named,
     followsId: follows ?? null,
-    followsKey: follows ?? null,
     createdOn: created,
     enteredOn: entered,
     updatedOn: updatedAt,
@@ -52,13 +51,11 @@ export const v1Milestones = (keys: (string | null | undefined)[], counts: Record
 
 /** A Detail, written as the page holds it, as `GET /api/v1/tasks/{id}` answers it, less its links, which no page reads there. */
 export function v1Detail(detail: Fixture) {
-  const { milestone, follows, archiveTime, rel, ...kept } = detail;
+  const { milestone, archiveTime, rel, ...kept } = detail;
   const held = rel?.incident;
   return {
     ...kept,
     milestoneId: milestone ?? null,
-    followsId: follows ?? null,
-    followsKey: follows ?? null,
     archivedOn: archiveTime ?? null,
     rel: {
       incident: held
