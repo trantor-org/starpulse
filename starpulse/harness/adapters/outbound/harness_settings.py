@@ -5,20 +5,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log.state.settings import HarnessConfig
-from starpulse.harness.model.harnesses import HarnessError, Harnesses
+from starpulse.harness.model.harnesses import CannotStart, HarnessError, Harnesses
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.log.event_log import EventLog
 
 logger = logging.getLogger(__name__)
-
-
-class CannotStart(HarnessError):
-    """The harness the scheduler would be left on, `chosen`, starts no session."""
-
-    def __init__(self, chosen: str) -> None:
-        super().__init__(f"the selected harness must be one that can start sessions, not {chosen!r}")
-        self.chosen = chosen
 
 
 class HarnessSettings:

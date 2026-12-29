@@ -23,7 +23,7 @@ from starpulse.contracts.requests.refusals import Refusal
 from starpulse.views.application.commands.guard import Who, not_held
 
 if TYPE_CHECKING:
-    from starpulse.board.adapters.native_filing import Filing
+    from starpulse.board.ports.filing import Filing
 
 #: What a refusal names a task that has no key yet.
 NEW_TASK = "the new task"

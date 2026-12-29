@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import Engine, func, literal_column, or_, select
 
-from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.readmodel import hot_sql, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.tables import (
     machine_events,
@@ -45,7 +45,10 @@ _ASKED = (
     "json_each(:cells) AS asked CROSS JOIN spend_norms AS norm ON norm.kind = json_extract(asked.value, '$[0]') "
     "AND norm.size = json_extract(asked.value, '$[1]') AND norm.finished_on >= :since"
 )
-_NORMS = f"SELECT json_group_array(json_array(norm.kind, norm.size, phase, profile, median)) FROM {_ASKED}"
+_NORMS = (
+    "SELECT json_group_array(json_array(norm.kind, norm.size, phase, profile, "
+    f"{hot_sql.float_json('median')})) FROM {_ASKED}"
+)
 #: Each task in an asked cell's norm, by profile: the cell's tasks finished in the window before its newest.
 _PEERS = (
     "SELECT json_group_array(json_array(held.kind, held.size, task.key, held.profile, held.wte, held.steps)) "

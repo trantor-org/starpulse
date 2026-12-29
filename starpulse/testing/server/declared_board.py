@@ -10,7 +10,6 @@ import yaml
 from pydantic import BaseModel
 
 from starpulse.actor.adapters.inbound.task_actor import TaskActor, guards_of, moves_of
-from starpulse.board.adapters.holder_idle import started
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.bridge.subjects.last_event import last_event_is
 from starpulse.contracts.api.dto.errors import Refusal
@@ -18,6 +17,7 @@ from starpulse.contracts.api.dto.requests import CreateRequest, MilestoneCreateR
 from starpulse.contracts.api.dto.results import Created
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.sessions.dispatched import started
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.adapter_kit.placed import Placed
 from starpulse.runtime.collaborators.assembly import assemble, declared

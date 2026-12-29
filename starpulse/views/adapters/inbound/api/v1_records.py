@@ -29,7 +29,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import NoMachineStore, NoPolicyStore, NotHere
+from starpulse.contracts.api.dto.errors import NoMachineStore, NoPolicyStore, NotHere, Unimplemented
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.results import Accepted
@@ -113,6 +113,7 @@ from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board import NativeBoard
+    from starpulse.runs.ports.jobs import StoredJobs
     from starpulse.views.adapters.inbound.api.routing import Api
 
 #: The most moves a page of a thing's list holds.
@@ -330,10 +331,16 @@ def _list_routes(api: Api) -> list[ApiRoute]:
     ]
 
 
+def _jobs(api: Api) -> StoredJobs:
+    if (jobs := api.services.jobs) is None:
+        raise Unimplemented(error="this server reads no runs").refused()
+    return jobs
+
+
 @answers("v1_jobs")
 def job_list(request: Request) -> JobsV1:
     api = seams(request)
-    return runtime.list_jobs(_listed(request), api.feed, api.snapshots.position)
+    return runtime.list_jobs(_listed(request), api.feed, _jobs(api), api.snapshots.position)
 
 
 def job_changes(request: Request) -> Response:
@@ -349,7 +356,8 @@ def job_changes(request: Request) -> Response:
 
 @answers("v1_job")
 def job_read(request: Request) -> JobItemV1:
-    return runtime.one_job(request.path_params["name"], _view(request), seams(request).feed)
+    api = seams(request)
+    return runtime.one_job(request.path_params["name"], _view(request), api.feed, _jobs(api))
 
 
 def _reason(request: Request) -> str | None:
@@ -481,7 +489,7 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
 def _policy_writes(api: Api) -> list[ApiRoute]:
     services = api.services
     registry = services.policy_registry
-    reads = (services.documents, services.machines, registry, services.forge_machines, services.report_overlaps)
+    reads = (services.documents, services.machines, registry, services.shipped_machines, services.report_overlaps)
 
     def written(name: str) -> PolicyV1:
         return records.one_policy(name, registry)

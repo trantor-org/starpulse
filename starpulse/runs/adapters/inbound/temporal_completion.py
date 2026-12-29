@@ -15,7 +15,7 @@ from urllib.parse import unquote
 from starpulse.contracts.values.store_values import RunStatus
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
+    from starpulse.runs.ports.intake import EventIntake
 
 #: What each close state of the callback means as a run's status; Temporal reports a termination or timeout as `failed`.
 STATES = {"succeeded": RunStatus.SUCCEEDED, "failed": RunStatus.FAILED, "canceled": RunStatus.ABORTED}
@@ -23,7 +23,7 @@ _LINK = re.compile(r"/workflows/(?P<workflow_id>.+)/(?P<run_id>[^/]+)/history")
 
 
 def completion(
-    events: CloudEventsIngest,
+    events: EventIntake,
     authorization: str | None,
     headers: Mapping[str, str],
     query: Mapping[str, str],

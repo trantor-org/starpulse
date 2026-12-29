@@ -8,17 +8,16 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
-    from starpulse.board.adapters.display_settings import DisplaySettings
     from starpulse.event_log.machines.machine_store import MachineStore
+    from starpulse.event_log.state.display_settings import DisplaySettings
     from starpulse.event_log.store.policy_registry import PolicyRegistry
-    from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
     from starpulse.harness.model.analytics import Analytics
     from starpulse.harness.model.harnesses import Harnesses
+    from starpulse.harness.ports.kept_harnesses import KeptHarnesses
     from starpulse.intake.declaration.configured import Adapters
-    from starpulse.pulls.adapters.outbound.pulls import StoredPulls
-    from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
-    from starpulse.scheduler.adapters.remote import Remote
-    from starpulse.scheduler.adapters.runtime import Runtime
+    from starpulse.pulls.ports.stored_pulls import CitedPulls
+    from starpulse.runs.ports.jobs import StoredJobs
+    from starpulse.scheduler.ports.controls import SchedulerControls
     from starpulse.sessions.ports.accounts import AccountDirectory
     from starpulse.sessions.ports.harness import SessionRestarts
     from starpulse.views.ports.signal_folds import SignalFoldReader
@@ -36,7 +35,7 @@ class Services:
     """What the routes use beside the Board: each field None (or empty) leaves its routes unconfigured."""
 
     harnesses: Harnesses | None = None
-    harness_settings: HarnessSettings | None = None
+    harness_settings: KeptHarnesses | None = None
     """The harness config `PATCH /api/v1/harnesses` keeps over `harnesses`; None refuses the PATCH."""
     accounts: AccountDirectory | None = None
     """The accounts `GET /api/v1/accounts` answers, `:reconnect` tries and `:reportUsage` takes usage for."""
@@ -82,7 +81,11 @@ class Services:
     """Whether the harness confirms the session an id names is running: a dispatch of any other id is refused."""
     running: Callable[[], Collection[str]] | None = None
     """Every id the sessions the harness confirms running go by; None where no harness says."""
-    events: CloudEventsIngest | None = None
+    temporal_completion: (
+        Callable[[str | None, Mapping[str, str], Mapping[str, str]], tuple[int, dict[str, Any]]] | None
+    ) = None
+    """Answers one `POST /intake/temporal-completion`: `(authorization, headers, query)` to `(status, JSON body)`."""
+    jobs: StoredJobs | None = None
     restarts: SessionRestarts | None = None
     """Says whether a held session is running, for `POST /api/v1/tasks/{id}:restart`; None restarts none."""
     ask_restart: Callable[[str, str], bool] | None = None
@@ -91,7 +94,7 @@ class Services:
     """The task the unended restart of a holder was asked on, None for none."""
     webhook: Callable[[str | None, bytes], tuple[int, dict]] | None = None
     """Answers one `POST /intake/grafana`: `(authorization, body)` to `(status, JSON body)`."""
-    scheduler: Runtime | Remote | None = None
+    scheduler: SchedulerControls | None = None
     display: DisplaySettings | None = None
     """The display and theme choices Admin keeps for every device."""
     faro_url: str | None = None
@@ -100,7 +103,7 @@ class Services:
     """The links the served page draws after its views, each a `text` and a `url`."""
     contract: Callable[[], dict[str, Any]] | None = None
     ready: Callable[[], dict[str, Any]] | None = None
-    pulls: StoredPulls | None = None
+    pulls: CitedPulls | None = None
     telemetry: SignalFoldReader | None = None
     analytics: Analytics | None = None
     #: Each declared machine document by name (the board's, the project's and the built-in ones), which the store's
@@ -108,8 +111,9 @@ class Services:
     documents: Callable[[], dict[str, Mapping[str, Any]]] | None = None
     #: The machines the store holds, which the machine write routes change; None refuses them.
     machines: MachineStore | None = None
-    #: The forge adapter's described machines, which a policy may bind beside the declared ones.
-    forge_machines: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    #: The described machines StarPulse ships, the forge adapter's and the milestone's, which a policy may bind beside the
+    #: declared ones.
+    shipped_machines: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     #: The named policies the policy routes read and write; None refuses them.
     policy_registry: PolicyRegistry | None = None
     #: Whether a save logs two rules that could move one task at once, rather than refusing them.

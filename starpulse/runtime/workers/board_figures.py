@@ -8,8 +8,10 @@ from typing import Any
 
 from sqlalchemy.engine import make_url
 
+from starpulse.board.adapters import native_docs
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
 from starpulse.board.adapters.native import board_folder
+from starpulse.board.adapters.native_doc_index import DocIndex
 from starpulse.bridge.following import down_incidents
 from starpulse.bridge.following.requests import metrics_of as bridge_metrics_of
 from starpulse.event_log.database.opening import database_url
@@ -70,7 +72,7 @@ def figures(
     storage = Held(
         lambda: (
             storage_exposition(database=Path(database) if database else None, board=board_dir)
-            + docs_exposition(board_dir, log.engine)
+            + docs_exposition(native_docs.counts(DocIndex(board_dir, log.engine)))
         )
     )
     try:
@@ -87,7 +89,7 @@ def figures(
         child_cpu_metrics_of(state),
         partial(outbox_depth, log),
         Held(intake_metrics(config), SCRAPE_CACHE_S),
-        partial(open_pulls_exposition, pulls),
+        partial(open_pulls_exposition, pulls.open_counts),
     ]
 
     def text() -> str:

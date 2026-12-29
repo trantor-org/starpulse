@@ -28,9 +28,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
-from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.model import declared_views
+from starpulse.board.model.feed.keep import Keep
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
@@ -38,18 +37,22 @@ from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions.planned_stops import PlannedStops
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.state.display_settings import DisplaySettings
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.harness.model.harnesses import Harnesses
+from starpulse.harness.ports.kept_harnesses import KeptHarnesses
+from starpulse.history.ports.task_spend import SpentStays
 from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.intake.declaration.configured import Adapters
 from starpulse.intake.telemetry import session
-from starpulse.pulls.adapters.outbound.card_prs import restater
-from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
-from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
-from starpulse.scheduler.adapters.remote import Remote
+from starpulse.pulls.ports.stored_pulls import CitedPulls
+from starpulse.runs.ports.intake import EventIntake
+from starpulse.runs.ports.jobs import StoredJobs
+from starpulse.scheduler.ports.controls import SchedulerControls
 from starpulse.sessions import identity
 from starpulse.sessions.ports.accounts import AccountDirectory, SessionRoutes
+from starpulse.sessions.ports.harness import SessionRestarts
 from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
@@ -72,8 +75,6 @@ lazy from starpulse.event_log.log.event_log import EventLog, bound_wal, warm_in_
 lazy from starpulse.event_log.machines.machine_store import MachineStore
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import BOARD_ACTIVATIONS
-lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
-lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +111,23 @@ class Host:
     listen_fd_env: str
     discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
     forge_machines: Mapping[str, dict[str, Any]]  # the forge adapter's described machines, by name
+    milestone_machines: Mapping[str, dict[str, Any]]  # the milestone's described machine, by name
     #: collects a session's waiting messages, told which tasks are frozen (`runtime.sessions.mail`)
     collector: Callable[[Any, Callable[[str], bool]], Callable[[str], Collected]]
+    #: the adapters of the contexts the page draws, each built here over the log once it is open
+    stored_pulls: Callable[[Any], CitedPulls]
+    restater: Callable[..., Callable[[list[str]], object]]  # restates the pull requests a task's row holds
+    run_events: Callable[..., EventIntake]
+    temporal_completion: Callable[..., tuple[int, dict[str, Any]]]  # answers one callback, over the `run_events` intake
+    jobs: StoredJobs
+    stays: SpentStays
+    board_keeps: Callable[[DisplaySettings], Callable[[], tuple[Keep, ...]]]
+    notice_webhook: Callable[..., Callable[[str | None, bytes], tuple[int, dict]]]
+    kept_harnesses: Callable[[Any, Harnesses], KeptHarnesses]
+    scheduler: Callable[..., SchedulerControls]
+    dispatcher: Callable[..., Callable[..., bool]]
+    teller: Callable[..., Callable[[str, str], None]]
+    restarts: Callable[[Any], SessionRestarts]
     attach: Callable[[Any, Any], None] = lambda log, config: None  # gives the log its events stream
     #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serving.events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
@@ -183,7 +199,7 @@ def serve_page(
         host.attach(log, config)
         # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
-        board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
+        board, feed = host.assemble(config, base, host.board_keeps(DisplaySettings(log)), model)
         machine_documents = host.documents(config, base)  # held, so no request reads a machine file
         check_views(feed.machines)
     except (StoreNotMigrated, ValueError) as exc:
@@ -211,14 +227,15 @@ def serve_page(
     child_cpu.keep_process(state, "api")
     stops = PlannedStops(state)
     stops.follow(stop)
-    pulls = StoredPulls(log.engine)  # read at each request: the pulls worker writes them
+    pulls = host.stored_pulls(log.engine)  # read at each request: the pulls worker writes them
     feed.on_relinked(
-        lambda task: restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
+        lambda task: host.restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
     )  # a link moves the pull requests its row holds
     # the analytics routes read the per-session folds of the signal table; the `signal-folds` context of
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
     signal_folds = SignalFolds(
         log,
+        host.stays,
         feed.titled,
         phase_machine=feed.phase_machine,
         counted_once_since=config.analytics.counted_once_since,
@@ -227,7 +244,7 @@ def serve_page(
     host.announce(port)
 
     cloudevents = (
-        CloudEventsIngest(
+        host.run_events(
             {p.name: p for p in config.producers},
             producer_tokens,
             log,
@@ -237,18 +254,18 @@ def serve_page(
         else None
     )
 
-    kept_harnesses = HarnessSettings(log, config.harnesses) if config.harnesses else None
+    kept_harnesses = host.kept_harnesses(log, config.harnesses) if config.harnesses else None
     scheduler = (
-        Remote(log, state, kept_harnesses.can_start, kept_harnesses.declared.as_toml())
+        host.scheduler(log, state, kept_harnesses.can_start, kept_harnesses.declared.as_toml())
         if kept_harnesses
-        else Remote(log, state)
+        else host.scheduler(log, state)
     )
     answers = link_events.Answers(log, stop)
     accounts, routes = host.account_seams(config, log, feed)
     report_session = session.publisher(f"nats://127.0.0.1:{config.bridge.port}")
     services = Services(
         machines=MachineStore(log.engine),
-        forge_machines=host.forge_machines,
+        shipped_machines={**host.forge_machines, **host.milestone_machines},
         policy_registry=PolicyRegistry(log.engine),
         report_overlaps=config.overlapping_rules == "report",
         adapters=Adapters(log.engine, CATALOG),
@@ -276,29 +293,30 @@ def serve_page(
         record_move=lambda machine, event, actor, task, run, at: machine_events.publish(
             machine, event, actor=actor, task=task, run=run, now=at, log=log
         ),
-        dispatch=dispatcher(
+        dispatch=host.dispatcher(
             log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)
         ),
-        tell_holder=teller(log, feed),
+        tell_holder=host.teller(log, feed),
         open_incident=partial(incident_requests.request, state) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         running=identity.current().running,
-        restarts=HarnessRestarts(config.session_harness()) if config.start_sessions else None,
+        restarts=host.restarts(config.session_harness()) if config.start_sessions else None,
         ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
         restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
-        events=cloudevents,
+        temporal_completion=partial(host.temporal_completion, cloudevents) if cloudevents else None,
+        jobs=host.jobs,
         scheduler=scheduler,
         display=DisplaySettings(log),
         faro_url=config.faro_url,
         links=config.links,
-        contract=lambda: host.contract(read_job_names(feed), config, host.probes),
+        contract=lambda: host.contract(read_job_names(feed, host.jobs), config, host.probes),
         ready=host.readiness(log, feed, config),
         pulls=pulls,
         telemetry=signal_folds,
         analytics=config.analytics,
-        webhook=notice_webhook(cloudevents, config.webhook_producer, os.environ[config.webhook_token_env or ""])
+        webhook=host.notice_webhook(cloudevents, config.webhook_producer, os.environ[config.webhook_token_env or ""])
         if config.webhook_producer and cloudevents
         else None,
         documents=lambda: machine_documents,

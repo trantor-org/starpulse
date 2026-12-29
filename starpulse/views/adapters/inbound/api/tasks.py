@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 from pydantic_core import from_json
 from starlette.requests import Request
 
-from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.dto.errors import (
     ChangesUnavailable,
     NotHere,
@@ -18,6 +17,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.pages import TaskMoves
 from starpulse.contracts.api.dto.task_record import TaskRecordDoc, TaskRecordMilestone
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions.dispatched import started as started_by
 from starpulse.event_log.store.action_runs import ActionRuns
 from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.application.commands.machines import known_machines
@@ -113,7 +113,9 @@ def accepted_of(services: Services) -> Callable[..., Documents]:
     """The machines a write's `event` proof may name; given their `names`, only those are read from the store."""
 
     def accepted(names: Collection[str] | None = None) -> Documents:
-        return accepted_machines(known_machines(services.documents, services.machines, names), services.forge_machines)
+        return accepted_machines(
+            known_machines(services.documents, services.machines, names), services.shipped_machines
+        )
 
     return accepted
 

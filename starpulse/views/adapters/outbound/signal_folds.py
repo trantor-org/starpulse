@@ -29,11 +29,11 @@ from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.writes import KeepSpendNorm, SpendMedian, SpendWeight
-from starpulse.history.adapters.outbound import stays
-from starpulse.history.adapters.outbound.session_ledger import SPENT, Counting
 from starpulse.history.model import cells, spend
+from starpulse.history.model.ledger import SPENT, Counting
 from starpulse.history.model.spend import Weight
 from starpulse.history.model.steps import session_increase
+from starpulse.history.ports.task_spend import SpentStays
 from starpulse.views.adapters.outbound import skill_cost, spend_norms, spend_records, spend_reply
 from starpulse.views.ports.signal_folds import Spend
 
@@ -72,8 +72,9 @@ def counting(titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]]) -> C
 class SpendNorm:
     """Stores each finished task's weights per phase and the medians of its cell, as it finishes or spends more."""
 
-    def __init__(self, events: EventLog, state: Bucket, phase_machine: str | None) -> None:
+    def __init__(self, events: EventLog, stays: SpentStays, state: Bucket, phase_machine: str | None) -> None:
         self._events = events
+        self._stays = stays
         self._state = state
         self._phase_machine = phase_machine
         self._passing = threading.Lock()  # a machine event's pass and a spend's run on their own threads
@@ -129,7 +130,7 @@ class SpendNorm:
         keys = {key: uuid for key, (uuid, _, _) in finished.items()} | {
             key: task.uuid for key, task in unfilled.items()
         }
-        taken = stays.of_tasks(engine, list(keys), live=True) if keys else {}
+        taken = self._stays.of_tasks(engine, list(keys), live=True) if keys else {}
         spent = {uuid: spend.phases(taken[key], self._phase_machine) for key, uuid in keys.items()}
         rows: list[dict[str, Any]] = [
             {"task_id": uuid, "phase": phase, "kind": kind, "size": size, "profile": row["profile"]}
@@ -185,6 +186,7 @@ class SignalFolds:
     def __init__(
         self,
         events: EventLog,
+        stays: SpentStays,
         titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         phase_machine: str | None = None,
         counted_once_since: float | None = None,
@@ -195,6 +197,7 @@ class SignalFolds:
         )
         self._titled = titled  # the board's tasks, by id
         self._engine = events.engine
+        self._stays = stays
 
     def task_spend(self, task: str, since: float, before: float | None = None) -> Spend:
         """`tasks_spend` of `task` alone."""
@@ -208,7 +211,7 @@ class SignalFolds:
         """`spend.weight` of each of `tasks`' spend (`tasks_spend`, over the Stays it entered before `before` when given)
         against its cell's norm, with the profile of its board Stays: the stored rows of the tasks in the norms are one
         read for all. None for a task with no spend."""
-        held = stays.of_tasks(self._engine, tasks, live=True)
+        held = self._stays.of_tasks(self._engine, tasks, live=True)
         read = self._spend_of(held, since, before)
         asked = {cell for _, norms, _ in read.values() for cell in norms}
         peers = spend_norms.peers_of(self._engine, asked, since)
@@ -255,7 +258,7 @@ class SignalFolds:
         if not phases:
             return records, total
         cutoff, keys = self._counted_once_since, [record["key"] for record in records]
-        early = stays.overcounted(self._engine, keys, cutoff) if cutoff is not None else set()
+        early = self._stays.overcounted(self._engine, keys, cutoff) if cutoff is not None else set()
         return spend_records.detailed(self._engine, records, since, early), total
 
     def tasks_spend(
@@ -271,7 +274,7 @@ class SignalFolds:
         board (`titled`), no task has a cell and no norm. However many `tasks`, the Stays, the overcounted marks and the
         norms are one read each. With `before`, a task's own rows count only the Stays it entered before then. `named` is
         the kind, size and labels of `tasks`, from a caller that has read their rows, so `titled` is not asked again."""
-        return self._spend_of(stays.of_tasks(self._engine, tasks, live=True), since, before, named)
+        return self._spend_of(self._stays.of_tasks(self._engine, tasks, live=True), since, before, named)
 
     def _spend_of(
         self,
@@ -283,7 +286,7 @@ class SignalFolds:
         tasks = list(held)
         titled = named if named is not None else (self._titled or (lambda _: {}))(set(tasks))
         cutoff = self._counted_once_since
-        early = stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
+        early = self._stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
         sessions = session_tasks.counts(self._engine, tasks)
         cell_of = {task: cell for task in tasks if (cell := cells.cell_of(titled, task))}
         norms = spend_norms.norms_of(self._engine, set(cell_of.values()), since)

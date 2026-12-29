@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import ValidationError
 
-from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.task_links import DeliveredElsewhere, StoredLink
+from starpulse.board.ports.links import LinkWrites
 from starpulse.contracts.api.dto.errors import InvalidBody, LinkUnconfirmed, NoTaskActor
 from starpulse.contracts.api.dto.requests import LinkAsk
 from starpulse.contracts.api.dto.v1_tasks import TaskLinkAnswerV1, TaskLinkRequestV1
@@ -21,9 +22,9 @@ from starpulse.pulls.ports.forge import Changes, PullMissing, StandingReads
 from starpulse.views.application.commands.guard import EDIT_LOCK, held_fields, held_task, not_held, with_request
 lazy from starpulse.sessions.identity import conversation
 
-if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
+if TYPE_CHECKING:  # annotation only: moves imports the scheduler
     from starpulse.event_log.writer.writes import PutTaskLink
-    from starpulse.pulls.adapters.outbound.pulls import StoredPulls
+    from starpulse.pulls.ports.stored_pulls import CitedPulls
     from starpulse.views.application.commands.moves import Live
 
 logger = logging.getLogger(__name__)
@@ -72,12 +73,12 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
-def _stored(named: ChangeRef, pulls: StoredPulls) -> dict[str, Any] | None:
+def _stored(named: ChangeRef, pulls: CitedPulls) -> dict[str, Any] | None:
     repo, _, number = named.id.rpartition(":")
     return pulls.cited([(repo, int(number))]).get((repo, int(number)))
 
 
-def _require_open(named: ChangeRef, ref: str, pulls: StoredPulls, reads: StandingReads, role: LinkRole) -> None:
+def _require_open(named: ChangeRef, ref: str, pulls: CitedPulls, reads: StandingReads, role: LinkRole) -> None:
     """Raise `LinkRefused` for a pull request that is missing, or merged and asked for as `delivers`: another task's
     merged one is cited, for this task's `PR_MERGED` criterion to count. The store (webhook deliveries of a linked pull
     request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
@@ -102,7 +103,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: StoredPulls, reads: Standin
         )
 
 
-def _head_branch(named: ChangeRef, pulls: StoredPulls, reads: StandingReads) -> str:
+def _head_branch(named: ChangeRef, pulls: CitedPulls, reads: StandingReads) -> str:
     """The head branch of the pull request `named`, from the store, else read from the forge; empty when neither says."""
     repo, _, number = named.id.rpartition(":")
     if (record := _stored(named, pulls)) and (branch := record["verdict"]["branch"]):
@@ -176,8 +177,8 @@ def _release(
     who: str,
     feed: BoardFeed,
     tasks: ReadModel,
-    links: TaskLinks,
-    pulls: StoredPulls,
+    links: LinkWrites,
+    pulls: CitedPulls,
     reads: StandingReads,
     live: Live,
     relink: Callable[[str], None],
@@ -203,8 +204,8 @@ def write_link(
     token: str,
     feed: BoardFeed,
     tasks: ReadModel,
-    links: TaskLinks,
-    pulls: StoredPulls,
+    links: LinkWrites,
+    pulls: CitedPulls,
     forges: Forges,
     reads: StandingReads,
     live: Live,
@@ -247,7 +248,7 @@ def remove_link(
     token: str,
     feed: BoardFeed,
     tasks: ReadModel,
-    links: TaskLinks,
+    links: LinkWrites,
     forges: Forges,
     relink: Callable[[str], None],
 ) -> dict[str, Any]:
@@ -267,8 +268,8 @@ def answer_link(
     ask: Mapping[str, Any],
     feed: BoardFeed,
     tasks: ReadModel,
-    links: TaskLinks,
-    pulls: StoredPulls,
+    links: LinkWrites,
+    pulls: CitedPulls,
     forges: Forges,
     reads: StandingReads,
     live: Live,

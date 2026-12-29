@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.contracts.api.dto.admin import AccountPick, Admin, BoardKeeps, Prefs, Theme
 from starpulse.contracts.api.dto.errors import (
     AdminUsage,
@@ -24,15 +23,15 @@ from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.sessions.account_pick import AccountRule
 from starpulse.contracts.values.store_values import Dimension
+from starpulse.event_log.state.display_settings import DisplaySettings
 from starpulse.event_log.state.settings import PreferencesRefused, UiPreferences
 from starpulse.event_log.writer.client import WriteInvalid
-from starpulse.harness.adapters.outbound.harness_settings import CannotStart, HarnessSettings
-from starpulse.harness.model.harnesses import HarnessError
+from starpulse.harness.model.harnesses import CannotStart, HarnessError
+from starpulse.harness.ports.kept_harnesses import KeptHarnesses
 from starpulse.views.application.commands.guard import checked, invalid, may_write, source_refusal
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
-    from starpulse.scheduler.adapters.remote import Remote
-    from starpulse.scheduler.adapters.runtime import Runtime
+    from starpulse.scheduler.ports.controls import SchedulerControls
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +49,12 @@ def _taken[M: BaseModel](model: type[M], what: str, source: str, raw: bytes) -> 
     return checked(model, lambda: model.model_validate_json(raw, strict=True))
 
 
-def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
+def _set_scheduler(request: Admin, runtime: SchedulerControls) -> None:
     named = request.model_fields_set
     try:  # the request model has refused every other bad value, so only a quiet-hours window can fail here, first
         if "quietHours" in named:
             quiet = request.quietHours
-            runtime.set_quiet_hours(None if quiet is None else quiet.model_dump())
+            runtime.set_window(None if quiet is None else quiet.model_dump())
         if "harness" in named:
             runtime.set_harness(request.harness)
         if "fullAccounts" in named:
@@ -91,12 +90,12 @@ def display_choices(store: DisplaySettings | None) -> dict[str, Any]:
     return {"prefs": prefs.model_dump(), "theme": theme.model_dump(), "board": board.model_dump()}
 
 
-def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
+def _pauses(runtime: SchedulerControls) -> dict[str, str]:
     pauses = runtime.served_status().get("pauses") or []
     return {p["harness"]: datetime.fromtimestamp(p["until"], UTC).isoformat().replace("+00:00", "Z") for p in pauses}
 
 
-def _state(runtime: Runtime | Remote, store: DisplaySettings, timezone: str) -> Admin:
+def _state(runtime: SchedulerControls, store: DisplaySettings, timezone: str) -> Admin:
     with store.holding():
         prefs, theme, board = _kept(store)
         return Admin.model_validate(
@@ -142,7 +141,7 @@ def _keep(store: DisplaySettings, patch: dict[str, Any], *, judge_only: bool) ->
         raise InvalidBody(detail=refused.faults, model=UiPreferences.__name__).refused() from refused
 
 
-def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings, timezone: str) -> Admin:
+def _put_admin(request: Admin, runtime: SchedulerControls, store: DisplaySettings, timezone: str) -> Admin:
     named = request.model_fields_set
     if not named or named & _READ_ONLY or any(getattr(request, field) is None for field in _VALUED if field in named):
         raise AdminUsage().refused()
@@ -159,7 +158,7 @@ def admin(
     source: str,
     method: str,
     raw: bytes,
-    runtime: Runtime | Remote | None,
+    runtime: SchedulerControls | None,
     store: DisplaySettings | None,
     timezone: str = "UTC",
 ) -> Admin:
@@ -175,7 +174,7 @@ def admin(
     return _state(runtime, store, timezone)
 
 
-def _left_on(runtime: Runtime | Remote, selected: str | None) -> str:
+def _left_on(runtime: SchedulerControls, selected: str | None) -> str:
     """The harness a harnesses write leaves the scheduler on."""
     return selected or runtime.settings()["harness"]
 
@@ -183,8 +182,8 @@ def _left_on(runtime: Runtime | Remote, selected: str | None) -> str:
 def put_harnesses(
     source: str,
     raw: bytes,
-    store: HarnessSettings | None,
-    runtime: Runtime | Remote | None,
+    store: KeptHarnesses | None,
+    runtime: SchedulerControls | None,
     model: type[HarnessesRequest] = HarnessesRequest,
 ) -> Harnesses:
     """Set the tiers and/or each named harness over the kept config, and the scheduler's harness for `selected`, and
@@ -217,14 +216,14 @@ def put_harnesses(
     return Harnesses.model_validate(store.current().as_json())
 
 
-def account_pick(runtime: Runtime | Remote | None) -> AccountPick:
+def account_pick(runtime: SchedulerControls | None) -> AccountPick:
     if runtime is None:
         raise NoScheduler().refused()
     kept = runtime.account_pick.get()
     return AccountPick(rule=kept.rule, highWaterPercent=kept.high_water_percent, target=kept.target)
 
 
-def put_account_pick(request: AccountPick, runtime: Runtime | Remote | None, names: Collection[str]) -> AccountPick:
+def put_account_pick(request: AccountPick, runtime: SchedulerControls | None, names: Collection[str]) -> AccountPick:
     """Keep what `request` names; a manual target, or a target it names, that is none of `names` raises a 422."""
     if runtime is None:
         raise NoScheduler().refused()

@@ -1,12 +1,10 @@
 """The Admin display and theme choices every device shares: the one row of `ui_preferences`."""
 
 import logging
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.feed.keep import Keep
 from starpulse.event_log.state.settings import UiPreferences
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -41,21 +39,3 @@ class DisplaySettings:
             lambda: UiPreferences.judged({**self.read().model_dump(), **patch}),
             judge_only=judge_only,
         )
-
-
-def board_keeps(settings: DisplaySettings, *, ttl: float = 2.0) -> Callable[[], tuple[Keep, ...]]:
-    """The keeps of the Star Map and the Kanban as Admin set them, read from `settings` at most every `ttl` seconds; a
-    value Admin would refuse is no choice made, so the views keep their defaults."""
-    held: tuple[float, tuple[Keep, ...]] | None = None
-
-    def read() -> tuple[Keep, ...]:
-        nonlocal held
-        if held is None or time.monotonic() - held[0] >= ttl:
-            kept = settings.read()
-            held = (
-                time.monotonic(),
-                (Keep(kept.starmap_keep, kept.starmap_hours), Keep(kept.kanban_keep, kept.kanban_hours)),
-            )
-        return held[1]
-
-    return read

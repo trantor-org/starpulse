@@ -114,7 +114,7 @@ from starpulse.views.model.machine_shape import Documents
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
-    from starpulse.board.adapters.native_filing import Filing
+    from starpulse.board.ports.filing import Filing
 
 __all__ = [
     "WAITS",

@@ -18,7 +18,7 @@ from starpulse.views.adapters.outbound.storage_metrics import Held
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board import NativeBoard
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.history.adapters.outbound.history import HistoryStore
+    from starpulse.history.ports.task_history import TaskRecords
     from starpulse.views.adapters.inbound.snapshots import Snapshots
     from starpulse.views.ports.services import Services
 
@@ -29,7 +29,7 @@ class Api:
     `page_gauge` the page build's gauge for `/metrics`."""
 
     feed: BoardFeed
-    history: HistoryStore
+    history: TaskRecords
     snapshots: Snapshots
     board: NativeBoard
     services: Services

@@ -168,7 +168,7 @@ class Remote:
         self._toggle.set(value)
         self._wake()
 
-    def set_quiet_hours(self, raw: object) -> None:
+    def set_window(self, raw: object) -> None:
         """Keep the window (None clears it); anything but a window raises ValueError."""
         self._quiet_hours.set(raw)
         self._wake()

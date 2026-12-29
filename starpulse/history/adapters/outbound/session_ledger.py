@@ -34,7 +34,7 @@ import time
 import uuid
 import zlib
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from starpulse.contracts.sessions.signals import Signal
@@ -45,25 +45,21 @@ from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep_entry, load_map, swap_entry
 from starpulse.history.adapters.outbound import skill_cases, stays
 from starpulse.history.model import ledger
+from starpulse.history.model.ledger import SPENT, Counting
 from starpulse.history.model.steps import profile_of_most, profile_totals, session_totals
 
-__all__ = ["SPENT", "Counting", "SessionLedger", "decode", "encode", "key_of"]
+__all__ = ["SessionLedger", "decode", "encode", "key_of"]
 
 log = logging.getLogger(__name__)
 
 #: One advance at a time in a process: an export's fold and a session's end read and write the same key.
 _ADVANCING = threading.Lock()
 
-#: The map of the `state` bucket whose entries name each task a fold added spend to, at the time it did: a reader that
-#: keeps a task's sum follows it. An entry older than `_SPENT_KEPT_S` is dropped, so it holds only the tasks spending lately.
-SPENT = "metrics.spent"
+#: An entry of the `SPENT` map older than this is dropped, so it holds only the tasks spending lately.
 _SPENT_KEPT_S = 7 * 24 * 3600.0
 
 #: How many sessions' raw tails a ledger keeps built between exports.
 _TAILS_KEPT = 128
-
-#: What the series count when a fold moves a session: the `cost` result counted before and now, and the `calls` ones.
-Counting = Callable[[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, dict[str, Any]], None]
 
 
 def key_of(harness: str, session: str) -> str:

@@ -8,6 +8,8 @@ from starpulse.ssh import SshRoute
 
 #: The most events one CloudEvents batch may hold.
 MAX_BATCH = 200
+#: The largest CloudEvents batch accepted: `MAX_BATCH` events of a few hundred bytes each, with room for long keys.
+MAX_BATCH_BODY = 1024 * 1024
 
 
 @dataclass(frozen=True)

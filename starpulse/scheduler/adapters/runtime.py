@@ -61,7 +61,7 @@ class Runtime:
             self.loop.wake()
         self.push_status()
 
-    def set_quiet_hours(self, raw: object) -> None:
+    def set_window(self, raw: object) -> None:
         """Keep the window (None clears it); anything but a window raises ValueError. The loop wakes, since a window
         that no longer covers now may let a task in."""
         self.quiet_hours.set(raw)

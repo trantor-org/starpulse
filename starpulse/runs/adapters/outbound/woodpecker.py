@@ -29,7 +29,7 @@ lazy from starpulse.event_log.log.event_log import EventLog
 lazy from starpulse.event_log.wakes.wake import StopEvent
 lazy from starpulse.runs.adapters.outbound import Emitted, keys_of, node
 lazy from starpulse.runs.adapters.outbound.resync import follow_resync
-lazy from starpulse.runs.adapters.outbound.run_history import unsettled
+lazy from starpulse.runs.application.queries.stored_jobs import unsettled
 lazy from starpulse.yaml_load import load_yaml
 
 logger = logging.getLogger(__name__)

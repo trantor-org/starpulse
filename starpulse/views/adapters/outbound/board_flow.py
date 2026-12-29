@@ -30,7 +30,7 @@ from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
 from starpulse.event_log.readers import readers
 from starpulse.event_log.wakes.wake import StopEvent
-from starpulse.history.adapters.outbound.history import HistoryStore
+from starpulse.history.ports.task_history import TaskPaths
 
 __all__ = ["BoardFlow", "open_asks", "open_tasks_exposition", "park_sources"]
 FOLLOW_UP = "follow-up"
@@ -43,7 +43,7 @@ class BoardFlow:
     def __init__(
         self,
         events: EventLog,
-        history: HistoryStore,
+        history: TaskPaths,
         titled: Callable[[Collection[str]], Mapping[str, Mapping[str, Any]]],
         roles: Any,
     ) -> None:
