@@ -19,6 +19,7 @@ from sqlalchemy import Connection, Engine, Select, bindparam, delete, func, sele
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.dialects.sqlite import Insert
 
+from starpulse.contracts.values.store_values import RunStatus
 from starpulse.event_log.log.event_log import queue_event
 from starpulse.event_log.schema.tables import run_history, runs, workflows
 from starpulse.event_log.state.bucket import Bucket
@@ -281,7 +282,7 @@ def _drawing(now: float, names: Collection[str] | None, failed: int, closed: int
         f"WHERE instance = w.instance AND workflow = w.workflow AND status IN ({_LIVE})",
         f"SELECT * FROM ({seek} {newest} LIMIT 1)",
         "SELECT * FROM (SELECT rowid FROM runs INDEXED BY ix_runs_failed "
-        f"WHERE instance = w.instance AND workflow = w.workflow AND status = 'failed' {fresh} {newest} LIMIT {failed})",
+        f"WHERE instance = w.instance AND workflow = w.workflow AND status = '{RunStatus.FAILED}' {fresh} {newest} LIMIT {failed})",
         f"SELECT * FROM ({seek} AND status NOT IN ({_LIVE}) {fresh} {newest} LIMIT {closed})",
     ]
     drawn = (
@@ -313,7 +314,7 @@ def _counting(now: float, names: Collection[str] | None) -> _Ask:
         f"AND started_on >= ?{status}) AS {column}"
         for column, index, status in (
             ("began", "ix_runs_history", ""),
-            ("failed", "ix_runs_failed", " AND status = 'failed'"),
+            ("failed", "ix_runs_failed", f" AND status = '{RunStatus.FAILED}'"),
             ("live", "ix_runs_unsettled", f" AND status IN ({_LIVE})"),
         )
     )

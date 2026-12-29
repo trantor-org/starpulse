@@ -369,7 +369,7 @@ runs = Table(
     #: (ISO 8601 UTC, null until known).
     Column("steps", JSON, nullable=False),
     UniqueConstraint("instance", "workflow", "run_id"),
-    one_of("runs", "status", get_args(RunStatus)),
+    one_of("runs", "status", map(str, RunStatus)),
     #: The jobs read seeks each workflow's newest and closed runs by this index, which holds what it tests, so it
     #: ranks no run of the table and reads no table row it leaves out.
     Index("ix_runs_history", "instance", "workflow", "started_on", "status", "finished_on"),
@@ -380,14 +380,14 @@ runs = Table(
         "workflow",
         "started_on",
         "finished_on",
-        sqlite_where=text("status = 'failed'"),
+        sqlite_where=text(f"status = '{RunStatus.FAILED}'"),
     ),
     #: Each workflow's unsettled runs; `runs.model.rows.UNSETTLED` spelled out, which the planner needs to match a read to it.
     Index(
         "ix_runs_unsettled",
         "instance",
         "workflow",
-        sqlite_where=text("status IN ('not_started', 'queued', 'running')"),
+        sqlite_where=text(f"status IN ('{RunStatus.NOT_STARTED}', '{RunStatus.QUEUED}', '{RunStatus.RUNNING}')"),
     ),
 )
 
@@ -659,9 +659,9 @@ action_runs = Table(
     Column("depth", Integer, nullable=False),
     Column("started_on", UtcDateTime, nullable=False),
     Column("ended_on", UtcDateTime),
-    one_of("action_runs", "outcome", get_args(ActionOutcome)),
+    one_of("action_runs", "outcome", map(str, ActionOutcome)),
     Index("ix_action_runs_task", "task_id"),
-    Index("ix_action_runs_waiting", "task_id", sqlite_where=text("outcome = 'waiting'")),
+    Index("ix_action_runs_waiting", "task_id", sqlite_where=text(f"outcome = '{ActionOutcome.WAITING}'")),
 )
 
 #: Why a run adapter instance cannot be read: its own report (`read`) or its stopped worker (`stopped`), deleted when

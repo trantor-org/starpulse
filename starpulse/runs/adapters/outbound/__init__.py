@@ -62,7 +62,7 @@ class Emitted:
         """End as `aborted` a run the engine no longer has, at its start `began` since the engine gives no end. Raises
         `OSError` as `emit` does."""
         at = self._clock() if began is None else began
-        self._take(run_events.entry("StepFinished", workflow, run_id, "aborted", now=at))
+        self._take(run_events.entry("StepFinished", workflow, run_id, RunStatus.ABORTED, now=at))
 
     def _take(self, event: dict) -> None:
         if not self._sink.emit(event):

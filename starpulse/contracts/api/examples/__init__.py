@@ -4,6 +4,7 @@ A body's is held by the name of its schema, so every operation that sends or tak
 from typing import Any
 
 from starpulse.contracts.api.examples import records, runtime, samples, tasks
+from starpulse.contracts.values.store_values import ActionOutcome
 
 __all__ = ["add_examples"]
 
@@ -62,7 +63,7 @@ _FILTERS = {
         ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
     ),
     "/api/v1/actionRuns": (
-        ("failed", "Runs that failed", "outcome=failed"),
+        ("failed", "Runs that failed", f"outcome={ActionOutcome.FAILED}"),
         ("ofPolicy", "Runs of one policy", f"policy={samples.POLICY}"),
         ("startedSince", "Runs started since a time", f"startedOn>={_SINCE}"),
     ),

@@ -53,19 +53,19 @@ REMEMBERED = 1024
 _LIVE = ("created", "pending", "running", "blocked")
 _PULL = re.compile(r"^refs/pull/(\d+)/")
 _STATUS: dict[str, RunStatus] = {
-    "running": "running",
-    "created": "queued",
-    "pending": "queued",
-    "blocked": "queued",
-    "success": "succeeded",
-    "failure": "failed",
-    "error": "failed",
-    "killed": "aborted",
-    "canceled": "aborted",
-    "declined": "aborted",
-    "skipped": "skipped",
+    "running": RunStatus.RUNNING,
+    "created": RunStatus.QUEUED,
+    "pending": RunStatus.QUEUED,
+    "blocked": RunStatus.QUEUED,
+    "success": RunStatus.SUCCEEDED,
+    "failure": RunStatus.FAILED,
+    "error": RunStatus.FAILED,
+    "killed": RunStatus.ABORTED,
+    "canceled": RunStatus.ABORTED,
+    "declined": RunStatus.ABORTED,
+    "skipped": RunStatus.SKIPPED,
 }
-_OPEN = ("running", "queued")
+_OPEN = (RunStatus.RUNNING, RunStatus.QUEUED)
 
 
 def headers() -> dict[str, str]:
@@ -93,7 +93,7 @@ def _iso(epoch: int | None) -> str:
 
 
 def _status(name: str) -> RunStatus:
-    return _STATUS.get(name, "failed")
+    return _STATUS.get(name, RunStatus.FAILED)
 
 
 def _task(pipe: dict, keys: TaskKeys) -> str | None:
@@ -221,8 +221,8 @@ class Poller:
 
     def _active(self, pipe: dict) -> dict:
         status = _status(pipe["status"])
-        children = self._steps(pipe) if status == "running" else {}
-        running = [name for name, c in children.items() if _status(c["state"]) == "running"]
+        children = self._steps(pipe) if status == RunStatus.RUNNING else {}
+        running = [name for name, c in children.items() if _status(c["state"]) == RunStatus.RUNNING]
         return {
             **self._base(pipe),
             "status": status,
@@ -235,8 +235,8 @@ class Poller:
         }
 
     def _details(self, pipe: dict) -> dict:
-        children = self._steps(pipe) if _status(pipe["status"]) == "failed" else {}
-        bad = next((n for n, c in children.items() if _status(c["state"]) == "failed"), None)
+        children = self._steps(pipe) if _status(pipe["status"]) == RunStatus.FAILED else {}
+        bad = next((n for n, c in children.items() if _status(c["state"]) == RunStatus.FAILED), None)
         return {
             "steps": {name: _status(c["state"]) for name, c in children.items()},
             "failure": f"step {bad} exited {children[bad].get('exit_code')}" if bad else None,
@@ -296,7 +296,7 @@ class Poller:
         drawn = next((p for p in pipes if latest and str(p["number"]) == latest["runId"]), None)
         return {
             "name": name,
-            "status": "running" if active else latest["status"] if latest else "not_started",
+            "status": RunStatus.RUNNING if active else latest["status"] if latest else RunStatus.NOT_STARTED,
             "raw": None,
             "runId": latest["runId"] if latest else "",
             "startedAt": latest["startedAt"] if latest else "",

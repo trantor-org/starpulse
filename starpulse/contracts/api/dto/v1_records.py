@@ -10,7 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request, _same
 from starpulse.contracts.api.dto.cue import Cue
-from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobItem, JobPhase
+from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobItem
 from starpulse.contracts.api.dto.machine_definition import (
     MACHINE_ARCHIVE_REASON,
     MachineLink,
@@ -54,6 +54,7 @@ from starpulse.contracts.api.dto.v1_tasks import RowFieldsV1, View
 from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.tasks.task_events import StartCriteria
 from starpulse.contracts.values.spelling import clash
+from starpulse.contracts.values.store_values import JobPhase
 
 
 def _etag() -> Any:

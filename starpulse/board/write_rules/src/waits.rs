@@ -4,6 +4,7 @@
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use starpulse_engine::values::run_status;
 use starpulse_engine::{Store, bound};
 
 use crate::board;
@@ -15,7 +16,7 @@ const PULL_EVENTS: [&str; 4] = [
     "checks.failing",
     "checks.pending",
 ];
-const JOB_ENDS: [&str; 2] = ["succeeded", "failed"];
+const JOB_ENDS: [&str; 2] = [run_status::SUCCEEDED, run_status::FAILED];
 
 /// What the write makes its task wait on.
 #[derive(Clone, Default, Deserialize)]

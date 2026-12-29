@@ -1,12 +1,11 @@
 """The DAGs and domains the page draws."""
 
-from typing import Literal
-
 from pydantic import Field
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
+from starpulse.contracts.values.store_values import JobPhase
 
 
 class _Dag(_Api):
@@ -44,9 +43,6 @@ class DagBody(_Dag):
         default=None,
         description="The newest closed runs of the workflow of any status, newest first; absent when none ran.",
     )
-
-
-JobPhase = Literal["running", "queued", "failed", "idle", "ok"]
 
 
 class JobItem(_Dag):

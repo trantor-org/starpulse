@@ -12,10 +12,12 @@ from typing import Any
 
 import _starpulse_runs
 
+from starpulse.contracts.values.store_values import RunStatus
+
 __all__ = ["UNSETTLED", "Rows", "fold"]
 
 #: The statuses of a run or step that is not over.
-UNSETTLED = {"not_started", "queued", "running"}
+UNSETTLED = {RunStatus.NOT_STARTED, RunStatus.QUEUED, RunStatus.RUNNING}
 
 
 @dataclass

@@ -8,6 +8,7 @@ latest, the unsettled ones its `active` runs, and its failed and closed ones the
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from starpulse.contracts.values.store_values import RunStatus
 from starpulse.event_log.schema.stamps import epoch_of, iso_utc
 from starpulse.runs.model import run_events
 from starpulse.runs.model.rows import UNSETTLED, Rows
@@ -62,13 +63,13 @@ def _dag(
     recent = [run for run in reversed(oldest_first) if (run["finished_on"] or run["started_on"] or 0.0) >= floor]
     # running ones first: a row and its detail describe the first, and a run queued earlier has nothing to show
     active = sorted(
-        (run for run in oldest_first if run["status"] in UNSETTLED), key=lambda run: run["status"] != "running"
+        (run for run in oldest_first if run["status"] in UNSETTLED), key=lambda run: run["status"] != RunStatus.RUNNING
     )
-    failed = [_recent(run) for run in recent if run["status"] == "failed"][:FAILED_SHOWN]
+    failed = [_recent(run) for run in recent if run["status"] == RunStatus.FAILED][:FAILED_SHOWN]
     closed = [_recent(run) for run in recent if run["status"] not in UNSETTLED][:CLOSED_SHOWN]
     return {
         "name": f"{instance}/{workflow}",
-        "status": latest["status"] if latest else "not_started",
+        "status": latest["status"] if latest else RunStatus.NOT_STARTED,
         **({"raw": latest["raw"]} if latest and latest["raw"] else {}),
         "runId": latest["run_id"] if latest else "",
         "startUrl": flow["start_url"],
@@ -123,7 +124,7 @@ def _active(run: Mapping[str, Any]) -> dict[str, Any]:
         (
             (fact["started_at"] or "", at, name)
             for at, (name, fact) in enumerate(run["steps"].items())
-            if fact["status"] == "running"
+            if fact["status"] == RunStatus.RUNNING
         ),
         default=("", 0, ""),
     )
@@ -195,7 +196,7 @@ def _run_entries(
         "StepStarted",
         workflow,
         run_id,
-        "running" if over else run["status"],
+        RunStatus.RUNNING if over else run["status"],
         now=started,
         instance=instance,
         facts=facts,
@@ -204,7 +205,7 @@ def _run_entries(
     for step, fact in run["steps"].items():
         entered = (
             epoch_of(run["stepStartedAt"])
-            if fact["status"] == "running" and step == run.get("step") and run.get("stepStartedAt")
+            if fact["status"] == RunStatus.RUNNING and step == run.get("step") and run.get("stepStartedAt")
             else None
         )
         yield run_events.entry(

@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 
 from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.schema import fixed_sql
 from starpulse.event_log.schema.tables import action_runs
@@ -73,7 +74,7 @@ class ActionRuns:
 
         if not ids:
             return []
-        outcome = "done" if failed is None else "failed"
+        outcome = ActionOutcome.DONE if failed is None else ActionOutcome.FAILED
         return client.write(self._engine, CloseRuns(ids=list(ids), outcome=outcome, reason=failed or note))
 
     def fail(self, task: str, kind: str, reason: str) -> None:
@@ -93,7 +94,7 @@ class ActionRuns:
     def waiting(self, task: str, *kinds: str) -> dict[str, list[str]]:
         """The waiting runs of `kinds` on the task `task` names, by kind."""
         query = select(action_runs.c.kind, action_runs.c.id).where(
-            action_runs.c.outcome == "waiting",
+            action_runs.c.outcome == ActionOutcome.WAITING,
             action_runs.c.kind.in_(kinds),
             action_runs.c.task_id == task_uuid.of(task),
         )
@@ -114,7 +115,7 @@ class ActionRuns:
             action_runs.c.kind.not_in(SETTLE_KINDS + HELD_KINDS)
         )
         with self._engine.connect() as db:
-            found = db.execute(query.where(action_runs.c.outcome == "waiting")).all()
+            found = db.execute(query.where(action_runs.c.outcome == ActionOutcome.WAITING)).all()
         return [run.id for run in found if not (run.kind == _START and run.task in resent)]
 
     def page(self, groups: Sequence[Sequence[Term]], after: str | None, size: int) -> tuple[list[dict[str, Any]], int]:
