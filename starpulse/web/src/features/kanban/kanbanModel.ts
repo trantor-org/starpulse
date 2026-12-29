@@ -4,8 +4,8 @@ import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { storedOf, type Sky } from "../../render/sky";
 import { instant } from "../../api/instants";
 import { skillOf } from "../../render/skills";
-import { parksOf, waitedKey } from "../../api/pageStream";
-import type { TaskDetail, TaskRecord } from "./taskViewModel";
+import { waitedKey } from "../../api/pageStream";
+import type { TaskRecord } from "./taskViewModel";
 import type {
   AccountV1,
   Frozen,
@@ -116,8 +116,6 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
   effort: record.effort ?? task.effort,
   labels: record.labels,
   milestone: record.milestone,
-  dependencies: record.dependencies,
-  parks: task.parks?.filter((p) => record.dependencies.includes(p.id)),
 });
 
 /** What the operator chose to filter, fold or hide; each change returns a new value. */
@@ -374,13 +372,8 @@ const pullUrls = (record: TaskRecord) =>
 export const withRecordPulls = (task: KanbanTask, record: TaskRecord, roles: Roles): KanbanTask =>
   task.lane === roles.done ? { ...task, prs: cited(pullUrls(record), task.prs) } : task;
 
-/** A Done task the snapshot leaves out, as its modal and a dependency rail draw it from its record; null for a record that is not Done, which only an archived task has off the board. */
-export function offBoardTask(
-  id: string,
-  record: TaskRecord,
-  roles: Roles,
-  dependencies: TaskDetail["dependencies"] = [],
-): KanbanTask | null {
+/** A Done task the snapshot leaves out, as its modal draws it from its record, which names no links; null for a record that is not Done, which only an archived task has off the board. */
+export function offBoardTask(id: string, record: TaskRecord, roles: Roles): KanbanTask | null {
   const lane = upper(record.status ?? "");
   if (lane !== upper(roles.done) && lane !== "COMPLETED") return null;
   const prs = cited(pullUrls(record), []);
@@ -393,7 +386,6 @@ export function offBoardTask(
       labels: [],
       assignee: "",
       dependencies: [],
-      parks: parksOf(dependencies),
       openDeps: 0,
       prs,
       pauseReason: "",

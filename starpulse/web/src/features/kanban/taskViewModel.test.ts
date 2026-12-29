@@ -45,7 +45,6 @@ const record = {
   tier: "bug",
   labels: ["needs-review"],
   milestone: "m-89",
-  dependencies: ["TASK-1"],
   description: "d",
   plan: "1. a",
   notes: "n",
@@ -709,16 +708,6 @@ describe("the record a Detail holds", () => {
     expect(ids("ready")).toEqual(["c"]);
     expect(ids(LIFECYCLE_ROLES.done!)).toEqual([]);
     expect(ids("ready", 1)).toEqual([]);
-  });
-
-  it("names each dependency as the card does, a criterion with its number, and none for a wait on the operator", () => {
-    const dependencies = [
-      { kind: "TASK" as const, task: { key: "TASK-2" }, criterion: 3, source: null },
-      { kind: "INCIDENT" as const, task: { key: "TASK-7" }, criterion: null, source: "incident.ci.x" },
-      { kind: "OPERATOR" as const, task: null, criterion: null, source: null },
-    ];
-
-    expect(recordOf({ ...detail, dependencies }).dependencies).toEqual(["TASK-2#3", "TASK-7"]);
   });
 });
 

@@ -78,6 +78,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskWrittenV1,
     View,
 )
+from starpulse.contracts.api.dto.v1_transitions import AllowedTransitionsV1, TransitionV1
 from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
 from starpulse.contracts.requests.filters import Takes, described
 from starpulse.contracts.requests.writer import HEADER
@@ -139,6 +140,8 @@ BODIES: dict[str, Any] = {
     "v1_machine_written": MachineRow,
     "v1_machine_rows": MachineRowsV1,
     "v1_machine_row_counts": MachineRowCountsV1,
+    "v1_machine_transition": TransitionV1,
+    "v1_machine_transitions": AllowedTransitionsV1,
     "v1_policies": PoliciesV1,
     "v1_policy": PolicyV1,
     "v1_roles": KeyedListV1,

@@ -140,6 +140,7 @@ GET /api/v1/tasks/{id}/comments
                    (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which compares
                    `actor` with `=` or `!=`
 GET /api/v1/tasks/{id}/moves
+                   Deprecated: `GET /api/v1/machines/board/transitions?key={id}` replaces it.
                    {items}: the verdict on each column the Task may move to, judged now. Rules that ask about a pull request,
                    another task, a link or the model and effort matrix are not checked, so `allowed: true` does not promise
                    the write passes

@@ -44,21 +44,23 @@ export const listedRelations = (ask: Ask, filter: string) =>
 /** The `filter` that keeps the waits still holding a task back. */
 export const UNMET = "done=false";
 
-/** The waits of each task by key, in the order it lists them, as the `UNMET` relations name them. */
+/** The wait a `WAITS_ON` relation names: an incident's when it has a source. */
+export const waitOf = ({ relatedTaskKey, criterion, source, done }: TaskRelationV1): Wait => ({
+  kind: source ? "INCIDENT" : "TASK",
+  taskKey: relatedTaskKey,
+  criterion,
+  source,
+  done: !!done,
+});
+
+/** The waits of each task by key, in the order it lists them, as `relations` name them. */
 export function waitsOf(relations: TaskRelationV1[]): Map<string, Wait[]> {
   const waits = new Map<string, Wait[]>();
-  for (const { type, taskKey, relatedTaskKey, criterion, source } of relations) {
-    if (type !== "WAITS_ON") continue;
-    const wait: Wait = {
-      kind: source ? "INCIDENT" : "TASK",
-      taskKey: relatedTaskKey,
-      criterion,
-      source,
-      done: false,
-    };
-    const held = waits.get(taskKey);
-    if (held) held.push(wait);
-    else waits.set(taskKey, [wait]);
+  for (const relation of relations) {
+    if (relation.type !== "WAITS_ON") continue;
+    const held = waits.get(relation.taskKey);
+    if (held) held.push(waitOf(relation));
+    else waits.set(relation.taskKey, [waitOf(relation)]);
   }
   return waits;
 }
@@ -164,7 +166,7 @@ export const settledOfV1 = (
   labels,
 });
 
-/** One link of a listed Task as its unmet relation names it. */
+/** One link of a Task as its relation names it. */
 export type Wait = Pick<DependencyV1, "kind" | "taskKey" | "criterion" | "source" | "done">;
 
 /** A dependency of a listed Task, or one its relation names, which holds no title or lane. */

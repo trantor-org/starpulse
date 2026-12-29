@@ -54,12 +54,14 @@ from starpulse.views.application.commands.guard import (
 )
 from starpulse.views.application.commands.replays import Replays
 from starpulse.views.model.encoding import encode
+from starpulse.views.model.machine_shape import BOARD
 
 Pushed = Callable[[str | None, bytes], tuple[int, dict]]
 
 _BODY = "starpulse.body"  # in a write's scope: its `_Body`
 _WHOLE = "starpulse.whole"  # in a write's scope: its whole body, once read
 _BOARD_WRITE = re.compile(r"/api/v1/(task|doc|milestone|incident)s(?=$|[/:])")
+_BOARD_MOVE = f"/api/v1/machines/{BOARD}:transition"
 _READ_AHEAD_BYTES = 64 * 1024  # far over a board write's body
 
 
@@ -67,20 +69,36 @@ def _count_refused(request: Request, refused: ApiError) -> None:
     """Write the `board_refusal` line of a refused board write to stderr, bare so a log query parses it as JSON: its
     gate, the broken rule's key, else the refusal's code, and the task; never the refusal's text, which can quote a
     title. Nothing for a read, a write of no board item or a 5xx, which is no judgement of the write."""
-    path = request.url.path
-    if request.method == "GET" or refused.status >= 500 or not (board := _BOARD_WRITE.match(path)):
+    path, task = request.url.path, ""
+    if request.method == "GET" or refused.status >= 500:
         return
-    gate = board[1]
+    if path == _BOARD_MOVE:
+        gate, task = "edit", _moved(request)
+    elif board := _BOARD_WRITE.match(path):
+        gate = board[1]
+    else:
+        return
     if gate == "task":
+        task = request.path_params.get("id", "")
         last = re.split("[/:]", path)[-1]
         gate = {"tasks": "create", "start": "start", "restart": "restart"}.get(last, "edit")
     line = {
         "event": "board_refusal",
         "gate": gate,
         "key": (isinstance(refused, SkillRefusal) and refused.rule) or refused.code,
-        "task": request.path_params.get("id", "") if board[1] == "task" else "",
+        "task": task,
     }
     sys.stderr.write(json.dumps(line) + "\n")
+
+
+def _moved(request: Request) -> str:
+    """The key a refused `:transition` names, empty for a body that is no such request."""
+    try:
+        sent = from_json(request.scope.get(_WHOLE) or b"{}")
+    except ValueError:
+        return ""
+    key = sent.get("key") if isinstance(sent, dict) else None
+    return key if isinstance(key, str) else ""
 
 
 class _Body:

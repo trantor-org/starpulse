@@ -12,6 +12,8 @@ then returns it.
 - `POST /api/v1/docs` and `/api/v1/milestones` create one (201); `PATCH` on one writes the fields named over its `etag`,
   `DELETE` archives it and `POST :undelete` restores it. Each answers the record's `BASIC` view.
 - `GET /api/v1/machines/{name}/rows`: a page of a machine's rows, `-` every machine's but the Board's.
+- `POST /api/v1/machines/{name}:transition` moves a thing of a machine, and `GET /api/v1/machines/{name}/transitions`
+  lists the moves it may make now, judged for the caller the writer header names.
 - `GET /api/v1/machineRowCounts`: how many rows sit in each state of each machine but the Board's.
 - `GET /api/v1/jobs` and `/api/v1/jobs/{name}`; with `Accept: text/event-stream` and `from`, each change past that position.
 """
@@ -58,12 +60,19 @@ from starpulse.contracts.api.dto.v1_records import (
     RowsRequestV1,
 )
 from starpulse.contracts.api.dto.v1_tasks import View
+from starpulse.contracts.api.dto.v1_transitions import (
+    AllowedTransitionsV1,
+    TransitionRequestV1,
+    TransitionsRequestV1,
+    TransitionV1,
+)
+from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.machines import held_record, held_records, unchanged_record
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.tasks import stream_position
-from starpulse.views.adapters.inbound.api.writing import model_body, returned
+from starpulse.views.adapters.inbound.api.tasks import onto_of, stream_position
+from starpulse.views.adapters.inbound.api.writing import encoded, model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.docs import create_doc_v1, delete_doc, edit_doc_v1, restore_doc
 from starpulse.views.application.commands.guard import checked_query
@@ -88,14 +97,19 @@ from starpulse.views.application.commands.policies import (
     restore_policy,
 )
 from starpulse.views.application.commands.task_lists import apply_kinds, apply_types, read_kinds, read_types
+from starpulse.views.application.commands.transitions import Kinds, allowed_transitions, transition
 from starpulse.views.application.queries import record_reads_v1 as records
 from starpulse.views.application.queries import runtime_reads_v1 as runtime
 from starpulse.views.application.queries.list_filter import RULES, TAKES
+from starpulse.views.application.queries.page_tokens import NUMBERED, following_of
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board import NativeBoard
     from starpulse.views.adapters.inbound.api.routing import Api
+
+#: The most moves a page of a thing's list holds.
+MAX_TRANSITIONS = 500
 
 
 def viewed(request: Request) -> dict[str, list[str]]:
@@ -326,6 +340,47 @@ def _machine_row(api: Api, name: str) -> MachineRow:
     return records.Machines(services.machines, api.feed, services.documents, retired=True).row(name)
 
 
+def kinds_of(api: Api) -> Kinds:
+    registry = api.services.policy_registry
+    return (lambda: registry.lists.kinds()[0]) if registry else tuple
+
+
+@answers("v1_machine_transitions")
+def machine_transitions(request: Request) -> AllowedTransitionsV1:
+    """A page of the moves; its token holds only while the thing stays where it was."""
+    api, asked = seams(request), checked_query(TransitionsRequestV1, query(request))
+    writer = request.headers.get(WRITER_HEADER, "").strip()
+    at, moves = allowed_transitions(asked.key, request.path_params["name"], writer, api.feed, kinds_of(api))
+    placed = [((place, move.event), move) for place, move in enumerate(moves)]
+    size = records.size_of(MAX_TRANSITIONS, asked.pageSize)
+    page, token = following_of(placed, size, asked.pageToken, at, NUMBERED)
+    return AllowedTransitionsV1(transitions=page, nextPageToken=token, totalSize=len(placed))
+
+
+def _transition_route(api: Api) -> WriteRoute:
+    onto, kinds = onto_of(api), kinds_of(api)
+
+    def moved(request: Request) -> TransitionV1:
+        body, writer = model_body(request, TransitionRequestV1), request.headers.get(WRITER_HEADER, "").strip()
+        name, record = request.path_params["name"], api.services.record_move
+        return transition(body, name, writer, onto, record=record, kinds=kinds, clock=api.clock)
+
+    return WriteRoute(
+        "/v1/machines/{name}:transition",
+        ("POST",),
+        encoded(moved, read=lambda made: (200 if made.occurredOn else 202, encode("v1_machine_transition", made))),
+        op=Op(
+            "Transition task or run",
+            BODIES["v1_machine_transition"],
+            TransitionRequestV1,
+            status=("200", "202"),
+            writer=True,
+            description="Send a task or run one event of a machine: 200 with the move, or 202 when the task actor "
+            "still has to make it",
+        ),
+    )
+
+
 def _machine_writes(api: Api) -> list[ApiRoute]:
     store, documents = api.services.machines, api.services.documents
     registry, report = api.services.policy_registry, api.services.report_overlaps
@@ -354,6 +409,7 @@ def _machine_writes(api: Api) -> list[ApiRoute]:
 
     written = BODIES["v1_machine_written"]
     return [
+        _transition_route(api),
         WriteRoute(
             "/v1/machines",
             ("POST",),
@@ -655,6 +711,19 @@ def routes(api: Api) -> list[ApiRoute]:
                 takes=TAKES["rows"],
                 rule=RULES["rows"],
                 most=runtime.MAX_ROWS,
+            ),
+        ),
+        ReadRoute(
+            "/v1/machines/{name}/transitions",
+            machine_transitions,
+            frozenset(TransitionsRequestV1.model_fields),
+            op=Op(
+                "List machine transitions",
+                BODIES["v1_machine_transitions"],
+                required=("key",),
+                writer=True,
+                most=MAX_TRANSITIONS,
+                description="The moves a task or run may make now in a machine, each judged for the caller",
             ),
         ),
         ReadRoute(

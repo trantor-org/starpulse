@@ -120,6 +120,7 @@ __all__ = [
     "Into",
     "Onto",
     "apply_edit",
+    "asked_move",
     "batch_of",
     "changed_fields",
     "comparing",
@@ -201,7 +202,7 @@ def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
 _SESSIONS = (AGENT, ANONYMOUS)
 
 
-def _asked_move(roles: StateRoles, source: str, target: str) -> bool:
+def asked_move(roles: StateRoles, source: str, target: str) -> bool:
     """Whether a session asks the task actor for this move: a placeholder's cut, a resume or a reopen where the lane
     waits on the request, or a Waiting task's return to Ready."""
     if (source, target) == (roles.meant(WAITING), roles.meant(READY)):
@@ -222,7 +223,7 @@ def _request_for(roles: StateRoles, source: str, target: str) -> str:
     asks = any(reads_field(fact, "requests:ask") for fact in roles.waits.get(source, {}))
     if (source, target) == (roles.meant(WORKING), roles.meant(ATTENTION)) and asks:
         return "ask the operator with `board_ask`"
-    if _asked_move(roles, source, target):
+    if asked_move(roles, source, target):
         return f"send `moveTo` {target} with a `comment` and no `status`"
     return ""
 
@@ -373,7 +374,7 @@ def _moving(
             source: {target: list(move["writers"]) for target, move in offered.items()}
             for source, offered in feed.lane_moves().items()
         },
-        "askable": [each for each in roles.roles if request_to and _asked_move(roles, each, request_to)],
+        "askable": [each for each in roles.roles if request_to and asked_move(roles, each, request_to)],
         "not_edits": [each for each in roles.roles if to and _request_for(roles, each, to)],
         "barred": [lane for lane in (to, request_to) if lane and _barred(feed, lane, who)],
         "close_roles": sorted(roles.policy.get("close_with_reason", ())),

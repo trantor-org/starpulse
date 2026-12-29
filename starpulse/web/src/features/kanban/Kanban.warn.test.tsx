@@ -46,7 +46,6 @@ const record: TaskRecord = {
   priority: "High",
   labels: [],
   milestone: "",
-  dependencies: [],
   description: "",
   plan: "",
   notes: "",

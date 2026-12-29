@@ -43,7 +43,7 @@ import {
   depRow,
   detailFields,
   editKey,
-  fetchHolders,
+  fetchLinks,
   fetchOffBoard,
   type OffBoard,
   fetchRecord,
@@ -84,6 +84,7 @@ import {
   type TaskDetail,
   type TaskField,
   type TaskRecord,
+  type TaskLinks,
   type TaskWhole,
 } from "./taskViewModel";
 import { lower, upper } from "../../shared/upper";
@@ -518,7 +519,7 @@ function IncidentSection({
   );
 }
 
-/** A dependency the snapshot leaves out, from the record or else the one read of every such row: a Done one reads as any other, an archived one shows its title and opens nothing, and only one with neither is off the board. */
+/** A dependency the snapshot leaves out, from the one read of every such row: a Done one reads as any other, an archived one shows its title and opens nothing, and only one with neither is off the board. */
 function OffBoardDep({
   row,
   names,
@@ -530,35 +531,29 @@ function OffBoardDep({
   roles: Roles;
   open: (id: string) => void;
 }) {
-  const { id, recorded: known, pending } = row;
+  const { id, pending } = row;
   const key = waitedKey(id);
-  const [read, setRead] = useState<OffBoard | null | undefined>(undefined);
+  const [found, setFound] = useState<OffBoard | null | undefined>(undefined);
   const [lookupFailed, setLookupFailed] = useState(false);
-  const unread = !known && !pending;
   useEffect(() => {
-    if (!unread) return;
+    if (pending) return;
     let current = true;
     void fetchOffBoard(key).then(
-      (found) => {
+      (read) => {
         if (!current) return;
         setLookupFailed(false);
-        setRead(found);
+        setFound(read);
       },
       () => current && setLookupFailed(true),
     );
     return () => {
       current = false;
     };
-  }, [key, unread]);
-  const found = known
-    ? known.title == null
-      ? null
-      : { title: known.title, lane: known.state ?? "", owner: upper(known.kind) === "INCIDENT" }
-    : read;
+  }, [key, pending]);
   if (found && (upper(found.lane) === upper(roles.done) || upper(found.lane) === "COMPLETED"))
     return (
       <DepRows
-        rows={[{ id, title: found.title, lane: roles.done ?? found.lane, owner: found.owner }]}
+        rows={[{ id, title: found.title, lane: roles.done ?? found.lane, owner: row.owner ?? found.owner }]}
         names={names}
         roles={roles}
         open={open}
@@ -576,7 +571,7 @@ function OffBoardDep({
     <div className="dep off">
       <span className="id">{id}</span>
       <span className="tt">
-        {unread && lookupFailed ? "could not be read" : found !== undefined && "not on the board"}
+        {!pending && lookupFailed ? "could not be read" : found !== undefined && "not on the board"}
       </span>
     </div>
   );
@@ -969,7 +964,6 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
   tier: "",
   labels: task.labels,
   milestone: task.milestone,
-  dependencies: task.dependencies,
   description: "",
   plan: "",
   notes: "",
@@ -998,22 +992,22 @@ export function UnreadNote({
   );
 }
 
-/** What holds task `id`, read as the dialog opens on it and again each time the page reads its cards again. */
-function useHolders(id: string, ready: boolean) {
+/** The links of task `id`, read as the dialog opens on it and again each time the page reads its cards again. */
+function useLinks(id: string, ready: boolean) {
   const reads = useSyncExternalStore(streamedLinks.subscribe, streamedLinks.reads, streamedLinks.reads);
-  const [held, setHeld] = useState<{ task: string; keys?: Set<string>; failed: boolean } | null>(null);
+  const [held, setHeld] = useState<{ task: string; links?: TaskLinks; failed: boolean } | null>(null);
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     // asked after the task's own read, which the dialog waits on: sent together, the two slow each other on the server
     if (!ready) return;
     let current = true;
-    void fetchHolders(id).then((keys) => {
+    void fetchLinks(id).then((links) => {
       // a failed read keeps what an earlier one drew
       if (current)
         setHeld((had) => ({
           task: id,
-          keys: keys ?? (had?.task === id ? had.keys : undefined),
-          failed: !keys,
+          links: links ?? (had?.task === id ? had.links : undefined),
+          failed: !links,
         }));
     });
     return () => {
@@ -1021,7 +1015,7 @@ function useHolders(id: string, ready: boolean) {
     };
   }, [id, ready, reads, asked]);
   const own = held?.task === id ? held : null;
-  return { keys: own?.keys, failed: !!own?.failed, retry: () => setAsked((n) => n + 1) };
+  return { ...own?.links, failed: !!own?.failed, retry: () => setAsked((n) => n + 1) };
 }
 
 export function TaskView(p: TaskViewProps) {
@@ -1235,15 +1229,18 @@ export function TaskView(p: TaskViewProps) {
       )}
     </div>
   );
-  const waited = { dependencies: p.detail?.dependencies ?? [], pending: !p.detail && !!p.reading };
-  const holders = useHolders(p.task.id, !p.reading);
-  // a change the stream carried is newer than the task's own read, which the card's links stand in for until it lands
+  const { waits, holders, ...linksRead } = useLinks(p.task.id, !p.reading);
+  const waited = { dependencies: waits ?? [], pending: !!p.reading || (!waits && !linksRead.failed) };
+  // a change the stream carried is newer than the links read, which the card's stand in for until they land
   useSyncExternalStore(streamedLinks.subscribe, streamedLinks.version, streamedLinks.version);
-  const links = streamedLinks.of(p.task.id) ?? (p.detail ? linksOf(p.detail.dependencies) : p.task);
+  const ownLinks = streamedLinks.of(p.task.id) ?? (waits && linksOf(waits));
+  const links = ownLinks ?? p.task;
   const linked = { ...p.task, dependencies: links.dependencies, parks: links.parks };
-  const deps = dependencyRows(p.tasks, linked, p.record?.follows ?? "", waited, holders.keys);
-  // a refused Holds read is worth a note only where the cards' own links draw no row either
-  const holdsUnread = holders.failed && !deps.holds.length;
+  const deps = dependencyRows(p.tasks, linked, p.record?.follows ?? "", waited, holders);
+  // the card's links leave out the finished ones, so a refused read is always said until the task's own are known
+  const waitsUnread = linksRead.failed && !ownLinks;
+  // what it holds is worth a note only where the cards' own links draw no row either
+  const holdsUnread = linksRead.failed && !deps.holds.length;
   const listed = deps.parkedBy.length + deps.dependsOn.length + deps.holds.length + deps.follows.length;
   const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])]
     .filter((c) => c in p.task.moves)
@@ -1833,14 +1830,14 @@ export function TaskView(p: TaskViewProps) {
             </div>
             {phone && action && <div className="mainrow">{action}</div>}
           </div>
-          {(p.readNote || held?.failed || holdsUnread) && (
+          {(p.readNote || held?.failed || waitsUnread || holdsUnread) && (
             <div className="tvnote">
               {p.readNote || (
                 <UnreadNote
-                  what={held?.failed ? undefined : "What this task holds could not be read."}
+                  what={held?.failed || waitsUnread ? undefined : "What this task holds could not be read."}
                   retry={() => {
                     if (held?.failed) void readComments(p.task.id);
-                    if (holders.failed) holders.retry();
+                    if (linksRead.failed) linksRead.retry();
                   }}
                 />
               )}

@@ -2,15 +2,10 @@
 import { queryString } from "../shared/nav";
 import type { Sky } from "./sky";
 import type { RawTask } from "../api";
-import { linksOf, waitedKey } from "../api/pageStream";
+import { waitedKey } from "../api/pageStream";
 import { streamedLinks } from "../api/streamedLinks";
 import { fetchWaits } from "../api/waits";
 import { lower } from "../shared/upper";
-
-/** A task's own read, where the page holds a fresh one. */
-type OwnReads = {
-  fresh(id: string): { got?: { task: { dependencies: Parameters<typeof linksOf>[0] } } | null } | undefined;
-};
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -41,13 +36,11 @@ const waitsLine = (dependencies: string[], search?: string) =>
   dependencies.map((id) => taskLink(waitedKey(id), id, search)).join(", ") || "none";
 
 /** Fills the "Depends on" of the open panel with what `o` waits on: the change stream's card's links where one arrived, else
- * those of its own read where `records` holds one, else its relations, read now. A finished task the board no longer holds has
- * no `dependencies`, and the panel lists none for it. */
-export async function fillWaits(panel: Element, o: RawTask, records?: OwnReads): Promise<void> {
+ * its relations, read now. A finished task the board no longer holds has no `dependencies`, and the panel lists none for it. */
+export async function fillWaits(panel: Element, o: RawTask): Promise<void> {
   const cell = panel.querySelector(".waits td:last-child");
   if (!cell || !o.dependencies) return;
-  const own = records?.fresh(o.id)?.got;
-  const held = streamedLinks.of(o.id) ?? (own && linksOf(own.task.dependencies));
+  const held = streamedLinks.of(o.id);
   if (held) return void (cell.innerHTML = waitsLine(held.dependencies));
   if (!o.dependencies.length) cell.textContent = "reading…";
   const waits = await fetchWaits(o.id);

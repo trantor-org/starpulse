@@ -99,6 +99,27 @@ BODIES: dict[str, Any] = {
         "nextPageToken": "",
         "totalSize": 1,
     },
+    "TransitionRequestV1": {"key": s.ROW["key"], "event": "PR_MERGED"},
+    "TransitionV1": {
+        "machine": s.MACHINE,
+        "key": s.ROW["key"],
+        "taskId": None,
+        "from": "open",
+        "to": "merged",
+        "event": "PR_MERGED",
+        "by": "operator",
+        "occurredOn": s.UPDATED,
+        "latest": True,
+        "final": True,
+        "warnings": [],
+    },
+    "AllowedTransitionsV1": {
+        "transitions": [
+            {"event": "PR_MERGED", "to": "merged", "allowed": True, "reason": "", "skill": "", "warnings": []}
+        ],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
     "PolicyV1": _POLICY,
     "PoliciesV1": {"policies": [_POLICY], "nextPageToken": "", "totalSize": 1},
     "PolicyCreateV1": {"name": s.POLICY, "on": True, "bindings": [_BINDING]},

@@ -61,7 +61,7 @@ import { boardTies, type Ties } from "./dagTies";
 import { lastRunText, pivotTip, tieTip } from "./dagTieTips";
 import type { Machine, RawTask, Snapshot, Writer } from "../api";
 import { esc, fillWaits, machinesLine, taskPanel } from "./panels";
-import { fetchRows, type DetailCache } from "../features/kanban/taskViewModel";
+import { fetchRows } from "../features/kanban/taskViewModel";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
 import { clockHm } from "../shared/clock";
@@ -107,7 +107,6 @@ export function renderer(
   prefs: () => AdminPrefs = () => ADMIN_DEFAULTS,
   onDrawn?: (level: boolean) => void,
   keeps: () => BoardKeeps = () => KEEPS_DEFAULT,
-  records?: DetailCache,
 ): Renderer {
   const cx = cv.getContext("2d")!,
     { tip, panel } = els;
@@ -864,7 +863,7 @@ export function renderer(
     if (h.kind === "task") {
       panel.innerHTML = taskPanel(h.o, sky, stateName);
       void showDetail(h.o.id);
-      void fillWaits(panel, h.o, records);
+      void fillWaits(panel, h.o);
     } else if (h.kind === "mtask") {
       const o = h.o;
       panel.innerHTML = `<span class="x">✕</span><div class="k">${esc(kickerOf(o))}</div><h2>${esc(o.id)} — ${esc(o.title)}</h2>

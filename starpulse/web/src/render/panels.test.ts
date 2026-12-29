@@ -144,17 +144,6 @@ describe("the task panel of a card that carries no link", () => {
     expect([cell(), calls]).toEqual(["PROJ-9", []]);
   });
 
-  it("draws the links of its own read already loaded, reading nothing", async () => {
-    const calls = relations(waits);
-    const o = task({ dependencies: [] });
-    const { host, cell } = drawn(o);
-    const dependencies = [{ kind: "TASK", source: null, criterion: null, task: { key: "PROJ-8" } }];
-
-    await fillWaits(host, o, { fresh: () => ({ got: { task: { dependencies } } }) as never });
-
-    expect([cell(), calls]).toEqual(["PROJ-8", []]);
-  });
-
   it("says none when it waits on nothing, and could not be read when the read is refused", async () => {
     const o = task({ dependencies: [] });
     relations(() => Response.json({ position: 1, nextPageToken: "", taskRelations: [] }));

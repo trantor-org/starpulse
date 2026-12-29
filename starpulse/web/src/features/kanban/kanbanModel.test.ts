@@ -551,7 +551,6 @@ describe("the cards drawn from a snapshot", () => {
       priority: "Low",
       labels: ["saved"],
       milestone: "m-99",
-      dependencies: ["PROJ-8"],
       description: "Saved description",
       plan: "plan",
       notes: "notes",
@@ -566,7 +565,7 @@ describe("the cards drawn from a snapshot", () => {
       assignee: before.assignee,
       labels: ["saved"],
       milestone: "m-99",
-      dependencies: ["PROJ-8"],
+      dependencies: before.dependencies,
     });
   });
 });
@@ -907,7 +906,6 @@ describe("a Done task the snapshot leaves out", () => {
     priority: "",
     labels: ["l"],
     milestone: "m-1",
-    dependencies: ["TASK-1"],
     description: "d",
     plan: "",
     notes: "",
@@ -924,7 +922,7 @@ describe("a Done task the snapshot leaves out", () => {
       lane: LIFECYCLE_ROLES.done,
       milestone: "m-1",
       labels: ["l"],
-      dependencies: ["TASK-1"],
+      dependencies: [],
       moves: {},
     });
   });

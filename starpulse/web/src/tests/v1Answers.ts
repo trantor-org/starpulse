@@ -50,9 +50,9 @@ export const v1Milestones = (keys: (string | null | undefined)[], counts: Record
   return { milestones, nextPageToken: "", totalSize: milestones.length };
 };
 
-/** A Detail, written as the page holds it, as `GET /api/v1/tasks/{id}` answers it. */
+/** A Detail, written as the page holds it, as `GET /api/v1/tasks/{id}` answers it, less its links, which no page reads there. */
 export function v1Detail(detail: Fixture) {
-  const { milestone, follows, dependencies, archiveTime, rel, ...kept } = detail;
+  const { milestone, follows, archiveTime, rel, ...kept } = detail;
   const held = rel?.incident;
   return {
     ...kept,
@@ -60,7 +60,6 @@ export function v1Detail(detail: Fixture) {
     followsId: follows ?? null,
     followsKey: follows ?? null,
     archivedOn: archiveTime ?? null,
-    dependencies: (dependencies ?? []).map(v1Dependency),
     rel: {
       incident: held
         ? { ...held, openedOn: held.openedAt, parkedKeys: (held.parked ?? []).map((p: Fixture) => p.key) }
