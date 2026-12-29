@@ -1056,6 +1056,7 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List alert owner tasks",
                 BODIES["v1_alert_owner_tasks"],
+                deprecated=True,
                 description="The open tasks that answer an alert, a row per alert and task",
                 most=alert_owners.MAX_SIZE,
             ),

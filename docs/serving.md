@@ -1866,6 +1866,8 @@ set) is recorded at its placement as `external`.
 With [`alert_owner_prefix`](#settings-reference) set, `GET /api/v1/alertOwnerTasks` lists one row per open task and label
 `<prefix><alert>` it carries. When no open task carries a label, its rows name the open tasks referenced by the newest closed task that carries it and
 references an open one; a closed task counts when its `source` opens with the prefix. A task in the done lane or archived has no row of its own.
+The path is deprecated: read [`GET /api/v1/tasks`](endpoints/tasks.md) filtered by label instead, `ended=false AND labels:<prefix><alert>`,
+which finds the tasks that carry the label and not those a closed task references.
 
 ## History writes
 
