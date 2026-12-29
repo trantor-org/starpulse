@@ -118,6 +118,9 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ve
 
 ### Changes in 0.y
 
+Release note: `GET /api/v1/spend` takes `filter=taskId=<key or id>`, which answers one task's record, open or finished,
+and `GET /api/v1/tasks/{id}/spend` is deprecated for it.
+
 Release note: `GET /api/v1/spend` answers one record per finished task, beside its norm, in place of a row per task, model
 and effort: a row's `model`, `effort` and `firstSpendOn` are gone, `pageSize` holds at most 250, and a server with no
 harness telemetry answers 501. `GET /api/v1/tasks/-/spend` answers the same and is deprecated for it.

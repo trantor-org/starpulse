@@ -30,7 +30,8 @@
 - `GET /api/v1/stream?from=<position>`: the health, each Task change past `from`, with `sessions=true`, each session
   and, with `accounts=true`, each account, on one connection.
 - `GET /api/v1/spend` (`view`, `pageSize`, `pageToken`, `filter`): a page of what each finished task spent beside its
-  norm, oldest finish first; `GET /api/v1/tasks/-/spend` is its older path.
+  norm, oldest finish first, or with a `taskId` filter what one task did, open or finished;
+  `GET /api/v1/tasks/-/spend` is its older path.
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the spend against the norm that completed tasks
   settled with in the last 30 days, a row per task with a norm, oldest completion first.
 - `GET /api/v1/tasks/{id}/workspace`: the task's workspace record; 404 for a task with none.
@@ -102,8 +103,10 @@ from starpulse.contracts.api.dto.v1.tasks import (
     TaskRelationListRequestV1,
     TaskSpendListRequestV1,
     TaskSpendListV1,
+    TaskSpendRecordDetailV1,
     TaskSpendRecordListRequestV1,
     TaskSpendRecordListV1,
+    TaskSpendRecordV1,
     TaskSpendV1,
     TaskStreamRequestV1,
     TaskSwitchRequestV1,
@@ -140,11 +143,11 @@ from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, Writ
 from starpulse.views.adapters.inbound.api.tasks import (
     accepted_of,
     beside_task,
-    held_spend,
     history_key,
     made_by,
     moves,
     onto_of,
+    spend_of,
     stream_position,
 )
 from starpulse.views.adapters.inbound.api.v1_records import kinds_of, viewed
@@ -223,6 +226,8 @@ _TASK_SPEND_FIELDS = {
     "completedOn": Takes(_TIMED, "of tasks finished then", datetime),
     "normRatio": Takes(_TIMED, "at this multiple of the norm", float),
 }
+#: `GET /api/v1/spend` also reads one task, which the stored records it lists may not hold.
+_SPEND_FIELDS = {"taskId": Takes(("=",), "of this task, open or finished"), **_TASK_SPEND_FIELDS}
 #: A task spend `pageToken`'s parts: the completion time and task the page ended on, and its filter.
 _TASK_SPEND_TOKEN = TypeAdapter(tuple[datetime, str, str])
 
@@ -359,20 +364,40 @@ def _row_meets(row: dict[str, Any], term: Term) -> bool:
 
 @answers("v1_task_spend")
 def task_spend(request: Request) -> Encoded:
-    body = held_spend(request)
+    name = request.path_params["id"]
+    if (body := spend_of(seams(request), name)) is None:
+        raise NotHere(noun="task", ref=name).refused()
     TaskSpendV1.model_validate_json(body)  # the database built it: it is checked, and sent as built
     return Encoded(body, None)
 
 
 @answers("v1_task_spend_records")
 def task_spend_records(request: Request) -> TaskSpendRecordListV1:
+    return _spend_records(request, _TASK_SPEND_FIELDS)
+
+
+@answers("v1_task_spend_records")
+def spend_list(request: Request) -> TaskSpendRecordListV1:
+    return _spend_records(request, _SPEND_FIELDS)
+
+
+def _spend_records(request: Request, takes: Mapping[str, Takes]) -> TaskSpendRecordListV1:
     api = seams(request)
     asked = checked_query(TaskSpendRecordListRequestV1, viewed(request))
-    groups = _parsed(asked.filter, _TASK_SPEND_FIELDS)
+    groups = _parsed(asked.filter, takes)
+    terms = [term for group in groups for term in group]
+    one_task = any(term.field == "taskId" for term in terms)
+    if one_task and len(terms) > 1:
+        raise InvalidFilter(filter=asked.filter, fault="taskId names one task and joins no other comparison").refused()
     if api.services.telemetry is None:
         raise Unimplemented(error="this server collects no harness telemetry").refused()
     after = page_place(asked.pageToken, asked.filter, _TASK_SPEND_TOKEN)[:2] if asked.pageToken else None
     full = asked.view == "FULL"
+    if one_task:
+        body = spend_of(api, str(terms[0].value))
+        record = TaskSpendRecordDetailV1 if full else TaskSpendRecordV1
+        spent = [record.model_validate_json(body)] if body else []
+        return TaskSpendRecordListV1(spend=spent, nextPageToken="", totalSize=len(spent))
     size = min(asked.pageSize or PAGE_SIZE, _MAX_FULL_SPEND_RECORDS if full else _MAX_SIZE)
     # one past the page: whether more follow
     rows, total = api.services.telemetry.spend_records(groups, after, size + 1, api.clock(), phases=full)
@@ -967,7 +992,12 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/v1/tasks/{id}/spend",
             task_spend,
-            op=Op("Get task spend", BODIES["v1_task_spend"], description="A task's spend record, with its phases"),
+            op=Op(
+                "Get task spend",
+                BODIES["v1_task_spend"],
+                deprecated=True,
+                description="A task's spend record, with its phases; `GET /api/v1/spend` filtered by `taskId` replaces it",
+            ),
         ),
         ReadRoute(
             "/v1/tasks/{id}/workspace",
@@ -1009,15 +1039,16 @@ def routes(api: Api) -> list[ApiRoute]:
         ),
         ReadRoute(
             "/v1/spend",
-            task_spend_records,
+            spend_list,
             frozenset(TaskSpendRecordListRequestV1.model_fields),
             op=Op(
                 "List spend",
                 BODIES["v1_task_spend_records"],
                 bare=Unimplemented,
                 description="A page of what each finished task spent beside its norm, every phase together, oldest finish "
-                "first",
-                takes=_TASK_SPEND_FIELDS,
+                "first; or, filtered by `taskId`, what one task spent, open or finished",
+                takes=_SPEND_FIELDS,
+                rule="`taskId` takes a key or an id, and joins no other comparison.",
                 most={"BASIC": _MAX_SIZE, "FULL": _MAX_FULL_SPEND_RECORDS},
             ),
         ),

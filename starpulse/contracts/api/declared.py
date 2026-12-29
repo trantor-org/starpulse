@@ -255,7 +255,7 @@ TAGS = {
         "stream": ("Stream", "The health, Task changes and sessions a page follows, on one connection"),
         "jobs": ("Jobs", "Workflows and their runs"),
         "actionRuns": ("Action runs", "The runs of policy actions"),
-        "spend": ("Spend", "What each finished task spent beside its norm"),
+        "spend": ("Spend", "What each task spent beside its norm"),
         "taskSpend": ("Task spend", "Each recently completed task's spend against the norm"),
         "alertOwnerTasks": ("Alert owner tasks", "The open tasks that answer an alert"),
     },

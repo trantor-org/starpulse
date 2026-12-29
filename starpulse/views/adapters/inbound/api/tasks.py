@@ -73,10 +73,13 @@ def moves(request: Request) -> TaskMoves:
         return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
 
 
-def held_spend(request: Request) -> bytes:
-    """The spend reply's body for the task the request's path names; 404 for none, 501 with no harness telemetry."""
-    with seams(request).feed.one_answer():  # the task's row is read once
-        api, key = _held(request)
+def spend_of(api: Api, name: str) -> bytes | None:
+    """The spend reply's body for the task a key, UUID or alias names, None for none; raises 501 with no harness
+    telemetry."""
+    with api.feed.one_answer():  # the task's row is read once
+        key, lane = api.feed.lane_of(name)
+        if lane is None:
+            return None
         body, status = task_spend_body(api.services.telemetry, key, api.clock(), api.feed.cell_fields(key))
     if status == 501:  # this server receives no harness telemetry
         raise Unimplemented(error="this server collects no harness telemetry").refused()
