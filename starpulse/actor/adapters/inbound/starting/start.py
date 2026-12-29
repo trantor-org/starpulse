@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.shared import _ASK, _LAUNCH, _RETRY, _ROOM, _WINDOW, BLOCKED, logger
+from starpulse.actor.adapters.inbound.shared import _ASK, _LAUNCH, _LIMIT, _RETRY, _ROOM, _WINDOW, BLOCKED, logger
 from starpulse.actor.adapters.inbound.starting.owner import waits_on_its_sender
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
@@ -33,7 +33,6 @@ lazy from starpulse.sessions.capacity import HEADROOM
 
 _POLICY = "policy"  # a policy's `launch` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
-_LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the actor moves it or waits for room
 _KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT, _ASK)  # the starts that wait in the log until sent
 
 
@@ -154,10 +153,11 @@ class StartMixin:
         return row is not None and row["verb"] == _ASK and row["at"] >= at
 
     def _stop_unpicked(self: TaskActor, name: str) -> None:
-        """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
-        settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start)."""
+        """Withdraw the start waiting for `name` unless its own sender judges it: a picked task is Ready, so the end or
+        settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start), nor
+        is it to drop the move of a session stopped on its usage limit (`_send_limit`)."""
         verb = self._waiting_verb(name)
-        if verb not in (_PICK, _ASK):  # an asked start is sent before the end of an earlier session matters
+        if verb not in (_PICK, _ASK, _LIMIT):  # an asked start is sent before the end of an earlier session matters
             self._stop_waiting(name, verb)  # a pick kept since that read is the scheduler's
 
     def _session_live(self: TaskActor, name: str, since: float = 0.0) -> bool:
@@ -500,7 +500,8 @@ class StartMixin:
         that account; with none, the task waits in place (`capacity_changed` sends it again once an account frees or the
         harness is switched, as a start off Claude needs no account),
         commented once, and the pane is never typed into. A resume refused for want of an account keeps
-        the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
+        the stop for its retry; any other end of it, or a task whose holder is not at work (`_limit_moves`), settles
+        the stop."""
         if self._idle is None or (state := self._state) is None:
             return
         row = usage_limits.stopped(state).get(name)
@@ -511,7 +512,7 @@ class StartMixin:
             with self._lock:
                 self._memory.keep(name, limit_said=None)
             return
-        if now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
+        if now is None or not self._limit_moves(now):
             self._end_limit(name, state, row)
             return
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
@@ -537,6 +538,16 @@ class StartMixin:
         resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit", unsent=unsent)
         if resumed is not None:  # None: refused or unanswered, tried again once the start bound passes
             self._end_limit(name, state, row)
+
+    def _limit_moves(self: TaskActor, agent: dict[str, Any]) -> bool:
+        """Whether a usage-limit stop of `agent`'s holder cut work off: In Progress, in Review, or in Needs attention on
+        an answer that keeps the task there."""
+        roles = self._feed.roles
+        if agent.get("frozen"):
+            return False
+        return agent["state"] in (roles.working, roles.review) or (
+            agent["state"] == roles.attention and derivation.held_answer(agent) is not None
+        )
 
     def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any]) -> None:
         self._stop_waiting(name, _LIMIT)

@@ -1778,7 +1778,9 @@ unit that makes its workspace still runs. A resume of a task whose bound session
 starter sends that session the resume's lines, or the default line `Resume <task>` when there are none and its turn has
 ended. A quiet resume sends no default line. The starter refuses the resume while a different running session holds the
 task. A bound session stopped on its account's usage limit is replaced: once
-another account has room, its terminal is closed and the new session opens under the task's name.
+another account has room, its terminal is closed and the new session opens under the task's name. This covers a task in
+progress, in review, or needing attention with an answer that keeps it there. The stop of any other task, or of a frozen
+one, starts nothing.
 
 A write the board refuses is logged and counted, and is not retried until the task's facts change or a policy is
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends

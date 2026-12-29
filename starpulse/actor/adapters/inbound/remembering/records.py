@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.shared import (
     _ASK,
     _LAUNCH,
+    _LIMIT,
     _RETRY,
     _STARTED,
     _lint_record,
@@ -170,7 +171,9 @@ class RecordsMixin:
                 keeps = now[0] == working and (owed or verb == _ASK)  # an asked start waits for its move into work only
                 # an entry older than the ask is heard late: the asker saw that lane, so it withdraws nothing
                 keeps = keeps or self._asked_since(name, derivation.entered(agent))
-                if not keeps and not self._picked_in(name, now[0]):
+                if verb == _LIMIT:  # the lane entered decides whether its stop still moves
+                    self.queued(name, lambda: self._send_limit(name))
+                elif not keeps and not self._picked_in(name, now[0]):
                     self._stop_waiting(name, verb)  # a start kept since that read is its sender's
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free

@@ -109,6 +109,7 @@ _RETRY = "retry:"
 RUN_MAX_S = 4 * 3600.0
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
 _ASK = "ask"  # `POST /api/v1/tasks/{id}:start` handed its start over: the actor launches it, room or none
+_LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the actor moves it or waits for room
 #: The prefix of the deadline key that checks whether a working task's session went silent (`silence_s`).
 _SILENT = "silent:"
 #: The prefix of the deadline key that carries out the stops the operator's message held.
