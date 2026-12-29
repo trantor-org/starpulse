@@ -706,11 +706,11 @@ class TaskSpendV1(TaskSpendRecordV1):
 
 
 class TaskSpendRecordListV1(_Api):
-    """A page of what finished Tasks spent, oldest finish first."""
+    """A page of what finished Tasks spent, oldest finish first, or what the one Task a filter names did."""
 
     spend: list[TaskSpendRecordV1 | TaskSpendRecordDetailV1] = Field(
         ...,
-        description="This page's records, one for each finished task, with `phases` in the `FULL` view; empty when the "
+        description="This page's records, one for each finished task or the one task `taskId` names, with `phases` in the `FULL` view; empty when the "
         "filter keeps none.",
     )
     nextPageToken: str = Field(description="Empty on the last page.")

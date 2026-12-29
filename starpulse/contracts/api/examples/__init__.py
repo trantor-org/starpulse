@@ -55,7 +55,7 @@ _FILTERS = {
         ("ofTask", "What one task waits on or follows", f"taskId={samples.TASK}"),
         ("onTask", "What waits on or follows one task", f"relatedTaskId={samples.TASK}"),
     ),
-    "/api/v1/spend": _SPENT,
+    "/api/v1/spend": (*_SPENT, ("ofTask", "What one task spent, open or finished", f"taskId={samples.TASK}")),
     "/api/v1/taskSpend": (
         ("overNorm", "Tasks that cost over half more than the norm", "normRatio>1.5"),
         ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
