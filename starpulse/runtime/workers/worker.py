@@ -35,6 +35,7 @@ lazy from starpulse.pulls.adapters.outbound.card_prs import restater
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 lazy from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
+lazy from starpulse.runs.adapters.inbound.log_ingest import LogIngest
 lazy from starpulse.runs.adapters.inbound.temporal_completion import completion
 lazy from starpulse.runs.application.queries import stored_jobs
 lazy from starpulse.runtime.collaborators import buckets, event_stream
@@ -45,6 +46,7 @@ lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_F
 lazy from starpulse.runtime.workers import metrics_listen
 lazy from starpulse.runtime.workers.contexts import contexts_of
 lazy from starpulse.scheduler.adapters.remote import Remote
+lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 logger = logging.getLogger(__name__)
@@ -234,6 +236,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             **loader,
             worker_board=scheduler_board,
             hold=hold,
+            probe=LocalProbe,
             delivered=own_pull_merged,
             rooms=account_room,
             ends=session_reopen.gone_ender,
@@ -258,7 +261,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         args.context in OPT_IN
     ):  # a run adapter's worker: the `contexts` child runs it, the runs worker leaves it its instances
         from starpulse.runs.bin import adapter_worker
-        from starpulse.runtime.collaborators.wiring import run_adapters
+        from starpulse.runtime.collaborators.wiring import github_actions_transport, run_adapters
 
         return adapter_worker.main(
             argv,
@@ -267,6 +270,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             **loader,
             run_adapters=run_adapters,
             worker_board=worker_board,
+            github=github_actions_transport,
             state_bucket=buckets.state,
             hold=hold,
             attach=event_stream.attach,
@@ -311,6 +315,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         intake_check=intake_receiver.check,
         pins_of=GitHub,
         pull_store=GitHubPulls,
+        ingest=LogIngest,
         forge_fields=GitHubFields(),
         buckets=buckets.both,
         attach=event_stream.attach,

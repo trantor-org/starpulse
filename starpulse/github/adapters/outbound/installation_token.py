@@ -3,7 +3,7 @@ organization owner's own token would bypass a required check that is still pendi
 
 from collections.abc import Callable
 
-from starpulse.github.adapters.outbound.rest import GitHubError, Transport, get
+from starpulse.runs.ports.github_rest import GitHubError, Transport, get
 
 __all__ = ["installation_token"]
 

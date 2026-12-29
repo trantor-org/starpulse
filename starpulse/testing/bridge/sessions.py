@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from starpulse.bridge.subjects.naming import token
-from starpulse.sessions.adapters.outbound.registry import Registry, directory
+from starpulse.sessions import Registry, directory
 
 __all__ = ["registered_socket"]
 

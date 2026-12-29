@@ -10,11 +10,9 @@ from starpulse.bridge.following import ingest
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.machine_engine import describe, load_machine
-from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
-from starpulse.runs.adapters.inbound.ingest import tokens
-from starpulse.runs.adapters.outbound import woodpecker
 from starpulse.runs.model.config import Producer
 from starpulse.runs.model.run_events import PIPELINES
+from starpulse.runtime.adapter_kit.parts import observe_pipeline, run_events
 from starpulse.testing.bridge.memory_stream import appended
 
 __all__ = ["applying", "pipeline_change"]
@@ -37,12 +35,8 @@ def applying(
     send the events of `machines` (each a name and the YAML file declaring it) as each machine's `writers` allow.
     """
     producers = (Producer(source, token_env, machines=tuple(machines)),)
-    events = CloudEventsIngest(
-        {p.name: p for p in producers},
-        tokens(producers, {token_env: token}),
-        log,
-        {name: describe(load_machine(path).machine) for name, path in machines.items()},
-    )
+    declared = {name: describe(load_machine(path).machine) for name, path in machines.items()}
+    events = run_events(producers, {token_env: token}, log, declared)
     stop = StopEvent()
     threading.Thread(target=ingest.apply, args=(nats, board, events, stop), daemon=True).start()
     try:
@@ -54,6 +48,6 @@ def applying(
 def pipeline_change(log: EventLog, repository: str, pipeline: Mapping[str, Any]) -> Entry:
     """Log the Woodpecker `pipeline` of `repository` through the runs adapter as it observes one, and return the entry it appended."""
     seen = max((entry.id for entry in appended(log, PIPELINES)), default=0)
-    woodpecker.Stream(f"http://ci.invalid/{repository}", log, lambda: None).handle(repository, dict(pipeline))
+    observe_pipeline(log, repository, pipeline)
     (entry,) = (entry for entry in appended(log, PIPELINES) if entry.id > seen)
     return entry

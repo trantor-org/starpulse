@@ -6,11 +6,8 @@ leaves, its Markdown `body` and what it was before; a test names only the facts 
 
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack
 from typing import Any
-from unittest import mock
 
-from starpulse.board.adapters import native_record, native_writes
 from starpulse.board.model import cells
 from starpulse.board.model.acceptance import struck
 from starpulse.board.model.bindings import Policy, guards_of, policy_of
@@ -32,7 +29,6 @@ __all__ = [
     "policy",
     "refusal",
     "standing",
-    "standing_without_markdown",
 ]
 
 _NO_HOLDERS: Callable[[str, str], list[str]] = lambda _field, _value: []  # noqa: E731
@@ -191,21 +187,3 @@ def standing(
     """The move update of the declared rule that refuses moving a task with `front` and `body` to `lane`, or None."""
     held = compiled(policy_of(bindings))
     return Judge(rules=lambda: held).standing(front, body, lane)
-
-
-def standing_without_markdown(
-    bindings: Sequence[Mapping[str, Any]], front: Mapping[str, Any], lanes: Sequence[str]
-) -> None:
-    """Judge a move of a task with `front` to each of `lanes`, failing if any rule renders the task's Markdown to do it."""
-
-    def raises(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("a stored rule's move rendered Markdown")
-
-    held = compiled(policy_of(bindings))
-    judge = Judge(rules=lambda: held)
-    with ExitStack() as stack:
-        stack.enter_context(mock.patch.object(native_writes, "_file_of", raises))  # its caller
-        for name in ("_set_text", "_marked", "_appended_comments"):
-            stack.enter_context(mock.patch.object(native_record, name, raises))
-        for lane in lanes:
-            judge.standing(front, "", lane)

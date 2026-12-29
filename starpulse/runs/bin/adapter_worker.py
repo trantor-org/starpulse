@@ -20,6 +20,7 @@ from starpulse.runs.application.queries.projection import Publisher
 from starpulse.runs.bin.blocks import RunsConfig
 from starpulse.runs.bin.runs_worker import reload
 from starpulse.runs.model import opt_in
+from starpulse.runs.ports.github_rest import Connect
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ def start(
     load: Callable[[Path | None], RunsConfig],
     adapters: Any,
     worker_board: Callable[..., tuple[object, Any]],
+    github: Connect,
     state: Bucket,
 ) -> Callable[[], None]:
     """Follow each `(instance, adapter)` of `adapters` over `log`, announce this process for it, and return the
@@ -48,7 +50,10 @@ def start(
     _, feed = worker_board(config, base, log, stop)
     publisher = Publisher(log.engine, partial(record, log))
     for instance, adapter in adapters:
-        reach = {"ssh": instance.ssh} if instance.ssh else {}  # only an adapter that reads over SSH takes one
+        # only an adapter that reads over SSH takes one
+        reach: dict[str, Any] = {"ssh": instance.ssh} if instance.ssh else {}
+        if getattr(adapter, "READS_GITHUB", False):
+            reach["connect"] = github
         adapter.follow(instance.url, publisher.runs(instance.name, feed), log, **reach)
         opt_in.announce(state, instance.name)
         ending = partial(_ending, state, instance.name)
@@ -67,6 +72,7 @@ def main(
     load: Callable[[Path | None], RunsConfig],
     run_adapters: Callable[[argparse.ArgumentParser, RunsConfig], Any],
     worker_board: Callable[..., tuple[object, Any]],
+    github: Connect,
     state_bucket: Callable[[RunsConfig], Bucket],
     hold: Callable[[threading.Event, Callable[[], None]], None],
     attach: Callable[[EventLog, Any], None] = lambda log, config: None,
@@ -93,6 +99,7 @@ def main(
             load=load,
             adapters=adapters,
             worker_board=worker_board,
+            github=github,
             state=state_bucket(config),
         )
     except ValueError as exc:

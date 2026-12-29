@@ -240,8 +240,8 @@ def _pull_reads(log: EventLog, model: ReadModel) -> Any:
     from starpulse.board.adapters.native import HOOK_TIMEOUT
     from starpulse.github.adapters.outbound.forge_reads import GitHubReads
     from starpulse.github.adapters.outbound.rest import connect
-    from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
     from starpulse.pulls.adapters.outbound.pull_links import PullLinks
+    from starpulse.runs.adapters.inbound.log_ingest import LogIngest
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     return GitHubReads(connect(token, HOOK_TIMEOUT, caller="board"), LogIngest(log), PullLinks(model))

@@ -31,7 +31,6 @@ from starpulse.pulls.adapters.inbound.delivery import (
     follow_events,
     publish_after_turns,
 )
-from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
 from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
 from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -154,6 +153,7 @@ def start(
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     pins_of: Callable[..., Pins],
     pull_store: Callable[[Engine], PullStore],
+    ingest: Callable[[EventLog], Any],
     forge_fields: ForgeFields,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -204,7 +204,7 @@ def start(
             log,
             stop,
             store,
-            LogIngest(log),
+            ingest(log),
             links,
             delivery.merge_received,
             lambda: log.publish(changes.CHECKS, {}),  # the actor's consumer holds it while no actor runs
@@ -233,6 +233,7 @@ def main(
     hold: Callable[[threading.Event, Callable[[], None]], None],
     pins_of: Callable[..., Pins],
     pull_store: Callable[[Engine], PullStore],
+    ingest: Callable[[EventLog], Any],
     forge_fields: ForgeFields,
     attach: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
@@ -269,6 +270,7 @@ def main(
             start_delivery=start_delivery,
             pins_of=pins_of,
             pull_store=pull_store,
+            ingest=ingest,
             go=go,
             prepared=prepared,
             state=state,

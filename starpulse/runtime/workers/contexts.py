@@ -32,11 +32,14 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
+lazy from starpulse.harness.adapters.inbound.telemetry import exported_telemetry
 lazy from starpulse.history.application.queries import stays
 lazy from starpulse.runtime.collaborators import buckets
+lazy from starpulse.runtime.collaborators.wiring import github_actions_transport
 lazy from starpulse.runtime.sessions import reopen as session_reopen
 lazy from starpulse.runtime.sessions import reports
 lazy from starpulse.runtime.workers import board_figures
+lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.identity import halted
 
 if TYPE_CHECKING:
@@ -197,7 +200,7 @@ def default_starters(
         from starpulse.scheduler.bin import scheduler_worker
 
         return scheduler_worker.start(
-            config, path, base, log, own, load=load,
+            config, path, base, log, own, load=load, probe=LocalProbe,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
             delivered=own_pull_merged, rooms=account_room, ends=session_reopen.gone_ender, state=buckets.state(config),
         )  # fmt: skip
@@ -216,7 +219,7 @@ def default_starters(
             from starpulse.runs.model import opt_in
 
             return adapter_worker.start(
-                config, path, base, log, own, load=load, worker_board=shared,
+                config, path, base, log, own, load=load, worker_board=shared, github=github_actions_transport,
                 adapters=opt_in.followed_by(adapters, name), state=buckets.state(config),
             )  # fmt: skip
 
@@ -420,7 +423,7 @@ def default_starters(
 
         if (settings := config.claude_code) is None:
             raise ValueError("the claude-code context needs the claude_code adapter enabled")
-        fold(settings, config, log, own, session_ledger())
+        fold(config, log, own, exported_telemetry(settings, config.analytics, session_ledger()))
         return lambda: None  # nothing to re-read: enabling the adapter is a restart block
 
     def session_reports(own: StopEvent) -> Callable[[], None]:

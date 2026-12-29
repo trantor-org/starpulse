@@ -9,9 +9,7 @@ from unittest import mock
 
 import yaml
 
-from starpulse.board.adapters import native, native_scan
-from starpulse.board.adapters.task_files import import_task_files
-from starpulse.board.adapters.task_links import TaskLinks
+from starpulse.board import NativeBoard, NativeScan
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.writes import Written
 from starpulse.contracts.pulls.pull_urls import pull_url
@@ -19,10 +17,13 @@ from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, Prop
 from starpulse.event_log.database.migrate import migrate
 from starpulse.event_log.database.opening import database_url
 from starpulse.event_log.log.event_log import EventLog, store_engine
+from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.tables import pull_requests
+from starpulse.runtime.adapter_kit.parts import import_board
 from starpulse.runtime.adapter_kit.placed import Placed
 from starpulse.runtime.collaborators.forge_changes import FORGE_CHANGES
 from starpulse.runtime.config.loading import load
+from starpulse.runtime.workers.delivery_wiring import task_links
 
 __all__ = ["review_after_push"]
 
@@ -105,15 +106,14 @@ def review_after_push(
         )
     engine.dispose()
     log = EventLog(database_url(None, base))
-    board = native.NativeBoard(settings, base)
-    assert board is not None
+    board = NativeBoard(settings, base)
     # one synchronous scan: a watch thread would race the move's History append
     with (
-        mock.patch.object(native_scan.NativeScan, "start", lambda self, scanned=None: self.scan()),
-        mock.patch.object(native.ReadModel, "task_steps", lambda _self, machine, task: list(trail)),
+        mock.patch.object(NativeScan, "start", lambda self, scanned=None: self.scan()),
+        mock.patch.object(ReadModel, "task_steps", lambda _self, machine, task: list(trail)),
     ):
         board.start(Placed().draw(), "test", log)
-        import_task_files(Path(board.source), log.engine)
-        TaskLinks(log.engine).put(_TASK_UUID, TaskLinkRole.DELIVERS, "change:github:acme/app:5", "test")
+        import_board(board, log)
+        task_links(log).put(_TASK_UUID, TaskLinkRole.DELIVERS, "change:github:acme/app:5", "test")
         assert board.writer is not None
         return board.writer("task-1", "Review", "agent")

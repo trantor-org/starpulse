@@ -29,7 +29,7 @@ from starpulse.github.model.records import REPORT_RESULTS
 from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.github.model.verdict import READ_CHECKS, bare_detail, told
 from starpulse.github.ports.cursor import Cursors
-from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.ports.stored_pulls import AmendedPulls
 
 __all__ = [
     "PULL_READS",
@@ -180,12 +180,12 @@ class KeptReader(GitHubReader):
         return self._reads.required(repository, base, force=self._fresh)
 
 
-def _detailed(store: PullStore, repository: str, number: int, now: float) -> dict[str, Any]:
+def _detailed(store: AmendedPulls, repository: str, number: int, now: float) -> dict[str, Any]:
     (record,) = store.find(repository, number, detailed=True)
     return record | {"detail": record["detail"] or bare_detail(now)}
 
 
-def _amend(store: PullStore, record: dict[str, Any], change: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
+def _amend(store: AmendedPulls, record: dict[str, Any], change: Callable[[dict[str, Any]], dict[str, Any]]) -> bool:
     """Apply `change`'s fields to the record held now, unless its head or base is no longer `record`'s, which a read
     made for the old one must not write; True when it saved."""
 
@@ -197,11 +197,11 @@ def _amend(store: PullStore, record: dict[str, Any], change: Callable[[dict[str,
     return store.amend(record["repo"], record["number"], apply)
 
 
-def _put(store: PullStore, record: dict[str, Any], **fields: Any) -> bool:
+def _put(store: AmendedPulls, record: dict[str, Any], **fields: Any) -> bool:
     return _amend(store, record, lambda current: {"detail": (current["detail"] or record["detail"]) | fields})
 
 
-def _list_files(store: PullStore, reads: PullReads, record: dict[str, Any]) -> None:
+def _list_files(store: AmendedPulls, reads: PullReads, record: dict[str, Any]) -> None:
     listed = [record["headRefOid"], record["baseRefName"]]  # a retarget changes the files with no new head
     # None re-reads without the ETag: an older listing, which a 304 would leave unstamped for this head and base
     held = record["detail"].get("files") if record["detail"].get("filesAt") == listed else None
@@ -213,7 +213,7 @@ def _list_files(store: PullStore, reads: PullReads, record: dict[str, Any]) -> N
     )
 
 
-def read_files(store: PullStore, reads: PullReads, repository: str, number: int) -> None:
+def read_files(store: AmendedPulls, reads: PullReads, repository: str, number: int) -> None:
     """Save the files the stored pull request changes, which a delivery dropped before a task linked it never read."""
     _list_files(store, reads, _detailed(store, repository, number, time.time()))
 
@@ -234,7 +234,7 @@ def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state:
 
 
 def _judged(
-    store: PullStore,
+    store: AmendedPulls,
     ask: Callable[[], str | None],
     record: dict[str, Any],
     tip: str,
@@ -265,7 +265,7 @@ def _judged(
     return answer is not None
 
 
-def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str], now: float) -> None:
+def _requiring(store: AmendedPulls, record: dict[str, Any], contexts: frozenset[str], now: float) -> None:
     def change(current: dict[str, Any]) -> dict[str, Any]:
         kept = [check for check in current["requiredChecks"] if check["name"] in contexts]
         added = with_missing(kept, (check["name"] for check in kept), sorted(contexts))
@@ -303,7 +303,7 @@ def _follows(seen: list[Any], push: list[Any]) -> bool:
 
 
 def refresh(
-    store: PullStore,
+    store: AmendedPulls,
     reads: PullReads,
     delivery: Delivery,
     now: float,
@@ -418,7 +418,7 @@ def refresh(
 
 
 def settle_checks(
-    store: PullStore,
+    store: AmendedPulls,
     reader: GitHubReader,
     record: dict[str, Any],
     now: float,

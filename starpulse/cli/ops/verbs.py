@@ -34,13 +34,12 @@ from starpulse.contracts.values.store_values import SessionReport
 
 if TYPE_CHECKING:
     from starpulse.runtime.config.loading import Config
-lazy from starpulse.actor.adapters.inbound.task_actor import ACTOR
-lazy from starpulse.board.adapters import project_machines
-lazy from starpulse.board.model.writes import ENGINE_WRITERS
+lazy from starpulse.board import project_machines
+lazy from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
 lazy from starpulse.cli.ops import doctor
 lazy from starpulse.cli.report import session
 lazy from starpulse.cli.setup import skill_install
-lazy from starpulse.machine_engine.adapters.machine_files import load_machine
+lazy from starpulse.machine_engine import load_machine
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, refuse_unlisted
 lazy from starpulse.runtime.config.loading import ConfigError, discover, load
 lazy from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
@@ -158,7 +157,7 @@ def _unlisted_writers(config: Config, base: Path) -> list[str]:
     board_file = base / str(config.board["machine"]) if "machine" in config.board else None
     try:
         board = {"board": load_machine(board_file)} if board_file else {}
-        flows = {**board, **project_machines.load(base, board_file)}
+        flows = {**board, **project_machines(base, board_file)}
     except (MachineDefinitionError, OSError) as exc:  # `machine validate` names the line; serve refuses it too
         return [str(exc)]
     refused = []
@@ -167,7 +166,7 @@ def _unlisted_writers(config: Config, base: Path) -> list[str]:
             refuse_unlisted(
                 name,
                 compiled.writers,
-                [*listed, SCHEDULER_ACTOR, *([ACTOR, ENGINE_WRITERS] if config.task_actor else [])],
+                [*listed, SCHEDULER_ACTOR, *([TASK_ACTOR, ENGINE_WRITERS] if config.task_actor else [])],
             )
         except MachineDefinitionError as exc:
             refused.append(str(exc))

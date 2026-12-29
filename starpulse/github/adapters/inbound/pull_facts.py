@@ -15,15 +15,15 @@ from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.github.model.verdict import bare_detail, told
-from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.ports.forge import Record
+from starpulse.pulls.ports.stored_pulls import AmendedPulls
 
 __all__ = ["FACTS", "Handler", "Kept", "forced_push", "pushed_branch", "unkept"]
 
 #: The contexts required of a pull request by its `(repository, base, head branch)`: the ones the pull reads keep for
 #: the base (`PullReads.required`) and the head branch's own, empty when none is kept.
 Kept = Callable[[str, str, str], frozenset[str]]
-Handler = Callable[[PullStore, Delivery, Mapping[str, Any], float, Kept], bool]
+Handler = Callable[[AmendedPulls, Delivery, Mapping[str, Any], float, Kept], bool]
 Edit = Callable[[Record, float], Record]
 
 
@@ -35,7 +35,7 @@ _PASSED = frozenset({"success", "neutral", "skipped"})
 _STATUS_RESULTS = {"success": CheckResult.PASS, "pending": CheckResult.PENDING}  # any other state fails
 
 
-def _write(store: PullStore, records: list[Record], edit: Edit, now: float, head: str | None = None) -> bool:
+def _write(store: AmendedPulls, records: list[Record], edit: Edit, now: float, head: str | None = None) -> bool:
     def change(current: Record | None) -> Record | None:
         if not current or (head is not None and current["headRefOid"] != head):  # a push moved the head since the read
             return None
@@ -45,7 +45,7 @@ def _write(store: PullStore, records: list[Record], edit: Edit, now: float, head
     return any([store.amend(record["repo"], record["number"], change) for record in records])
 
 
-def _at_head(store: PullStore, repo: str, sha: str) -> list[Record]:
+def _at_head(store: AmendedPulls, repo: str, sha: str) -> list[Record]:
     return [record for record in store.find(repo, state="OPEN") if sha and record["headRefOid"] == sha]
 
 
@@ -74,7 +74,7 @@ def _posted(name: str, result: str, kept: Kept) -> Edit:
     return edit
 
 
-def _check_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
+def _check_run(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
     run = payload["check_run"]
     if delivery.action not in {"created", "completed"} or not run.get(
         "conclusion"
@@ -90,7 +90,7 @@ def _check_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any],
     )
 
 
-def _status(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
+def _status(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float, kept: Kept) -> bool:
     result = _STATUS_RESULTS.get(payload["state"], CheckResult.FAILING)
     return _write(
         store,
@@ -135,7 +135,7 @@ def _stamped(run: Mapping[str, Any]) -> Record:
     }
 
 
-def _check_suite(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
+def _check_suite(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
     if delivery.action != "completed":
         return False
     suite = payload["check_suite"]
@@ -145,7 +145,7 @@ def _check_suite(store: PullStore, delivery: Delivery, payload: Mapping[str, Any
     return _write(store, _at_head(store, delivery.repository, suite["head_sha"]), edit, now, suite["head_sha"])
 
 
-def _workflow_run(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
+def _workflow_run(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
     run = payload["workflow_run"]
     edit = _suite(
         run["head_sha"], run["check_suite_id"], _stamped(run) | {"workflowRun": {"runAttempt": run["run_attempt"]}}
@@ -165,13 +165,13 @@ def _forced(sha: str, at: float) -> Edit:
     return edit
 
 
-def pushed_branch(store: PullStore, delivery: Delivery, payload: Mapping[str, Any]) -> list[Record]:
+def pushed_branch(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any]) -> list[Record]:
     """The open records headed by the branch the push `payload` wrote."""
     branch = str(payload.get("ref")).removeprefix("refs/heads/")
     return [pull for pull in store.find(delivery.repository, state="OPEN") if pull["headRefName"] == branch]
 
 
-def forced_push(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def forced_push(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
     """Add the force push `payload` of a pull request's head branch to its CI trail."""
     pushed = payload["repository"].get("pushed_at")
     at = float(pushed) if isinstance(pushed, int | float) else now
@@ -208,11 +208,13 @@ def _resolves(comment: Mapping[str, Any]) -> Edit:
     return _thread_edit(lambda threads: [thread for thread in threads if thread["id"] != str(comment["id"])])
 
 
-def _in_pull(store: PullStore, delivery: Delivery, payload: Mapping[str, Any]) -> list[Record]:
+def _in_pull(store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any]) -> list[Record]:
     return store.find(delivery.repository, payload["pull_request"]["number"])
 
 
-def _review_comment(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
+def _review_comment(
+    store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept
+) -> bool:
     comment = payload["comment"]
     if delivery.action != "created" or comment.get(
         "in_reply_to_id"
@@ -221,7 +223,9 @@ def _review_comment(store: PullStore, delivery: Delivery, payload: Mapping[str, 
     return _write(store, _in_pull(store, delivery, payload), _opens(comment), now)
 
 
-def _review_thread(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept) -> bool:
+def _review_thread(
+    store: AmendedPulls, delivery: Delivery, payload: Mapping[str, Any], now: float, _kept: Kept
+) -> bool:
     first = payload["thread"]["comments"][0]
     edits = {"resolved": _resolves(first), "unresolved": _opens(first)}
     return delivery.action in edits and _write(store, _in_pull(store, delivery, payload), edits[delivery.action], now)

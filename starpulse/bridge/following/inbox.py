@@ -9,12 +9,12 @@ from typing import Any
 
 from starpulse.bridge.publishing.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects.naming import stream_subjects, token, wake_subject
-from starpulse.sessions.adapters.outbound.registry import Registry, directory
+from starpulse.sessions import Registry, directory
 from starpulse.sessions.ports.notify import Registration
+lazy from starpulse import sessions
 
 # Only a caller that posts a line pays for them; a registration does not.
 lazy from starpulse.event_log.sessions import claude_sessions
-lazy from starpulse.sessions.adapters.outbound import claude_code_notify
 
 #: How long a line waits for its session's running process to register its inbox.
 _REGISTRATION_WAIT_S = 30.0
@@ -63,7 +63,7 @@ def post_own(environ: Mapping[str, str], text: str) -> bool:
     if (given := _given(environ)) is None:
         return False
     try:
-        claude_code_notify.post_inbox(*given, claude_code_notify.attested(text))
+        sessions.post_inbox(*given, sessions.attested(text))
     except OSError:
         return False
     return True
@@ -76,7 +76,7 @@ def post_line(session: str, text: str, records: Path, registry: Registry, settin
     if registration is None:
         return False
     try:
-        claude_code_notify.post_inbox(registration.socket, registration.token, claude_code_notify.attested(text))
+        sessions.post_inbox(registration.socket, registration.token, sessions.attested(text))
     except OSError:
         return False
     return True

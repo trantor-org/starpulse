@@ -1,5 +1,5 @@
 """The GitHub REST API transport that Delivery's pull reader and Runs' GitHub Actions adapter share: a signed-in
-`Transport`, its `get` read, the `GitHubError` of a read that fails, and `repo_of` for a repository's `owner/name`."""
+`Transport`, as Runs' port declares it, and a conditional `Client`."""
 
 import json
 import logging
@@ -12,10 +12,9 @@ from typing import Any
 
 import httpx2
 
-logger = logging.getLogger(__name__)
+from starpulse.runs.ports.github_rest import GitHubError, Transport
 
-#: `(method, path, body)` to the GitHub REST API, answered with the HTTP status and the decoded body.
-Transport = Callable[[str, str, dict | None], tuple[int, dict]]
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -34,14 +33,6 @@ class Reply:
 Client = Callable[[str, str, str | None], Reply]
 
 
-class GitHubError(OSError):
-    """GitHub answered a read with a status other than 200."""
-
-    def __init__(self, status: int, path: str, message: str | None = None) -> None:
-        super().__init__(message or f"GitHub answered HTTP {status} for {path}")
-        self.status = status
-
-
 class RateLimited(GitHubError):
     """GitHub refused a read because the quota is spent; `until` is the epoch second it resets."""
 
@@ -58,13 +49,6 @@ def _reset_of(headers: Any, now: float) -> float | None:
     if headers.get("X-RateLimit-Remaining") == "0" and (reset := headers.get("X-RateLimit-Reset", "")).isdigit():
         return float(reset)
     return None
-
-
-def get(transport: Transport, path: str) -> dict:
-    status, body = transport("GET", path, None)
-    if status != 200:
-        raise GitHubError(status, path)
-    return body
 
 
 _ID = re.compile(r"/(\d+)(?=/|$)")
@@ -207,14 +191,3 @@ def connect_client(
         return Reply(response.status_code, body, response.headers.get("ETag"), following)
 
     return send
-
-
-_REPO = re.compile(r"(?:https://github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?/?")
-
-
-def repo_of(url: str) -> str:
-    """`owner/name` of the repository `url` names, as `owner/name` or its github.com address."""
-    match = _REPO.fullmatch(url)
-    if match is None:
-        raise ValueError(f"{url!r} is not a GitHub repository: use owner/name or https://github.com/owner/name")
-    return f"{match[1]}/{match[2]}"

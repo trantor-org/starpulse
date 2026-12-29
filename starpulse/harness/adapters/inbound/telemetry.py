@@ -18,7 +18,7 @@ import importlib
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, main_thread_source
@@ -38,14 +38,24 @@ from starpulse.harness.model.activity import (
 from starpulse.harness.model.analytics import Analytics
 from starpulse.harness.model.intent_classification import intent_label
 
-if TYPE_CHECKING:  # annotation only: the ledger opens the database stack
-    from starpulse.history.adapters.outbound.session_ledger import SessionLedger
+if TYPE_CHECKING:
+    from starpulse.harness.model.claude_code_config import ClaudeCode
+    from starpulse.history.ports.session_folds import SessionFolds
 lazy from sqlalchemy.exc import SQLAlchemyError
 
 lazy from starpulse.event_log.outbox.stream import Unavailable
 lazy from starpulse.harness.adapters.outbound import step_seconds
 
-__all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "redactor", "signals", "telemetry_log"]
+__all__ = [
+    "CLAUDE_CODE",
+    "ExportedTelemetry",
+    "Signal",
+    "TelemetryLog",
+    "exported_telemetry",
+    "redactor",
+    "signals",
+    "telemetry_log",
+]
 
 log = logging.getLogger(__name__)
 
@@ -252,7 +262,7 @@ def _stored_command(attributes: dict[str, Any], redact: Callable[[str], str] | N
 
 
 def signals(
-    payload: dict[str, Any],
+    payload: Mapping[str, Any],
     redact: Callable[[str], str] | None = None,
     *,
     analytics: Analytics | None = None,
@@ -347,7 +357,7 @@ class TelemetryLog:
     ledger.
     """
 
-    def __init__(self, ledger: SessionLedger) -> None:
+    def __init__(self, ledger: SessionFolds) -> None:
         self._ledger = ledger
 
     def publish(self, found: Iterable[Signal]) -> None:
@@ -362,6 +372,31 @@ class TelemetryLog:
             log.warning("session ledger unwritable; its open case is not stored", exc_info=True)
 
 
-def telemetry_log(ledger: SessionLedger) -> TelemetryLog:
+class ExportedTelemetry(TelemetryLog):
+    """The `Telemetry` port: an export read with the instance's redactor and analytics, its seconds counted as it is
+    published."""
+
+    def __init__(
+        self, ledger: SessionFolds, redact: Callable[[str], str] | None = None, analytics: Analytics | None = None
+    ) -> None:
+        super().__init__(ledger)
+        self._redact, self._analytics = redact, analytics
+
+    def read(self, export: Mapping[str, Any]) -> list[Signal]:
+        return signals(export, self._redact, analytics=self._analytics)
+
+    def publish(self, found: Iterable[Signal]) -> None:
+        found = list(found)
+        super().publish(found)
+        step_seconds.observe(found)
+
+
+def telemetry_log(ledger: SessionFolds) -> TelemetryLog:
     """The `TelemetryLog` that advances `ledger`."""
     return TelemetryLog(ledger)
+
+
+def exported_telemetry(settings: ClaudeCode, analytics: Analytics | None, ledger: SessionFolds) -> ExportedTelemetry:
+    """The telemetry of an instance with `settings` and `analytics`, folding into `ledger`. Raises `ValueError` for a
+    redactor that cannot be loaded."""
+    return ExportedTelemetry(ledger, redactor(settings.redactor) if settings.redactor else None, analytics)

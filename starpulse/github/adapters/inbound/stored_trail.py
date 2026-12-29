@@ -6,8 +6,7 @@ from typing import Any, Protocol
 from starpulse.contracts.values.pull_values import CheckResult
 from starpulse.github.application.commands.ci_trail import PullHistory, parse
 from starpulse.github.model.verdict import checks_verdict
-from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.ports.stored_pulls import stored_pull
+from starpulse.pulls.ports.stored_pulls import PullFinds, stored_pull
 
 __all__ = ["StoredTrail"]
 
@@ -33,7 +32,7 @@ def _passed(record: Mapping[str, Any]) -> bool:
 class StoredTrail:
     """Publishes through `trail` the history of each named pull request `pulls` holds CI detail of."""
 
-    def __init__(self, trail: Recorder, pulls: PullStore) -> None:
+    def __init__(self, trail: Recorder, pulls: PullFinds) -> None:
         self._trail, self._pulls = trail, pulls
 
     def record(self, tasks: Mapping[str, Sequence[str]]) -> None:

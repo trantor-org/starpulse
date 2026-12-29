@@ -36,8 +36,8 @@ from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
 from starpulse.github.model.records import new_head
 from starpulse.github.model.verdict import bare_detail, opened
-from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.ports.forge import Record
+from starpulse.pulls.ports.stored_pulls import DeliveredPulls
 
 __all__ = [
     "HANDLED",
@@ -135,7 +135,7 @@ def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:
 
 
 def apply_merge(
-    store: PullStore, repo: str, number: int, pull: Mapping[str, Any], at: float, base: str | None = None
+    store: DeliveredPulls, repo: str, number: int, pull: Mapping[str, Any], at: float, base: str | None = None
 ) -> bool:
     """Write the merge `pull` reports, learned somewhere other than its `closed` delivery, to the record if it is open
     (on `base`, when given), and say whether it wrote."""
@@ -216,7 +216,7 @@ def _merge_commits(payload: Mapping[str, Any]) -> Iterator[tuple[int, str]]:
             yield int(named[1]), commit["id"]
 
 
-def note_merges(store: PullStore, delivery: Delivery, received_at: float) -> None:
+def note_merges(store: DeliveredPulls, delivery: Delivery, received_at: float) -> None:
     """Note the receipt of each merge a webhook reports, before any consumer of it writes that merge: the task move it
     causes is timed from then, whichever thread lands it."""
     if delivery.event == "push":
@@ -234,7 +234,7 @@ def note_merges(store: PullStore, delivery: Delivery, received_at: float) -> Non
         store.note_merge_webhook(delivery.repository, number, received_at)
 
 
-def _pushed_merges(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _pushed_merges(store: DeliveredPulls, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
     """Mark merged each open pull request that GitHub's own commit, pushed to its base branch, names."""
     ref, pushed = str(payload.get("ref")), (payload.get("repository") or {}).get("pushed_at")
     if not ref.startswith("refs/heads/") or not isinstance(pushed, int | float):
@@ -246,7 +246,7 @@ def _pushed_merges(store: PullStore, delivery: Delivery, payload: Mapping[str, A
     return wrote
 
 
-def _pushed_head(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+def _pushed_head(store: DeliveredPulls, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
     """Move each open record of the pushed branch that holds the push's `before` to its `after`, whose checks the stored
     rollup never judged: the `synchronize` naming the new head can be applied long after."""
     pushed = (payload.get("repository") or {}).get("pushed_at")
@@ -275,7 +275,7 @@ def _current(record: Record, pull: Mapping[str, Any], at: float) -> Record:
 
 
 def apply(
-    store: PullStore,
+    store: DeliveredPulls,
     delivery: Delivery,
     now: float,
     amended: Callable[[], None] | None = None,
@@ -336,7 +336,7 @@ def apply(
 
 
 def handle(
-    store: PullStore,
+    store: DeliveredPulls,
     delivery: Delivery,
     received_at: float,
     clock: Callable[[], float] = time.time,
@@ -356,7 +356,7 @@ def handle(
 
 
 def read(
-    store: PullStore,
+    store: DeliveredPulls,
     reads: PullReads,
     delivery: Delivery,
     now: float,

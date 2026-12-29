@@ -9,8 +9,10 @@ from starpulse.event_log.database.opening import open_event_log
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.adapters.inbound.claude_code import configured
+from starpulse.harness.adapters.inbound.telemetry import exported_telemetry
 from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode
+from starpulse.history.adapters.outbound import skill_cases
 from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.intake.receiving import core
 from starpulse.intake.telemetry import otel
@@ -47,7 +49,7 @@ def main(argv: list[str] | None = None) -> None:
         state = buckets.state(config)
         # no board here, so the series are counted by the contexts process
         ledger = SessionLedger(log, buckets.ledgers(config), state, reviewers=config.analytics.reviewers)
-        otel.fold(settings, config, log, StopEvent(), ledger)
+        otel.fold(config, log, StopEvent(), exported_telemetry(settings, config.analytics, ledger))
         export, end = otel.publisher(url, config.analytics.eval_attribute)
         core.start(
             url,
@@ -56,7 +58,8 @@ def main(argv: list[str] | None = None) -> None:
             host=args.host,
             port=args.port,
             routes=configured(config, log, export, end, state),
-            exposition=lambda: step_seconds.exposition().decode(),  # the fold counts them in this process
+            # the fold counts them in this process
+            exposition=lambda: (step_seconds.exposition() + skill_cases.exposition()).decode(),
         )
     except (OSError, ValueError, Unavailable) as exc:
         parser.error(str(exc))

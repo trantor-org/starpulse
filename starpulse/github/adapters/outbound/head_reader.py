@@ -2,9 +2,9 @@
 
 from typing import Any
 
-from starpulse.github.adapters.outbound.rest import Transport, get
 from starpulse.github.model.checks import required_of, results_of
 from starpulse.github.ports.events import Head
+from starpulse.runs.ports.github_rest import Transport, get
 
 __all__ = ["GitHubReader"]
 

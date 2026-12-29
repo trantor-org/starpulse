@@ -113,11 +113,13 @@ hands each context its typed section, which lives in that context (`[scheduler]`
 one); `cli` reads the same loader. The `store-table-private` contract lets only the event store import its tables, so
 every stream write goes through `EventStore`. The `context-layers` contract keeps each context's
 `model` and `ports` from importing its `application`, `adapters` or `bin`. The `context-adapters-private` contract
-lets only `runtime` import another context's `adapters`. Its `ignored_imports` list names the imports that still do:
-it only shrinks, a line whose import is gone fails the check, and a new import is fixed rather than listed. To fix one,
+lets only `runtime` import another context's `adapters`, with no exceptions listed: a new import is fixed. To fix one,
 type the part against a protocol in a `ports` package with only the methods it calls, and have `runtime` hand the adapter
 in with no default. A name both contexts read goes in the owning context's `model` or `ports`, and a module that only one
-other context uses moves to that context.
+other context uses moves to that context. A name a package offers in its own `__init__.py`, which loads it on first use,
+may be imported from there, as in `from starpulse.sessions import Registry`. Add one only for code that runs in a process
+`runtime` does not compose: a session's hook, an agent tool or a CLI verb. An adapter that no package offers this way and
+`starpulse.testing` runs is built in `runtime/adapter_kit/parts.py`.
 
 A file goes where its subject is. A subject's code, scripts, pipelines and host files share one folder. A folder is
 named for its subject or its job. No folder is named `common`, `utils` or `helpers`. A vendor's name is a folder only

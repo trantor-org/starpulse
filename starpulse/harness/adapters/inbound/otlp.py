@@ -36,7 +36,7 @@ import gzip
 import json
 import logging
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
@@ -129,7 +129,7 @@ def _attributes(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def _records(
-    payload: dict[str, Any], eval_attribute: str = ""
+    payload: Mapping[str, Any], eval_attribute: str = ""
 ) -> Iterator[tuple[str | None, str | None, str, str, dict[str, Any]]]:
     """Each log record with the branch, eval purpose, entrypoint and issued id its resource names."""
     resources = payload.get("resourceLogs")

@@ -7,14 +7,14 @@ from typing import Any, NamedTuple
 
 import yaml
 
-from starpulse.board.adapters import native
-from starpulse.board.adapters.task_files import import_task_files
+from starpulse.board import NativeBoard
 from starpulse.contracts.values.state_values import Lane, Role
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.harness import DOCUMENT as HARNESS
 from starpulse.machine_engine.model.board_lanes import board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.adapter_kit.kit import serve, url
+from starpulse.runtime.adapter_kit.parts import import_board
 from starpulse.runtime.adapter_kit.placed import Placed
 
 __all__ = ["LANES", "Served", "served_board", "served_policies"]
@@ -50,13 +50,13 @@ def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = (), **services
     The machine has the lanes in `LANES`. The caller points its client at `address`. `services` are the `Services` fields
     but the policy store, which is the board's own and holds its kind and type lists.
     """
-    built = native.NativeBoard({}, base)
+    built = NativeBoard({}, base)
     for front in tasks:
         _task_file(base, front)
     machines = {"board": board_machine(LANES)}
     placed = Placed(machines)
     feed = placed.draw(roles=_ROLES, machines=machines)
-    import_task_files(Path(built.source), placed.log.engine)
+    import_board(built, placed.log)
     built.start(feed, "test", placed.log)
     placed.fold()
     with serve(base, feed, built, policy_registry=PolicyRegistry(placed.log.engine), **services) as server:

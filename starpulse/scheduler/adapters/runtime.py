@@ -32,7 +32,6 @@ from starpulse.scheduler.model.session_caps import SessionCapSetting
 from starpulse.scheduler.model.settings import admin_settings
 from starpulse.scheduler.model.state import SchedulerState
 from starpulse.scheduler.model.toggle import Toggle
-from starpulse.sessions.adapters.outbound.probe import LocalProbe
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +199,7 @@ def build(
     log: EventLog,
     state: Bucket,
     feed: BoardFeed,
-    probe: Callable[[], Mapping[Any, float]] | None = None,
+    probe: Callable[[], Mapping[Any, float]],
     on_crossing: Callable[[Crossing], object] = log_crossing,
     clock: Callable[[], float] = time.time,
     *,
@@ -211,7 +210,7 @@ def build(
     end: Callable[[str], None] = lambda task: None,
     room: Callable[[], bool] = lambda: True,
 ) -> Runtime:
-    """The switch kept in `log`'s store and a sampler of `policy`'s limits over `feed`, on the local probe unless given another;
+    """The switch kept in `log`'s store and a sampler of `policy`'s limits over `feed` and what `probe` reads of the host;
     what a restart restores is kept in `state` (`SchedulerState`).
 
     With `start` it also builds the dispatch loop over it, admitting from `lane` and observing each run on `/metrics`
@@ -238,7 +237,7 @@ def build(
 
     sampler = Sampler(
         policy.effective_limits,
-        probe or LocalProbe(policy.cpu_excluded_groups),
+        probe,
         sessions=lambda: sessions_held(
             feed.scheduled_tasks(), feed.roles.working, feed.ended_in(HARNESS.name, feed.roles.working)
         ),

@@ -16,7 +16,7 @@ lazy import psutil
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log.sessions import claude_sessions
-from starpulse.harness.adapters.outbound.claude import ClaudeHarness
+from starpulse.harness.model.claude import ClaudeHarness
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import (
     cgroup_freeze,

@@ -15,7 +15,7 @@ from starpulse.event_log.database.location import project_folder
 if TYPE_CHECKING:
     from starpulse.machine_engine.model.compiled import Compiled
     from starpulse.machine_engine.model.workflow_names import Qualify
-lazy from starpulse.machine_engine.adapters.machine_files import load_machine, read_shared
+lazy from starpulse.machine_engine import load_machine, read_shared
 lazy from starpulse.machine_engine.model.snapshot import describe, is_workflow, writers
 
 __all__ = ["DIRECTORY", "directory", "documents", "draw", "load"]

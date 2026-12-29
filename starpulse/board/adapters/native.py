@@ -85,7 +85,7 @@ lazy from starpulse.board.adapters import (
 )
 lazy from starpulse.event_log.readmodel.read_model import ReadModel  # it imports the models of every context
 lazy from starpulse.event_log.writer import client  # it imports pydantic
-lazy from starpulse.machine_engine.adapters.machine_files import read_document
+lazy from starpulse.machine_engine import read_document
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
