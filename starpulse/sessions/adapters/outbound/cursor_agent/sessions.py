@@ -120,6 +120,11 @@ class CursorAgentSessions:
     def user_stopped_at(self, session: str) -> float | None:
         return None  # no Cursor session is stopped or resumed on a prompt here
 
+    def user_stopped_through(
+        self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
+    ) -> float | None:
+        return None
+
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return None  # its transcript does not say who wrote a prompt
 

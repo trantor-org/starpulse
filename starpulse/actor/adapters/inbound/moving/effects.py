@@ -57,6 +57,7 @@ class EffectsMixin:
             self._queue(name, lambda: self._send_launch(name))
         elif TELL_HOLDER in effects:
             if answer:
+                self._owe_answer(name)
                 self._queue(name, lambda: self._follow_answer(name, answer))
             else:
                 self._notice(

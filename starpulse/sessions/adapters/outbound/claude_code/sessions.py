@@ -20,6 +20,7 @@ from starpulse.sessions.adapters.outbound.claude_code import notify as claude_co
 from starpulse.sessions.adapters.outbound.claude_code import trust as claude_code_trust
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of
+from starpulse.sessions.adapters.outbound.transcript_records import session_records_through
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
@@ -135,6 +136,14 @@ class ClaudeCodeSessions:
 
     def user_stopped_at(self, session: str) -> float | None:
         return claude_sessions.user_stopped_at(self.transcripts, session)
+
+    def user_stopped_through(
+        self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
+    ) -> float | None:
+        records = session_records_through(route, env, session) or []
+        if spare_jobs and claude_sessions.backgrounds(records, since=claude_sessions.process_started(records)):
+            return None
+        return claude_sessions.stopped_at(reversed(records))
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return claude_sessions.user_wrote_at(self.transcripts, session, since=since)

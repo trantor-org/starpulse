@@ -101,8 +101,16 @@ def restarts(
 ) -> HarnessRestarts:
     """What restarts a session on its account, on its task's model and effort; it stops none its account's adapter
     cannot reopen."""
-    reopens = account_reopens(harness, log.engine, config.accounts, account_routes(config))
-    return HarnessRestarts(harness, reopener(config, harness, log, base, feed), opens_sessions(config), reopens)
+    routes = account_routes(config)
+    return HarnessRestarts(
+        harness,
+        reopener(config, harness, log, base, feed),
+        opens_sessions(config),
+        account_reopens(harness, log.engine, config.accounts, routes),
+        log.engine,
+        config.accounts,
+        routes,
+    )
 
 
 def stale_restart(
