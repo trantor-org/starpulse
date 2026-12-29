@@ -97,7 +97,7 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
 _CRITERIA_OF = _listing(
     criteria, ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event"), '"kind", "n"'
 )
-_COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note"), '"n"')
+_COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note", "harness"), '"n"')
 _FROM = f' FROM "{tasks.name}" WHERE '
 #: The Task bound as `:id`, by its key or its UUID. The `+` keeps its index and hides the value from the planner, which
 #: otherwise weighs it against the index's samples (STAT4) and so prepares the statement again on every run, at 2 to 5
@@ -147,7 +147,7 @@ _OWNED_TASKS = (
 )
 #: The comments of many tasks and nothing else of them, each comment with its number.
 _COMMENTS_ALONE = (
-    f'SELECT "key", {_listing(comments, ("n", "at", "actor", "text", "created", "park_note"), '"n"')}'
+    f'SELECT "key", {_listing(comments, ("n", "at", "actor", "text", "created", "park_note", "harness"), '"n"')}'
     f'{_FROM}"key" {_LISTED}'
 )
 _DOCS_OF = f'(SELECT json_group_array("key" ORDER BY "path") FROM "{documents.name}" WHERE'
@@ -632,7 +632,7 @@ def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
     for uuid, notes in listed:
         last = db.execute(_LAST_COMMENT, {"uuid": uuid}).scalar() or 0
         added += [
-            {"task_id": uuid, "n": last + n, "created": None, "park_note": False} | note
+            {"task_id": uuid, "n": last + n, "created": None, "park_note": False, "harness": ""} | note
             for n, note in enumerate(notes, 1)
         ]
     if added:

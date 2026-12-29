@@ -269,6 +269,8 @@ comments = Table(
     UniqueConstraint("task_id", "n"),
     #: Whether it is where a park left the work and its next step.
     Column("park_note", Boolean, nullable=False, server_default=false()),
+    #: The harness of the request that wrote it, "" for one no harness's request wrote.
+    Column("harness", String, nullable=False, server_default=""),
 )
 
 #: The `dependency_kind` of a dependency no incident parked the task on.

@@ -189,8 +189,13 @@ fn cited_session(citation: &str) -> Option<&str> {
         .then_some(session)
 }
 
-/// Mark the unmet `operator_answer` criterion met by `answer`, its words, choice and recording session kept as fields.
-pub fn meet_answer(held: &[Value], answer: &Map<String, Value>) -> Result<Vec<Value>, String> {
+/// Mark the unmet `operator_answer` criterion met by `answer`, its words, choice, recording session and the `harness`
+/// that wrote it kept as fields.
+pub fn meet_answer(
+    held: &[Value],
+    answer: &Map<String, Value>,
+    harness: &str,
+) -> Result<Vec<Value>, String> {
     let field = |key: &str| {
         answer
             .get(key)
@@ -219,6 +224,7 @@ pub fn meet_answer(held: &[Value], answer: &Map<String, Value>) -> Result<Vec<Va
                 entry.insert("met".to_owned(), json!(true));
                 entry.insert("evidence".to_owned(), json!(line));
                 entry.insert("session".to_owned(), json!(session));
+                entry.insert("harness".to_owned(), json!(harness));
                 entry.insert("words".to_owned(), words.clone());
                 entry.insert("choice".to_owned(), choice.clone());
             }

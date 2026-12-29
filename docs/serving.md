@@ -456,7 +456,7 @@ The API is `/api/v1`, beside `GET /api/openapi`, and follows [Google's AIPs](htt
 exceptions: resources are read and written by UUID or key, names are camelCase, times are ISO 8601 and end in `On`, a list
 answers `{<resource>, nextPageToken, totalSize}` and takes `pageSize`, `pageToken` and `filter`, an edit is a `PATCH` that
 may send the `etag` it read, and a write names its writer in the body or, with no body, in the `X-StarPulse-Writer`
-header.
+header. Each comment and recorded operator answer keeps that writer's `harness`, empty when the writer names none.
 
 A refusal, the router's 404 and 405 included, is AIP-193's:
 `{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code`
@@ -1101,7 +1101,21 @@ and a `sql` for each statement the request ran, with the statement's first 500
 characters as `db.statement`. Each write the request sent to the store's writer is a `store_write`, from the send to the
 answer. It carries the write's name as `starpulse.write`, the wait for the writer to start on it as
 `starpulse.writer_wait_seconds`, and how long the writer held the store for the whole batch the write was committed in as
-`starpulse.writer_hold_seconds`. A write the writer never answered has no such span. A slow read is a TraceQL query, such as `{ span.http.route = "/api/v1/tasks" && duration > 1s }`.
+`starpulse.writer_hold_seconds`. A write the writer never answered has no such span.
+
+`starpulse.writer_wait_seconds` is the whole exchange less the writer's work, in four parts:
+
+- `starpulse.writer_send_seconds`: the caller connecting and handing over the request it was answered on. It is the
+  caller's own delay, but for a request too large for the socket's buffer, which also waits for the writer to read.
+- `starpulse.writer_unread_seconds`: from there until the writer read it, so a writer busy with other writes. It also
+  holds any earlier send the write needed.
+- `starpulse.writer_queue_seconds`: from the writer reading it to the start of its work.
+- `starpulse.writer_answer_seconds`: from the writer's answer to the caller having it, mostly a caller slow to read it.
+  It uses the wall clock, so a clock step shifts it, and `unread` the other way.
+
+A writer of the release before gives no split.
+
+A slow read is a TraceQL query, such as `{ span.http.route = "/api/v1/tasks" && duration > 1s }`.
 
 Each command StarPulse sends to herdr is a span too, from the Page API and the workers alike, named `herdr <command>`
 (`herdr exec`). It carries what the command was for as `starpulse.herdr.purpose`, what asked for it as

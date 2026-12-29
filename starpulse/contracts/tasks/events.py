@@ -118,6 +118,12 @@ class StartCriterion(TypedDict):
     evidence: NotRequired[Annotated[str, Field(description="What met it, or why a finding was rejected.")]]
     session: NotRequired[Annotated[str, Field(description="The session that asked an answered question.")]]
     words: NotRequired[Annotated[str, Field(description="The operator's answer, in their words.")]]
+    harness: NotRequired[
+        Annotated[
+            str,
+            Field(description="The harness of the request that recorded the answer, empty for none kept."),
+        ]
+    ]
     choice: NotRequired[Annotated[AnswerChoice, Field(description="What that answer chose.")]]
     by: NotRequired[Annotated[str, Field(description="Who rejected a `rejected_finding`.")]]
     ask: NotRequired[

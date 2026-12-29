@@ -1078,7 +1078,7 @@ fn edited(
         )?;
         depend(db, uuid, &target, n)?;
     }
-    add_comment(db, uuid, (&at, &item.actor, comment), false)?;
+    add_comment(db, uuid, (&at, &item.actor, &item.by, comment), false)?;
     let version = touched(db, uuid, 2, &at, &item.by)?;
     mark_done(db, uuid)?;
     let mut names: Vec<String> = fields.keys().cloned().collect();
@@ -1256,17 +1256,36 @@ pub(crate) fn state_of(
     Ok((find()?, true))
 }
 
-/// Add `text` to the comments of the task `uuid`, numbered after the ones it holds; `park_note` marks a park's note.
+/// The harness the writer `by` names, `""` for one that names none: `<harness>:<session>`, or a cloud session's alone.
+pub(crate) fn harness_of(by: &str) -> &str {
+    match by.split_once(':') {
+        Some((harness, _)) => harness,
+        // `contracts.requests.writer.CLOUD`: a cloud session names no session
+        None if by == "claude-cloud" => by,
+        None => "",
+    }
+}
+
+/// Add `text` to the comments of the task `uuid`, numbered after the ones it holds, as the writer `by` made it;
+/// `park_note` marks a park's note.
 pub(crate) fn add_comment(
     db: &dyn Store,
     uuid: &str,
-    (at, actor, text): (&str, &str, &str),
+    (at, actor, by, text): (&str, &str, &str, &str),
     park_note: bool,
 ) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO task_comments (task_id, n, at, actor, text, id, park_note) \
-         SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5, ?6 FROM task_comments WHERE task_id = ?1",
-        bound![uuid, at, actor, text, Uuid::now_v7().to_string(), park_note],
+        "INSERT INTO task_comments (task_id, n, at, actor, text, id, park_note, harness) \
+         SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5, ?6, ?7 FROM task_comments WHERE task_id = ?1",
+        bound![
+            uuid,
+            at,
+            actor,
+            text,
+            Uuid::now_v7().to_string(),
+            park_note,
+            harness_of(by)
+        ],
     )?;
     Ok(())
 }

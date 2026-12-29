@@ -79,6 +79,7 @@ class TaskComment(_Api):
     actor: str = Field(..., description="Who wrote it, empty for one that names none.")
     text: str
     parkNote: bool = Field(..., description="Whether it is where a park left the work and its next step.")
+    harness: str = Field(..., description="The harness of the request that wrote it, empty for none kept.")
 
 
 class TaskDetailRel(_Api):

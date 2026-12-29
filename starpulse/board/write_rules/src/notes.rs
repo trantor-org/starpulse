@@ -62,7 +62,7 @@ impl CommentTask {
         };
         let at = stored(db, now())?;
         for text in &self.texts {
-            add_comment(db, &uuid, (&at, &self.actor, text), false)?;
+            add_comment(db, &uuid, (&at, &self.actor, &self.by, text), false)?;
         }
         let count = i64::try_from(self.texts.len()).unwrap_or(0);
         let version = touched(db, &uuid, count, &at, &self.by)?;
