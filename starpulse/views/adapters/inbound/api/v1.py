@@ -151,7 +151,7 @@ from starpulse.views.adapters.inbound.api.tasks import (
     onto_of,
     stream_position,
 )
-from starpulse.views.adapters.inbound.api.v1_records import viewed
+from starpulse.views.adapters.inbound.api.v1_records import kinds_of, viewed
 from starpulse.views.adapters.inbound.api.writing import (
     encoded,
     etagged,
@@ -691,9 +691,7 @@ def routes(api: Api) -> list[ApiRoute]:
 
     def finish(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
-        registry = services.policy_registry
-        kinds = (lambda: registry.lists.kinds()[0]) if registry else tuple
-        finish_phase(client(request), whole(request), task, feed, kinds, services.record_phase)
+        finish_phase(client(request), whole(request), task, feed, kinds_of(api), services.record_phase)
         return _Wrote(202, task)
 
     def archive(request: Request) -> _Wrote:
@@ -971,7 +969,9 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List task moves",
                 BODIES["task_moves"],
-                description="The verdict on each column a task may move to",
+                description="The verdict on each column a task may move to; `GET /api/v1/machines/{name}/transitions` "
+                "replaces it",
+                deprecated=True,
             ),
         ),
         ReadRoute(

@@ -9,7 +9,7 @@ import type {
 } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import { dependencyOf, waitedKey } from "../../api/pageStream";
+import { waitedKey } from "../../api/pageStream";
 import { streamedLinks } from "../../api/streamedLinks";
 import type { Incident, Roles, TaskSpend } from "../../api";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
@@ -23,6 +23,7 @@ import {
   one,
   readMilestoneKeys,
   rowOfV1,
+  waitOf,
   type Ask,
   type RowV1,
 } from "../../api/v1";
@@ -74,7 +75,6 @@ export interface TaskRecord {
   documentation?: string[];
   /** The task's type (`story`); read-only, and absent from a record the board does not type. */
   type?: string;
-  dependencies: string[];
   description: string;
   plan: string;
   notes: string;
@@ -543,12 +543,6 @@ export function labelRuleError(label: string): string {
 /** The levels of a task's Impact and Urgency, which the scheduler's Priority matrix maps to a weight. */
 export const LEVELS = ["high", "medium", "low"];
 
-/** One dependency of a Detail: the task waited on by key, with its title and lane. */
-export type Dependency = Omit<ReturnType<typeof dependencyOfV1>, "title" | "state"> & {
-  title?: string | null;
-  state?: string | null;
-};
-
 /** The members of a task's Detail the page draws, over `GET /api/v1/tasks/{id}`: the task's own fields, each once. Its moves, spend and trails are not among them. */
 export interface TaskDetail {
   title: string;
@@ -565,8 +559,6 @@ export interface TaskDetail {
   model: TaskRecord["model"];
   effort: TaskRecord["effort"];
   labels: string[];
-  /** What the task waits on, one per link row; an incident's park says so and names its source. */
-  dependencies: Dependency[];
   startCriteria: StoredCriterion[];
   archiveTime: number | null;
   description: string;
@@ -583,13 +575,12 @@ export interface TaskDetail {
 
 /** A `FULL` task as the view holds it: the tasks and the milestone it names by key. */
 export function detailOfV1(task: TaskDetailV1): TaskDetail {
-  const { milestoneId, followsId: _followsId, followsKey, dependencies, archivedOn, rel, ...fields } = task;
+  const { milestoneId, followsId: _followsId, followsKey, dependencies: _links, archivedOn, rel, ...fields } = task;
   const held = rel.incident;
   return {
     ...fields,
     milestone: milestoneKey(milestoneId) || null,
     follows: followsKey,
-    dependencies: dependencies.map(dependencyOfV1),
     archiveTime: archivedOn,
     rel: {
       incident: held && {
@@ -662,7 +653,6 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
     milestone: d.milestone ?? "",
     documentation: d.documentation,
     type: d.type,
-    dependencies: d.dependencies.flatMap((x) => (x.task ? [dependencyOf(x)] : [])),
     description: d.description,
     plan: d.plan,
     notes: d.notes,
@@ -761,11 +751,25 @@ const relationsAsk =
   async <T>(url: string) =>
     (await readJson<T>(url, fetcher)) ?? undefined;
 
-/** The keys of the tasks that wait on the whole of task `id`, met waits too, from its relations; null when they could not be read. */
-export async function fetchHolders(id: string, fetcher: typeof apiFetch = apiFetch): Promise<Set<string> | null> {
+/** One thing a task waits on, as its relation names it. */
+type Dependency = ReturnType<typeof dependencyOfV1>;
+
+/** A task's links: what it waits on, and the keys of the tasks that wait on the whole of it, met waits too. */
+export interface TaskLinks {
+  waits: Dependency[];
+  holders: Set<string>;
+}
+
+/** The links of task `id` from its relations, both ends in one read; null when they could not be read. */
+export async function fetchLinks(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskLinks | null> {
+  const key = JSON.stringify(id);
   try {
-    const { items } = await listedRelations(relationsAsk(fetcher), `relatedTaskId=${JSON.stringify(id)}`);
-    return new Set(items.filter((r) => r.type === "WAITS_ON" && r.criterion === null).map((r) => r.taskKey));
+    const { items } = await listedRelations(relationsAsk(fetcher), `taskId=${key} OR relatedTaskId=${key}`);
+    const waits = items.filter((r) => r.type === "WAITS_ON");
+    return {
+      waits: waits.filter((r) => r.taskKey === id).map((r) => dependencyOfV1(waitOf(r))),
+      holders: new Set(waits.filter((r) => r.relatedTaskKey === id && r.criterion === null).map((r) => r.taskKey)),
+    };
   } catch {
     return null;
   }
@@ -1159,30 +1163,24 @@ export interface DepRow {
   title: string | null;
   lane: string | null;
   owner?: boolean;
-  /** For a task not on the board, what the open task's record says of it, and whether that record is still being read. */
-  recorded?: Dependency;
+  /** For a task not on the board, whether the open task's links are still being read, before its own title and lane are. */
   pending?: boolean;
 }
 
-/** What the open task's record says of the tasks it depends on; `pending` while that record is still being read. */
+/** What the open task waits on, as its relations name it; `pending` while they are still being read. */
 export interface Waited {
   dependencies: Dependency[];
   pending: boolean;
 }
 
-/** A task's row among `tasks`, one not among them left to what `waited` says of it, else to its own read. */
+/** A task's row among `tasks`, one not among them left to its own read, an incident's owner where `waited` says so. */
 export function depRow(tasks: Map<string, KanbanTask>, waited?: Waited): (id: string) => DepRow {
   return (id) => {
     const key = waitedKey(id),
       found = tasks.get(key);
-    return {
-      id,
-      title: found?.title ?? null,
-      lane: found?.lane ?? null,
-      owner: found?.labels.includes(INCIDENT_LABEL),
-      ...(!found &&
-        waited && { recorded: waited.dependencies.find((d) => d.task?.key === key), pending: waited.pending }),
-    };
+    if (found) return { id, title: found.title, lane: found.lane, owner: found.labels.includes(INCIDENT_LABEL) };
+    const wait = waited?.dependencies.find((d) => d.task?.key === key);
+    return { id, title: null, lane: null, owner: wait && upper(wait.kind) === "INCIDENT", pending: waited?.pending };
   };
 }
 

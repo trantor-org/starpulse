@@ -55,6 +55,8 @@ class Services:
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
+    """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;
+    None with no task actor."""
     #: Asks the task actor to hold a task for a session that takes it, and returns its answer.
     ask_take: Callable[[Mapping[str, Any]], tuple[str, dict[str, Any]] | None] | None = None
     #: Asks the task actor to move a held task's session to another account, and returns its answer.
@@ -63,8 +65,8 @@ class Services:
     switched: Callable[[str], Mapping[str, Any] | None] = lambda session: None
     #: Appends the (machine, event, task) a `finishPhase` call ends a phase with; None: the server takes none.
     record_phase: Callable[[str, str, str], object] | None = None
-    """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;
-    None with no task actor."""
+    #: Appends the (machine, event, actor, task, run, at) of a `:transition` outside the Board; None: the server takes none.
+    record_move: Callable[[str, str, str, str | None, str | None, float], object] | None = None
     dispatch: Callable[[str, str, str, bool], bool] | None = None
     """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces, rebind)`."""
     tell_holder: Callable[[str, str], None] | None = None

@@ -15,6 +15,28 @@ GET /api/v1/machines/{name}/rows
                    UUID or key, `machine =` a machine's name (each joined by `OR` with its own field alone) and
                    `open = true`, which keeps the rows of tasks neither archived nor done. A machine the server does not
                    serve, or a task it does not hold, is 404
+POST /api/v1/machines/{name}:transition
+                   `{key, event, to, comment}`: send a task (its key, an alias or its UUID) or a run (its own id) one event
+                   of the machine. The machine's definition says where the event leads and who may send it, and
+                   `X-StarPulse-Writer` names the caller: `operator`, or a session, which is the actor `agent`. `to` is
+                   needed on the Board when the event leads to several states. `comment` says why, on the Board alone; a
+                   session's move the task actor makes needs one. The answer is the move, `{machine, key, taskId, from,
+                   to, event, by, occurredOn, latest, final, warnings}`: 200 once it is made, 202 with `occurredOn` null
+                   while the task actor has to make it. A Board move is judged as the same edit of the task's `status` or
+                   `moveTo` is, and refused in the same words. The phase machine takes only the event `:finishPhase`
+                   would record. Refused: 404 for an unknown machine or thing, 422 (`UNKNOWN_EVENT`, `SEVERAL_TARGETS`)
+                   for an event the machine does not declare or one whose target is not settled, 422 too for a `comment`
+                   outside the Board or a session's move that needs one and has none, 409
+                   (`NO_SUCH_TRANSITION`) for one it does not take from here, 403 (`NOT_A_WRITER`)
+                   for an actor it does not name, 502 (`TRANSITION_NOT_APPENDED`) when the event log refused it. A
+                   transition whose `if` asks for a fact about the event is never taken: the call states none
+GET /api/v1/machines/{name}/transitions
+                   `{transitions, nextPageToken, totalSize}`: each event the thing `key` names may be sent from the state it
+                   is in, as `{event, to, allowed, reason, skill, warnings}`. It takes `pageSize` (default 50, at most 500)
+                   and `pageToken`, which holds only while the thing stays in that state. Each is judged for the caller `X-StarPulse-Writer` names. `warnings` are the
+                   rules (`{reason, skill}`) the move breaks though the caller may still make it. Rules that ask about a
+                   pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true`
+                   does not promise the move is made. An unknown machine or thing is 404
 GET /api/v1/machineRowCounts
                    `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count, runs}` of the rows
                    `machines/-/rows` holds, `runs` those of no Task. It takes `pageSize` (at most 500) and `pageToken`

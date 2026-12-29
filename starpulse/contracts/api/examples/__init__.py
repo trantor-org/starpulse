@@ -98,6 +98,7 @@ _QUERIES: dict[str, Any] = {
     "accounts": "true",
     "from": str(samples.POSITION),
     "harness": "claude-code",
+    "key": samples.ROW["key"],
     "pageSize": "50",
     "pageToken": "cGFnZS0y",
     "reason": samples.ARCHIVE_REASON,

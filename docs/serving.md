@@ -740,8 +740,9 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # The rules every task write must satisfy are a policy's refuse bindings (see Board guards in docs/public-surface.md).
 # A move by an actor `warn_actors = ["operator"]` lists that breaks a lane rule (`to`, `from`) lands instead, and the
 # answer's `warnings` lists the rule's reason; a write rule (`write`, `create`) still refuses that actor. The page reads
-# the same rules beforehand from `GET /api/v1/tasks/{id}/moves`, as `warnings` (`reason`, `skill`) on that actor's
-# verdict (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
+# the same rules beforehand from `GET /api/v1/tasks/{id}/moves` (deprecated: `GET /api/v1/machines/board/transitions?key=`
+# answers the same for its caller), as `warnings` (`reason`, `skill`) on that actor's verdict
+# (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
 # the move.
 
 # Entry effects: what entering a lane does to a task, whoever moves it (the page, the agent CLI, the task actor, a

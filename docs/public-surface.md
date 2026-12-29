@@ -166,7 +166,8 @@ board tools, the page or a workflow. A tool's move and the same move from the pa
 with the same `reason` and `skill`, and nothing is written. The `warn_actors` setting (a list of actors, empty by
 default) is the one exception: a move by an actor it lists that breaks a lane rule (a hook with `to` or `from`) lands,
 and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write` or `create` rule still
-refuses that actor. `GET /api/v1/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task.
+refuses that actor. `GET /api/v1/machines/board/transitions?key=` carries the board's guarded verdict on every move one
+task may make, for the caller it names, and `POST /api/v1/machines/board:transition` makes one under the same rules.
 
 `[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the fields the
 task holds none of, with `{ matrix = true }` (`model` and `effort` from `[board.default_profiles]` by the task's kind and

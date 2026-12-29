@@ -229,6 +229,18 @@ class MoveRequestRefused(Forbidden):
         )
 
 
+class NotAWriter(Forbidden):
+    """An event sent by an actor its machine does not name as a writer of it."""
+
+    code: Literal["not_a_writer"] = "not_a_writer"
+    event: str
+    actor: str
+    writers: list[str]
+
+    def _message(self) -> str:
+        return f"{self.event} is sent by {', '.join(self.writers)}, not {self.actor}"
+
+
 class NotFound(ApiError):
     """A 404: the record the route names does not exist."""
 
@@ -459,6 +471,26 @@ class NoSuchMove(Conflict):
     def _message(self) -> str:
         offered = f"its moves are {', '.join(self.moves)}" if self.moves else "it has no moves"
         return f"{self.task} cannot move from {self.state} to {self.column}: {offered}"
+
+
+class NoSuchTransition(Conflict):
+    """An event a machine does not take from the state a thing is in, with those it does; `targets` are where the event
+    leads when only the `to` named is wrong."""
+
+    code: Literal["no_such_transition"] = "no_such_transition"
+    key: str
+    state: str
+    event: str
+    to: str | None = None
+    targets: list[str] = []
+    events: list[str]
+
+    def _message(self) -> str:
+        if self.targets:
+            return f"{self.event} leads {self.key} from {self.state} to {', '.join(self.targets)}, not {self.to}"
+        aimed = f" to {self.to}" if self.to else ""
+        offered = f"its events are {', '.join(self.events)}" if self.events else "it takes no event"
+        return f"{self.key} cannot take {self.event}{aimed} from {self.state}: {offered}"
 
 
 class CloseNotAllowed(Conflict):
@@ -983,6 +1015,33 @@ class UndeclaredPhase(Unprocessable):
         return f"the path of {self.kind} names {self.phase}, which no phase machine declares"
 
 
+class UnknownEvent(Unprocessable):
+    """An event a machine does not declare."""
+
+    code: Literal["unknown_event"] = "unknown_event"
+    machine: str
+    event: str
+    events: list[str]
+
+    def _message(self) -> str:
+        return f"machine {self.machine} declares no event {self.event}; its events are {', '.join(self.events)}"
+
+
+class SeveralTargets(Unprocessable):
+    """An event that leads to several states from the one a thing is in. `chooses` says whether a move of the machine
+    may name one: only the Board records which state was meant."""
+
+    code: Literal["several_targets"] = "several_targets"
+    event: str
+    state: str
+    targets: list[str]
+    chooses: bool
+
+    def _message(self) -> str:
+        fix = "name one in `to`" if self.chooses else "the machine needs an event of its own for each"
+        return f"{self.event} leads from {self.state} to {', '.join(self.targets)}: {fix}"
+
+
 class UndeclaredOutcome(Unprocessable):
     """A phase ended with an outcome it does not declare."""
 
@@ -1172,6 +1231,17 @@ class PhaseNotAppended(BadGateway):
 
     def _message(self) -> str:
         return f"the event log refused {self.event} of {self.task}: send it again"
+
+
+class TransitionNotAppended(BadGateway):
+    """A move of a machine the event log did not append."""
+
+    code: Literal["transition_not_appended"] = "transition_not_appended"
+    key: str
+    event: str
+
+    def _message(self) -> str:
+        return f"the event log refused {self.event} of {self.key}: send it again"
 
 
 class DispatchNotAppended(BadGateway):

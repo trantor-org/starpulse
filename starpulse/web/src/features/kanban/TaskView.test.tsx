@@ -480,26 +480,6 @@ describe("the task view's right rail", () => {
       vi.unstubAllGlobals();
     });
 
-    it("draws the title and lane the open task's record carries, reading nothing", async () => {
-      const read = vi.fn();
-      vi.stubGlobal("fetch", read);
-      const detail = detailOf(
-        {},
-        {
-          dependencies: [
-            { kind: "TASK", source: null, criterion: null, task: { key: "TASK-404" }, title: "Carried", state: "done" },
-          ],
-        },
-      );
-
-      const html = rows(draw({ task: { ...task, dependencies: ["TASK-404"] }, detail }), "Dependencies");
-
-      expect(html).toContain("Carried");
-      expect(html).toContain('data-lane="done"');
-      expect(read).not.toHaveBeenCalled();
-      vi.unstubAllGlobals();
-    });
-
     it("claims nothing while its record is being read", () => {
       expect(rows(draw({ task: { ...task, dependencies: ["TASK-404"] } }), "Dependencies")).not.toContain(
         "not on the board",
@@ -541,7 +521,7 @@ describe("the task view's right rail", () => {
   });
 
   describe("when no card carries a link", () => {
-    const RELATIONS = `/api/v1/taskRelations?pageSize=1000&filter=${encodeURIComponent('relatedTaskId="TASK-9"')}`;
+    const RELATIONS = `/api/v1/taskRelations?pageSize=1000&filter=${encodeURIComponent('taskId="TASK-9" OR relatedTaskId="TASK-9"')}`;
     const free = { ...task, dependencies: [] };
     const cards = [card("TASK-1", "done"), free, ...[101, 102, 103].map((n) => card(`TASK-${n}`, "waiting"))];
     const wait = (taskKey: string, over: object = {}) => ({
@@ -553,36 +533,29 @@ describe("the task view's right rail", () => {
       done: false,
       ...over,
     });
+    const own = (relatedTaskKey: string, over: object = {}) => wait("TASK-9", { relatedTaskKey, ...over });
     const held = [
+      own("TASK-101", { type: "FOLLOWS", done: null }),
+      own("TASK-1"),
+      own("TASK-103", { source: "incident.x" }),
       wait("TASK-101", { done: true }),
       wait("TASK-102", { criterion: 2 }),
       wait("TASK-103", { type: "FOLLOWS", done: null }),
     ];
-    const own = detailOf(record, {
-      dependencies: [
-        { kind: "TASK", source: null, criterion: null, task: { key: "TASK-1" }, title: null, state: null },
-        {
-          kind: "INCIDENT",
-          source: "incident.x",
-          criterion: null,
-          task: { key: "TASK-103" },
-          title: null,
-          state: null,
-        },
-      ],
-    });
-    let calls: string[], refused: boolean, relations: object[];
+    const detail = detailOf(record);
+    let calls: string[], refused: boolean, relations: object[], listed: object[];
     let host: HTMLElement, root: ReturnType<typeof createRoot>;
 
     beforeEach(() => {
       (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-      [calls, refused, relations] = [[], false, held];
+      [calls, refused, relations, listed] = [[], false, held, []];
       vi.stubGlobal(
         "fetch",
         vi.fn(async (url: string) => {
           if (url.includes("/comments?")) return Response.json({ comments: [], nextPageToken: "" });
-          if (!url.startsWith("/api/v1/taskRelations")) return new Response("{}", { status: 404 });
           calls.push(url);
+          if (url.startsWith("/api/v1/tasks?"))
+            return Response.json(spelled({ tasks: listed, nextPageToken: "", position: 1 }));
           return refused
             ? new Response("{}", { status: 503 })
             : Response.json({ taskRelations: relations, nextPageToken: "", position: 1 });
@@ -600,7 +573,10 @@ describe("the task view's right rail", () => {
 
     const show = async (over: Partial<Parameters<typeof TaskView>[0]> = {}) => {
       await act(async () => {
-        root.render(<TaskView {...props({ task: free, tasks: cards, detail: own, ...over })} />);
+        root.render(<TaskView {...props({ task: free, tasks: cards, detail, ...over })} />);
+        await new Promise((done) => setTimeout(done));
+      });
+      await act(async () => {
         await new Promise((done) => setTimeout(done));
       });
     };
@@ -609,13 +585,40 @@ describe("the task view's right rail", () => {
       return [...(label?.nextElementSibling?.querySelectorAll(".id") ?? [])].map((id) => id.textContent);
     };
 
-    it("lists what it depends on from its own read, and what it holds from its relations", async () => {
+    it("lists what it depends on and what it holds from its relations, in one read", async () => {
       await show();
 
       expect(group("Depends on")).toEqual(["TASK-1"]);
       expect(host.querySelector(".deps")!.textContent).toContain("incident.x");
       expect(group("Holds")).toEqual(["TASK-101"]);
       expect(calls).toEqual([RELATIONS]);
+    });
+
+    it("draws the title and lane of an open link, finished ones and an incident wait no card holds, from one list read", async () => {
+      relations = [
+        own("TASK-501", { criterion: 2 }),
+        own("TASK-502", { done: true }),
+        own("TASK-503", { source: "incident.y" }),
+        own("TASK-504", { source: "incident.z", done: true }),
+      ];
+      listed = [
+        { key: "TASK-501", title: "Still open", state: "archived", labels: [] },
+        { key: "TASK-502", title: "Long done", state: "done", labels: ["incident"] },
+        { key: "TASK-503", title: "Unwedge CI", state: "done", labels: [] },
+        { key: "TASK-504", title: "Unwedged", state: "done", labels: [] },
+      ];
+      await show();
+
+      const drawn = [...host.querySelectorAll(".deps .dep")].map((dep) => dep.textContent);
+      expect(drawn).toEqual([
+        "TASK-503⚡ Unwedge CIDone",
+        "TASK-501#2Still openArchived",
+        "TASK-502Long doneDone",
+        "TASK-504⚡ UnwedgedDone",
+      ]);
+      const ids = ["TASK-503", "TASK-501", "TASK-502", "TASK-504"].map((key) => `id = "${key}"`).join(" OR ");
+      expect(calls).toHaveLength(2);
+      expect(new URL(calls[1]!, "http://board").searchParams.get("filter")).toBe(ids);
     });
 
     it("takes what it holds from the relations, not from a listed card's link, once they answer", async () => {
@@ -648,9 +651,10 @@ describe("the task view's right rail", () => {
 
     it("says it could not be read when the relations are refused, and reads them again on Retry", async () => {
       refused = true;
-      await show();
-      expect(host.textContent).toContain("What this task holds could not be read.");
-      expect(host.textContent).not.toContain("full record");
+      // a Holds row the cards draw says nothing of the finished links they leave out
+      await show({ tasks: [...cards, card("TASK-104", "waiting", { dependencies: ["TASK-9"] })] });
+      expect(group("Holds")).toEqual(["TASK-104"]);
+      expect(host.textContent).toContain("The full record could not be read.");
 
       refused = false;
       await act(async () => {
@@ -662,10 +666,13 @@ describe("the task view's right rail", () => {
       expect(host.textContent).not.toContain("could not be read");
     });
 
-    it("says nothing when the relations are refused and the listed cards already show what it holds", async () => {
+    it("names only what it holds as unread once the change stream has carried its own links, and nothing where cards show that", async () => {
       refused = true;
-      await show({ tasks: [...cards, card("TASK-104", "waiting", { dependencies: ["TASK-9"] })] });
+      streamedLinks.mark("TASK-9", { dependencies: ["TASK-1"] });
+      await show();
+      expect(host.textContent).toContain("What this task holds could not be read.");
 
+      await show({ tasks: [...cards, card("TASK-104", "waiting", { dependencies: ["TASK-9"] })] });
       expect([group("Holds"), host.textContent!.includes("could not be read")]).toEqual([["TASK-104"], false]);
     });
 

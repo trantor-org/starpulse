@@ -2,32 +2,23 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parksOf } from "../../api/pageStream";
 import { fmtAt } from "../../shared/clock";
-import { applyTaskRecord, offBoardTask, type KanbanTask } from "./kanbanModel";
+import type { KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { card } from "../../tests/cards";
-import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { spelled } from "../../tests/spelled";
 
 const SOURCE = "incident.ci.wedged";
-const LINK = {
-  kind: "INCIDENT" as const,
-  task: { key: "TASK-7" },
-  title: null,
-  state: null,
-  criterion: null,
-  source: SOURCE,
-};
 const PARKED = "Waiting on TASK-7: incident.ci.wedged reaches this task; it is released when TASK-7 is Done.";
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** The dialog once every read it starts has answered, with `reads` answering the list of other tasks by its record. */
+/** The dialog once every read it starts has answered, with `reads` answering the list of other tasks by its record and `taskRelations` its links. */
 async function mounted(
   over: Partial<Parameters<typeof TaskView>[0]>,
   reads: Record<string, object>,
+  taskRelations: object[] = [],
 ): Promise<HTMLElement> {
   vi.stubGlobal(
     "fetch",
@@ -36,6 +27,7 @@ async function mounted(
         const comments = [{ n: 1, at: "2026-12-12T09:00:00Z", actor: "task-actor", text: PARKED }];
         return Response.json(spelled({ nextPageToken: "", totalSize: 1, comments }));
       }
+      if (url.startsWith("/api/v1/taskRelations?")) return Response.json({ nextPageToken: "", taskRelations });
       const asked = [...decodeURIComponent(url).matchAll(/id = "([^"]+)"/g)].map((m) => m[1]!);
       const found = asked.flatMap((key) => {
         const read = reads[key] as { status: string } | undefined;
@@ -61,21 +53,22 @@ async function mounted(
 const section = (host: HTMLElement, name: string) =>
   [...host.querySelectorAll(".tvrail .sec")].find((s) => s.querySelector(".sh .t")?.textContent === name);
 
-/** A dialog parked once by an incident, with TASK-22833's link to it as the record read answered it, finished or not. */
+/** A dialog parked once by an incident, with the task's link to it as its relations answered it, finished or not. */
 const linked = (done: boolean) => {
-  const link = {
-    ...LINK,
-    task: { key: "TASK-23026" },
+  const relation = {
+    type: "WAITS_ON",
+    taskKey: task.id,
+    relatedTaskKey: "TASK-23026",
+    criterion: null,
     source: "incident.global.actor-restarts-archived-task-session",
-    title: "Unwedge CI",
-    state: done ? "done" : "in_progress",
     done,
   };
-  const drawn: KanbanTask = { ...task, dependencies: ["TASK-23026"], parks: parksOf([link]) };
-  return mounted({ task: drawn, tasks: [drawn], detail: detailOf(record, { dependencies: [link] }) }, {});
+  const free: KanbanTask = { ...task, dependencies: [] };
+  const reads = { "TASK-23026": { title: "Unwedge CI", status: done ? "done" : "in_progress", labels: [] } };
+  return mounted({ task: free, tasks: [free], detail: detailOf(record) }, reads, [relation]);
 };
 
-describe("a task record's incident link", () => {
+describe("a task's incident link", () => {
   it("is listed under Depends on as Done once its incident is over, parking nothing and keeping its history", async () => {
     const host = await linked(true),
       deps = section(host, "Dependencies")!;
@@ -91,16 +84,6 @@ describe("a task record's incident link", () => {
 
     expect(deps.textContent).toContain("⚡ Parked by incident.global.actor-restarts-archived-task-session");
     expect(deps.textContent).not.toContain("Depends on");
-  });
-});
-
-describe("a task record's incident parks", () => {
-  it("reach the card from its Detail's dependencies, so a task off the snapshot keeps them", () => {
-    const stored = { ...record, status: "Done", dependencies: ["TASK-7"] };
-    const drawn = offBoardTask("TASK-9", stored, LIFECYCLE_ROLES, [LINK])!;
-
-    expect(drawn.parks).toEqual([{ id: "TASK-7", source: SOURCE }]);
-    expect(applyTaskRecord(drawn, { ...stored, dependencies: [] }).parks).toEqual([]);
   });
 });
 

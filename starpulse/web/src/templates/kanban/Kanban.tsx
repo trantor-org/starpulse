@@ -1231,7 +1231,7 @@ function ModalHost({
       if (!current) return;
       const detail = whole?.task ?? null;
       const record = detail && recordOf(detail, roles);
-      const task = record && offBoardTask(missing, record, roles, detail?.dependencies);
+      const task = record && offBoardTask(missing, record, roles);
       setOffBoard({
         id: missing,
         task,

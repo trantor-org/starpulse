@@ -43,7 +43,6 @@ const record: TaskRecord = {
   priority: "High",
   labels: [],
   milestone: "",
-  dependencies: [],
   description: "the full record's description",
   plan: "1. Write the test",
   notes: "the full record's notes",

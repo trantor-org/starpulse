@@ -37,6 +37,34 @@ def _held(feed: BoardFeed, task: str) -> dict:
     return row
 
 
+def phase_end(
+    row: dict[str, Any], feed: BoardFeed, kinds: Callable[[], Sequence[Mapping[str, Any]]]
+) -> tuple[str, str, list[str]] | None:
+    """The phase the task `row` is in, the outcome that ends it and the events its end records; None when no call may end
+    it: the task is not at work, is in the last phase of its path or in one its pull requests report."""
+    name = feed.phase_machine or ""
+    machine = feed.machines.get(name) or {"states": (), "transitions": ()}
+    states = {state["id"]: state for state in machine["states"]}
+    listed = next((kind["path"] for kind in kinds() if kind["key"] == row.get("kind")), None)
+    path = [phase for phase in listed or feed.sequence(row) if phase in states]
+    if row["state"] != feed.roles.working or not path:
+        return None
+    initial = next(phase for phase, state in states.items() if state["initial"])
+    current = standing(states, feed.machine_task(name, row["id"]), entered(row)) or initial
+    steps = []
+    if current == initial and current not in path:  # a path that skips the initial phase starts at its own first
+        steps.append((current, path[0]))
+        current = path[0]
+    if current not in path[:-1] or states[current].get("pulls"):
+        return None
+    steps.append((current, path[path.index(current) + 1]))
+    # reversed: of two events on one step the first declared wins
+    events = {(m["source"], m["target"]): m["event"] for m in reversed(machine["transitions"])}
+    if not all(step in events for step in steps):
+        return None
+    return current, states[current].get("outcome") or "", [events[step] for step in steps]
+
+
 def _end_phase(
     request: TaskFinishPhaseRequest,
     row: dict,
@@ -44,29 +72,12 @@ def _end_phase(
     kinds: Callable[[], Sequence[Mapping[str, Any]]],
     record: Callable[[str, str, str], object],
 ) -> None:
-    name = feed.phase_machine or ""
-    machine = feed.machines.get(name) or {"states": (), "transitions": ()}
-    states = {state["id"]: state for state in machine["states"]}
-    listed = next((kind["path"] for kind in kinds() if kind["key"] == row.get("kind")), None)
-    path = [phase for phase in listed or feed.sequence(row) if phase in states]
-    refused = PhaseNotCurrent(task=row["id"], phase=request.phase)
-    if row["state"] != feed.roles.working or not path:
-        raise refused.refused()
-    initial = next(phase for phase, state in states.items() if state["initial"])
-    current = standing(states, feed.machine_task(name, row["id"]), entered(row)) or initial
-    steps = []
-    if current == initial and current not in path:  # a path that skips the initial phase starts at its own first
-        steps.append((current, path[0]))
-        current = path[0]
-    if spelled(request.phase, states) != current or current not in path[:-1] or states[current].get("pulls"):
-        raise refused.refused()
-    if (declared := states[current].get("outcome")) != spelled(request.outcome, [declared] if declared else []):
-        raise UndeclaredOutcome(phase=current, outcome=request.outcome, declared=declared or "").refused()
-    steps.append((current, path[path.index(current) + 1]))
-    # reversed: of two events on one step the first declared wins
-    events = {(m["source"], m["target"]): m["event"] for m in reversed(machine["transitions"])}
-    if not all(step in events for step in steps):
-        raise refused.refused()
-    for event in [events[step] for step in steps]:
-        if record(name, event, row["id"]) is None:
+    ending = phase_end(row, feed, kinds)
+    if ending is None or spelled(request.phase, [ending[0]]) != ending[0]:
+        raise PhaseNotCurrent(task=row["id"], phase=request.phase).refused()
+    current, declared, events = ending
+    if not declared or spelled(request.outcome, [declared]) != declared:
+        raise UndeclaredOutcome(phase=current, outcome=request.outcome, declared=declared).refused()
+    for event in events:
+        if record(feed.phase_machine or "", event, row["id"]) is None:
             raise PhaseNotAppended(task=row["id"], event=event).refused()

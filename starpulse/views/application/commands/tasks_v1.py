@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 from pydantic_core import to_json
 
 from starpulse.board.adapters.native_together import Unmade
-from starpulse.board.model.writes import AGENT, OPERATOR, answering, handing
+from starpulse.board.model.writes import AGENT, ANONYMOUS, OPERATOR, answering, handing
 from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created, Parked
@@ -228,6 +228,20 @@ def _named(writer: str) -> dict[str, str]:
         return {"actor": writer} if writer else {}
     harness, _, session = writer.rpartition(":")
     return {"session": session} | ({"harness": harness} if harness else {})
+
+
+def actor_of(writer: str) -> str:
+    """The actor the header's `writer` is: the operator, an agent for a session, or anonymous for none."""
+    return _named(writer).get("actor") or (AGENT if writer else ANONYMOUS)
+
+
+def move_task_v1(writer: str, task: str, onto: Onto, **sent: Any) -> tuple[bool, list[str]]:
+    """Edit `task` as a PATCH of `sent` by the header's `writer` does, every rule judging it as it judges that edit:
+    whether the task actor still has to act, and the lane rules the edit broke."""
+    body = _named(writer) | sent
+    read = _read_by(onto.board)
+    request = checked(TaskPatchRequestV1, lambda: TaskPatchRequestV1.model_validate(body, context=read))
+    return _edit_one(request, task, onto)
 
 
 def _archived_edit(writer: dict[str, str], task: str, onto: Onto, **sent: Any) -> Any:
