@@ -187,7 +187,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? CARDS.slice(0, 3) : STAR);
+    expect(asked.map((a) => a.url)).toEqual(view === "kanban" ? CARDS.slice(0, "phone" in where ? 5 : 3) : STAR);
   });
 
   it.each([

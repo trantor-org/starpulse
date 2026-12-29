@@ -44,7 +44,9 @@
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
-    // At most three wait for an answer at once, as the page sends every read of its load (src/api/apiFetch.ts): the next goes, in the order asked, when one is answered.
+    // At most three wait for an answer at once, as the page sends every later read (src/api/apiFetch.ts), and the next goes, in the order asked, when one is answered.
+    // On a phone it is five, the Kanban's whole first draw: each turn waited there is one more long round trip.
+    var atOnce = phone ? 5 : 3;
     var waiting = 0, turns = [];
     var answered = function () { waiting--; if (turns.length) turns.shift()(); };
     var ask = function (url, signal) {
@@ -54,7 +56,7 @@
         sent.then(answered, answered);
         return sent;
       };
-      var answer = waiting < 3 ? send() : new Promise(function (go) { turns.push(function () { go(send()); }); });
+      var answer = waiting < atOnce ? send() : new Promise(function (go) { turns.push(function () { go(send()); }); });
       answer.catch(function () {});
       return answer;
     };

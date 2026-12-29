@@ -95,6 +95,7 @@ export { frozenNote } from "../shared/frozen";
 export { useViewActive } from "../shared/Kept";
 export { useMarkDrawn } from "../shared/boardDrawn";
 export { browserStorage, PHONE } from "../shared/nav";
+export { usePhone } from "../shared/usePhone";
 export { useScrollRest } from "../shared/scrollRest";
 export { SearchClear } from "../shared/SearchClear";
 export { Viewport, ViewportRow } from "../shared/ViewportRows";
