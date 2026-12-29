@@ -73,7 +73,7 @@ from starpulse.contracts.api.dto.results import (
     Reopened,
     Restored,
 )
-from starpulse.contracts.api.dto.task_fields import IGNORED, TaskEditsV1
+from starpulse.contracts.api.dto.task.fields import IGNORED, TaskEditsV1
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer

@@ -33,9 +33,8 @@ from starpulse.contracts.api.dto.errors import NoMachineStore, NoPolicyStore, No
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.results import Accepted
-from starpulse.contracts.api.dto.v1 import InvalidView
-from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1
-from starpulse.contracts.api.dto.v1_records import (
+from starpulse.contracts.api.dto.v1.lists import TaskKindListV1, TaskKindListWriteV1
+from starpulse.contracts.api.dto.v1.records import (
     DocCreateRequestV1,
     DocPatchRequestV1,
     DocSummaryV1,
@@ -65,8 +64,9 @@ from starpulse.contracts.api.dto.v1_records import (
     TaskTypeListV1,
     TaskTypeListWriteV1,
 )
-from starpulse.contracts.api.dto.v1_tasks import View
-from starpulse.contracts.api.dto.v1_transitions import (
+from starpulse.contracts.api.dto.v1.shared import InvalidView
+from starpulse.contracts.api.dto.v1.tasks import View
+from starpulse.contracts.api.dto.v1.transitions import (
     AllowedTransitionsV1,
     TransitionRequestV1,
     TransitionsRequestV1,

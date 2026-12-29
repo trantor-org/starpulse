@@ -15,7 +15,7 @@ from starpulse.board.model.writes import AGENT, ANONYMOUS, OPERATOR, Unmade, ans
 from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
 from starpulse.contracts.api.dto.results import Created, Parked
-from starpulse.contracts.api.dto.v1_tasks import (
+from starpulse.contracts.api.dto.v1.tasks import (
     BatchCreateRequestV1,
     BatchPatchV1,
     BatchUpdateRequestV1,

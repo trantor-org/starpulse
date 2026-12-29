@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import TypeAdapter
 from pydantic_core import to_json
 
-from starpulse.contracts.api.dto.v1 import InvalidPageToken
+from starpulse.contracts.api.dto.v1.shared import InvalidPageToken
 
 #: A place in a list ordered by one name, and in one ordered by a number then an id, each with its filter.
 NAMED = TypeAdapter(tuple[str, str])

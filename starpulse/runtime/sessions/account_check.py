@@ -21,7 +21,7 @@ from starpulse.runtime.sessions import reopen as session_reopen
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.builtin_start import run_through
-from starpulse.sessions.adapters.outbound.claude_code_notify import attested, post_inbox_through
+from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox_through
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError

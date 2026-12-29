@@ -229,7 +229,7 @@ def _minted(subject_id: str, written: list[dict[str, Any]]) -> str | None:
 def _models() -> Mapping[str, TypeAdapter[Any]]:
     from pydantic import TypeAdapter
 
-    from starpulse.contracts.tasks.task_events import PAYLOADS
+    from starpulse.contracts.tasks.events import PAYLOADS
 
     return {type: TypeAdapter(model) for type, model in PAYLOADS.items()}
 

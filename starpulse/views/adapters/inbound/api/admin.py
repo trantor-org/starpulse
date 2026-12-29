@@ -22,7 +22,7 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterDocument
 from starpulse.contracts.api.dto.admin import AccountPick, Admin
 from starpulse.contracts.api.dto.errors import NoAdapterConfig, NoScheduler
-from starpulse.contracts.api.dto.v1 import AccountPickV1, AdapterConfigsV1, AdapterConfigV1, AdminV1
+from starpulse.contracts.api.dto.v1.shared import AccountPickV1, AdapterConfigsV1, AdapterConfigV1, AdminV1
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import etagged, model_body, returned, whole

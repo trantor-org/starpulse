@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from starpulse.board.model.writes import TASK_ACTOR
-from starpulse.contracts.api.dto.v1_judge import TaskJudgeRequestV1, TaskVerdictV1
+from starpulse.contracts.api.dto.v1.judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.views.application.commands.guard import Who, with_request
 from starpulse.views.application.commands.tasks import changed_fields, create_details, record_fields
 

@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from starpulse.contracts.values.store_values import SessionReport
-from starpulse.sessions.adapters.outbound.claude_code_notify import attested, post_inbox_through
+from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox_through
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 logger = logging.getLogger(__name__)

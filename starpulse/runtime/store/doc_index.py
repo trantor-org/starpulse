@@ -13,9 +13,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from starpulse.board.adapters import native_doc_import
-from starpulse.board.adapters.native import board_folder
-from starpulse.board.adapters.native_doc_index import DocIndex
+from starpulse.board.adapters.native import doc_import as native_doc_import
+from starpulse.board.adapters.native.board import board_folder
+from starpulse.board.adapters.native.doc_index import DocIndex
 from starpulse.runtime.collaborators.assembly import declared, history_store
 from starpulse.runtime.config.loading import ConfigError, discover, load
 

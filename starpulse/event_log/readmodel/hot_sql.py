@@ -192,7 +192,7 @@ def float_json(column: str) -> str:
     return f"json(CASE WHEN ({column} IS NULL) THEN 'null' ELSE printf('%!.17g', {column}) END)"
 
 
-#: A session id as `machine_fold.title_of` reads one, as a GLOB.
+#: A session id as `machine.fold.title_of` reads one, as a GLOB.
 _SESSION = _q("-".join("[0-9a-f]" * length for length in (8, 4, 4, 4, 12)))
 #: Each `MachineTask` field of a machine row but `trail`, over the columns `read_model` reads one by.
 _MACHINE_ROW = {

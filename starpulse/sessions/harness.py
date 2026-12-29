@@ -14,8 +14,8 @@ ROOM_ALERTED = Harness.CLAUDE_CODE
 
 #: The adapters that ship, each a `module:class` taking the environment and the transcripts directory.
 ADAPTERS: dict[str, str] = {
-    Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code:ClaudeCodeSessions",
-    Harness.CURSOR: "starpulse.sessions.adapters.outbound.cursor_agent:CursorAgentSessions",
+    Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code.sessions:ClaudeCodeSessions",
+    Harness.CURSOR: "starpulse.sessions.adapters.outbound.cursor_agent.sessions:CursorAgentSessions",
 }
 
 

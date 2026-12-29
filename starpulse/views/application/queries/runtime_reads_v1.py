@@ -9,8 +9,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import NotHere
-from starpulse.contracts.api.dto.v1 import InvalidFilter
-from starpulse.contracts.api.dto.v1_records import (
+from starpulse.contracts.api.dto.v1.records import (
     JobBodyV1,
     JobItemV1,
     JobsChangeV1,
@@ -20,6 +19,7 @@ from starpulse.contracts.api.dto.v1_records import (
     RowCountsRequestV1,
     RowsRequestV1,
 )
+from starpulse.contracts.api.dto.v1.shared import InvalidFilter
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.runs.ports.jobs import StoredJobs

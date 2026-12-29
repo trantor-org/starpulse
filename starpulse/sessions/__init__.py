@@ -25,7 +25,7 @@ if TYPE_CHECKING:
         TOOL_OTHER,
         activities,
     )
-    from starpulse.sessions.adapters.outbound.claude_code_notify import attested, post_inbox
+    from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox
     from starpulse.sessions.adapters.outbound.registry import Registry, directory
     from starpulse.sessions.adapters.outbound.transcript_records import (
         records_by_task,
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     )
 
 _ACTIVITY = "starpulse.harness.model.activity"
-_NOTIFY = "starpulse.sessions.adapters.outbound.claude_code_notify"
+_NOTIFY = "starpulse.sessions.adapters.outbound.claude_code.notify"
 _REGISTRY = "starpulse.sessions.adapters.outbound.registry"
 _TRANSCRIPTS = "starpulse.sessions.adapters.outbound.transcript_records"
 

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from starpulse.contracts.api.dto.policy_definition import PolicyDocument
-from starpulse.contracts.api.dto.v1_tasks import CreateRequestV1
+from starpulse.contracts.api.dto.v1.tasks import CreateRequestV1
 
 __all__ = ["created_size", "policy_names"]
 

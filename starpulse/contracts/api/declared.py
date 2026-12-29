@@ -21,29 +21,16 @@ from starpulse.contracts.api.dto.results import (
     Accepted,
 )
 from starpulse.contracts.api.dto.snapshot import Snapshot
-from starpulse.contracts.api.dto.task_graph import (
+from starpulse.contracts.api.dto.task.graph import (
     Health,
     SchedulerChange,
 )
-from starpulse.contracts.api.dto.task_record import TaskRecordV1
-from starpulse.contracts.api.dto.v1 import (
-    AccountPickV1,
-    AdapterConfigsV1,
-    AdapterConfigV1,
-    AdminV1,
-    BoardReadV1,
-    ErrorResponse,
-    HarnessesV1,
-    SchedulerChangeV1,
-    SchedulerReadV1,
-    SessionsV1,
-    SessionV1,
-)
-from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
-from starpulse.contracts.api.dto.v1_action_runs import ActionRunListV1
-from starpulse.contracts.api.dto.v1_judge import TaskVerdictV1
-from starpulse.contracts.api.dto.v1_lists import TaskKindListV1
-from starpulse.contracts.api.dto.v1_records import (
+from starpulse.contracts.api.dto.task.record import TaskRecordV1
+from starpulse.contracts.api.dto.v1.accounts import AccountsV1, AccountV1
+from starpulse.contracts.api.dto.v1.action_runs import ActionRunListV1
+from starpulse.contracts.api.dto.v1.judge import TaskVerdictV1
+from starpulse.contracts.api.dto.v1.lists import TaskKindListV1
+from starpulse.contracts.api.dto.v1.records import (
     AlertOwnerTaskListV1,
     DocRecordV1,
     DocSummaryV1,
@@ -64,8 +51,21 @@ from starpulse.contracts.api.dto.v1_records import (
     RoleListV1,
     TaskTypeListV1,
 )
-from starpulse.contracts.api.dto.v1_sessions import SessionHookAnswerV1, SessionMessagesV1
-from starpulse.contracts.api.dto.v1_tasks import (
+from starpulse.contracts.api.dto.v1.sessions import SessionHookAnswerV1, SessionMessagesV1
+from starpulse.contracts.api.dto.v1.shared import (
+    AccountPickV1,
+    AdapterConfigsV1,
+    AdapterConfigV1,
+    AdminV1,
+    BoardReadV1,
+    ErrorResponse,
+    HarnessesV1,
+    SchedulerChangeV1,
+    SchedulerReadV1,
+    SessionsV1,
+    SessionV1,
+)
+from starpulse.contracts.api.dto.v1.tasks import (
     CommentsV1,
     MachineTaskPageV1,
     SpendListV1,
@@ -81,8 +81,8 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskWrittenV1,
     View,
 )
-from starpulse.contracts.api.dto.v1_transitions import AllowedTransitionsV1, TransitionV1
-from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
+from starpulse.contracts.api.dto.v1.transitions import AllowedTransitionsV1, TransitionV1
+from starpulse.contracts.api.dto.v1.workspace import WorkspaceV1
 from starpulse.contracts.requests.filters import Takes, described
 from starpulse.contracts.requests.writer import HEADER
 

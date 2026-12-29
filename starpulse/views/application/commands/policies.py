@@ -33,7 +33,7 @@ from starpulse.contracts.api.dto.errors import (
     StaleEdit,
 )
 from starpulse.contracts.api.dto.policy_definition import ONE_RECORD_SUBJECTS, PolicyDocument
-from starpulse.contracts.api.dto.v1_records import PolicyCreateV1, PolicyPatchV1
+from starpulse.contracts.api.dto.v1.records import PolicyCreateV1, PolicyPatchV1
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.harness import SESSION_MACHINES

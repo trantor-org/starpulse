@@ -34,7 +34,10 @@ from starpulse.history.model.ledger import SPENT, Counting
 from starpulse.history.model.spend import Weight
 from starpulse.history.model.steps import session_increase
 from starpulse.history.ports.task_spend import SpentStays
-from starpulse.views.adapters.outbound import skill_cost, spend_norms, spend_records, spend_reply
+from starpulse.views.adapters.outbound import skill_cost
+from starpulse.views.adapters.outbound.spend import norms as spend_norms
+from starpulse.views.adapters.outbound.spend import records as spend_records
+from starpulse.views.adapters.outbound.spend import reply as spend_reply
 from starpulse.views.ports.signal_folds import Spend
 
 __all__ = ["SignalFolds", "SpendNorm", "counting"]

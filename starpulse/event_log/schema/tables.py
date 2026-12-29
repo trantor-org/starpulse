@@ -314,7 +314,7 @@ pull_requests = Table(
 
 #: The GitHub adapter's working values for each pull request it wrote, beside its pull store row and pruned with it:
 #: `fields` its per-check results, required set, head verdict, mergeability and read time, and `detail` its changed files and CI
-#: trail. Only `github.adapters.outbound.pull_store` reads them.
+#: trail. Only `github.adapters.outbound.pull.store` reads them.
 github_pulls = Table(
     "github_pulls",
     metadata,
@@ -553,7 +553,7 @@ machine_events = Table(
     Column("machine_version_id", String),
     *machine_constraints(),
     #: The history list finds and counts its entries from these five indexes, without reading the table.
-    #: Counts every event of a machine (`machine_history`).
+    #: Counts every event of a machine (`machine.history`).
     Index("ix_machine_events_every", "machine_id"),
     Index("ix_machine_events_task_id", "task_id", "machine_id", "occurred_on", "seq"),
     Index("ix_machine_events_run", "run", "machine_id", "occurred_on", "seq"),

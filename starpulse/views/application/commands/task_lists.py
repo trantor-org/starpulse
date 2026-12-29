@@ -9,8 +9,8 @@ import _starpulse_board
 
 from starpulse.contracts.api.dto.errors import ListNameInUse, NoPolicyStore, UndeclaredPhase
 from starpulse.contracts.api.dto.policy_definition import Binding
-from starpulse.contracts.api.dto.v1_lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
-from starpulse.contracts.api.dto.v1_records import KeyedItemV1, TaskTypeListV1, TaskTypeListWriteV1
+from starpulse.contracts.api.dto.v1.lists import TaskKindListV1, TaskKindListWriteV1, TaskKindV1
+from starpulse.contracts.api.dto.v1.records import KeyedItemV1, TaskTypeListV1, TaskTypeListWriteV1
 from starpulse.contracts.values.spelling import spelled
 from starpulse.event_log.machines.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry

@@ -18,7 +18,7 @@ from starpulse.contracts.api.dto.requests import (
     DocCreateRequest,
 )
 from starpulse.contracts.api.dto.results import Accepted
-from starpulse.contracts.api.dto.v1_records import DocCreateRequestV1, DocPatchRequestV1
+from starpulse.contracts.api.dto.v1.records import DocCreateRequestV1, DocPatchRequestV1
 from starpulse.views.application.commands.guard import (
     PATCH_LOCK,
     current_etag,

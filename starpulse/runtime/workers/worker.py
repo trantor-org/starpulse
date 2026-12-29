@@ -289,9 +289,9 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             follow_board=follow_board, followers=followers, hold=hold, attach=event_stream.attach,
         )  # fmt: skip
     from starpulse.event_log.metrics.child_cpu import keep_process
-    from starpulse.github.adapters.inbound.pull_projection import GitHubFields
+    from starpulse.github.adapters.inbound.pull.projection import GitHubFields
     from starpulse.github.adapters.outbound.pin_reader import GitHub
-    from starpulse.github.adapters.outbound.pull_store import GitHubPulls
+    from starpulse.github.adapters.outbound.pull.store import GitHubPulls
     from starpulse.pulls.bin import pulls_worker
     from starpulse.runtime.serving.listen import handed_socket
     from starpulse.runtime.serving.readiness import stamp

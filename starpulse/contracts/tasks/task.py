@@ -9,13 +9,13 @@ from typing import TypedDict
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
+from starpulse.contracts.api.dto.task.fields import ChecklistItem, Title
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
+from starpulse.contracts.tasks.events import FrozenEdit, StartCriteria
 from starpulse.contracts.tasks.lens_note import LensNote
 from starpulse.contracts.tasks.operator_ask import OperatorAsk, StuckMark
 from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
-from starpulse.contracts.tasks.task_events import FrozenEdit, StartCriteria
 from starpulse.contracts.tasks.tiers import Override
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskWait"]

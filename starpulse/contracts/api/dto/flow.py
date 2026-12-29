@@ -4,7 +4,7 @@ from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import Machine
-from starpulse.contracts.api.dto.task import RawTask
+from starpulse.contracts.api.dto.task.parts import RawTask
 from starpulse.contracts.values.state_values import TieKindName
 
 

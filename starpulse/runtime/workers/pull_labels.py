@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Collection, Sequence
 
-from starpulse.board.adapters.native import NativeBoard
+from starpulse.board.adapters.native.board import NativeBoard
 from starpulse.board.model.acceptance import signs_off, struck
 from starpulse.board.model.writes import TASK_ACTOR, Written
 from starpulse.intake.receiving.port import PermanentError

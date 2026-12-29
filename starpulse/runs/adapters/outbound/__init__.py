@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 
 from starpulse.contracts.events.adapter_records import RunEventsSink, RunStatus
-from starpulse.contracts.tasks.task_keys import TaskKeys, native_keys
+from starpulse.contracts.tasks.keys import TaskKeys, native_keys
 from starpulse.runs.model import job_rows, run_events
 
 

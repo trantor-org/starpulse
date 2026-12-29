@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle
 from starpulse.board.adapters.lane_requests import LaneRequests
-from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref
+from starpulse.board.adapters.task.links import TaskLinks, cite_by_ref
 from starpulse.bridge.subjects.account_room import account_room
 from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
@@ -44,17 +44,17 @@ from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.main_green import MainGreen
 from starpulse.github.adapters.outbound.pin_reader import GitHub
-from starpulse.github.adapters.outbound.pull_conflicts import Conflicts
-from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
-from starpulse.github.adapters.outbound.pull_state import GitHubState
+from starpulse.github.adapters.outbound.pull.conflicts import Conflicts
+from starpulse.github.adapters.outbound.pull.reads import KeptReader, PullReads, settle_checks
+from starpulse.github.adapters.outbound.pull.state import GitHubState
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
 from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.ports.cursor import Cursors
 from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.card_prs import restate_all, restater, saved
-from starpulse.pulls.adapters.outbound.pull_links import PullLinks
-from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
+from starpulse.pulls.adapters.outbound.links import PullLinks
+from starpulse.pulls.adapters.outbound.requests import PullRequests, coalesced
 from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runs.adapters.inbound.log_ingest import LogIngest
 from starpulse.runtime.collaborators import buckets
@@ -127,7 +127,7 @@ def _main_green(config: Config, pins: GitHub, cursors: Cursors | None) -> MainGr
 def github_pulls(log: EventLog) -> PullStore:
     """The store of the pull requests `log` holds, read as GitHub reports them, for a caller that may not import the
     adapter."""
-    from starpulse.github.adapters.outbound.pull_store import GitHubPulls  # it opens the database stack
+    from starpulse.github.adapters.outbound.pull.store import GitHubPulls  # it opens the database stack
 
     return GitHubPulls(log.engine)
 

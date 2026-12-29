@@ -31,7 +31,7 @@ The `starpulse.board.NativeBoard` the server holds says:
   places into StarPulse's own store (`machine_events`, the `board` machine for a lane change), and the page reads that
   store: a `NativeBoard` has no history of its own.
 
-`starpulse.board.adapters.native`, which holds `NativeBoard`, holds a task only in its History (the `task` event stream) and writes no
+`starpulse.board.adapters.native.board`, which holds `NativeBoard`, holds a task only in its History (the `task` event stream) and writes no
 task file: a move, assignee change, new task, edit or archive appends to that stream, and a task is read back for the task
 view (priority, description, acceptance criteria, plan and notes) from it alone, on the board page, the
 API and the `board_task` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or
@@ -96,7 +96,7 @@ key out), and the body's description, plan, notes, final summary and acceptance 
 with its `n` keeps it, one without takes the next after the highest `n` given, so a list given without numbers is
 numbered from 1). `appendNotes` adds a line to the end of the notes, a non-blank
 `comment` adds a comment, and `read` returns the comments as `{created, text}`, which an edit cannot set.
-`starpulse.board.adapters.native_scan` is the one-shot scan of the legacy task files: no directory watch runs (the `interval` setting is retired). It puts every task in the team named by its `config.yml`'s
+`starpulse.board.adapters.native.scan` is the one-shot scan of the legacy task files: no directory watch runs (the `interval` setting is retired). It puts every task in the team named by its `config.yml`'s
 `project_name` (a project that sets none is refused, so no task lands in a default team), takes
 the machine from the project's own statuses (any lane reaches any other, unless `machine` names a machine file
 whose states are those lanes and whose `writers` reserve a move to an actor, such as `operator`). The native board

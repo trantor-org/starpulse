@@ -16,7 +16,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, mod
 
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.sessions.harness import Harness, SessionId
-from starpulse.contracts.tasks.task_keys import TaskKeys
+from starpulse.contracts.tasks.keys import TaskKeys
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, TIERS, Tier
 from starpulse.contracts.values.record import Contract
 from starpulse.contracts.values.store_values import RunStatus

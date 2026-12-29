@@ -71,8 +71,13 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.stream import StreamEventV1
-from starpulse.contracts.api.dto.task_record import TaskRecordV1
-from starpulse.contracts.api.dto.v1 import (
+from starpulse.contracts.api.dto.task.record import TaskRecordV1
+from starpulse.contracts.api.dto.v1.accounts import AccountsV1, AccountV1
+from starpulse.contracts.api.dto.v1.action_runs import ActionRunListRequestV1, ActionRunListV1
+from starpulse.contracts.api.dto.v1.judge import TaskJudgeRequestV1, TaskVerdictV1
+from starpulse.contracts.api.dto.v1.records import AlertOwnerTaskListRequestV1
+from starpulse.contracts.api.dto.v1.sessions import SessionReportV1
+from starpulse.contracts.api.dto.v1.shared import (
     BoardReadV1,
     HarnessesRequestV1,
     HarnessesV1,
@@ -83,12 +88,7 @@ from starpulse.contracts.api.dto.v1 import (
     SessionsV1,
     SessionV1,
 )
-from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
-from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
-from starpulse.contracts.api.dto.v1_judge import TaskJudgeRequestV1, TaskVerdictV1
-from starpulse.contracts.api.dto.v1_records import AlertOwnerTaskListRequestV1
-from starpulse.contracts.api.dto.v1_sessions import SessionReportV1
-from starpulse.contracts.api.dto.v1_tasks import (
+from starpulse.contracts.api.dto.v1.tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
     CommentListRequestV1,
@@ -113,7 +113,7 @@ from starpulse.contracts.api.dto.v1_tasks import (
     TaskSwitchRequestV1,
     TaskTakeRequestV1,
 )
-from starpulse.contracts.api.dto.v1_workspace import WorkspaceV1
+from starpulse.contracts.api.dto.v1.workspace import WorkspaceV1
 from starpulse.contracts.requests.filters import COMPARISONS, EQUALS, ORDERS, Takes, Term, holds, read_filter
 from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
@@ -180,14 +180,14 @@ from starpulse.views.application.commands.tasks_v1 import (
     edit_task_v1,
     restore_task_v1,
 )
-from starpulse.views.application.queries import task_filter
 from starpulse.views.application.queries.list_filter import RULES, TAKES
 from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
 from starpulse.views.application.queries.page_tokens import NAMED, page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import MAX_COMMENTS, list_comments
-from starpulse.views.application.queries.task_list_v1 import MAX_TASKS, TaskChangesV1, TaskViews
-from starpulse.views.application.queries.task_relations import MAX_RELATIONS, task_relations
-from starpulse.views.application.queries.task_spend_list import task_spend_rows
+from starpulse.views.application.queries.task import filter as task_filter
+from starpulse.views.application.queries.task.list_v1 import MAX_TASKS, TaskChangesV1, TaskViews
+from starpulse.views.application.queries.task.relations import MAX_RELATIONS, task_relations
+from starpulse.views.application.queries.task.spend_list import task_spend_rows
 from starpulse.views.model.encoding import encode
 from starpulse.views.model.machine_shape import BOARD
 

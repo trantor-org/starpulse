@@ -13,7 +13,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.log.events import STREAM
-from starpulse.event_log.readmodel.machine_fold import event_of
+from starpulse.event_log.readmodel.machine.fold import event_of
 from starpulse.event_log.schema.stamps import iso
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.wakes.wake import StopEvent

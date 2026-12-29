@@ -136,6 +136,9 @@ streams), `outbox`, `readers`, `wakes`, `asks`, `sessions`, `machines`, `tasks`,
 `runtime` has a folder for each job too: `config` (the root config's shape and its loader), `serving` (the server),
 `supervising` (how `serve` starts, holds and replaces its children), `workers` (each worker's start), `collaborators`
 (the board, feed and buckets those are built from), `sessions`, `store` (the history store's upkeep) and `adapter_kit`.
+Three or more files in a folder that share a first word and a job sit in a folder of that name and drop the word, as in
+`board/adapters/native/scan.py` and `event_log/readmodel/machine/fold.py`. In a folder already about that word
+they only drop it, as in `pulls/adapters/outbound/events.py`. No check enforces this: a shared word is a prompt at review.
 A process started on its own has a folder with a `__main__.py`: `nats_server`, `github_listen`, `mcp_listen`,
 `remote_listen` and `claude_code`. Keep those five names: during a deploy the running `serve` starts its child by the
 name its own release had, on the next release's interpreter.

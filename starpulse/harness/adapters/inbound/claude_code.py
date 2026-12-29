@@ -44,7 +44,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.contracts.tasks.task_keys import native_keys
+from starpulse.contracts.tasks.keys import native_keys
 from starpulse.event_log.asks import usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog

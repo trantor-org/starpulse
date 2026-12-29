@@ -10,7 +10,7 @@ from starpulse.contracts.api.dto.machine_definition import (
     MachineLink,
     MachineType,
 )
-from starpulse.contracts.api.dto.task_graph import GraphMove
+from starpulse.contracts.api.dto.task.graph import GraphMove
 
 
 class MachineRow(_Api):
