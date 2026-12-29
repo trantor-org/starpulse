@@ -108,6 +108,11 @@ class Harnesses:
         """Every `(tier, effort)` some harness offers."""
         return frozenset(agent for each in self.harnesses.values() for agent in each.agents())
 
+    def runs_on(self, harness: str, model: str | None, effort: str | None) -> tuple[str, str | None] | None:
+        """The `(model, effort)` `harness` runs the tier `model` at `effort` on; None where it does not offer them."""
+        known = self.harnesses.get(harness)
+        return known.agents().get((model or "", effort or None)) if known else None
+
     def can_start(self, name: str) -> bool:
         """Whether a session can start on the harness `name`."""
         return getattr(self.harnesses.get(name), "sessions", False)

@@ -8,6 +8,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.cli.setup.harness_setup import telemetry
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
@@ -58,16 +59,48 @@ def opens_sessions(config: Config) -> bool:
     return TERMINALS[config.terminal].automatic or any(account.adapter for account in config.accounts)
 
 
+def shown(feed: Callable[[], BoardFeed]) -> Callable[[str], tuple[str | None, str | None]]:
+    """The model and effort the board shows for a task, its own or its matrix cell's; neither for no such task."""
+
+    def read(task: str) -> tuple[str | None, str | None]:
+        row = feed().task(task, lean=True) or {}
+        return row.get("model") or None, row.get("effort") or None
+
+    return read
+
+
+def session_model(
+    config: Config, harness: str, log: EventLog, feed: Callable[[], BoardFeed]
+) -> Callable[[str], tuple[str, str | None] | None]:
+    """The `(model, effort)` `harness` runs a session on, as the board shows them for the task the session holds."""
+    read = shown(feed)
+
+    def of(session: str) -> tuple[str, str | None] | None:
+        if not config.harnesses or not (task := session_tasks.task_of(log.engine, session)):
+            return None
+        return config.harnesses.runs_on(harness, *read(task))
+
+    return of
+
+
 def reopener(
-    config: Config, harness: SessionHarness, log: EventLog, base: Path
+    config: Config, harness: SessionHarness, log: EventLog, base: Path, feed: Callable[[], BoardFeed]
 ) -> Callable[[Registration, str], bool] | None:
-    """What reopens an ended session's conversation; None when the config opens no session by itself."""
+    """What reopens an ended session's conversation on its task's model and effort, as `feed`'s board shows them;
+    None when the config opens no session by itself."""
     if not (config.start_sessions and opens_sessions(config)):
         return None
     terminal = TERMINALS[config.terminal]()
     lines = directory(base, config.bridge.sessions_dir)
     return terminal_reopen(
-        harness, terminal, log.engine, config.accounts, served(config), lines, account_routes(config)
+        harness,
+        terminal,
+        log.engine,
+        config.accounts,
+        served(config),
+        lines,
+        account_routes(config),
+        agent=session_model(config, harness.name, log, feed),
     )
 
 

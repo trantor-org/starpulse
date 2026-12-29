@@ -16,15 +16,22 @@ from starpulse.sessions.ports.notify import Line, Registration
 RESUME_GRACE_S = 120.0
 
 
-def resume_through(routes: SessionReach) -> Callable[[Registration, str], bool]:
-    """Resume a session on its account's machine, as `routes` starts it, one on no account's machine never;
-    `MultiplexerError` when that route is down or the session's name is still running."""
+def model_flags(pair: tuple[str, str | None] | None) -> list[str]:
+    """The flags that run a `cursor-agent` command on a `(model, effort)`: its model ids carry the effort."""
+    return ["--model", pair[0]] if pair else []
+
+
+def resume_through(
+    routes: SessionReach, agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None
+) -> Callable[[Registration, str], bool]:
+    """Resume a session on its account's machine, as `routes` starts it, one on no account's machine never, on the
+    model `agent` answers for it; `MultiplexerError` when that route is down or the session's name is still running."""
 
     def resume(registration: Registration, prompt: str) -> bool:
         session = registration.session
         if not routes.of(session):
             return False
-        command = ["cursor-agent", "--resume", session, "--force", prompt]
+        command = ["cursor-agent", "--resume", session, *model_flags(agent(session)), "--force", prompt]
         return routes.start(session, command, PurePosixPath(registration.cwd))
 
     return resume

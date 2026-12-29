@@ -177,6 +177,7 @@ def builtin_starter(
     choice: Callable[[], AccountChoice] = AccountChoice,
     took: Callable[[str], None] = lambda account: None,
     others: Mapping[str, SessionHarness] = MappingProxyType({}),
+    shown: Callable[[str], tuple[str | None, str | None]] = lambda task: (None, None),
 ) -> Callable[..., str]:
     """Start a task's session in `terminal`, in the workspace a rule made for it else `cwd`, and answer the new session's
     id. The session's row in `log`'s store names its task from the start. A start this config can make is opened through
@@ -206,8 +207,9 @@ def builtin_starter(
     row records, and its row's id answered, while that account has room and the harness can still resume it; else a new
     session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
     `mode`, which `POST /api/v1/tasks/{id}:start` may name, is ignored. `verb` is the prompt's verb (`Start`,
-    `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
-    does not offer passes neither.
+    `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass
+    `--model` and `--effort` as `harnesses` maps them; a start that names no model takes the pair `shown` answers for
+    the task. A pair `harnesses` does not offer passes neither.
     """
 
     def folder(task: str) -> tuple[Path, str, bool]:
@@ -240,7 +242,9 @@ def builtin_starter(
             return run_through(route, env)
         return partial(run, env={**os.environ, **env}) if env else run
 
-    def ended(chosen: SessionHarness, task: str, session: str) -> tuple[list[Account], Reopen] | None:
+    def ended(
+        chosen: SessionHarness, task: str, session: str, agent: tuple[str, str | None] | None
+    ) -> tuple[list[Account], Reopen] | None:
         """The account of `task`'s ended `session`, if any, and what reopens its conversation there; None when it cannot
         be reopened, as when `chosen` did not run it. An account that is down is not asked."""
         if log is None or lines is None:
@@ -261,7 +265,7 @@ def builtin_starter(
         except (MultiplexerError, OSError, subprocess.SubprocessError) as error:
             logger.warning("cannot tell whether session %s can be reopened: %s", row.runs, error)
             return None
-        return (own, partial(reopened, chosen, log.engine, lines, task, row, found)) if found else None
+        return (own, partial(reopened, chosen, log.engine, lines, task, row, found, agent)) if found else None
 
     def reopened(
         chosen: SessionHarness,
@@ -270,11 +274,14 @@ def builtin_starter(
         task: str,
         row: session_tasks.Listed,
         began_in: Path,
+        agent: tuple[str, str | None] | None,
         line: str,
         typed: bool,
     ) -> str:
         """The id of `row`, whose conversation was reopened with `line` and so holds `task` again."""
-        reopen = terminal_reopen(chosen, terminal, engine, accounts, server, kept, routes, typed=typed)
+        reopen = terminal_reopen(
+            chosen, terminal, engine, accounts, server, kept, routes, typed=typed, agent=lambda session: agent
+        )
         if not reopen(Registration(row.runs, "", "", str(began_in)), line):
             raise _ReopenRefusedError(f"the terminal did not reopen session {row.runs}")
         try:
@@ -308,7 +315,10 @@ def builtin_starter(
             raise StartFailedError(f"the built-in starter has no adapter for {harness}")
         if Ability.LAUNCH not in chosen.abilities:
             raise StartFailedError(f"{chosen.name} cannot start a session: it has no launch ability")
-        known = harnesses.harnesses.get(chosen.name) if harnesses else None
+        if not model:
+            model, own = shown(task)
+            effort = effort or own
+        agent = harnesses.runs_on(chosen.name, model, effort) if harnesses else None
         pool = accounts
         if leaving is not None:  # a switch: another account than the task's session is on, and `to` when it names one
             if to == leaving:
@@ -330,9 +340,7 @@ def builtin_starter(
                 task,
                 verb,
                 text or "",
-                known,
-                model,
-                effort,
+                agent,
                 account,
                 leaving is not None,
                 closing,
@@ -348,7 +356,7 @@ def builtin_starter(
                 _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
         with called_for(task, "start"):
-            if reopen and (earlier := ended(chosen, task, reopen)):
+            if reopen and (earlier := ended(chosen, task, reopen, agent)):
                 own, reopens = earlier
                 try:
                     # not the stored choice, as this is no new pick: a manual target is not asked, round robin's turn stays
@@ -367,9 +375,7 @@ def builtin_starter(
         task: str,
         verb: str,
         text: str,
-        known: Any,
-        model: str | None,
-        effort: str | None,
+        agent: tuple[str, str | None] | None,
         account: Account | None,
         switching: bool,
         closing: Callable[[], None] | None,
@@ -389,7 +395,6 @@ def builtin_starter(
             session = chosen.new_session(runner(account), opens_in)
             if switching:  # the old session may still hold the task's name on the same machine
                 name = f"{name}-{session[-8:]}"
-            agent = known.agents().get((model or "", effort)) if known else None
             hold = (
                 partial(held_lines.hold, lines, chosen.name, account.name, session)
                 if account and route and lines

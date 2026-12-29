@@ -14,7 +14,7 @@ lazy import psutil
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log.sessions import claude_sessions
-from starpulse.harness.model.claude import ClaudeHarness
+from starpulse.harness.model.claude import ClaudeHarness, model_flags
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import cgroup_freeze
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
@@ -112,10 +112,18 @@ class ClaudeCodeSessions:
         )
         return Path(done.stdout.strip()) if done.returncode == 0 else None
 
-    def reopen(self, session: str, line: Path | None, server: str, prompt: str = "") -> list[str]:
+    def reopen(
+        self,
+        session: str,
+        line: Path | None,
+        server: str,
+        prompt: str = "",
+        agent: tuple[str, str | None] | None = None,
+    ) -> list[str]:
         handed = ["--resumed", str(line)] if line else None
         typed = [prompt] if prompt else []
-        return ["claude", "--resume", session, *typed, *self._reporting("resume", handed, server)]
+        reporting = self._reporting("resume", handed, server)
+        return ["claude", "--resume", session, *model_flags(agent), *typed, *reporting]
 
     def _reporting(self, source: str, handed: list[str] | None, server: str) -> list[str]:
         """The flags that report a session to the StarPulse at `server` and give it its tools; a `SessionStart` of
@@ -230,6 +238,7 @@ class ClaudeCodeSessions:
         *,
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = THIS_MACHINE,
+        agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             post=claude_code_notify.post_inbox,
