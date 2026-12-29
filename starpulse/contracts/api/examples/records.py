@@ -90,6 +90,13 @@ BODIES: dict[str, Any] = {
         "states": s.MACHINE_RECORD["states"],
         "transitions": s.MACHINE_RECORD["transitions"],
     },
+    "MachineHistoryV1": {"position": s.POSITION, "history": [s.ENTRY], "nextPageToken": "", "totalSize": 1},
+    "MachineStateCountsV1": {
+        "position": s.POSITION,
+        "counts": [{"machine": s.MACHINE, "state": "open", "count": 4, "runs": 0}],
+        "nextPageToken": "",
+        "totalSize": 1,
+    },
     "MachineRowsV1": {"position": s.POSITION, "rows": [s.ROW], "nextPageToken": "", "totalSize": 1},
     "MachineRowCountsV1": {
         "position": s.POSITION,

@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from starpulse.runtime.follow import Entry, Handler, Outcome
+from starpulse.runtime.collaborators.follow import Entry, Handler, Outcome
 
 __all__ = ["ScriptedFollow"]
 

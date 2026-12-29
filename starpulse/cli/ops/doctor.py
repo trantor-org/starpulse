@@ -15,7 +15,7 @@ from typing import Any
 from starpulse.agent_tools.client import api_client
 from starpulse.contracts.values.store_values import Ability, CheckStatus
 from starpulse.runs.model.config import RunsInstance
-from starpulse.runtime.config import Config, runs_adapter
+from starpulse.runtime.config.loading import Config, runs_adapter
 from starpulse.sessions.ports.harness import ACTION_ABILITIES
 
 #: Seconds a command may take.

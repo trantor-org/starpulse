@@ -41,5 +41,18 @@ MACHINE_RECORD = {
     "parents": [],
     "children": [],
 }
+#: The task's pull request opening, as an entry of that machine's history.
+ENTRY = {
+    "machine": MACHINE,
+    "key": TASK,
+    "taskId": TASK_ID,
+    "from": "start",
+    "to": "open",
+    "event": "PR_OPENED",
+    "by": "github",
+    "occurredOn": UPDATED,
+    "latest": True,
+    "final": False,
+}
 #: The task's pull request as a row of that machine.
 ROW = {"machine": MACHINE, "key": "example/app#12", "taskId": TASK_ID, "state": "open", "steps": 2, "activeOn": UPDATED}

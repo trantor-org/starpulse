@@ -607,6 +607,60 @@ class MachineRowCountsV1(_Api):
     totalSize: int = Field(description="How many counts there are, over every page.")
 
 
+class MachineStateCountV1(_Api):
+    machine: str = Field(description="The machine's name.")
+    state: str = Field(description="The id of the machine's state.")
+    count: int = Field(description="How many things are in that state now.")
+    runs: int = Field(description="How many of `count` are no task's.")
+
+
+class MachineStateCountsV1(_Api):
+    """How many things are in each state of each machine."""
+
+    position: int = Field(description="The stream position they were counted at.")
+    counts: list[MachineStateCountV1] = Field(
+        description="This page's counts, one for each machine and state that holds a thing; empty when none does."
+    )
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int = Field(description="How many counts there are, over every page.")
+
+
+class MachineHistoryEntryV1(_Api):
+    """One event a machine recorded of one thing, and the move it made."""
+
+    machine: str = Field(description="The name of the machine that recorded it.")
+    key: str = Field(description="The task's key, or the thing's own id where there is no task.")
+    taskId: UUID | None = Field(description="The task's id; null for a thing that is no task.")
+    from_: str | None = Field(
+        alias="from", description="The id of the state it was in before; null when no earlier state is kept."
+    )
+    to: str | None = Field(
+        description="The id of the state the event left it in, the same as `from` when it moved nothing; null when none "
+        "was recorded."
+    )
+    event: str = Field(description="The event's name.")
+    by: str | None = Field(description="Who sent the event; null when that was not recorded.")
+    occurredOn: AwareDatetime = Field(description="When it happened.")
+    latest: bool = Field(description="Whether it is the thing's newest entry in this machine: where it is now.")
+    final: bool = Field(description="Whether `to` is a final state of the machine.")
+
+
+class MachineHistoryV1(_Api):
+    """One page of what happened in a machine, newest first."""
+
+    position: int = Field(description="The stream position the history was read at.")
+    history: list[MachineHistoryEntryV1] = Field(
+        description="This page's entries, newest first; empty when the filter keeps none."
+    )
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int = Field(
+        description="How many entries the filter keeps, over every page. An estimate for `latest=true` with no "
+        "filter beside it but `final=true` or `occurredOn`, across every machine: it counts the things that are somewhere now, and "
+        "a few of those keep no entry. With `final=true` it can read a few percent high, and more over events recorded "
+        "before StarPulse stored an event's state. An empty `nextPageToken`, never this count, says a page is the last."
+    )
+
+
 class KeyedItemV1(_Api):
     key: str = Field(description="Never changes once used.")
     label: str = Field(description="What people see; may change.")
@@ -705,6 +759,14 @@ class JobsStreamRequestV1(RecordsRequestV1):
 
 class RowsRequestV1(_Request):
     """The query of `GET /api/v1/machines/{name}/rows`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+
+
+class HistoryRequestV1(_Request):
+    """The query of `GET /api/v1/machines/{name}/history`."""
 
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""

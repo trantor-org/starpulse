@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from starpulse.runtime.config import AccountFile
+from starpulse.runtime.config.loading import AccountFile
 
 
 @dataclass(frozen=True)

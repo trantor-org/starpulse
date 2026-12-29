@@ -30,10 +30,10 @@ mod unix {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR2};
     use starpulse_writer::{Relay, Store, judge, serve};
 
-    /// Names the descriptor of the socket `serve` holds (`starpulse.runtime.hold.WRITER_FD_ENV`).
+    /// Names the descriptor of the socket `serve` holds (`starpulse.runtime.supervising.hold.WRITER_FD_ENV`).
     const LISTEN_FD_ENV: &str = "STARPULSE_WRITER_FD";
     const SUPERVISED_ENV: &str = "STARPULSE_SUPERVISED";
-    /// Where to publish the outbox (`starpulse.runtime.writer_exec.RELAY_ENV`); without it nothing is published.
+    /// Where to publish the outbox (`starpulse.runtime.workers.writer_exec.RELAY_ENV`); without it nothing is published.
     const RELAY_ENV: &str = "STARPULSE_WRITER_RELAY";
 
     pub fn run() -> Result<(), Box<dyn Error>> {

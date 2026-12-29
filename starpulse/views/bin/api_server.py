@@ -100,22 +100,22 @@ class Host:
     readiness: Callable[..., Callable[[], dict[str, Any]]]
     state_bucket: Callable[[Any], Bucket]
     #: the accounts `/api/v1/accounts` answers and the routes that reach them, over the config, the log and the feed
-    #: (`runtime.capacity`)
+    #: (`runtime.sessions.capacity`)
     account_seams: Callable[[Any, Any, Any], tuple[AccountDirectory, SessionRoutes]]
     #: what a session's posted inbox does, over the config, the base folder, those routes, the call that keeps the inbox
-    #: and the call that reports the session (`runtime.capacity`)
+    #: and the call that reports the session (`runtime.sessions.capacity`)
     inbox_registration: Callable[..., Callable[[str, str, str, str, bool], None]]
     probes: Any
     static: Path
     listen_fd_env: str
     discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
     forge_machines: Mapping[str, dict[str, Any]]  # the forge adapter's described machines, by name
-    #: collects a session's waiting messages, told which tasks are frozen (`runtime.session_mail`)
+    #: collects a session's waiting messages, told which tasks are frozen (`runtime.sessions.mail`)
     collector: Callable[[Any, Callable[[str], bool]], Callable[[str], Collected]]
     attach: Callable[[Any, Any], None] = lambda log, config: None  # gives the log its events stream
-    #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
+    #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serving.events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
-    #: the event set once the child this one replaces has ended, None where it replaces none (`runtime.hold.go_event`)
+    #: the event set once the child this one replaces has ended, None where it replaces none (`runtime.supervising.hold.go_event`)
     predecessor_gone: Callable[[MutableMapping[str, str]], threading.Event | None] = lambda environ: None
 
 

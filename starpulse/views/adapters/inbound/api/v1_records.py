@@ -11,10 +11,11 @@ then returns it.
   name under it.
 - `POST /api/v1/docs` and `/api/v1/milestones` create one (201); `PATCH` on one writes the fields named over its `etag`,
   `DELETE` archives it and `POST :undelete` restores it. Each answers the record's `BASIC` view.
-- `GET /api/v1/machines/{name}/rows`: a page of a machine's rows, `-` every machine's but the Board's.
+- `GET /api/v1/machines/{name}/history`: a page of what happened in a machine, newest first, `-` in every machine.
+- `GET /api/v1/machineStateCounts`: how many things are in each state of each machine but the Board.
+- `GET /api/v1/machines/{name}/rows` and `/api/v1/machineRowCounts`: deprecated for those two.
 - `POST /api/v1/machines/{name}:transition` moves a thing of a machine, and `GET /api/v1/machines/{name}/transitions`
   lists the moves it may make now, judged for the caller the writer header names.
-- `GET /api/v1/machineRowCounts`: how many rows sit in each state of each machine but the Board's.
 - `GET /api/v1/jobs` and `/api/v1/jobs/{name}`; with `Accept: text/event-stream` and `from`, each change past that position.
 """
 
@@ -39,12 +40,15 @@ from starpulse.contracts.api.dto.v1_records import (
     DocPatchRequestV1,
     DocSummaryV1,
     DocsV1,
+    HistoryRequestV1,
     JobItemV1,
     JobsChangeV1,
     JobsStreamRequestV1,
     JobsV1,
+    MachineHistoryV1,
     MachinePatchV1,
     MachineRowCountsV1,
+    MachineStateCountsV1,
     MilestoneCreateRequestV1,
     MilestonePatchRequestV1,
     MilestoneV1,
@@ -103,6 +107,7 @@ from starpulse.views.application.commands.transitions import Kinds, allowed_tran
 from starpulse.views.application.queries import record_reads_v1 as records
 from starpulse.views.application.queries import runtime_reads_v1 as runtime
 from starpulse.views.application.queries.list_filter import RULES, TAKES
+from starpulse.views.application.queries.machine_history import MAX_ENTRIES, list_history
 from starpulse.views.application.queries.page_tokens import NUMBERED, following_of
 from starpulse.views.model.encoding import encode
 
@@ -190,6 +195,24 @@ def machine_read(request: Request) -> Encoded:
     return Encoded(encode("v1_machine", found), None)
 
 
+@answers("v1_machine_history")
+def machine_history(request: Request) -> MachineHistoryV1:
+    api = seams(request)
+    asked = checked_query(HistoryRequestV1, query(request))
+    return list_history(asked, request.path_params["name"], api.feed, lambda: stream_position(api))
+
+
+def _counted(request: Request) -> MachineRowCountsV1:
+    api = seams(request)
+    asked = checked_query(RowCountsRequestV1, query(request))
+    return runtime.row_counts(asked, api.feed, partial(stream_position, api))
+
+
+@answers("v1_machine_state_counts")
+def machine_state_counts(request: Request) -> MachineStateCountsV1:
+    return MachineStateCountsV1.model_validate(_counted(request).model_dump())
+
+
 @answers("v1_machine_rows")
 def machine_rows(request: Request) -> Encoded:
     api = seams(request)
@@ -200,9 +223,7 @@ def machine_rows(request: Request) -> Encoded:
 
 @answers("v1_machine_row_counts")
 def machine_row_counts(request: Request) -> MachineRowCountsV1:
-    api = seams(request)
-    asked = checked_query(RowCountsRequestV1, query(request))
-    return runtime.row_counts(asked, api.feed, partial(stream_position, api))
+    return _counted(request)
 
 
 @answers("v1_policies")
@@ -703,12 +724,37 @@ def routes(api: Api) -> list[ApiRoute]:
             "A machine by its name, a retired one too",
         ),
         ReadRoute(
+            "/v1/machines/{name}/history",
+            machine_history,
+            frozenset(HistoryRequestV1.model_fields),
+            op=Op(
+                "List machine history",
+                BODIES["v1_machine_history"],
+                description="A page of what happened in one machine, or with `-` in every one, newest first",
+                takes=TAKES["history"],
+                rule=RULES["history"],
+                most=MAX_ENTRIES,
+            ),
+        ),
+        ReadRoute(
+            "/v1/machineStateCounts",
+            machine_state_counts,
+            frozenset(RowCountsRequestV1.model_fields),
+            op=Op(
+                "List machine state counts",
+                BODIES["v1_machine_state_counts"],
+                description="A page of how many things are in each state of each machine but the Board",
+                most=runtime.MAX_ROWS,
+            ),
+        ),
+        ReadRoute(
             "/v1/machines/{name}/rows",
             machine_rows,
             frozenset(RowsRequestV1.model_fields),
             op=Op(
                 "List machine rows",
                 BODIES["v1_machine_rows"],
+                deprecated=True,
                 description="A page of the rows one machine holds, or with `-` every one but the Board's, none with a trail",
                 takes=TAKES["rows"],
                 rule=RULES["rows"],
@@ -735,6 +781,7 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List machine row counts",
                 BODIES["v1_machine_row_counts"],
+                deprecated=True,
                 description="A page of how many rows sit in each state of each machine but the Board's",
                 most=runtime.MAX_ROWS,
             ),

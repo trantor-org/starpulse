@@ -39,8 +39,8 @@ from starpulse.github.model.settings import GitHub
 from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.intake.declaration.configured import Adapters
-from starpulse.runtime.config import AccountFile
-from starpulse.runtime.config_file import SETTINGS, from_environment, settings_file
+from starpulse.runtime.config.file import SETTINGS, from_environment, settings_file
+from starpulse.runtime.config.loading import AccountFile
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 from starpulse.sessions.workspace import WorkspaceKind
 

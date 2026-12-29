@@ -946,6 +946,7 @@ def routes(api: Api) -> list[ApiRoute]:
             op=Op(
                 "List task rows",
                 BODIES["v1_task_rows"],
+                deprecated=True,
                 description="A page of a task's machine rows, each with every step the event log holds of it",
                 takes=_ROW_FIELDS,
                 rule=f"`taskId` takes an id, never a key. {_TEXT_RULE}",

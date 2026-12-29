@@ -141,6 +141,8 @@ tasks = Table(
     Index(
         "ix_tasks_milestone", "milestone_id", "state_id", "archived_on", sqlite_where=text("milestone_id IS NOT NULL")
     ),
+    #: Holds all a count of tasks by lane and time reads (`machine_history`).
+    Index("ix_tasks_entered", "entered_on", "state_id"),
     Index("ix_tasks_archived_on", "archived_on", sqlite_where=text("archived_on IS NOT NULL")),
     Index("ix_tasks_live_set", "archived_on", "state_id", "updated_on", sqlite_where=text("archived_on IS NULL")),
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
@@ -182,6 +184,10 @@ Index(
     sqlite_where=text("archived_on IS NOT NULL"),
 )
 
+#: What `ix_machine_tasks_newest_step` holds of a row's `trail`: a statement reads the index only when it spells them so.
+NEWEST_AT = "CAST(round(json_extract(trail, '$[#-1].at') * 1000000) AS INTEGER)"
+NEWEST_EVENT = "json_extract(trail, '$[#-1].event')"
+
 #: One row per (machine, task): the state the task holds on that lifecycle machine, how many steps put it there, its
 #: newest steps and when the machine last placed it; the task's own details are read from the tasks table. `trail` is
 #: the JSON a list sends, each step's `state`, `event`, `at` and `id`; `step_data` holds what each step carried, in the
@@ -213,6 +219,8 @@ machine_tasks = Table(
     UniqueConstraint("machine_id", "run"),
     Index("ix_machine_tasks_machine_active", "machine_id", "active_on"),
     Index("ix_machine_tasks_active", "active_on"),
+    #: When a row's newest step was taken, its state and its event (`machine_history`).
+    Index("ix_machine_tasks_newest_step", "machine_id", text(NEWEST_AT), "id", "state_id", text(NEWEST_EVENT)),
     #: Holds all a count of rows by machine and state reads.
     Index("ix_machine_tasks_machine_state", "machine_id", "state_id", "active_on", "task_id"),
     #: Only a task's rows: a run's null `task_id` would be most of the index, and a reader of one task's rows wants none of them.

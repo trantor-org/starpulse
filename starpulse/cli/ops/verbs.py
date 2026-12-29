@@ -33,7 +33,7 @@ from starpulse.agent_tools.client import api_client
 from starpulse.contracts.values.store_values import SessionReport
 
 if TYPE_CHECKING:
-    from starpulse.runtime.config import Config
+    from starpulse.runtime.config.loading import Config
 lazy from starpulse.actor.adapters.inbound.task_actor import ACTOR
 lazy from starpulse.board.adapters import project_machines
 lazy from starpulse.board.model.writes import ENGINE_WRITERS
@@ -42,7 +42,7 @@ lazy from starpulse.cli.report import session
 lazy from starpulse.cli.setup import skill_install
 lazy from starpulse.machine_engine.adapters.machine_files import load_machine
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError, refuse_unlisted
-lazy from starpulse.runtime.config import ConfigError, discover, load
+lazy from starpulse.runtime.config.loading import ConfigError, discover, load
 lazy from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 #: What each exit code means, as the manifest says it.

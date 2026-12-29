@@ -21,7 +21,7 @@ RUN ln -s herdr-core /usr/local/bin/hc
 COPY --from=build /opt/starpulse /opt/starpulse
 ENV PATH=/opt/starpulse/bin:$PATH XDG_CACHE_HOME=/var/cache
 # The NATS server, at the version and digest `serve` pins, into the cache a start reads it from.
-RUN python -c "from starpulse.runtime.nats_server import ensure_binary; ensure_binary()"
+RUN python -c "from starpulse.runtime.nats_server.server import ensure_binary; ensure_binary()"
 WORKDIR /data
 EXPOSE 8766
 # Every command, `init` too, stops here when its user cannot write the mounted folder, before it can half start.

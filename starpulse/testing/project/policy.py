@@ -20,7 +20,7 @@ from starpulse.contracts.pulls.pull_urls import pull_at
 from starpulse.contracts.tasks.operator_ask import render
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Lane
-from starpulse.runtime.forge_changes import FORGE_CHANGES
+from starpulse.runtime.collaborators.forge_changes import FORGE_CHANGES
 
 __all__ = [
     "Policy",
