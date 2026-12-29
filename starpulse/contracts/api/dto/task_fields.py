@@ -45,6 +45,10 @@ Status = Annotated[str, board_value("status")]
 Type = Annotated[str, board_value("type")]
 Kind = Annotated[str, board_value("kind")]
 
+#: The fields a write still takes from an older client and ignores, each declared with `IGNORED_FIELD`.
+IGNORED = ("adrNeeded", "duplicateSearch", "duplicateResolution")
+IGNORED_FIELD = Field(description="Taken and ignored.", json_schema_extra={"deprecated": True})
+
 #: The task key a title may not name when the validation context gives no board's `keys`: a native board's default.
 _DEFAULT_KEY = native_keys().key
 
@@ -136,9 +140,9 @@ class _Fields(TypedDict, total=False):
     ask: OperatorAsk | None
     milestone: str
     source: str
-    adrNeeded: str
-    duplicateSearch: str
-    duplicateResolution: str
+    adrNeeded: Annotated[str, IGNORED_FIELD]
+    duplicateSearch: Annotated[str, IGNORED_FIELD]
+    duplicateResolution: Annotated[str, IGNORED_FIELD]
     follows: str
     status: Status
     labels: list[str]

@@ -17,6 +17,7 @@ from starpulse.contracts.api._base import RequestId, _Request, board_value
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.task_fields import (
+    IGNORED_FIELD,
     DocLink,
     Kind,
     Status,
@@ -48,9 +49,6 @@ CREATE_TEXT = (
     "status",
     "type",
     "source",
-    "adrNeeded",
-    "duplicateSearch",
-    "duplicateResolution",
     "follows",
     "causedBy",
 )
@@ -242,9 +240,9 @@ class CreateSpec(_Request):
     status: Status | None = None
     type: Type | None = None
     source: str | None = None
-    adrNeeded: str | None = None
-    duplicateSearch: str | None = None
-    duplicateResolution: str | None = None
+    adrNeeded: Annotated[str | None, IGNORED_FIELD] = None
+    duplicateSearch: Annotated[str | None, IGNORED_FIELD] = None
+    duplicateResolution: Annotated[str | None, IGNORED_FIELD] = None
     follows: str | None = None
     causedBy: (
         Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(lambda value: value and cause(value))]
