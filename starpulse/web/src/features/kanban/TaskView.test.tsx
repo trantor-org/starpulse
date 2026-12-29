@@ -668,6 +668,19 @@ describe("the task view's right rail", () => {
       expect(host.textContent).not.toContain("could not be read");
     });
 
+    it("keeps the rows an earlier read drew when a later one is refused, and says it could not be read", async () => {
+      await show();
+
+      refused = true;
+      await act(async () => {
+        streamedLinks.clear();
+        await new Promise((done) => setTimeout(done));
+      });
+
+      expect([group("Depends on"), group("Holds")]).toEqual([["TASK-1"], ["TASK-101"]]);
+      expect(host.querySelector(".editrefusal")?.textContent).toBe("The full record could not be read. Retry");
+    });
+
     it("names only what is still unknown as unread once the change stream has carried its own links", async () => {
       refused = true;
       streamedLinks.mark("TASK-9", { dependencies: ["TASK-1"] });
