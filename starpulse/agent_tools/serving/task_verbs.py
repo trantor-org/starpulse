@@ -61,7 +61,7 @@ _ASK_FIELDS: dict[str, Any] = {
     if name in _ASKED
 }
 _SIGN_OFF = "an open sign-off criterion's number: answers keep the task parked until it is approved or struck"
-_ASK_FIELDS["signOff"] = (int | SkipJsonSchema[None], Field(None, ge=1, description=_SIGN_OFF))
+_ASK_FIELDS["signOff"] = (Annotated[int, Field(ge=1)] | SkipJsonSchema[None], Field(None, description=_SIGN_OFF))
 _Ask = create_model("_Ask", __base__=_Verb, **_ASK_FIELDS)
 
 

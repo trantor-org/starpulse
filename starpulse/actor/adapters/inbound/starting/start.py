@@ -304,6 +304,7 @@ class StartMixin:
             except Exception as error:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
+                self._window_again(moment[0]["id"], error)
                 logger.exception("task actor: the policy actions of moment %s raised", entry.id)
             # a moment whose actions raised is acked too, or each start would read it again
             self._queue(moment[0]["id"], ack)
@@ -339,6 +340,11 @@ class StartMixin:
             planned_stops.keep(self._state, name, at)
             self._planned[name] = at
 
+    def _window_again(self: TaskActor, name: str, error: Exception) -> None:
+        """Where `error` is the bucket being away, end `name`'s window early: that finds its held stop and writes it again."""
+        if isinstance(error, Unavailable):
+            self._deadlines.arm(_WINDOW + name, self._wall() + self._deadlines.retry)
+
     def _window_ended(self: TaskActor, name: str) -> None:
         """The operator window on `name`'s sessions ended: carry out the stops it held, unless a later message holds
         them again. With no `name`, read the windows a start could not."""
@@ -360,7 +366,8 @@ class StartMixin:
             except Exception as error:
                 if isinstance(error, Raced) or locked(str(error)):
                     raise  # `queued` runs it again
-                # its entry stays, so the next start carries it out
+                # its entry stays, so the next start carries it out if no retry before does
+                self._window_again(name, error)
                 logger.exception("task actor: the stops %s's operator window held raised", name)
 
         self.queued(name, act)
