@@ -9,7 +9,7 @@ use starpulse_engine::{Stop, Store, bound};
 use starpulse_machine::Conditions;
 
 use crate::guard::Rules;
-use crate::overlaps::{OwnMove, overlaps};
+use crate::overlaps::overlaps;
 use crate::policies::StateRef;
 use crate::refusal::repr;
 
@@ -37,8 +37,6 @@ pub struct Declared {
     one_record: BTreeSet<String>,
     /// The kinds of request a task may have pending, which a move rule tests or names as `<kind>_requested`.
     requests: BTreeSet<String>,
-    /// Each move the task actor's lane order makes by itself.
-    own_moves: Vec<OwnMove>,
     /// The caller holds no machine store: no role is checked, and its machines are the ones it declares alone.
     storeless: bool,
 }
@@ -456,7 +454,6 @@ pub(crate) fn checked(
         &policies,
         known.get(BOARD),
         &declared.one_record,
-        &declared.own_moves,
         Some(name),
     )
     .iter()

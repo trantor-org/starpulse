@@ -183,9 +183,9 @@ include = ["starpulse*"]
 # crate folder name needs a pattern here and in `exclude-package-data`.
 exclude = ["starpulse.*.verdicts*", "starpulse.*.write_rules*", "starpulse.*.engine*", "starpulse.*.program*"]
 
-# The built page, the machine schema and the shipped move rules are read from beside the module through `__file__`.
+# The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["release-commit", "static/**/*", "contracts/schemas/*.schema.json", "bridge/publishing/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "actor/model/*.json", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/setup/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["release-commit", "static/**/*", "contracts/schemas/*.schema.json", "bridge/publishing/*.schema.json", "machine_engine/*.schema.json", "board/*.schema.json", "board/*.yaml", "actor/*.yaml", "harness/*.yaml", "pulls/*.yaml", "runs/*.schema.json", "skills/**/*", "cli/setup/scaffold/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it into `schemas/`, and include-package-data would ship it: `schemas` is a namespace package
@@ -209,7 +209,6 @@ cache-keys = [
     { file = "starpulse/board/*.schema.json" },
     { file = "starpulse/board/*.yaml" },
     { file = "starpulse/actor/*.yaml" },
-    { file = "starpulse/actor/model/*.json" },
     { file = "starpulse/harness/*.yaml" },
     { file = "starpulse/pulls/*.yaml" },
     { file = "starpulse/runs/*.schema.json" },

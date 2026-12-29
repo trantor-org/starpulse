@@ -2,7 +2,7 @@
 
 import logging
 import time
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -16,7 +16,6 @@ from starpulse.actor.model.move_rules import reads_field
 from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.acceptance import proof_of, proven
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
 from starpulse.board.model.writes import (
     AGENT,
@@ -79,7 +78,6 @@ from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer
 from starpulse.contracts.tasks.classification import SHAPE
 from starpulse.contracts.tasks.operator_ask import unasked
-from starpulse.contracts.tasks.task_events import FrozenRequest
 from starpulse.contracts.values.task_values import CriteriaKind, Gate, ProofKind
 from starpulse.event_log.writer import client as writer_client
 from starpulse.machine_engine.model.runner import bars
@@ -91,8 +89,6 @@ from starpulse.views.application.commands.guard import (
     Who,
     held_fields,
     held_state,
-    held_task,
-    holder_refusal,
     is_holder,
     naming,
     not_held,
@@ -127,7 +123,6 @@ __all__ = [
     "batch_of",
     "changed_fields",
     "comparing",
-    "judged_by_writer",
     "writer_refusal",
     "record_fields",
     "create_all",
@@ -319,9 +314,6 @@ def changed_fields(
     return todo
 
 
-#: The changes whose edit this process checks over the task as it reads it, unless it names a lane: who holds the task
-#: and the task actor's own memory.
-_MOVES = frozenset({"stuck", "assignee", "actorMemory", "completed", "retired"})
 #: Set while an `/api/v1` edit is made, whose `etag` the writer compares.
 _COMPARING: ContextVar[bool] = ContextVar("comparing_etag", default=False)
 
@@ -334,19 +326,6 @@ def comparing() -> Generator[None]:
         yield
     finally:
         _COMPARING.reset(token)
-
-
-def judged_by_writer(request: TaskPatchRequest, task: str, feed: BoardFeed) -> bool:
-    """Whether the writer can check and make `request` with nothing of `task` read ahead of it."""
-    if "frozen" in request.changes or request.changes.get("archived") is True:
-        return False
-    if _reopens(request, feed):
-        return True
-    if "archived" in request.changes:
-        return False
-    if "status" in request.changes or request.move_to is not None or request.reason is not None:
-        return True
-    return "parkNote" not in request.changes and noted(task) is None and not request.changes.keys() & _MOVES
 
 
 def _barred(feed: BoardFeed, lane: str, who: Who) -> bool:
@@ -509,6 +488,8 @@ def writer_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusa
             return StrikeLost(**{key: answer[key] for key in ("task", "number", "numbers")}).refused()
         case "proof_unaccepted":
             return ProofUnaccepted(machine=answer["machine"], event=answer["event"]).refused()
+        case "unfreeze_refused":
+            return UnfreezeRefused(task=task, reason=answer["reason"]).refused()
         case "final_summary":
             return FinalSummaryMissing(task=task).refused()
     return writer_wait_refusal(answer)
@@ -562,7 +543,7 @@ def _edited(
 ) -> Edited:
     """One edit, as `apply_edit` runs it.
 
-    An edit of a field names the `etag` it was read at, which its caller has compared, so another writer's change is
+    An edit of a field names the `etag` it was read at, which the writer compares, so another writer's change is
     never overwritten. The writer refuses a whole edit or writes all of it, and its refusal carries the skill that
     satisfies it. `changes` may also hold `appendNotes`, text added to the end of the notes as they are when the write
     lands, which needs no etag and is reported as `notes`; and `planReason`, why the plan changes, which a plan rewritten
@@ -572,65 +553,7 @@ def _edited(
     if not request.changes and not (request.comment or "").strip() and not noted(task):
         raise EmptyPatch().refused()
     who = who_of(request)
-    if judged_by_writer(request, task, feed):
-        moving = _moving(request, feed, task, who, started, entrypoint)
-        return _kept(request, task, who, feed, board, accepted, moving)
-    changes, comment = request.changes, request.comment or ""
-    if (task_row := held_fields(feed, task)) is None:
-        raise not_held(feed, task)
-    if holder_refusal(feed, task_row, task, who) is not None and not comment.strip():
-        comment = _not_the_holder(who, changes)
-    write_steps.step("check")
-    # read afresh under the task's lock: what the checks read is what the edit writes over
-    with feed.recording_of(task), board.one_row(task):
-        write_steps.step("edit_lock")
-        if (current := board.read(task)) is None:
-            raise NoRecord(task=task).refused()
-        fields = record_fields(changes)
-        if refused := _not_editable(task, request.etag, fields):
-            raise refused
-        todo = changed_fields(
-            fields,
-            changes,
-            current,
-        )
-        if _ANSWER in todo and who.session:  # the actor wakes no session about the answer it recorded itself
-            todo[_ANSWER] = {**todo[_ANSWER], "writer": who.session}
-        if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
-            raise refused
-        if refused := _lost_strike(board, task, todo):
-            raise refused
-        checks = _checks(request, feed, who, accepted)
-        with (
-            checking(checks),
-            awaiting({"depends": list(todo.get("dependencies") or [])}, partial(writer_refusal, feed, task)),
-        ):
-            if not todo and not comment.strip() and not noted(task) and not checks["approve"]:
-                return Edited(task=task, changed=[])
-            write_steps.step("load")
-            written = record_written(feed, task, who, lambda: board.edit(task, todo, comment, actor=who.actor))
-        reply = _edit_reply(task, todo, written)
-        # an approval checks a criterion with no such field sent
-        if "acceptanceCriteria" in written.changed and "acceptanceCriteria" not in reply.changed:
-            reply.changed.append("acceptanceCriteria")
-        # a change sent is not a change stored: a scope the write leaves as it was is not named
-        if "startCriteria" in reply.changed and (board.read(task) or {}).get("startCriteria") == current.get(
-            "startCriteria"
-        ):
-            reply.changed.remove("startCriteria")
-    return reply
-
-
-def _kept(
-    request: TaskPatchRequest,
-    task: str,
-    who: Who,
-    feed: BoardFeed,
-    board: NativeBoard,
-    accepted: Callable[..., Documents],
-    moving: Mapping[str, Any] | None,
-) -> Edited:
-    """An edit the writer checks and makes, a lane move among them: nothing of the task is read ahead of it."""
+    moving = _moving(request, feed, task, who, started, entrypoint)
     changes, comment = request.changes, request.comment or ""
     fields = record_fields(changes)
     if refused := _not_editable(task, request.etag, fields):
@@ -701,39 +624,28 @@ def _archive_one(
     return Archived(task=task, requested=requested)
 
 
-def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
-    """Whether the harness no longer confirms the freezing session running: the task actor rechecks it before it lifts."""
-    return bool(session := freezer_session(frozen)) and live is not None and not live(session)
-
-
-def _freeze_requested(
-    task: str,
-    freeze: FrozenRequest | None,
-    who: Who,
-    feed: BoardFeed,
-    edit: Callable[..., Written],
-    started: Callable[[str], bool],
-    live: Live | None,
-) -> FreezeRequested:
-    """Record a request that the task actor freeze `task`, or lift its freeze (`freeze` None): the actor alone writes
-    `frozen`."""
-    if (task_row := held_task(feed, task)) is None:
-        raise not_held(feed, task)
-    freezing = freeze is not None
+def _freeze_requested(request: TaskPatchRequest, task: str, who: Who, onto: Onto) -> FreezeRequested:
+    """Record a request that the task actor freeze `task`, or lift its freeze (`frozen` None): the actor alone writes
+    `frozen`. The writer refuses a lift that is not the caller's to ask."""
+    feed, freeze = onto.feed, request.changes["frozen"]
     by = OPERATOR if who.actor == OPERATOR else who.created_by
-    frozen = task_row.get("frozen")
-    if (
-        not freezing
-        and frozen
-        and (why := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live)))
-    ):
-        raise UnfreezeRefused(task=task, reason=why).refused()
-    reason = freeze["reason"] if freezing else ""
-    request = LaneRequest("freeze" if freezing else "unfreeze", by, str(reason or ""))
-    comment = f"Asked to freeze, by {by}: {reason}" if freezing else f"Asked to lift the freeze, by {by}."
-    written = record_written(feed, task, who, lambda: _edited_as(request, edit, task, {}, comment, who.actor))
+    checks = _checks(request, feed, who, onto.accepted)
+    if freeze is None:
+        started = by != OPERATOR and onto.started(task)  # the operator lifts any freeze
+        # listed only for a lift it may decide: anyone lifts the freeze of a task that never started
+        running = sorted(onto.running()) if started and onto.running is not None else None
+        checks["lift"] = {"by": by, "started": started, "running": running}
+    reason = "" if freeze is None else str(freeze["reason"] or "")
+    asked = LaneRequest("unfreeze" if freeze is None else "freeze", by, reason)
+    comment = f"Asked to lift the freeze, by {by}." if freeze is None else f"Asked to freeze, by {by}: {reason}"
+    with checking(checks), awaiting({}, partial(writer_refusal, feed, task)):
+        written = record_written(
+            feed, task, who, lambda: _edited_as(asked, onto.board.edit, task, {}, comment, who.actor)
+        )
+    if not written.ok and held_fields(feed, task) is None:
+        raise not_held(feed, task)
     taken(written)
-    return FreezeRequested(task=task, request="freeze" if freezing else "unfreeze")
+    return FreezeRequested(task=task, request="unfreeze" if freeze is None else "freeze")
 
 
 def _restored(task: str, who: Who, feed: BoardFeed, restore: Callable[..., Written]) -> Restored:
@@ -984,6 +896,8 @@ class Onto(NamedTuple):
     """Wakes a task's holder with a reason; None tells nobody."""
     accepted: Callable[..., Documents] = lambda *_: {}
     """The machines an `event` proof may name; none by default, so no event proof is accepted."""
+    running: Callable[[], Collection[str]] | None = None
+    """Every id the running sessions go by; None where no harness says."""
 
 
 def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
@@ -1033,8 +947,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         with noting(task, note_text(note)):
             return _patched(request, task, onto)
     if "frozen" in changes:
-        with _read_once(task, feed, board):
-            return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
+        return _freeze_requested(request, task, who, onto)
     if changes.get("archived") is True:
         with _read_once(task, feed, board):
             return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who)
@@ -1054,12 +967,11 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if parks:
         # the writer judges the park and plans it, so nothing of the task is read ahead of it
         return park_task(task, WAITS[field], value, comment, who, feed, board.edit, parked=tell)
-    with nullcontext() if judged_by_writer(request, task, feed) else _read_once(task, feed, board):
-        # read before the write: the dependencies it adds are those the task did not wait on
-        held = held_fields(feed, task) if "dependencies" in changes else None
-        written = _edited(
-            request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint, accepted=onto.accepted
-        )
+    # read before the write: the dependencies it adds are those the task did not wait on
+    held = held_fields(feed, task) if "dependencies" in changes else None
+    written = _edited(
+        request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint, accepted=onto.accepted
+    )
     if held is not None:
         tell(held)
     return written

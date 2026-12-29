@@ -7,7 +7,6 @@ from typing import Any, NamedTuple
 
 import _starpulse_board
 
-from starpulse.actor.model.lane_order import OWN_MOVES
 from starpulse.contracts.api.dto.policy_definition import ONE_RECORD_SUBJECTS
 
 __all__ = ["Pair", "overlaps"]
@@ -29,9 +28,7 @@ class Pair(NamedTuple):
 def overlaps(policies: Iterable[Mapping[str, Any]], board: Mapping[str, Any] | None) -> list[Pair]:
     """Each pair of rules among the `policies` that are on which could move one task at once on the `board` machine's
     document, in the order the rules are listed."""
-    found = _starpulse_board.policy_overlaps(
-        json.dumps(list(policies)), json.dumps(board), list(ONE_RECORD_SUBJECTS), json.dumps(OWN_MOVES)
-    )
+    found = _starpulse_board.policy_overlaps(json.dumps(list(policies)), json.dumps(board), list(ONE_RECORD_SUBJECTS))
     return [
         Pair(
             (

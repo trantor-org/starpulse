@@ -331,6 +331,11 @@ fn frozen_refusal(earlier: Option<&str>, front: &str, actor: &str) -> PyResult<O
 }
 
 #[pyfunction]
+fn unfreeze_refusal(task: &str, by: &str, who: &str, started: bool, gone: bool) -> Option<String> {
+    guard::unfreeze_refusal(task, by, who, started, gone)
+}
+
+#[pyfunction]
 #[pyo3(signature = (held, entries, ask, now))]
 fn written(held: &str, entries: Option<&str>, ask: Option<&str>, now: f64) -> PyResult<String> {
     let held: Vec<Value> = parsed(held)?;
@@ -421,19 +426,13 @@ fn write_policy(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String>
 
 /// The pairs of rules of `policies` that could move one task at once on the `board` machine's document, as JSON.
 #[pyfunction]
-fn policy_overlaps(
-    policies: &str,
-    board: &str,
-    one_record: Vec<String>,
-    own_moves: &str,
-) -> PyResult<String> {
+fn policy_overlaps(policies: &str, board: &str, one_record: Vec<String>) -> PyResult<String> {
     let policies = parsed::<Vec<Value>>(policies)?;
     let board = parsed::<Value>(board)?;
     let found = overlaps::overlaps(
         &policies.iter().collect::<Vec<_>>(),
         (!board.is_null()).then_some(&board),
         &one_record.into_iter().collect(),
-        &parsed::<Vec<overlaps::OwnMove>>(own_moves)?,
         None,
     );
     spelled(&found)
@@ -561,6 +560,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(create_tasks, module)?,
         wrap_pyfunction!(default_cell, module)?,
         wrap_pyfunction!(frozen_refusal, module)?,
+        wrap_pyfunction!(unfreeze_refusal, module)?,
         wrap_pyfunction!(written, module)?,
         wrap_pyfunction!(stop_entries, module)?,
         wrap_pyfunction!(cleared_stops, module)?,

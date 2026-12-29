@@ -7,3 +7,7 @@ class SessionIdentity(Protocol):
     def live(self, session: str) -> bool:
         """Whether the harness confirms the session `session` names is running."""
         ...
+
+    def running(self) -> set[str]:
+        """Every id the harness's running sessions go by."""
+        ...

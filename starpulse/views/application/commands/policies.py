@@ -7,7 +7,6 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.actor.model.derivation import FIELDS
-from starpulse.actor.model.lane_order import OWN_MOVES
 from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.contracts.api.dto.errors import (
@@ -120,7 +119,6 @@ def _alone_known(
         "taskless": list(TASKLESS),
         "one_record": list(ONE_RECORD_SUBJECTS),
         "requests": [key.removeprefix("requests:") for key in FIELDS if key.startswith("requests:")],
-        "own_moves": OWN_MOVES,
     }
 
 

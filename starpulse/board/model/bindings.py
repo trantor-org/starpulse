@@ -122,8 +122,11 @@ def _tokens(block: Mapping[str, Any], negated: bool) -> Iterator[str]:
         yield f"!{name}" if negated != absent else name
         return
     for group, blocks in block.items():
+        # tests that must not all hold leave each one open, so none of them says a field is there
+        either = negated and group == "all" and len(blocks or ()) > 1
         for each in blocks or ():
-            yield from _tokens(each, negated != (group == "none"))
+            found = _tokens(each, negated != (group == "none"))
+            yield from (token for token in found if not either or token.startswith("!"))
 
 
 def watch(lane: str, fact: str, event: str, words: Mapping[str, Any] | None = None) -> dict[str, Any]:

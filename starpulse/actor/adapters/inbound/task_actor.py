@@ -1,8 +1,8 @@
-"""The task actor: one fixed order picks a task's lane from its facts.
+"""The task actor: the owner's rules pick a task's lane from its facts.
 
-The order (`actor/model/lane_order.py`) is the same in every lane. The actor keeps a `PR -> tasks` and a
+At most one rule of a lane holds (`actor/model/lane_moves.py`). The actor keeps a `PR -> tasks` and a
 `task -> dependents` index, so one change touches only the tasks naming it, and when a task's pull request state, its
-own lane or a dependency's changes it re-derives that task and writes the move the order picks through the board's task
+own lane or a dependency's changes it re-derives that task and writes the move that rule makes through the board's task
 editor as `starpulse/task-actor`. The board's rules for entering Review and the machine's guards are read first
 (`Board.judge`): a move one does not pass is not attempted, and the holder of a ready pull request is told what is
 missing once per missing item and head, or with no live holder the task goes to Needs attention with it. A move the
@@ -78,7 +78,7 @@ from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
 from starpulse.actor.model.derivation import StartFailure
-from starpulse.actor.model.lane_order import moves_of, watched
+from starpulse.actor.model.lane_moves import moves_of
 from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
@@ -338,7 +338,7 @@ class TaskActor(
         self._ask_start = ask_start  # the start `POST /api/v1/tasks/{id}:start` handed over: the actor launches it
         self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
-        self._adopt(watched(waits, feed.roles, moves))
+        self._adopt({lane: dict(facts) for lane, facts in waits.items()})
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
         #: derivation.
         self._derived: dict[str, str] = {}

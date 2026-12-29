@@ -484,6 +484,18 @@ def live_session(sessions: Path, session: str) -> bool:
     return record_of(sessions, session) is not None
 
 
+def running_ids(sessions: Path) -> set[str]:
+    """Every id `live_session` answers yes to: each running process's session id, and its bridge id under each prefix."""
+    _SNAPSHOTS.pop(sessions, None)  # a session that just started registers after the shared snapshot was taken
+    names: set[str] = set()
+    for record in _running_records(sessions, lambda _: True):
+        names.add(str(record.get("sessionId") or ""))
+        if bridge := record.get("bridgeSessionId"):
+            key = _bridge_key(bridge)
+            names |= {str(bridge), key, f"session_{key}", f"cse_{key}"}
+    return names - {""}
+
+
 def entrypoint_of(sessions: Path) -> Callable[[str], str]:
     """The `entrypoint` of the running process of a session (any id `live_session` takes): `cli` for a herdr pane,
     `sdk-cli` for a Remote Control child, empty when none runs."""

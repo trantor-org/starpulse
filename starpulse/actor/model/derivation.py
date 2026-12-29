@@ -1025,6 +1025,12 @@ def dependency_finished(facts: TaskFacts, agent: Agent) -> Held:
     return True, ""
 
 
+def open_turn(facts: TaskFacts, agent: Agent) -> Held:
+    """That the holder's turn is running, so no ask is put to the operator; a stuck holder's turn holds nothing."""
+    name = agent["id"]
+    return (True, "") if facts.mid_turn(name) and not facts.memory(name).get("stuck") else None
+
+
 def questioned(facts: TaskFacts, agent: Agent) -> Held:
     """That a question is pending on the task."""
     return (True, "") if question(agent) else None
@@ -1618,6 +1624,7 @@ FIELDS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "open_dependencies": unresolved_waits,
     "unblocked": released,
     "question": questioned,
+    "open_turn": open_turn,
     "dependency_finished": dependency_finished,
     "reviewable": reviewable,
     "heard_waits": heard_waits,

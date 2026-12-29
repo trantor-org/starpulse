@@ -19,3 +19,6 @@ class CursorAgentIdentity:
     def live(self, session: str) -> bool:
         """Whether `session`'s transcript is still being written (`cursor_sessions.LIVE_WINDOW_S`)."""
         return cursor_sessions.live(self._transcripts, session, now=self._clock())
+
+    def running(self) -> set[str]:
+        return cursor_sessions.running(self._transcripts, now=self._clock())

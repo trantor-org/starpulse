@@ -34,55 +34,27 @@
     },
     {
       "name": "nudge-a-settled-session",
-      "hook": {
-        "point": "condition",
-        "lane": "in_progress"
-      },
+      "hook": { "point": "condition", "lane": "in_progress" },
       "condition": { "all": [{ "subject": "task", "field": "idle_settle", "op": "set" }] },
-      "action": {
-        "kind": "post_event",
-        "machine": "harness",
-        "event": "NUDGE"
-      }
+      "action": { "kind": "post_event", "machine": "harness", "event": "NUDGE" }
     },
     {
       "name": "nudge-a-silent-session",
-      "hook": {
-        "point": "condition",
-        "lane": "in_progress"
-      },
+      "hook": { "point": "condition", "lane": "in_progress" },
       "condition": { "all": [{ "subject": "task", "field": "silent_session", "op": "set" }] },
-      "action": {
-        "kind": "post_event",
-        "machine": "harness",
-        "event": "NUDGE"
-      }
+      "action": { "kind": "post_event", "machine": "harness", "event": "NUDGE" }
     },
     {
       "name": "resume-a-lost-session",
-      "hook": {
-        "point": "condition",
-        "lane": "in_progress"
-      },
+      "hook": { "point": "condition", "lane": "in_progress" },
       "condition": { "all": [{ "subject": "task", "field": "lost_session", "op": "set" }] },
-      "action": {
-        "kind": "post_event",
-        "machine": "harness",
-        "event": "SESSION_RESUMED"
-      }
+      "action": { "kind": "post_event", "machine": "harness", "event": "SESSION_RESUMED" }
     },
     {
       "name": "resume-a-lost-review-session",
-      "hook": {
-        "point": "condition",
-        "lane": "review"
-      },
+      "hook": { "point": "condition", "lane": "review" },
       "condition": { "all": [{ "subject": "task", "field": "lost_session", "op": "set" }] },
-      "action": {
-        "kind": "post_event",
-        "machine": "harness",
-        "event": "SESSION_RESUMED"
-      }
+      "action": { "kind": "post_event", "machine": "harness", "event": "SESSION_RESUMED" }
     },
     {
       "name": "archive-a-backlog-task-on-request",
@@ -110,11 +82,7 @@
     },
     {
       "name": "park-a-task-on-an-actor-fault",
-      "hook": {
-        "point": "task_change",
-        "field": "failed_action",
-        "value": "actor_fault"
-      },
+      "hook": { "point": "task_change", "field": "failed_action", "value": "actor_fault" },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -124,11 +92,7 @@
     },
     {
       "name": "park-a-task-on-a-failed-start",
-      "hook": {
-        "point": "task_change",
-        "field": "failed_action",
-        "value": "start_fault"
-      },
+      "hook": { "point": "task_change", "field": "failed_action", "value": "start_fault" },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -136,21 +100,14 @@
         "ask": {
           "happened": "{task} could not be started",
           "blocker": "{reason}",
-          "options": [
-            "start it by hand",
-            "rescope the task"
-          ],
+          "options": ["start it by hand", "rescope the task"],
           "question": "Start a session on it?"
         }
       }
     },
     {
       "name": "park-a-task-whose-release-started-no-session",
-      "hook": {
-        "point": "task_change",
-        "field": "failed_action",
-        "value": "release_fault"
-      },
+      "hook": { "point": "task_change", "field": "failed_action", "value": "release_fault" },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -158,21 +115,14 @@
         "ask": {
           "happened": "{task} left Waiting but no session started",
           "blocker": "{reason}",
-          "options": [
-            "start it by hand",
-            "rescope the task"
-          ],
+          "options": ["start it by hand", "rescope the task"],
           "question": "Start a session on it?"
         }
       }
     },
     {
       "name": "park-a-task-whose-session-could-not-be-resumed",
-      "hook": {
-        "point": "task_change",
-        "field": "failed_action",
-        "value": "resume_fault"
-      },
+      "hook": { "point": "task_change", "field": "failed_action", "value": "resume_fault" },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -180,21 +130,14 @@
         "ask": {
           "happened": "{task} could not be resumed",
           "blocker": "{reason}",
-          "options": [
-            "start a session on it by hand",
-            "rescope the task"
-          ],
+          "options": ["start a session on it by hand", "rescope the task"],
           "question": "Start one by hand or rescope?"
         }
       }
     },
     {
       "name": "park-a-task-whose-dispatch-never-started",
-      "hook": {
-        "point": "task_change",
-        "field": "failed_action",
-        "value": "dispatch_fault"
-      },
+      "hook": { "point": "task_change", "field": "failed_action", "value": "dispatch_fault" },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -202,21 +145,14 @@
         "ask": {
           "happened": "{task} dispatch never started",
           "blocker": "{reason}",
-          "options": [
-            "start a session on it by hand",
-            "rescope the task"
-          ],
+          "options": ["start a session on it by hand", "rescope the task"],
           "question": "Start one by hand or rescope?"
         }
       }
     },
     {
       "name": "park-a-task-whose-session-could-not-be-restarted",
-      "hook": {
-        "point": "task_change",
-        "field": "failed_action",
-        "value": "restart_fault"
-      },
+      "hook": { "point": "task_change", "field": "failed_action", "value": "restart_fault" },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -224,21 +160,21 @@
         "ask": {
           "happened": "{task} could not be restarted",
           "blocker": "{reason}",
-          "options": [
-            "start a session on it by hand",
-            "rescope the task"
-          ],
+          "options": ["start a session on it by hand", "rescope the task"],
           "question": "Start one by hand or rescope?"
         }
       }
     },
     {
       "name": "backlog-failed_start",
-      "hook": {
-        "point": "condition",
-        "lane": "backlog"
+      "hook": { "point": "condition", "lane": "backlog" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "open_turn", "op": "unset" },
+          { "subject": "task", "field": "failed_start", "op": "set" }
+        ]
       },
-      "condition": { "all": [{ "subject": "task", "field": "failed_start", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -246,29 +182,26 @@
         "ask": {
           "happened": "{task} {what}",
           "blocker": "{reason}",
-          "options": [
-            "resume it by hand",
-            "rescope the task"
-          ],
+          "options": ["resume it by hand", "rescope the task"],
           "question": "Which?",
           "cases": {
-            "open_criteria": {
-              "question": "Open: {criteria}. Which will you resolve, strike through or rescope?"
-            },
-            "hook_blocked": {
-              "question": "Which hook blocks, and how do you clear it?"
-            }
+            "open_criteria": { "question": "Open: {criteria}. Which will you resolve, strike through or rescope?" },
+            "hook_blocked": { "question": "Which hook blocks, and how do you clear it?" }
           }
         }
       }
     },
     {
       "name": "in_progress-failed_start",
-      "hook": {
-        "point": "condition",
-        "lane": "in_progress"
+      "hook": { "point": "condition", "lane": "in_progress" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "ready_pulls", "op": "unset" },
+          { "subject": "task", "field": "open_turn", "op": "unset" },
+          { "subject": "task", "field": "failed_start", "op": "set" }
+        ]
       },
-      "condition": { "all": [{ "subject": "task", "field": "failed_start", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -276,29 +209,25 @@
         "ask": {
           "happened": "{task} {what}",
           "blocker": "{reason}",
-          "options": [
-            "resume it by hand",
-            "rescope the task"
-          ],
+          "options": ["resume it by hand", "rescope the task"],
           "question": "Which?",
           "cases": {
-            "open_criteria": {
-              "question": "Open: {criteria}. Which will you resolve, strike through or rescope?"
-            },
-            "hook_blocked": {
-              "question": "Which hook blocks, and how do you clear it?"
-            }
+            "open_criteria": { "question": "Open: {criteria}. Which will you resolve, strike through or rescope?" },
+            "hook_blocked": { "question": "Which hook blocks, and how do you clear it?" }
           }
         }
       }
     },
     {
       "name": "review-failed_start",
-      "hook": {
-        "point": "condition",
-        "lane": "review"
+      "hook": { "point": "condition", "lane": "review" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "open_turn", "op": "unset" },
+          { "subject": "task", "field": "failed_start", "op": "set" }
+        ]
       },
-      "condition": { "all": [{ "subject": "task", "field": "failed_start", "op": "set" }] },
       "action": {
         "kind": "post_event",
         "machine": "board",
@@ -306,21 +235,87 @@
         "ask": {
           "happened": "{task} {what}",
           "blocker": "{reason}",
-          "options": [
-            "resume it by hand",
-            "rescope the task"
-          ],
+          "options": ["resume it by hand", "rescope the task"],
           "question": "Which?",
           "cases": {
-            "open_criteria": {
-              "question": "Open: {criteria}. Which will you resolve, strike through or rescope?"
-            },
-            "hook_blocked": {
-              "question": "Which hook blocks, and how do you clear it?"
-            }
+            "open_criteria": { "question": "Open: {criteria}. Which will you resolve, strike through or rescope?" },
+            "hook_blocked": { "question": "Which hook blocks, and how do you clear it?" }
           }
         }
       }
+    },
+    {
+      "name": "needs_attention-moot_question",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "dispatch_in", "op": "unset" },
+          { "subject": "task", "field": "moot_question", "op": "set" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "RESUME" }
+    },
+    {
+      "name": "needs_attention-no-question-dependency_finished-unblocked",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "dispatch_in", "op": "unset" },
+          { "subject": "task", "field": "moot_question", "op": "unset" },
+          { "subject": "task", "field": "question", "op": "unset" },
+          { "subject": "task", "field": "dependency_finished", "op": "set" },
+          { "subject": "task", "field": "unblocked", "op": "set" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "RESUME" }
+    },
+    {
+      "name": "needs_attention-unused_answer",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "dispatch_in", "op": "unset" },
+          { "subject": "task", "field": "moot_question", "op": "unset" },
+          {
+            "none": [
+              {
+                "all": [
+                  { "subject": "task", "field": "question", "op": "unset" },
+                  { "subject": "task", "field": "dependency_finished", "op": "set" },
+                  { "subject": "task", "field": "unblocked", "op": "set" }
+                ]
+              }
+            ]
+          },
+          { "subject": "task", "field": "unused_answer", "op": "set" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "RESUME" }
+    },
+    {
+      "name": "in_progress-ready_pulls",
+      "hook": { "point": "condition", "lane": "in_progress" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "ready_pulls", "op": "set" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "REVIEW" }
+    },
+    {
+      "name": "needs_attention-dispatch_in",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "dispatch_in", "op": "set" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "RESUME" }
     }
   ],
   "roles": {

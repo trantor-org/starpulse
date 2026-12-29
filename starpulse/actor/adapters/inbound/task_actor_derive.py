@@ -1,10 +1,9 @@
-"""Touching a task: carry out its pending request, else move it to the lane the fixed order picks."""
+"""Touching a task: carry out its pending request, else move it to the lane its rules pick."""
 
 import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from enum import Enum
-from functools import cache, partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.actor.adapters.inbound.task_actor_shared import (
@@ -18,11 +17,11 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation, move_rules
 from starpulse.actor.model.effects import REQUEST_START, effects_of
-from starpulse.actor.model.lane_order import Pick, kept, pick_lane
+from starpulse.actor.model.lane_moves import Pick, kept, pick_lane, present
 from starpulse.actor.model.move_rules import reads_field, session_field
 from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import open_criteria
-from starpulse.board.model.bindings import SESSION_FIELDS, tokens
+from starpulse.board.model.bindings import SESSION_FIELDS
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.writes import FLAGGED, OPERATOR, Written, settling
 from starpulse.contracts.values.task_values import LiftName
@@ -59,7 +58,7 @@ _FAILURE_ASKS = ("failed_start", "lost_again")
 _FREEZES = ("requests:freeze", "requests:unfreeze")
 #: The rows that carry out a pending archive, close, freeze or hand move, in the order they are read, all before any
 #: lane is chosen: an archive or close outranks every release, so a dependent stripped of an archived dependency still
-#: archives. A holder's own park and ask are facts of the lane order, ranked there.
+#: archives. A holder's own park and ask are facts of the lane's rules.
 _REQUEST_ROWS = ("requests:archive", "requests:close", *_FREEZES, "requests:move")
 #: A rule testing only these releases a wait: its one event leads to In Progress for a task a session was dispatched to,
 #: else to Ready.
@@ -89,6 +88,11 @@ class _Row(NamedTuple):
     comment: str
     ask_fields: Mapping[str, Any]  # the `ask` or `stuck` mark a move into Needs attention stores
     idle: bool  # the move lifts an ask of the actor's own
+
+
+def _named(fact: str) -> str:
+    # a rule's whole condition also tests every rule it gives way to: too long for a comment
+    return " and ".join(sorted(present(fact))) or fact
 
 
 def _no_rule_refuses(verdict: Written) -> bool:
@@ -295,7 +299,7 @@ class DeriveMixin:
             fact = move_rules.met(self._port, agent, fact)
             held, ask_fields = self._held(fact, agent)
         except Exception as error:
-            self._fault(agent, f"fact {fact}", error)
+            self._fault(agent, f"fact {_named(fact)}", error)
             return _Choice.HELD
         if held is None:
             return None
@@ -321,7 +325,7 @@ class DeriveMixin:
         return resumed and request is not None and request.by != OPERATOR
 
     def _placing(self: TaskActor, agent: dict[str, Any]) -> list[Any]:
-        """The lane, a digest of the facts the lane order reads and the newest event's dispatch time: what `kept`
+        """The lane, a digest of the facts the lane's rules read and the newest event's dispatch time: what `kept`
         compares with the placement by hand."""
         name = agent["id"]
         request, seen = self._request(agent), self._port.session(name)
@@ -345,8 +349,8 @@ class DeriveMixin:
     def _choose_lane(
         self: TaskActor, agent: dict[str, Any], waits: Mapping[str, str], observed: float, digest: str
     ) -> _Choice | None:
-        """Move the task to the lane the fixed order picks (`pick_lane`), handing it the facts, the guards and the
-        verdict of the board's rules for entering Review."""
+        """Move the task to the lane its rules pick (`pick_lane`), handing it the facts, the guards and the verdict of
+        the board's rules for entering Review."""
         name, roles = agent["id"], self._feed.roles
         # a dead wait is released at detection, before any release it would block
         if (
@@ -365,18 +369,21 @@ class DeriveMixin:
             self._memory.keep(name, placed=None)
         unmet: list[Written] = []
         reading = [""]
-        met = cache(partial(move_rules.met, self._port, agent))
+        met: dict[str, str] = {}  # each rule that held, as only what is true of the task
 
-        def holds(fact: str) -> tuple[tuple[Any, str], Mapping[str, Any]] | None:
+        def holds(
+            fact: str, read: Callable[[str], derivation.Held]
+        ) -> tuple[tuple[Any, str], Mapping[str, Any]] | None:
             reading[0] = fact
-            held, ask_fields = self._held(met(fact), agent)
+            met[fact] = move_rules.met(self._port, agent, fact, read)
+            held, ask_fields = self._held(met[fact], agent, read)
             return None if held is None else (held, ask_fields)
 
-        def barred(watched: str, target: str) -> bool:
-            fact = met(watched)
+        def barred(watched: str, target: str, comment: str) -> bool:
+            fact = met[watched]
             # a board rule may hold a finished task on its open pull request: it keeps its lane, with no fault
             closing = target == roles.done and reads_field(fact, "finished_unmerged", "finished_merge")
-            if closing and derivation.open_pull(self._port, agent) and not self._passes(agent, target, holds(watched)):
+            if closing and derivation.open_pull(self._port, agent) and not self._passes(agent, target, comment):
                 return True
             if self._lifts_ask(agent, fact):
                 return False
@@ -386,29 +393,34 @@ class DeriveMixin:
                 return True
             return self._bars(name, agent["state"], target, waits[watched])
 
+        def may_move(fact: str, target: str, comment: str) -> bool:
+            if barred(fact, target, comment):
+                return False
+            return target != roles.review or self._review_passes(agent, met[fact], comment, unmet)
+
         try:
             pick = pick_lane(
                 agent["state"],
                 waits,
                 roles,
-                turn_open=self._memory.has(name, "turn_open") and not self._memory.has(name, "stuck"),
+                turn_open=derivation.open_turn(self._port, agent) is not None,
+                work_out=lambda field: self._worked_out(agent, field),
                 holds=holds,
-                target_of=lambda fact: self._target(agent, met(fact), waits[fact]),
-                barred=barred,
-                review_passes=lambda fact, held: self._review_passes(agent, met(fact), held[0][1], unmet),
+                target_of=lambda fact: self._target(agent, met[fact], waits[fact]),
+                may_move=may_move,
             )
         except Exception as error:
-            self._fault(agent, f"fact {reading[0]}", error)
+            self._fault(agent, f"fact {_named(reading[0])}", error)
             return _Choice.HELD
         if pick is not None:
-            return self._take(agent, pick._replace(fact=met(pick.fact)), waits[pick.fact], observed, digest)
+            return self._take(agent, pick._replace(fact=met[pick.fact]), waits[pick.fact], observed, digest)
         if unmet and agent["state"] in (roles.working, roles.ready):  # a merged Ready task has no other way to close
             return self._report_unmet(agent, unmet[0])
         return None
 
-    def _passes(self: TaskActor, agent: dict[str, Any], target: str, held: Any) -> bool:
-        """Whether the board's rules pass the move into `target` that makes `held`'s comment. Nothing is written."""
-        verdict = self._judged(agent["id"], {"status": target}, held[0][1], None)
+    def _passes(self: TaskActor, agent: dict[str, Any], target: str, comment: str) -> bool:
+        """Whether the board's rules pass the move into `target` that makes `comment`. Nothing is written."""
+        verdict = self._judged(agent["id"], {"status": target}, comment, None)
         return _no_rule_refuses(verdict)
 
     def _review_passes(self: TaskActor, agent: dict[str, Any], fact: str, comment: str, unmet: list[Written]) -> bool:
@@ -443,7 +455,7 @@ class DeriveMixin:
     def _take(
         self: TaskActor, agent: dict[str, Any], pick: Pick, event: str, observed: float, digest: str
     ) -> _Choice | None:
-        """Write the move the order picked, holding a release out of Waiting that a rule wakes until there is room for its
+        """Write the move the rules picked, holding a release out of Waiting that a rule wakes until there is room for its
         session."""
         name, roles, fact, target = agent["id"], self._feed.roles, pick.fact, pick.target
         if target is None or self._is_closed(target):
@@ -470,21 +482,37 @@ class DeriveMixin:
         return choice
 
     def _target(self: TaskActor, agent: dict[str, Any], fact: str, event: str) -> str | None:
-        if not tokens(fact) <= _RESUMES:
+        if not present(fact) <= _RESUMES:
             return self._moves.get((agent["state"], event))
         roles = self._feed.roles  # started work resumes where it was; the rest is picked up again
         return self._moves.get(
             (agent["state"], f"{event}:{roles.working if self._started(agent['id']) else roles.ready}")
         )
 
-    def _held(self: TaskActor, fact: str, agent: dict[str, Any]) -> tuple[Any, Mapping[str, Any]]:
-        """What `fact` holds for `agent` and the ask fields its move stores; nothing for a question already answered."""
-        held: Any = move_rules.holds(self._port, agent, fact)  # what its second item is depends on the fact
+    def _worked_out(self: TaskActor, agent: dict[str, Any], field: str) -> derivation.Held:
+        """What `field` holds for the rules that choose a lane; nothing for a question already answered."""
+        held: Any = derivation.FIELDS[field](self._port, agent)
+        if held is None:
+            return None
+        if field in _ASKS and derivation.answer_to(agent, held[1]) is not None:
+            return None
+        if field == "requests:ask":
+            self._feed.repin()  # the request is read past the pass's rows: reread the ask its park stored with it
+            if any(each["met"] for each in derivation.asked_as(self._parked(agent), held[1])):
+                return None
+        return held
+
+    def _parked(self: TaskActor, agent: dict[str, Any]) -> dict[str, Any]:
+        return self._feed.task(agent["id"], lean=True) or agent
+
+    def _held(
+        self: TaskActor, fact: str, agent: dict[str, Any], read: Callable[[str], derivation.Held] | None = None
+    ) -> tuple[Any, Mapping[str, Any]]:
+        """What `fact` holds for `agent` and the ask fields its move stores."""
+        held: Any = move_rules.holds(self._port, agent, fact, read)  # what its second item is depends on the fact
         if held is None:
             return None, {}
         if reads_field(fact, *_ASKS):
-            if derivation.answer_to(agent, held[1]) is not None:
-                return None, {}
             lifts = [LiftName.PULL_REQUEST] if reads_field(fact, "failing_pulls") else []
             return (held[0], operator_ask.render(held[1])), {"stuck": {"ask": held[1], "lifted_by": lifts}}
         if reads_field(
@@ -496,11 +524,8 @@ class DeriveMixin:
         if reads_field(fact, *_FAILURE_ASKS):
             return (held[0], operator_ask.render(held[1]["ask"])), {"stuck": held[1]}
         if reads_field(fact, "requests:ask"):
-            self._feed.repin()  # the request is read past the pass's rows: reread the ask its park stored with it
-            parked = self._feed.task(agent["id"], lean=True) or agent
+            parked = self._parked(agent)
             asked = derivation.asked_as(parked, held[1])
-            if any(each["met"] for each in asked):
-                return None, {}
             ask = next((each["ask"] for each in asked if isinstance(each["ask"], dict)), parked.get("ask"))
             return held, {"ask": ask} if ask else {}
         if not reads_field(fact, "question"):
@@ -620,7 +645,7 @@ class DeriveMixin:
                 fact = move_rules.met(self._port, agent, fact)
                 held = move_rules.holds(self._port, agent, fact)
             except Exception as error:
-                self._fault(agent, f"fact {fact}", error)
+                self._fault(agent, f"fact {_named(fact)}", error)
                 return
             if held is not None:
                 self._session_row(fact, agent, held[0])

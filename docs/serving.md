@@ -1508,8 +1508,9 @@ such rule the actor takes none of them, and no park for no progress follows one 
 `dispatch_held` and `open_session` are the other session fields a rule may test. Each step taken is an action run naming its
 rule. Neither a lost session nor a policy's `launch` replaces a holder whose harness has no `watch` ability.
 
-The actor picks a task's lane by one fixed order, the same in every lane: the first line that holds wins, and it moves
-only along a move the Board machine draws from the task's lane.
+The rules pick a task's lane, and each rule's own condition tests that no rule it gives way to holds, so the order they
+are listed in means nothing. A task moves only along a move the Board machine draws from its lane. The rules `init`
+writes keep this precedence, a line giving way to those above it:
 
 1. A task frozen, or moved by hand, keeps that lane until its facts next change. A deadline passing is such a change for a task moved by hand.
 2. A question for the operator is open and no turn is running: Needs attention.
@@ -1525,17 +1526,18 @@ A task's own pull requests, which its lane follows, are those it `delivers`. A t
 merge criterion (`pull-request` `PR_MERGED`) and has every word criterion met or struck owns each it `cites` that no
 other open task delivers, whoever opened it. Any other linked pull request is only a reference.
 
-The order is code, so a policy write does not change it. A move is made for a rule: a condition on the task's stored
-fields. A policy binds one on a `condition` hook of a lane by leaving the hook's `fact` out and writing the binding's
-`condition`. `failing_pulls`, `draft_pulls` and `conflicting_pulls` move a task only where declared.
+A move is made for a rule: a condition on the task's stored fields. A policy binds one on a `condition` hook of a lane by
+leaving the hook's `fact` out and writing the binding's `condition`. StarPulse makes no move without a rule: `init`
+writes those its board draws, and the owner edits them. A changed precedence is a policy write.
 
-The rules of `starpulse/actor/model/builtin_moves.json` move a task from a lane, named here by its role, with no
-declaration when the machine draws this event from it. A policy's own rule for a lane and event replaces every built-in
-rule for that lane and event, apart from the rules on the pull request, session, start, finish and stale-owner fields:
-`finished_merge`, `finished_unmerged`, `closed_pulls`, `stale_owner`, `board_start_failure`, `ready_pulls`,
-`resumed_phase`, `dispatch_in`, `failed_start` and `lost_again`. The built-in rule on one of these is replaced only by a
-policy rule testing that field, and a policy rule testing one, or `failing_pulls`, `draft_pulls`, `conflicting_pulls` or
-a session field, replaces no other built-in rule. In this order:
+A rule gives way to another by testing the other's field as `unset`. A rule that asks the operator tests `open_turn` as
+`unset`, since no question is put while a turn runs, and a rule below it tests `any` of `open_turn` set or the asking
+rule's field unset. A field whose own move the board refuses now, by its rules for entering Review, a rule on the close
+or an unanswered question, reads as unset, so the rule below it moves the task. A save of two rules that could move one
+task at once is refused (`overlapping_rules`).
+
+The fields a rule can move a task on, each with the event and the lanes, named by role, that a full board binds it to, in
+the precedence above:
 
 | The fields a rule tests | Event and lane |
 | --- | --- |
@@ -1564,8 +1566,8 @@ a session field, replaces no other built-in rule. In this order:
 | `heard_waits` | `CRITERIA_MET` from waiting |
 | `past_deadline` | `OVERDUE` from waiting |
 
-A rule takes the place of the line naming the most fields it tests; one no line names ranks last. The pending requests
-`archive`, `close`, `freeze`, `unfreeze` and `move` are carried out before the order and only where a policy binds them.
+`failing_pulls`, `draft_pulls` and `conflicting_pulls` can move a task too. The pending requests `archive`, `close`,
+`freeze`, `unfreeze` and `move` are carried out before the other rules, and only where a policy binds them.
 StarPulse works out a field of the table as it judges a rule and stores it on the task's `actorMemory.fields`; any other
 field is the task's own, under the name a writer writes it by. A rule tests no subject but the task.
 

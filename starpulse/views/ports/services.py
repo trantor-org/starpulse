@@ -1,6 +1,6 @@
 """The collaborators a deployment may leave unconfigured, which the request handler's routes read from one place."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -78,6 +78,8 @@ class Services:
     """The `claude_code.entrypoint` of a session's running process, empty when none runs: a project thread's is `sdk-cli`."""
     live: Callable[[str], bool] | None = None
     """Whether the harness confirms the session an id names is running: a dispatch of any other id is refused."""
+    running: Callable[[], Collection[str]] | None = None
+    """Every id the sessions the harness confirms running go by; None where no harness says."""
     events: CloudEventsIngest | None = None
     restarts: SessionRestarts | None = None
     """Says whether a held session is running, for `POST /api/v1/tasks/{id}:restart`; None restarts none."""

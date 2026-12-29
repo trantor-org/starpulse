@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use starpulse_contracts::task_values::{criteria_kind, proof_kind};
 
 use crate::edit::{OPERATOR, asks};
-use crate::guard::TASK_ACTOR;
+use crate::guard::{TASK_ACTOR, unfreeze_refusal};
 
 /// The editable columns, criteria and dependencies of the task keyed `?1` as one JSON array, which the `etag` hashes;
 /// the read model's `EDITABLE_OF_KEY`.
@@ -59,6 +59,38 @@ pub struct Request {
     pub(crate) lists_waits: bool,
     /// When the write was asked for, which stamps what it meets.
     at: String,
+    /// Who asks to lift the task's freeze, none for any other edit.
+    lift: Option<Lift>,
+}
+
+/// What a request to lift a freeze is judged by beyond the task.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lift {
+    by: String,
+    /// Whether the task was ever dispatched.
+    started: bool,
+    /// Every name a running session goes by, none where no harness says what runs.
+    running: Option<Vec<String>>,
+}
+
+impl Lift {
+    /// Why the freeze of `held` is not `by`'s to lift, none for a task that holds none: the task actor answers that.
+    fn refused(&self, held: &Standing) -> Option<Value> {
+        let frozen_by = held.record.get("frozen")?["by"].as_str()?;
+        // the freezing session, as `<harness>:<session>` names it; a claude.ai URL ends in the session's bridge id
+        let session = frozen_by
+            .split_once(':')
+            .map_or(frozen_by, |(_, session)| session);
+        let last = session.trim_end_matches('/').rsplit('/').next();
+        let gone = self.running.as_ref().is_some_and(|running| {
+            !running
+                .iter()
+                .any(|name| name == session || Some(name.as_str()) == last)
+        });
+        let reason = unfreeze_refusal(held.task, frozen_by, &self.by, self.started, gone)?;
+        Some(json!({ "refused": "unfreeze_refused", "task": held.task, "reason": reason }))
+    }
 }
 
 /// The task as the store holds it, and as the checks read it.
@@ -105,6 +137,9 @@ impl Request {
             return Err(
                 json!({ "refused": "proof", "task": held.task, "deed": "approval", "number": read["n"], "proof": proof_kind::SIGN_OFF }),
             );
+        }
+        if let Some(refusal) = self.lift.as_ref().and_then(|lift| lift.refused(held)) {
+            return Err(refusal);
         }
         if answered && !self.ask.is_null() {
             let stored = stored_asks(held.record);

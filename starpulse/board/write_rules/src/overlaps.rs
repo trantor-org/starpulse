@@ -1,19 +1,14 @@
 //! Which rules of policies could move one task at once: one moment raises both hooks, a board state has a move for both
 //! events, and their conditions can hold together.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use starpulse_machine::{Overlap, overlap};
 
-use crate::refusal::truthy;
-
 const BOARD: &str = "board";
-
-/// A move the task actor's lane order makes by itself: the meaning of the lane it leaves, its condition and its event.
-pub type OwnMove = (String, Value, String);
 
 /// A rule of a policy that is on which moves a task: its action posts a board event.
 #[derive(Clone, Serialize)]
@@ -52,53 +47,12 @@ impl fmt::Display for Pair {
     }
 }
 
-/// The lane the task actor reads as each meaning: the first shown state of the `board` with the role key a policy that
-/// is on gives it.
-fn meant_lanes<'a>(policies: &[&'a Value], board: Option<&'a Value>) -> BTreeMap<&'a str, &'a str> {
-    let Some(states) = board.and_then(|board| board["states"].as_object()) else {
-        return BTreeMap::new();
-    };
-    policies
-        .iter()
-        .filter(|policy| policy["on"].as_bool().unwrap_or_default())
-        .filter_map(|policy| policy["roles"].as_object())
-        .flatten()
-        .filter_map(|(meaning, key)| {
-            let (lane, _) = states
-                .iter()
-                .find(|(_, state)| state["role"] == *key && !truthy(&state["hidden"]))?;
-            Some((meaning.as_str(), lane.as_str()))
-        })
-        .collect()
-}
-
-/// Whether a rule only words a move the task actor's lane order makes by itself out of its lane, so it adds no move.
-fn only_words(binding: &Value, own_moves: &[OwnMove], lanes: &BTreeMap<&str, &str>) -> bool {
-    let (hook, action) = (&binding["hook"], &binding["action"]);
-    hook["point"] == "condition"
-        && (truthy(&action["ask"]) || truthy(&action["reason"]))
-        && own_moves.iter().any(|(meaning, condition, event)| {
-            lanes
-                .get(meaning.as_str())
-                .is_some_and(|lane| hook["lane"] == *lane)
-                && *condition == binding["condition"]
-                && action["event"] == event.as_str()
-        })
-}
-
-fn movers<'a>(
-    policy: &'a Value,
-    own_moves: &'a [OwnMove],
-    lanes: &'a BTreeMap<&str, &str>,
-) -> impl Iterator<Item = Mover> + 'a {
+fn movers(policy: &Value) -> impl Iterator<Item = Mover> + '_ {
     let on = policy["on"].as_bool().unwrap_or_default();
     let bindings = policy["bindings"].as_array().filter(|_| on);
     bindings.into_iter().flatten().filter_map(move |binding| {
         let action = &binding["action"];
-        if action["kind"] != "post_event"
-            || action["machine"] != BOARD
-            || only_words(binding, own_moves, lanes)
-        {
+        if action["kind"] != "post_event" || action["machine"] != BOARD {
             return None;
         }
         let condition = &binding["condition"];
@@ -220,14 +174,9 @@ pub fn overlaps(
     policies: &[&Value],
     board: Option<&Value>,
     one_record: &BTreeSet<String>,
-    own_moves: &[OwnMove],
     involving: Option<&str>,
 ) -> Vec<Pair> {
-    let lanes = meant_lanes(policies, board);
-    let found: Vec<Mover> = policies
-        .iter()
-        .flat_map(|policy| movers(policy, own_moves, &lanes))
-        .collect();
+    let found: Vec<Mover> = policies.iter().flat_map(|policy| movers(policy)).collect();
     let mut pairs = Vec::new();
     for (place, one) in found.iter().enumerate() {
         for other in &found[place + 1..] {
