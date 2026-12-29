@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { SpendPhase } from "../../api";
+import type { SpendPhase, TaskSpend } from "../../api";
 import { lower, upper } from "../../shared/upper";
 
 /** Weighted tokens as `812`, `4.2K`, `1.3M`. */
@@ -11,7 +11,11 @@ export function compactWte(wte: number): string {
 }
 
 /** A row the rail draws: a phase the read names, or the parts of Build as one. */
-export type PhaseRow = Omit<SpendPhase, "phase"> & { phase: SpendPhase["phase"] | "build" };
+export type PhaseRow = Omit<SpendPhase, "phase"> & {
+  phase: SpendPhase["phase"] | "build";
+  /** The sessions bound to the task, on Build alone. */
+  sessions?: number;
+};
 
 const PHASES = ["build", "qa", "deliver", "review_fix"];
 const PHASE_NAME: Record<string, string> = { build: "Build", qa: "QA", deliver: "Deliver", review_fix: "Review fix" };
@@ -19,27 +23,27 @@ const PHASE_NAME: Record<string, string> = { build: "Build", qa: "QA", deliver: 
 const BUILD = ["setup", "discovery", "implement"];
 
 /** The parts of Build as its one row. A model is a background one there only when no part ran on it otherwise. */
-function buildOf(parts: SpendPhase[]): PhaseRow {
+function buildOf(parts: SpendPhase[], sessions: number): PhaseRow {
   const sum = (key: "steps" | "wte" | "compactions") => parts.reduce((n, r) => n + r[key], 0),
     models = [...new Set(parts.flatMap((r) => r.models))],
-    own = parts.flatMap((r) => r.models.filter((m) => !r.background_models.includes(m)));
+    own = parts.flatMap((r) => r.models.filter((m) => !r.backgroundModels.includes(m)));
   return {
     ...parts[0],
     phase: "build",
     steps: sum("steps"),
     wte: sum("wte"),
     compactions: sum("compactions"),
-    sessions: parts.find((r) => r.sessions != null)?.sessions ?? null,
+    // the task's opening is its setup: a Build without one says no sessions
+    sessions: parts.some((r) => lower(r.phase) === "setup") ? sessions : undefined,
     models,
-    background_models: models.filter((m) => !own.includes(m)),
+    backgroundModels: models.filter((m) => !own.includes(m)),
   };
 }
 
 /** The task's phases in lifecycle order. */
-export function phasesOf(rows: SpendPhase[], task: string): PhaseRow[] {
-  const mine = rows.filter((r) => r.task === task),
-    parts = mine.filter((r) => BUILD.includes(lower(r.phase)));
-  return [...(parts.length ? [buildOf(parts)] : []), ...mine.filter((r) => !parts.includes(r))].sort(
+export function phasesOf({ phases, sessions }: Pick<TaskSpend, "phases" | "sessions">): PhaseRow[] {
+  const parts = phases.filter((r) => BUILD.includes(lower(r.phase)));
+  return [...(parts.length ? [buildOf(parts, sessions)] : []), ...phases.filter((r) => !parts.includes(r))].sort(
     (a, b) => PHASES.indexOf(lower(a.phase)) - PHASES.indexOf(lower(b.phase)),
   );
 }
@@ -51,8 +55,8 @@ const shortModels = (models: string[]): string[] => [
 
 /** ` · sonnet-5-5 · background: haiku-5-5`: the models the work ran on, then the ones only the harness's background calls used, so the latter never read as the holder's or a lens's. */
 const models = (r: PhaseRow): string => {
-  const own = shortModels(r.models.filter((m) => !r.background_models.includes(m)));
-  const background = shortModels(r.background_models).filter((m) => !own.includes(m));
+  const own = shortModels(r.models.filter((m) => !r.backgroundModels.includes(m)));
+  const background = shortModels(r.backgroundModels).filter((m) => !own.includes(m));
   return [own.join(", "), background.length > 0 ? `background: ${background.join(", ")}` : ""]
     .filter(Boolean)
     .map((part) => ` · ${part}`)
@@ -62,7 +66,7 @@ const models = (r: PhaseRow): string => {
 /** `1 step`, `3 steps`. */
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** A phase's grey line: its steps, the sessions bound to the task (the read counts them on Build alone), its compactions, then its models. */
+/** A phase's grey line: its steps, the sessions bound to the task (on Build alone), its compactions, then its models. */
 const greyLine = (r: PhaseRow): string =>
   [
     plural(r.steps, "step"),
@@ -108,11 +112,13 @@ function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: Phas
 }
 
 /** The task drawer's Spend section body: the task's weighted tokens by phase, flagged when far above its kind and size norm. */
-export function SpendRows({ rows }: { rows: PhaseRow[] }) {
+export function SpendRows({ spend }: { spend: TaskSpend }) {
+  const rows = phasesOf(spend);
   if (rows.length === 0) return <SpendFrame head={<span className="none">No spend in the last 7 days</span>} />;
-  const total = rows[0].task_wte;
-  const norm = rows[0].norm_wte;
-  const noNorm = norm == null ? `no norm: ${rows.find((r) => r.no_norm_reason)?.no_norm_reason}` : undefined;
+  const total = spend.wte;
+  const norm = spend.normWte;
+  const above = spend.normRatio != null && spend.normRatio > 3;
+  const noNorm = norm == null ? `no norm: ${rows.find((r) => r.noNormReason)?.noNormReason}` : undefined;
   return (
     <SpendFrame
       rows={rows}
@@ -125,15 +131,15 @@ export function SpendRows({ rows }: { rows: PhaseRow[] }) {
             {compactWte(total)} WTE
           </span>
           {rows[0].overcounted && <span className="spend-flag">reads high</span>}
-          {rows[0].above_norm && norm != null && (
+          {above && norm != null && (
             <span
               className="spend-flag"
-              title={`Median for ${rows[0].kind ?? "?"} size ${rows[0].size ?? "?"} on ${rows[0].norm_profile ?? "?"}: ${compactWte(norm)} WTE`}
+              title={`Median for ${spend.kind ?? "?"} size ${spend.size ?? "?"} on ${rows[0].normProfile ?? "?"}: ${compactWte(norm)} WTE`}
             >
               {(total / norm).toFixed(1)}× norm{!rows[0].overcounted && ` (${compactWte(norm)})`}
             </span>
           )}
-          {!rows[0].above_norm && norm != null && <span className="k">norm {compactWte(norm)}</span>}
+          {!above && norm != null && <span className="k">norm {compactWte(norm)}</span>}
           {noNorm && (
             <span className="k" title={noNorm}>
               {noNorm}
@@ -145,8 +151,8 @@ export function SpendRows({ rows }: { rows: PhaseRow[] }) {
   );
 }
 
-/** The Spend section of a task: `spend` is its phases, undefined until its read lands (a skeleton of the phase rows' loaded height) and null once that read failed ("Spend unavailable"). */
-export function SpendRail({ task, spend }: { task: string; spend: SpendPhase[] | null | undefined }) {
+/** The Spend section of a task: `spend` is undefined until its read lands (a skeleton of the phase rows' loaded height) and null once that read failed ("Spend unavailable"). */
+export function SpendRail({ spend }: { spend: TaskSpend | null | undefined }) {
   if (spend === undefined)
     return (
       <SpendFrame
@@ -168,5 +174,5 @@ export function SpendRail({ task, spend }: { task: string; spend: SpendPhase[] |
         }
       />
     );
-  return <SpendRows rows={phasesOf(spend, task)} />;
+  return <SpendRows spend={spend} />;
 }

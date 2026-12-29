@@ -27,8 +27,6 @@
   `X-StarPulse-Writer` header names; an agent's DELETE asks the task actor and answers 202. A Done task answers 409.
 - `GET /api/v1/tasks/{id}/record`: the `FULL` view, rows, moves, milestone, linked docs and actor faults at
   once, as a task's open draws.
-- `GET /api/v1/starMap?shape=<width over height>`: what the Star Map's first draw shows, in one answer.
-- `GET /api/v1/kanban`: what the Kanban's first cards show, in one answer.
 - `GET /api/v1/stream?from=<position>`: the health, each Task change past `from`, with `sessions=true`, each session
   and, with `accounts=true`, each account, on one connection.
 - `GET /api/v1/spend` (`pageSize`, `pageToken`, `filter`): a page of what completed tasks spent, a row per task, model
@@ -84,7 +82,6 @@ from starpulse.contracts.api.dto.v1 import (
     SessionListRequestV1,
     SessionsV1,
     SessionV1,
-    StarMapRequestV1,
 )
 from starpulse.contracts.api.dto.v1_accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1_action_runs import ActionRunListRequestV1, ActionRunListV1
@@ -131,11 +128,9 @@ from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
     alert_owners,
     board,
-    kanban,
     page_stream,
     scheduler,
     sessions,
-    star_map,
 )
 from starpulse.views.adapters.inbound.api.answering import (
     answers,
@@ -1086,22 +1081,6 @@ def routes(api: Api) -> list[ApiRoute]:
                 description="The open tasks that answer an alert, a row per alert and task",
                 most=alert_owners.MAX_SIZE,
             ),
-        ),
-        ReadRoute(
-            "/v1/starMap",
-            star_map.read,
-            frozenset(StarMapRequestV1.model_fields),
-            op=Op(
-                "Get star map",
-                BODIES["v1_star_map"],
-                required=("shape",),
-                description="What the Star Map's first draw shows",
-            ),
-        ),
-        ReadRoute(
-            "/v1/kanban",
-            kanban.read,
-            op=Op("Get kanban", BODIES["v1_kanban"], description="What the Kanban's first cards show"),
         ),
         ReadRoute(
             "/v1/board",

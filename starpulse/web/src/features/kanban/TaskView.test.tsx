@@ -1198,24 +1198,12 @@ describe("the task view's Pull requests rail", () => {
 
   it("draws Reading spend for a task opened over another instead of the first task's rows", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const rows = [
-      {
-        task: task.id,
-        phase: "implement",
-        steps: 3,
-        wte: 1000,
-        models: [],
-        background_models: [],
-        compactions: 0,
-        task_wte: 1000,
-        norm_wte: null,
-        above_norm: false,
-      },
-    ];
+    const phase = { phase: "implement", steps: 3, wte: 1000, models: [], backgroundModels: [], compactions: 0 };
+    const spend = { wte: 1000, normWte: null, normRatio: null, sessions: 1, phases: [phase] };
     const host = document.body.appendChild(document.createElement("div")),
       root = createRoot(host);
     try {
-      await act(async () => root.render(<TaskView {...props({ spend: rows as never })} />));
+      await act(async () => root.render(<TaskView {...props({ spend: spend as never })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("1.0K WTE");
       await act(async () => root.render(<TaskView {...props({ task: { ...task, id: "TASK-404" } })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("Reading spend…");

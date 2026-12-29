@@ -3,14 +3,13 @@
 """The `/api/v1` bodies that word a shared model their own way: camelCase names, times ending in `On`, a reference as
 `<table>Id`, a page named after its resource, and AIP-193's refusal. A body that needs none of these is the shared model."""
 
-from functools import partial
 from typing import Any, ClassVar, Literal, get_args
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
+from pydantic import AwareDatetime, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from starpulse.contracts.api._base import RequestId, _Api, _Request, _same
+from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.adapters import AdapterConfig
 from starpulse.contracts.api.dto.admin import AccountPick, Admin
 from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, DeadlineExceeded, Gone, Unavailable
@@ -21,16 +20,12 @@ from starpulse.contracts.api.dto.harnesses import (
     HarnessTier,
     HarnessTierRequest,
 )
-from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.report import ReadyComponent
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.api.dto.snapshot import Roles
-from starpulse.contracts.api.dto.task import Awaiting, Frozen
-from starpulse.contracts.api.dto.task_graph import SchedulerChange, StateTime
-from starpulse.contracts.api.dto.v1_tasks import DependencyV1, TaskListedV1, TaskSummaryRelV1
+from starpulse.contracts.api.dto.task_graph import SchedulerChange
 from starpulse.contracts.requests.refusals import ApiError
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.contracts.tasks.classification import Effort, Model
 from starpulse.contracts.values.store_values import Ability, SessionState
 
 
@@ -337,132 +332,3 @@ class SchedulerReadV1(_Api):
 
     position: int = Field(description="The stream position the status was read at.")
     status: SchedulerChangeV1 = Field(description="Whether it admits tasks, and what holds them back.")
-
-
-class StarMapRequestV1(_Request):
-    """The query of `GET /api/v1/starMap`."""
-
-    shape: float = Field(gt=0, allow_inf_nan=False, description="The canvas's width over its height.")
-
-
-_listed = partial(_same, TaskListedV1)
-
-
-class StarMapTaskV1(_Api):
-    """What the Star Map's first draw shows of an open task."""
-
-    key: str = _listed("key")
-    state: str = _listed("state")
-    model: Model | None = _listed("model")
-    createdOn: AwareDatetime = _listed("createdOn")
-    enteredOn: AwareDatetime = _listed("enteredOn")
-    frozen: Frozen | None = _listed("frozen")
-
-
-class StarMapArchivedTaskV1(_Api):
-    """What the Star Map's first draw shows of a task off the board that ended in the last 24 hours."""
-
-    key: str = _listed("key")
-    state: str = _listed("state")
-    model: Model | None = _listed("model")
-    createdOn: AwareDatetime = _listed("createdOn")
-    completedOn: AwareDatetime | None = _listed("completedOn")
-    archivedOn: AwareDatetime | None = _listed("archivedOn")
-
-
-class StarMapRowV1(_Api):
-    """An open task's row on one machine, none with a trail."""
-
-    machine: str = Field(description="The name of the machine the row is on.")
-    key: str = Field(description="The task's key, or the run's own id where there is no task.")
-    taskId: UUID | None = Field(description="The task's id; null for a run of no task.")
-    state: str = Field(description="The id of the machine's state the row is in now.")
-    steps: int = Field(description="How many steps it has taken on the machine.")
-    activeOn: AwareDatetime = Field(description="When it last took a step on the machine.")
-
-
-class KanbanDependencyV1(_Api):
-    """A thing a card's task waits on whose task has not ended."""
-
-    kind: Literal["TASK", "INCIDENT", "OPERATOR"] = _same(DependencyV1, "kind")
-    source: str | None = _same(DependencyV1, "source")
-    criterion: int | None = Field(description="The one acceptance criterion waited on; null for the whole task.")
-    taskKey: str | None = Field(description="The key of the task waited on; null when it names none.")
-    done: bool = _same(DependencyV1, "done")
-
-
-class KanbanTaskV1(_Api):
-    """What a Kanban card shows of a task, each field as `TaskListedV1` answers it."""
-
-    id: UUID = _listed("id")
-    key: str = _listed("key")
-    title: str = _listed("title")
-    state: str = _listed("state")
-    assignee: str = _listed("assignee")
-    milestoneId: UUID | None = _listed("milestoneId")
-    kind: str | None = _listed("kind")
-    timeBudget: float | None = _listed("timeBudget")
-    model: Model | None = _listed("model")
-    effort: Effort | None = _listed("effort")
-    labels: list[str] = _listed("labels")
-    dependencies: list[KanbanDependencyV1] = Field(description="Those whose task has not ended.")
-    createdOn: AwareDatetime = _listed("createdOn")
-    enteredOn: AwareDatetime = _listed("enteredOn")
-    updatedOn: AwareDatetime = _listed("updatedOn")
-    workable: bool = _listed("workable")
-    awaiting: Awaiting | None = _listed("awaiting")
-    frozen: Frozen | None = _listed("frozen")
-    startCriteria: list[JsonValue] = Field(description="The open event waits alone.")
-    pauseReason: str = _listed("pauseReason")
-    rel: TaskSummaryRelV1 = _listed("rel")
-    stateTime: StateTime = _listed("stateTime")
-
-
-class KanbanArchivedTaskV1(_Api):
-    """What the Kanban counts a task off the board by, one finished in the last 24 hours."""
-
-    key: str = _listed("key")
-    state: str = _listed("state")
-    milestoneId: UUID | None = _listed("milestoneId")
-    createdOn: AwareDatetime = _listed("createdOn")
-    enteredOn: AwareDatetime = _listed("enteredOn")
-    archivedOn: AwareDatetime | None = _listed("archivedOn")
-
-
-class KanbanMilestoneV1(_Api):
-    """A milestone a task of the answer names."""
-
-    id: UUID = Field(description="The milestone's id, as a task's `milestoneId` holds it.")
-    key: str = Field(description="The milestone's key, such as `m-3`.")
-
-
-class KanbanV1(_Api):
-    """What the Kanban's first cards show and nothing else."""
-
-    position: int = Field(description="The stream position all of it was read at.")
-    taskPrefix: str = _same(BoardReadV1, "taskPrefix")
-    roles: Roles = _same(BoardReadV1, "roles")
-    view: TemplateReadsV1 | None = Field(description="The Board's `kanban` View; null when it declares none.")
-    machine: MachineRecord | None = Field(
-        description="The Board's machine, with no layout levels; null when the server holds no definition of it."
-    )
-    tasks: list[KanbanTaskV1] = Field(description="The tasks the View keeps that have not ended.")
-    finishedTasks: list[KanbanTaskV1] = Field(description="Those done in the last 24 hours and still on the board.")
-    archivedTasks: list[KanbanArchivedTaskV1] = Field(description="Those done in the last 24 hours and off the board.")
-    milestones: list[KanbanMilestoneV1] = Field(description="Each milestone those tasks name; empty when none does.")
-
-
-class StarMapV1(_Api):
-    """What the Star Map's first draw shows and nothing else."""
-
-    position: int = Field(description="The stream position all of it was read at.")
-    taskPrefix: str = _same(BoardReadV1, "taskPrefix")
-    roles: Roles = _same(BoardReadV1, "roles")
-    tasks: list[StarMapTaskV1] = Field(description="Every task still on the board that the map draws.")
-    archivedTasks: list[StarMapArchivedTaskV1] = Field(
-        description="Those that ended in the last 24 hours and are off the board."
-    )
-    rows: list[StarMapRowV1] = Field(description="Where those tasks stand on each machine other than the Board.")
-    machines: list[MachineRecord] = Field(
-        description="Every machine's definition: the Board's with the layouts nearest `shape`, any other's with none."
-    )

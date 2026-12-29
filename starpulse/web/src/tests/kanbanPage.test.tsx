@@ -421,7 +421,7 @@ describe("the Kanban page", () => {
     expect(asked.slice(before)).toEqual([]);
   });
 
-  it("never asks for /api/v1/kanban, takes no links from the task list, waits on at most three reads, and draws a task that changed between two answers", async () => {
+  it("takes no links from the task list, waits on at most three reads, and draws a task that changed between two answers", async () => {
     // PROJ-1 took its second wait at 7: the relations were read before it, at 6, and the task list after it
     const cards = [
       summary("ready", "pending", 200, "PROJ-1", ["PROJ-2", "PROJ-3"]),
@@ -462,7 +462,6 @@ describe("the Kanban page", () => {
     await until(() => expect(waits()).toBe("2 open dependencies"));
 
     expect(host.querySelectorAll(".card")).toHaveLength(3);
-    expect(asked.filter((url) => url.startsWith("/api/v1/kanban"))).toEqual([]);
     expect(asked.filter((url) => url.startsWith("/api/v1/tasks?") && url.includes("ended"))).toHaveLength(1);
     expect(most).toBe(3);
   });

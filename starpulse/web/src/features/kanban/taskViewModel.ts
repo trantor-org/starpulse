@@ -11,7 +11,7 @@ import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/pageStream";
 import { streamedLinks } from "../../api/streamedLinks";
-import type { Incident, Roles, SpendPhase, SpendPhaseV1 } from "../../api";
+import type { Incident, Roles, TaskSpend } from "../../api";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";
 import {
@@ -605,15 +605,6 @@ export function detailOfV1(task: TaskDetailV1): TaskDetail {
   } as unknown as TaskDetail;
 }
 
-/** Each spend record under the page's names: v1 answers them camel-cased. */
-const spendOfV1 = (rows: SpendPhaseV1[]) =>
-  rows.map(
-    (row) =>
-      Object.fromEntries(
-        Object.entries(row).map(([name, value]) => [name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), value]),
-      ) as unknown as SpendPhase,
-  );
-
 /** A Start Criterion as the task stores it: `subject` is what it waits on, `met` how one with a state stands, and no `gate` means the start gate. */
 export interface StoredCriterion {
   id: string;
@@ -860,10 +851,10 @@ export interface TaskWhole {
 /** `TaskWhole` as the server answers it. */
 type WholeV1 = Omit<TaskWhole, "task" | "rows"> & { task: TaskDetailV1; rows: RowV1[] };
 
-/** The task's spend by phase, or null when the server cannot report it or as `fetchDetail` is. */
-export async function fetchSpend(id: string, fetcher: typeof apiFetch = apiFetch): Promise<SpendPhase[] | null> {
-  const read = await readTask<{ items?: SpendPhaseV1[] }>(KANBAN_READS.taskSpend, id, fetcher);
-  return read?.items ? spendOfV1(read.items) : null;
+/** The task's spend, or null when the server cannot report it or as `fetchDetail` is. */
+export async function fetchSpend(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskSpend | null> {
+  const read = await readTask<Partial<TaskSpend>>(KANBAN_READS.taskSpend, id, fetcher);
+  return read?.phases ? (read as TaskSpend) : null;
 }
 
 /** The task's whole record in one read, null as `fetchDetail` is, or undefined when the record request got no answer. index.html's early read asks the same. */
@@ -983,7 +974,7 @@ export interface HeldDetail {
   read: Promise<TaskWhole | null | undefined>;
   got?: TaskWhole | null;
   /** The task's spend read, sent beside `read`. */
-  spend: Promise<SpendPhase[] | null>;
+  spend: Promise<TaskSpend | null>;
   clicked?: boolean;
 }
 

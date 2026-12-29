@@ -689,7 +689,7 @@ class TaskSpendV1(TaskSpendRecordV1):
     """A Task's spend record, with its tokens by phase."""
 
     items: list[SpendPhaseV1] = Field(
-        ..., description="One row for each phase that spent tokens; empty when the task spent none."
+        [], description="One row for each phase that spent tokens; empty when the task spent none."
     )
     phases: list[TaskSpendRecordPhaseV1] = Field(
         ..., description="The same phases as `items`, each without the fields of the whole task."

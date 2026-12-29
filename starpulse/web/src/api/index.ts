@@ -6,7 +6,7 @@ import type {
   StateTime,
   Step,
 } from "./types.gen";
-import type { AccountV1, IncidentV1, JobBodyV1, SessionV1, SpendPhaseV1, TiedJobV1 as TiedJob } from "./types.gen";
+import type { AccountV1, IncidentV1, JobBodyV1, SessionV1, TaskSpendV1, TiedJobV1 as TiedJob } from "./types.gen";
 import type { BoardLevel, ProgressModel, ReviewLevel, JobsModel, KanbanModel, OutlineRow, Suns } from "./pageModels";
 
 export * from "./types.gen";
@@ -28,11 +28,10 @@ export type Incident = Pick<IncidentV1, "source" | "finders" | "topic" | "failin
   openedAt?: IncidentV1["openedOn"];
   parked: { key: string }[];
 };
-type Snake<S extends string> = S extends `${infer H}${infer R}`
-  ? `${H extends Lowercase<H> ? H : `_${Lowercase<H>}`}${Snake<R>}`
-  : S;
-/** One phase of a task's spend, under the page's snake-case names. */
-export type SpendPhase = { [K in keyof SpendPhaseV1 & string as Snake<K>]: SpendPhaseV1[K] };
+/** What one task spent beside its norm, with its `phases`. */
+export type TaskSpend = Omit<TaskSpendV1, "items">;
+/** One phase of a task's spend. */
+export type SpendPhase = TaskSpend["phases"][number];
 /** The closed set of statuses a run or a step reports. */
 export type RunStatus = Step["status"];
 export type DagStep = Step;

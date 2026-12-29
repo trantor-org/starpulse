@@ -8,10 +8,12 @@ from functools import partial
 
 from starpulse.contracts.api.dto.v1_tasks import TaskListRequestV1
 from starpulse.event_log.schema.stamps import iso
-from starpulse.views.adapters.inbound.api import kanban, star_map
+from starpulse.views.adapters.inbound.api.machines import held_record, held_records
 from starpulse.views.adapters.inbound.api.routing import Api
 from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
+from starpulse.views.application.queries.record_reads_v1 import Machines
 from starpulse.views.application.queries.task_list_v1 import TaskViews
+from starpulse.views.model.machine_shape import BOARD
 
 
 def prime(api: Api) -> None:
@@ -31,6 +33,8 @@ def prime(api: Api) -> None:
         answered = [together.submit(read) for read in reads]
     for read in answered:
         read.result()
-    # the one read the map draws from, which holds every machine's record; only a 16:9 canvas's layouts are encoded ahead
-    star_map.answer(api, 16 / 9)
-    kanban.answer(api)
+    services = api.services
+    held = Machines(services.machines, api.feed, services.documents, retired=False).held
+    held_records(api, held)
+    if BOARD in held:
+        held_record(api, BOARD)

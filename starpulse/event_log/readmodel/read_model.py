@@ -325,22 +325,6 @@ class ReadModel:
             ordered.sort(key=lambda row: row[0][-1], reverse=True)  # a stable sort: a tie stays in id order
         return [hot_sql.CardRow(card, *item[:-1]) for item, card in ordered]
 
-    def every(
-        self, done: str, shape: hot_sql.Shape, selection: hot_sql.Selection
-    ) -> tuple[list[bytes], list[list[Any]]]:
-        """Every Task `selection` keeps, in the list's order: each one's card of `shape`, and its kind, size and model."""
-        sql, bound = hot_sql.every(shape, selection)
-        with self._selecting(selection) as db:
-            params = {**bound, **hot_sql.done_params(done)}
-            texts, profiles = db.exec_driver_sql(sql, params).one()
-        return (texts.split(b"\x1e"), from_json(profiles)) if texts else ([], [])
-
-    def milestone_keys(self, done: str, selection: hot_sql.Selection) -> dict[str, str]:
-        """The key of each milestone a Task `selection` keeps names, by the milestone's id."""
-        sql, bound = hot_sql.milestone_keys(selection)
-        with self._selecting(selection) as db:
-            return from_json(db.exec_driver_sql(sql, {**bound, **hot_sql.done_params(done)}).scalar_one())
-
     def relations(
         self, groups: Sequence[Sequence[Term]], after: tuple[str, int, str, str] | None, limit: int
     ) -> list[dict[str, Any]]:
@@ -696,12 +680,6 @@ class ReadModel:
             page, total, remaining, last = db.exec_driver_sql(statement, params).one()
         place = cast("tuple[str, str]", tuple(json.loads(last))) if (remaining or 0) > size else None
         return page, total, place
-
-    def open_map_rows(self, drawn: Collection[str], done: str) -> bytes:
-        """Every open Task's rows on the machines `drawn`, as the `/api/v1/starMap` rows' JSON array."""
-        params = _placed_params(drawn, done)
-        with self._reading() as db:
-            return db.exec_driver_sql(hot_sql.OPEN_MAP_ROWS, params).scalar_one()
 
     def row_counts(self, drawn: Collection[str], done: str, since: float) -> list[tuple[str, str, int, int]]:
         """How many of the rows `machine_arrays` keeps from `since` sit in each state of each machine `drawn`, and how many

@@ -9,7 +9,7 @@ import hashlib
 from collections import namedtuple
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from functools import cache, partial
+from functools import cache
 from typing import Any
 
 from pydantic_core import from_json, to_json
@@ -330,12 +330,6 @@ _ROWS_PAGE = (
     "FROM ({placed}))"
 )
 OPEN_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _OPEN_PLACED)
-#: The open Tasks' rows as the Star Map's first read sends them, as the UTF-8 bytes of one JSON array. Binds
-#: `done_params` and `:drawn`.
-OPEN_MAP_ROWS = (
-    "SELECT CAST(json_group_array(json_object('machine', machine, 'key', task, 'taskId', uuid, 'state', state, "
-    f"'steps', steps, 'activeOn', {iso_sql('active_on')}) ORDER BY machine, task) AS BLOB) FROM ({_OPEN_PLACED})"
-)
 #: Binds `:since`, the start of the live window.
 WINDOW_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _WINDOW_PLACED)
 
@@ -383,9 +377,8 @@ def _milestone_key() -> str:
     return f'(SELECT "key" FROM "milestones" WHERE "id" = {_T}."milestone_id")'
 
 
-def _card_dependencies(shape: Shape, *, unfinished: bool = False) -> str:
-    """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task; `unfinished`
-    leaves out each on a Task that has ended."""
+def _card_dependencies(shape: Shape) -> str:
+    """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task."""
     fixed = {
         "kind": "upper(dependency.kind)",
         "criterion": (
@@ -413,8 +406,6 @@ def _card_dependencies(shape: Shape, *, unfinished: bool = False) -> str:
         f'FROM "{task_waits.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
         f'WHERE d."task_id" = {_column("uuid")}'
     )
-    if unfinished:
-        rows += f" AND NOT {_TARGET_ENDED}"
     built = (
         f'json((SELECT json_group_array({item} ORDER BY dependency."n", dependency."value") '
         f"FROM ({rows}) AS dependency))"
@@ -561,7 +552,6 @@ _PLAIN: dict[str, str] = {
 _OBJECTS: dict[str, Callable[[Shape], str]] = {
     "frozen": _card_frozen,
     "dependencies": _card_dependencies,
-    "openDependencies": partial(_card_dependencies, unfinished=True),
 }
 #: Every card field `page` writes; an object one takes a selection of fields its stored JSON holds.
 CARD_JSON = frozenset({*_PLAIN, *_OBJECTS, "etag"})  # `page` answers `etag` apart from the card
@@ -616,23 +606,17 @@ class Selection:
     archived: bool | None = None
     completed: float | None = None
     shelved: float | None = None
-    #: The earliest a Task may have ended, by its completion or its archive time: the ended Tasks the live list leaves
-    #: out, so a read of both lists draws each Task once.
-    ended_since: float | None = None
     #: Comparisons that must all hold, each group by any one of its terms (`_term`).
     terms: Sequence[Sequence[Term]] = ()
     #: With no `archived`, archived Tasks are kept too, as `ids` keeps them.
     reaches_archived: bool = False
     #: The archived alone are listed by when they were archived, which no later change moves.
     by_archival: bool = False
-    #: What a view draws, over every other field: the unarchived Tasks that are not done or changed since this time.
-    #: With `ended_since`, which takes it, the ended Tasks it leaves out.
-    drawn_since: float | None = None
 
     @property
     def newest_first(self) -> bool:
-        """The archived or the ended Tasks alone are listed newest archived first; every other list is in id order."""
-        return self.archived is True or self.ended_since is not None
+        """The archived Tasks alone are listed newest first; every other list is in id order."""
+        return self.archived is True
 
 
 def _lowered(value: str, q: str) -> str:
@@ -665,21 +649,7 @@ def _timed_sides(selection: Selection) -> list[str]:
     return {True: [gone], False: [live], None: [live, gone]}[selection.archived]
 
 
-def _ended_sides() -> list[str]:
-    """The conditions on the Tasks that ended at or after `:ended` and `_LIVE` leaves out, each one range of an index."""
-    archived, changed = _column("archived_on"), _column("updated_on")
-    return [
-        f"{archived} IS NOT NULL AND {archived} >= :ended",
-        f"{_UNARCHIVED} AND {_column('state_id')} = {_DONE} AND {changed} >= :ended AND {changed} < :since "
-        f"AND {_column('completed_on')} >= :ended",
-    ]
-
-
 def _scope(selection: Selection) -> str:
-    if selection.ended_since is not None:
-        return _union(_ended_sides())
-    if selection.drawn_since is not None:
-        return _LIVE
     if _timed(selection):
         return _union(_timed_sides(selection))
     if selection.archived:
@@ -693,8 +663,6 @@ def _scope(selection: Selection) -> str:
 def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
     """The conditions `selection` puts on a Task and the parameters they bind besides `done_params`."""
     where, params = [_scope(selection)], {}
-    if selection.drawn_since is not None:
-        params["since"] = stored(selection.drawn_since)
     if selection.ids is not None:
         where.append(f"{_column('id')} IN (SELECT value FROM json_each(:ids))")
         params["ids"] = to_json(list(selection.ids)).decode()
@@ -706,8 +674,6 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         params["completed"] = stored(selection.completed)
     if selection.shelved is not None:
         params["shelved"] = stored(selection.shelved)
-    if selection.ended_since is not None:
-        params["ended"] = stored(selection.ended_since)
     if selection.label is not None:
         held = _HELD_IN["labels"].format("(:label)")
         where.append(_prefiltered(held, [selection.label], "label", params))
@@ -866,32 +832,6 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
         f"FROM {_T} WHERE {_column('id')} IN ({keys})",
         params,
     )
-
-
-def every(shape: Shape, selection: Selection) -> tuple[str, dict[str, Any]]:
-    """Every Task `selection` keeps, unpaged, as one row of two aggregates in the list's order: their cards of `shape`
-    joined as `page`'s are, and a JSON array of each one's kind, size and model, from which the feed draws its model.
-    It selects no cursor, ask or lane part, which a whole-list read draws none of. Returns the SQL and the parameters
-    it binds besides `done_params`."""
-    where, params = _selected(selection)
-    order = _column("id")
-    if selection.newest_first:
-        order = f"{_column('archived_on' if selection.by_archival else 'updated_on')} DESC, {order}"
-    card, _ = card_row(shape)
-    profile = f"json_array({_column('kind')}, {_column('size')}, {_column('model')})"
-    return (
-        f"SELECT CAST(group_concat({card}, char(30) ORDER BY {order}) AS BLOB), json_group_array({profile} ORDER BY {order}) "
-        f"FROM {_T} WHERE {' AND '.join(where)}",
-        params,
-    )
-
-
-def milestone_keys(selection: Selection) -> tuple[str, dict[str, Any]]:
-    """The key of each milestone a Task `selection` keeps names, by the milestone's id, as one JSON object: the SQL and
-    the parameters it binds besides `done_params`."""
-    where, params = _selected(selection)
-    named = f"SELECT {_column('milestone_id')} FROM {_T} WHERE {' AND '.join(where)}"
-    return f'SELECT json_group_object("id", "key") FROM "milestones" WHERE "id" IN ({named})', params
 
 
 def count(selection: Selection) -> tuple[str, dict[str, Any]]:
