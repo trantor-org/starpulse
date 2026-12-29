@@ -44,6 +44,19 @@ const show = (hud: HudState) => {
   );
 };
 const tabs = () => [...host.querySelectorAll<HTMLElement>("#kb .lanes [role=tab]")];
+const phone = (narrow: boolean) =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: narrow && query === "(max-width: 900px)",
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+const tap = (lane: string) =>
+  act(() =>
+    tabs()
+      .find((t) => t.dataset.lane === lane)!
+      .click(),
+  );
+const drawnCards = () => [...host.querySelectorAll<HTMLElement>("#cols .card")].map((c) => c.dataset.id);
 const shown = () => [...host.querySelectorAll<HTMLElement>("#cols .col.on")].map((c) => c.dataset.lane);
 
 beforeEach(() => {
@@ -113,11 +126,7 @@ describe("the Kanban lane strip", () => {
   it("shows the lane whose tab is tapped", () => {
     show(board(cards));
 
-    act(() =>
-      tabs()
-        .find((t) => t.dataset.lane === "review")!
-        .click(),
-    );
+    tap("review");
 
     expect(shown()).toEqual(["review"]);
     expect(
@@ -125,6 +134,16 @@ describe("the Kanban lane strip", () => {
         .filter((t) => t.getAttribute("aria-selected") === "true")
         .map((t) => t.dataset.lane),
     ).toEqual(["review"]);
+  });
+
+  it("draws only the showing lane's cards on a phone, and keeps a lane drawn once it has been shown", () => {
+    phone(true);
+    show(board(cards));
+    expect(drawnCards()).toEqual(["T-3"]);
+
+    tap("review");
+
+    expect(drawnCards()).toEqual(["T-3", "T-4"]);
   });
 });
 
@@ -134,6 +153,7 @@ describe("a pointer drag on a Kanban card", () => {
     act(() => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })));
   const drag = async () => {
     show(board([movable]));
+    tap("ready");
     const review = host.querySelector<HTMLElement>('#cols .col[data-lane="review"]')!;
     document.elementFromPoint = () => review;
     fire(host.querySelector('[data-id="T-1"]')!, "pointerdown", 10, 10);
@@ -142,12 +162,6 @@ describe("a pointer drag on a Kanban card", () => {
     fire(window, "pointerup", 120, 10);
     await act(async () => {});
   };
-  const phone = (narrow: boolean) =>
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: narrow && query === "(max-width: 900px)",
-      addEventListener() {},
-      removeEventListener() {},
-    }));
 
   it("starts no move and sends no write at 900px and narrower, so the lane scrolls under a finger", async () => {
     phone(true);

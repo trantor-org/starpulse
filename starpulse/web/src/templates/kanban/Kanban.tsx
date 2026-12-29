@@ -74,6 +74,7 @@ import {
   unstacked,
   useKanbanBoard,
   useMarkDrawn,
+  usePhone,
   useScrollRest,
   useViewActive,
   warnsOf,
@@ -1662,6 +1663,10 @@ function KanbanView({
   const [phoneLane, setPhoneLane] = useState<string | null>(null);
   const wanted = phoneLane ?? roles.working;
   const shownLane = view.columns.some((c) => c.id === wanted) ? wanted : view.columns[0]?.id;
+  // a phone shows one lane, so the others' cards wait for their tab; a lane left keeps its cards
+  const phone = usePhone();
+  const [visited, setVisited] = useState<ReadonlySet<string>>(new Set());
+  const laneDrawn = (id: string) => !phone || id === shownLane || visited.has(id);
   // the same function until something the modal draws changes: a board render that changes nothing the modal shows must not draw it
   const drawModal = useCallback(
     (task: KanbanTask) => {
@@ -1887,7 +1892,10 @@ function KanbanView({
                 data-role={col.role}
                 aria-selected={col.id === shownLane}
                 title={col.name}
-                onClick={() => setPhoneLane(col.id)}
+                onClick={() => {
+                  if (shownLane) setVisited((ids) => new Set(ids).add(shownLane));
+                  setPhoneLane(col.id);
+                }}
               >
                 <TypeGlyph type={hud.types?.[col.id]} />
                 <span className="c">{col.count}</span>
@@ -1962,61 +1970,63 @@ function KanbanView({
                     {col.id === roles.waiting && !lift && (
                       <HeldBy blockers={blockers} roles={roles} open={(id) => setOpen(id)} hover={hover} />
                     )}
-                    <Viewport className="body">
-                      {col.buckets.length === 0 && <div className="empty">no tasks</div>}
-                      {col.buckets.map((b) => (
-                        <div key={b.milestone} className={`bucket${b.folded ? " folded" : ""}`}>
-                          <div
-                            className="bh"
-                            role="button"
-                            tabIndex={0}
-                            title={milestoneName(b.milestone)}
-                            aria-expanded={!b.folded}
-                            onClick={() => setPrefs((p) => toggleFold(p, b.milestone))}
-                            onKeyDown={(e) =>
-                              (e.key === "Enter" || e.key === " ") &&
-                              (e.preventDefault(), setPrefs((p) => toggleFold(p, b.milestone)))
-                            }
-                          >
-                            <span className="tw">▾</span>
-                            <span className="bn">{milestoneName(b.milestone)}</span>
-                            <span className="c">{b.tasks.length}</span>
-                            <button
-                              className="hide"
-                              title="Hide this milestone"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPrefs((p) => hideMilestone(p, b.milestone));
-                              }}
+                    {laneDrawn(col.id) && (
+                      <Viewport className="body">
+                        {col.buckets.length === 0 && <div className="empty">no tasks</div>}
+                        {col.buckets.map((b) => (
+                          <div key={b.milestone} className={`bucket${b.folded ? " folded" : ""}`}>
+                            <div
+                              className="bh"
+                              role="button"
+                              tabIndex={0}
+                              title={milestoneName(b.milestone)}
+                              aria-expanded={!b.folded}
+                              onClick={() => setPrefs((p) => toggleFold(p, b.milestone))}
+                              onKeyDown={(e) =>
+                                (e.key === "Enter" || e.key === " ") &&
+                                (e.preventDefault(), setPrefs((p) => toggleFold(p, b.milestone)))
+                              }
                             >
-                              hide
-                            </button>
+                              <span className="tw">▾</span>
+                              <span className="bn">{milestoneName(b.milestone)}</span>
+                              <span className="c">{b.tasks.length}</span>
+                              <button
+                                className="hide"
+                                title="Hide this milestone"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPrefs((p) => hideMilestone(p, b.milestone));
+                                }}
+                              >
+                                hide
+                              </button>
+                            </div>
+                            {!b.folded &&
+                              (b.stacks.length > 0
+                                ? b.stacks.map((s) => {
+                                    const at = row++;
+                                    return (
+                                      <ViewportRow key={s.top.id} initial={at < 12} estimate={96}>
+                                        {s.members.length > 1 ? (
+                                          <OpenStack stack={s} card={drawCard} enabled={!lift} />
+                                        ) : (
+                                          drawCard(s.top)
+                                        )}
+                                      </ViewportRow>
+                                    );
+                                  })
+                                : b.tasks.map((t) => {
+                                    const at = row++;
+                                    return (
+                                      <ViewportRow key={t.id} initial={at < 12} estimate={96}>
+                                        {drawCard(t)}
+                                      </ViewportRow>
+                                    );
+                                  }))}
                           </div>
-                          {!b.folded &&
-                            (b.stacks.length > 0
-                              ? b.stacks.map((s) => {
-                                  const at = row++;
-                                  return (
-                                    <ViewportRow key={s.top.id} initial={at < 12} estimate={96}>
-                                      {s.members.length > 1 ? (
-                                        <OpenStack stack={s} card={drawCard} enabled={!lift} />
-                                      ) : (
-                                        drawCard(s.top)
-                                      )}
-                                    </ViewportRow>
-                                  );
-                                })
-                              : b.tasks.map((t) => {
-                                  const at = row++;
-                                  return (
-                                    <ViewportRow key={t.id} initial={at < 12} estimate={96}>
-                                      {drawCard(t)}
-                                    </ViewportRow>
-                                  );
-                                }))}
-                        </div>
-                      ))}
-                    </Viewport>
+                        ))}
+                      </Viewport>
+                    )}
                   </section>
                 );
               })}
