@@ -284,7 +284,8 @@ def passes_over(event: Event) -> bool:
 
 
 def held_back(event: Event, frozen: Callable[[str], bool] | None) -> bool:
-    """Whether `event` is feedback on a frozen task, which waits for the unfreeze."""
+    """Whether `event` is feedback on a frozen task, which waits for the unfreeze. Its holder is sent nothing at all
+    (`Delivery`), so this holds it for a session that hears the task without holding it."""
     parts = event.subject.split(".")
     return bool(frozen and parts[-1] == "feedback" and len(parts) >= 5 and frozen(parts[-2]))
 
@@ -494,7 +495,7 @@ def route(
     no line unless one of those tasks is In Progress with one. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
     other cause, across a restart too, is put back from that copy while the harness still reports its session on the
     same socket, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
-    whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
+    whether a task is frozen: its feedback waits unacked (the server redelivers it) until the
     unfreeze resumes the session. Acked with no line too is a task's session event
     (`tool_used`, `session_stopped`) that reached the consumer only through a wildcard: each is a turn with nothing to
     act on, and only a subscription naming the event asks for it. Before lines resume an ended session, `waking` is

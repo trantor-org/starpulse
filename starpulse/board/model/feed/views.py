@@ -80,6 +80,7 @@ _VERBATIM = frozenset(
     {
         "title",
         "assignee",
+        "frozen",
         "labels",
         "milestone",
         "type",

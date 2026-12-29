@@ -12,7 +12,7 @@ deadline fires, and again after each acknowledged batch, which may have left eve
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -92,10 +92,11 @@ class Delivery:
         clock: Callable[[], float] = time.time,
         running: Callable[[str], bool] = lambda _name: False,
         held: Callable[[str], bool] = lambda _name: True,
+        halted: Callable[[Collection[str]], Collection[str]] = lambda _names: (),
     ) -> None:
         self._mailbox, self._route, self._clock = mailbox, route, clock
         self._stuck: list[str] = []
-        self._running, self._held = running, held
+        self._running, self._held, self._halted = running, held, halted
         self._unrouted: set[str] = set()
         self._woken = threading.Event()
         self._deadlines = Deadlines(lambda _name: self.wake(), clock=clock)
@@ -110,9 +111,16 @@ class Delivery:
     def once(self) -> None:
         """One pass. A consumer with events waiting and no route whose session `running` says runs and `held` says an open
         task names as holder is stuck, on every pass until it registers: its holder is live and will never be told. A
-        session its task replaced is no one's to tell."""
+        session its task replaced is no one's to tell. A session `halted` picks from the waiting ones takes
+        nothing, and a post to it would hold this thread until its timeout: its events wait for the thaw, looked for
+        each ack wait, and it is not stuck."""
         stuck: list[str] = []
-        for name, ack_wait in self._mailbox.waiting().items():
+        waiting = self._mailbox.waiting()
+        halted = self._halted(waiting) if waiting else ()
+        for name, ack_wait in waiting.items():
+            if name in halted:
+                self._deadlines.arm(name, self._clock() + ack_wait)
+                continue
             handler = self._route(name)
             if handler is None:
                 if name not in self._unrouted:

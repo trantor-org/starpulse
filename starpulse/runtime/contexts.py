@@ -35,6 +35,7 @@ from starpulse.runtime.readiness import stamp
 lazy from starpulse.runtime import board_figures, session_reopen
 lazy from starpulse.runtime import session_reports as reports
 lazy from starpulse.sessions.adapters.outbound.restarts import account_env
+lazy from starpulse.sessions.identity import halted
 
 if TYPE_CHECKING:
     from starpulse.history.adapters.outbound.session_ledger import SessionLedger
@@ -411,6 +412,7 @@ def default_starters(
             lambda name: shared.peek() is None or held_by(name) is not None,
             bound_task(log.engine, harness),
             state=state,
+            halted=lambda names: halted(built[1], names) if (built := shared.peek()) else (),
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:
