@@ -257,7 +257,7 @@ class Config:
     """The Claude Code adapter, from the enabled `claude_code` adapter row: the `pulls` child receives its exports and the
     `contexts` child folds them. None enabled: none runs."""
     producer_intakes: tuple[str, ...] = ()
-    """The producer adapters (`job`, `deploy`) the `pulls` child opens on the intake receiver, from the enabled adapter rows."""
+    """The sender adapters (`job`, `deploy`, `grafana`, `agent`) the `pulls` child opens on the intake receiver, from the enabled adapter rows."""
     github: GitHub | None = None
     """The GitHub adapter the `pulls` child runs on the intake receiver, from the enabled `github` adapter row; none
     enabled: none runs."""
@@ -400,6 +400,13 @@ def _senders(rows: Mapping[str, Mapping[str, Any]]) -> tuple[Producer, ...]:
         for name, row in rows.items()
         if row.get("token_env")
     )
+
+
+def _producer_intakes(rows: Mapping[str, Mapping[str, Any]]) -> tuple[str, ...]:
+    """The sender adapters with a route on the intake receiver. A `grafana` or `agent` row that keeps no machine takes no
+    event there, so it alone opens no receiver: `starpulse init` writes such an `agent` row."""
+    kept = (name for name in ("grafana", "agent") if rows.get(name, {}).get("machines"))
+    return (*(name for name in ("job", "deploy") if name in rows), *kept)
 
 
 def _adapters(file: ConfigFile, path: Path | None) -> dict[str, dict[str, Any]]:
@@ -727,7 +734,7 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
         workspace=WorkspaceSettings(file.workspace.kind, tuple(file.workspace.make), tuple(file.workspace.remove)),
         claude_code=_claude_code(_hosted(rows.get("claude_code"))),
         github=_github(_hosted(rows.get("github"))),
-        producer_intakes=tuple(name for name in ("job", "deploy") if name in rows),
+        producer_intakes=_producer_intakes(rows),
         bridge=Bridge(
             file.bridge.port,
             file.bridge.store_dir,

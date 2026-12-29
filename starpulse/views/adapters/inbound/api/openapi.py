@@ -127,12 +127,13 @@ _RECEIVER = {
 
 def _ingest(route: intake_routes.IntakeRoute) -> dict[str, Any]:
     schema: dict[str, Any] = {"$ref": REF.format(model=route.body.__name__)}
-    if route.types:
-        machine = {"const": route.machine} if route.machine else {"type": "null"}
-        fixed: dict[str, Any] = {"properties": {"type": {"enum": list(route.types)}, "machine": machine}}
-        if route.machine:
-            fixed["required"] = ["machine"]
-        schema = {"allOf": [schema, fixed]}
+    if route.machines:
+        kinds: list[dict[str, Any]] = [
+            {"properties": {"machine": {"type": "string"}}, "required": ["machine", "actor"]},
+        ]
+        if route.types:
+            kinds.insert(0, {"properties": {"type": {"enum": list(route.types)}, "machine": {"type": "null"}}})
+        schema = {"allOf": [schema, {"anyOf": kinds} if len(kinds) > 1 else kinds[0]]}
     operation: dict[str, Any] = {
         "tags": ["intake"],
         "operationId": f"post_ingest_{route.adapter}",
@@ -146,7 +147,7 @@ def _ingest(route: intake_routes.IntakeRoute) -> dict[str, Any]:
             {"name": name, "in": "header", "required": True, "description": meaning, "schema": {"type": "string"}}
             for name, meaning in route.headers.items()
         ]
-    if route.types:  # a producer's CloudEvent
+    if route.machines:  # a producer's CloudEvent
         operation["security"] = [{_TOKEN: []}]
     return operation
 

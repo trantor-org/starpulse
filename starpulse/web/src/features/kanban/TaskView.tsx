@@ -87,6 +87,7 @@ import {
   type TaskRecord,
   type TaskLinks,
   type TaskWhole,
+  deedOf,
 } from "./taskViewModel";
 import { lower, upper } from "../../shared/upper";
 
@@ -613,7 +614,8 @@ interface ChecksProps {
   items: Item[];
   editing: boolean;
   bad: boolean;
-  wasChecked: Set<number>;
+  /** The saved criteria the draft opened, by number. */
+  saved: Map<number, Item>;
   evidence: Record<number, string>;
   tried: Set<number>;
   change: (items: Item[]) => void;
@@ -730,13 +732,40 @@ function Criterion({ item, name, open, now, phone, approve, approving, approvalR
   );
 }
 
-/** A checklist: rows with an inert checkbox showing the state, or in its editor a checkbox, a growing text field and a ✕ per row. */
+/** The field a change to a criterion opens under its row, marked once a save found it empty. */
+function Reason({
+  label,
+  value,
+  missing,
+  focus,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  missing: boolean;
+  focus?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const el = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focus) el.current?.focus();
+  }, [focus]);
+  const bad = missing && !value.trim();
+  return (
+    <label className={`evidence${bad ? " missing" : ""}`}>
+      {label}
+      <textarea ref={el} value={value} aria-invalid={bad} onChange={(e) => onChange(e.currentTarget.value)} />
+    </label>
+  );
+}
+
+/** A checklist: rows with an inert checkbox showing the state, or in its editor a checkbox, a growing text field and a ✕ per row. A saved row's ✕ and changed text ask why, since a save strikes or rewrites it; a struck row is plain text. */
 function Checks({
   name,
   items,
   editing,
   bad,
-  wasChecked,
+  saved,
   evidence,
   tried,
   change,
@@ -757,47 +786,79 @@ function Checks({
   }
   return (
     <div className="list">
-      {items.map((item, at) => (
-        <Fragment key={at}>
-          <div className="item chk">
-            <span className="nn">{item.n ? `#${item.n}` : "new"}</span>
-            {item.n ? (
-              <input
-                type="checkbox"
-                checked={item.checked}
-                aria-label={`${name} #${item.n || "new"} done`}
-                onChange={(e) =>
-                  change(items.map((old, i) => (i === at ? { ...old, checked: e.currentTarget.checked } : old)))
-                }
+      {items.map((item, at) => {
+        const { n } = item;
+        const label = `${name} #${n || "new"}`;
+        const was = saved.get(n);
+        const struck = was && strikeOf(was);
+        const deed = deedOf(item, was);
+        const set = (over: Partial<Item>) => change(items.map((old, i) => (i === at ? { ...old, ...over } : old)));
+        return (
+          <Fragment key={at}>
+            <div className="item chk">
+              <span className="nn">{n ? `#${n}` : "new"}</span>
+              {n ? (
+                <input
+                  type="checkbox"
+                  ref={(box) => {
+                    if (box) box.indeterminate = !!struck;
+                  }}
+                  checked={deed && was ? was.checked : item.checked}
+                  disabled={!!(struck || deed)}
+                  aria-label={`${label} ${struck ? "struck" : "done"}`}
+                  onChange={(e) => set({ checked: e.currentTarget.checked })}
+                />
+              ) : (
+                <span />
+              )}
+              {struck || item.cut ? (
+                <span className="tx cut">{struck?.text ?? item.text}</span>
+              ) : (
+                <Txt
+                  field="acceptanceCriteria"
+                  editing
+                  bad={bad}
+                  value={item.text}
+                  label={label}
+                  focus={n === 0 || (at === 0 && item.cut === undefined)}
+                  onChange={(text) => set({ text })}
+                />
+              )}
+              {!struck && (
+                <button
+                  className="remove"
+                  aria-label={`${!was ? "Remove" : item.cut ? "Keep" : "Strike"} ${label}`}
+                  aria-expanded={was && !!item.cut}
+                  onClick={() =>
+                    was
+                      ? set({ text: was.text, checked: was.checked, cut: !item.cut, why: "" })
+                      : change(items.filter((_, i) => i !== at))
+                  }
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            {deed && (
+              <Reason
+                label={`Why ${deed} #${n}`}
+                value={item.why ?? ""}
+                missing={tried.has(n)}
+                focus={item.cut}
+                onChange={(why) => set({ why })}
               />
-            ) : (
-              <span />
             )}
-            <Txt
-              field="acceptanceCriteria"
-              editing
-              bad={bad}
-              value={item.text}
-              label={`${name} #${item.n || "new"}`}
-              focus={item.n === 0 || at === 0}
-              onChange={(text) => change(items.map((old, i) => (i === at ? { ...old, text } : old)))}
-            />
-            <button
-              className="remove"
-              aria-label={`Remove ${name} #${item.n || "new"}`}
-              onClick={() => change(items.filter((_, i) => i !== at))}
-            >
-              ✕
-            </button>
-          </div>
-          {item.checked && !wasChecked.has(item.n) && (
-            <label className={`evidence${tried.has(item.n) && !evidence[item.n]?.trim() ? " missing" : ""}`}>
-              Evidence for #{item.n}
-              <textarea value={evidence[item.n] ?? ""} onChange={(e) => setEvidence(item.n, e.currentTarget.value)} />
-            </label>
-          )}
-        </Fragment>
-      ))}
+            {!deed && item.checked && !was?.checked && (
+              <Reason
+                label={`Evidence for #${n}`}
+                value={evidence[n] ?? ""}
+                missing={tried.has(n)}
+                onChange={(value) => setEvidence(n, value)}
+              />
+            )}
+          </Fragment>
+        );
+      })}
       <button className="add" onClick={() => change([...items, { n: 0, text: "", checked: false }])}>
         + Add criterion
       </button>
@@ -1112,8 +1173,8 @@ export function TaskView(p: TaskViewProps) {
         setToast(result.changed.length ? `✓ Saved ${SECTION_NAMES[section]}` : "Nothing changed");
         if (result.changed.length) p.onSaved?.(saved, result.changed);
       } else if ("missingEvidence" in result) {
-        setTried(new Set(result.missingEvidence));
-        setInvalid(new Set(["acceptanceCriteria"]));
+        flushSync(() => setTried(new Set(result.missingEvidence)));
+        dialog.current?.querySelector<HTMLElement>(".evidence.missing textarea")?.focus();
       } else {
         const { fresh } = result;
         if (fresh) {
@@ -1364,7 +1425,7 @@ export function TaskView(p: TaskViewProps) {
         items={items}
         editing={editing === "acceptanceCriteria"}
         bad={invalid.has("acceptanceCriteria")}
-        wasChecked={new Set(base.acceptanceCriteria.filter((i) => i.checked).map((i) => i.n))}
+        saved={new Map(base.acceptanceCriteria.map((item) => [item.n, item]))}
         evidence={evidence}
         tried={tried}
         change={(value) => change("acceptanceCriteria", value)}
