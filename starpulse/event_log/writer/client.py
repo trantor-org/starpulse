@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from opentelemetry import trace
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
@@ -184,9 +185,24 @@ def send(database: str | None, change: Write, unheld: Any = None) -> Any:
                 # its wait runs from its first send to the start of its work; a writer of the release before names none
                 waited = _clock() - sent - lock["worked"] if "worked" in lock else lock["waited"]
                 write_timing.observe("writer", waited, lock.get("held"))
+                _trace(change.name, _clock() - sent, waited, lock.get("held"))
             answer = _answered(reply)
             return change.resent(answer) if taken else answer
     raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
+
+
+def _trace(name: str, took: float, waited: float, held: float | None) -> None:
+    """Add a write that `took` seconds, ending now, to the trace of the request that made it, as a span of its own."""
+    if not trace.get_current_span().is_recording():  # a write outside a request is no span of its own
+        return
+    ended = time.time_ns()
+    attributes = {"starpulse.write": name, "starpulse.writer_wait_seconds": waited}
+    if held is not None:
+        attributes["starpulse.writer_hold_seconds"] = held
+    span = trace.get_tracer("starpulse").start_span(
+        "store_write", start_time=ended - int(took * 1e9), attributes=attributes
+    )
+    span.end(end_time=ended)
 
 
 def _record(timed: dict[str, list] | None) -> None:
