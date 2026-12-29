@@ -1,7 +1,8 @@
 """The first line of a session on an account's machine, kept here until that session registers its inbox.
 
 That machine runs no StarPulse command to post it, so StarPulse writes it there through the account's route once the
-session's hooks post the inbox's address. One the route cannot write is kept for the next registration.
+session's hooks post the inbox's address. One the route cannot write goes to the session's queue, which delivers until
+the inbox takes it: a session that never got its line may register no second time.
 """
 
 import json
@@ -42,8 +43,16 @@ def drop(folder: Path, session: str) -> None:
     _kept(folder, session).unlink(missing_ok=True)
 
 
-def hand(folder: Path, adapters: Mapping[tuple[str, str], Multiplexer], session: str, socket: str, token: str) -> bool:
-    """Write the line held for `session` into the inbox on `socket` behind `token`; True when one was written."""
+def hand(
+    folder: Path,
+    adapters: Mapping[tuple[str, str], Multiplexer],
+    session: str,
+    socket: str,
+    token: str,
+    queue: Callable[[str, str], bool],
+) -> bool:
+    """Write the line held for `session` into the inbox on `socket` behind `token`; True when one was written. One the
+    route refuses goes to `queue`, and is kept for the next registration when that does not take it."""
     kept = _kept(folder, session)
     taken = kept.with_suffix(f".{secrets.token_hex(4)}.handing")  # an overlapping registration claims under its own
     try:
@@ -58,6 +67,9 @@ def hand(folder: Path, adapters: Mapping[tuple[str, str], Multiplexer], session:
             post_inbox_through(route, socket, token, attested(held["line"]))
         except (MultiplexerError, OSError) as error:
             logger.warning("session %s was not handed its line: %s", session, error)
+            if not kept.exists() and queue(session, held["line"]):
+                taken.unlink()
+                return False
         else:
             taken.unlink()
             return True

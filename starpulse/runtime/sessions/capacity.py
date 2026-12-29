@@ -11,6 +11,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.asks import usage_limits
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
@@ -97,12 +98,15 @@ def account_seams(config: Config, log: EventLog, feed: BoardFeed) -> tuple[Accou
 def inbox_registration(
     config: Config,
     base: Path,
+    log: EventLog,
     routes: AccountRoutes,
     record: Callable[[str, str, str, str, bool], None],
     report: Callable[[str, str, datetime, bool], None],
 ) -> Callable[[str, str, str, str, bool], None]:
-    """What a session's posted inbox does: `record` keeps it, and the session is handed the line held for it."""
-    hand = partial(routes.hand_line, directory(base, config.bridge.sessions_dir))
+    """What a session's posted inbox does: `record` keeps it, and the session is handed the line held for it,
+    by the bridge when the account's route refuses it now."""
+    lines = directory(base, config.bridge.sessions_dir)
+    hand = partial(routes.hand_line, lines, queue=partial(session_lines.publish, log))
     return held_lines.registration(record, hand, report)
 
 

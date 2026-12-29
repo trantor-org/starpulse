@@ -15,8 +15,8 @@ DIRECTORY = "starpulse-sessions"
 
 @dataclass(frozen=True)
 class Line:
-    """One event as one line of text, on the subject it was published to; `payload` is the text without the event id.
-    `asked` is whether only the session's own `board_subscribe` brought it, no claim of its."""
+    """One event as one line of text, on the subject it was published to, a `session-line`'s with a digest of its text;
+    `payload` is the text without the event id. `asked` is whether only the session's own `board_subscribe` brought it, no claim of its."""
 
     subject: str
     text: str

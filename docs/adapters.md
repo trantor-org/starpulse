@@ -143,7 +143,8 @@ A message for a session on an account that names an adapter is written into the 
 runs on that machine, and is never typed into the session. The token goes on the command's input. That machine needs
 `python3`, or an `nc` with `-N` and `-U`; with neither, or with the route down, the message fails with that reason. A
 Cursor session is resumed there. The first line of a launched or reopened Claude Code session is held until the session
-posts its inbox, then written the same way; one the route cannot write then is kept for the session's next post.
+posts its inbox, then written the same way; one the route cannot write then is queued for the session like any other
+message and tried again until its inbox takes it.
 
 The same connection carries the way back. The adapter takes StarPulse's own addresses, each under the variable a session
 reads it from, opens each on the far machine's loopback, and gives the session the address there. The far port is the
