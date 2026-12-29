@@ -29,6 +29,7 @@ from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACH
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_client, redeliver_on_start
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
+from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.local_merges import LocalMerges
@@ -44,9 +45,6 @@ from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
 from starpulse.runs.adapters.inbound.producer_intake import (
-    DEPLOY,
-    DEPLOY_DATA,
-    DEPLOY_TYPES,
     JOB,
     JOB_DATA,
     JOB_TYPES,
@@ -101,8 +99,8 @@ def start(
     turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> None:
     """Serve the receiver until `stop` is set, which closes it and ends the consumers; with no `github` table it deletes the
-    adapter's consumers too, and with neither a `claude_code` nor a `job` or `deploy` table either it opens no receiver.
-    `machines` are the machines the `deploy` adapter's events are checked against; `board` and `tasks_for` mirror the
+    adapter's consumers too, and with neither a `claude_code` nor a sender adapter either it opens no receiver.
+    `machines` are the machines the sender adapters' events are checked against; `board` and `tasks_for` mirror the
     `merge_label` of a pull request onto its tasks; `turn_end` answers a session ending its turn. Raises `ValueError` without the
     `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
     `RETRY_S` while the NATS server does not answer or the address is taken,
@@ -234,17 +232,20 @@ def _counted() -> str:
 
 
 def _producers(config: Any, events: EventLog, machines: Mapping[str, dict]) -> list[ProducerIntake]:
-    """The `job` and `deploy` adapters the rows enable, writing through an ingest that holds every producer's token."""
+    """The sender adapters the rows enable, each with the events of the `machines` its row keeps, writing through an ingest that holds every producer's token."""
     if not config.producer_intakes:
         return []
     ingest = CloudEventsIngest(
-        {p.name: p for p in config.producers}, ingest_tokens(config.producers, os.environ), events, machines
+        {p.name: p for p in config.producers},
+        ingest_tokens(config.producers, os.environ),
+        events,
+        {**machines, **GITHUB_MACHINES},
     )
-    both = {
-        JOB: ProducerIntake(JOB, JOB_TYPES, ingest, data=JOB_DATA),
-        DEPLOY: ProducerIntake(DEPLOY, DEPLOY_TYPES, ingest, DEPLOY, DEPLOY_DATA),
-    }
-    return [both[name] for name in config.producer_intakes]
+    adapters = [
+        ProducerIntake(name, JOB_TYPES if name == JOB else (), ingest, JOB_DATA, ingest.kept(name))
+        for name in config.producer_intakes
+    ]
+    return [adapter for adapter in adapters if adapter.keeps]  # one that keeps nothing has no event to take
 
 
 def _github(

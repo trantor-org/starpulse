@@ -214,8 +214,9 @@ App's webhook, in the `pulls` child beside the task actor. Without it none runs.
 The stream keeps a message until every consumer of its subject acked it, for at most 3 days; it holds the only copy of the raw payload.
 If the variable `secret_env` names is unset or empty, or the address is taken, the `pulls` child fails to start, and `serve` restarts it with the usual backoff; no request is answered meanwhile.
 
-The API's document (`GET /api/openapi`, drawn at `/swagger`) describes what `/ingest/github`, `/ingest/job` and
-`/ingest/deploy` take and answer, under the receiver's own server entry.
+The API's document (`GET /api/openapi`, drawn at `/swagger`) describes what `/ingest/github` and the sender
+adapters' routes (`/ingest/job`, `/ingest/deploy`, `/ingest/grafana` and `/ingest/agent`) take and answer, under the
+receiver's own server entry.
 
 A receiver's `GET /metrics` serves what its process counted: `starpulse_intake_requests{adapter,verdict}`,
 `starpulse_intake_applied{adapter,consumer,outcome}` and `starpulse_sieve_events_total{adapter,rule,stage}` (the events
@@ -338,7 +339,7 @@ A commit that broke the default branch is a `postmortem` doc, linked from the ta
 ## Post machine events as CloudEvents
 
 A build job, a bot or any service posts a lifecycle machine's event as a [CloudEvents](https://cloudevents.io) 1.0
-event, through `starpulse event emit` to the JetStream ingest. An adapter declares what its senders post: its
+event, through `starpulse event emit` to the JetStream ingest, or over HTTP to its adapter's intake route. An adapter declares what its senders post: its
 settings name `token_env`, the variable holding its password, and `machines`, those whose events it keeps. Write them
 with `PATCH /api/v1/admin/adapters/<name>` and set the variable in the server's environment; the server applies nothing
 from the ingest until one is declared, and refuses and counts any other event:
@@ -356,6 +357,18 @@ in `STARPULSE_PRODUCER_<SOURCE>_TOKEN`. It exits 0 once the stream holds the eve
 The `bridge` context applies the event with the ingest's checks (token, machines, writers), so one it refuses is logged
 there, not answered to the emitter. It applies one event at a time in the order the stream took them: an event the log does
 not take is redelivered and holds the ones behind it until the log takes it.
+
+A sender with no `starpulse` command posts the same CloudEvent to `POST /ingest/<adapter>` on the intake receiver, for the
+`job`, `deploy`, `grafana` or `agent` adapter, with the adapter's password as its bearer token:
+
+```bash
+curl -H "Authorization: Bearer $CI_BOT_TOKEN" -H "Content-Type: application/cloudevents+json" \
+  -d '{"specversion": "1.0", "id": "b-1", "source": "ci-bot", "type": "BUILT", "subject": "PROJ-1", "machine": "delivery", "actor": "ci"}' \
+  http://127.0.0.1:4318/ingest/agent
+```
+
+It answers 202 once the stream holds the event, and 400 for an event no machine in the adapter's `machines` declares; the
+ingest's other checks run when the event is applied. A `grafana` or `agent` adapter that names no `machines` has no route.
 
 An adapter whose senders report a run system's Step events may set `adapter` to that system's run Adapter type
 (`"adapter": "github_actions"`): its events then carry the system's own status label in `data.status`, and the ingest reads it

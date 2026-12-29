@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starpulse.contracts.events.adapter_records import CloudEvent
 from starpulse.runs.model import run_events
 
-__all__ = ["DEFAULT_PORT", "DEPLOY", "GITHUB", "JOB", "ROUTES", "IntakeRoute"]
+__all__ = ["AGENT", "DEFAULT_PORT", "DEPLOY", "GITHUB", "GRAFANA", "JOB", "ROUTES", "IntakeRoute"]
 
 #: The port the receiver listens on when the `github` adapter's settings name none.
 DEFAULT_PORT = 8767
@@ -31,7 +31,8 @@ class GitHubDelivery(BaseModel):
 
 class IntakeRoute(NamedTuple):
     """One route: `body` is the model of its JSON body, sent as `media`; `answers` says what each status means; a
-    CloudEvent route takes a producer's bearer token and the `types` of events naming `machine` (None: they name none);
+    CloudEvent route takes a producer's bearer token, the `types` of events that name no machine and, with `machines`, an
+    event of any machine the adapter's row keeps;
     `headers` are the request headers the route requires."""
 
     adapter: str
@@ -41,7 +42,7 @@ class IntakeRoute(NamedTuple):
     body: type[BaseModel]
     answers: Mapping[int, str]
     types: tuple[str, ...] = ()
-    machine: str | None = None
+    machines: bool = False
     headers: Mapping[str, str] = MappingProxyType({})
 
     @property
@@ -59,7 +60,7 @@ _REFUSED = {
 _PRODUCER_ANSWERS = MappingProxyType(
     _HELD
     | {
-        400: "Not a CloudEvent of a type the route takes.",
+        400: "Not a CloudEvent, or not an event the adapter keeps.",
         401: "Not the password of the route's adapter.",
     }
     | _REFUSED
@@ -72,22 +73,28 @@ _CLOUDEVENT = (
 JOB = IntakeRoute(
     "job",
     "Publish job event",
-    f"{_CLOUDEVENT} The event is a run's step or a workflow's own fact.",
+    f"{_CLOUDEVENT} The event is a run's step, a workflow's own fact or an event of a machine the adapter keeps.",
     "application/cloudevents+json",
     CloudEventV1,
     _PRODUCER_ANSWERS,
     types=(*run_events.EVENTS, *run_events.WORKFLOW_EVENTS),
+    machines=True,
 )
-DEPLOY = IntakeRoute(
-    "deploy",
-    "Publish deploy event",
-    f"{_CLOUDEVENT} The event is the `deploy` machine's.",
-    "application/cloudevents+json",
-    CloudEventV1,
-    _PRODUCER_ANSWERS,
-    types=("APPLIED", "FAILED"),
-    machine="deploy",
-)
+
+
+def _machine_route(adapter: str) -> IntakeRoute:
+    return IntakeRoute(
+        adapter,
+        f"Publish {adapter} event",
+        f"{_CLOUDEVENT} The event is one of a machine the adapter keeps.",
+        "application/cloudevents+json",
+        CloudEventV1,
+        _PRODUCER_ANSWERS,
+        machines=True,
+    )
+
+
+DEPLOY, GRAFANA, AGENT = map(_machine_route, ("deploy", "grafana", "agent"))
 GITHUB = IntakeRoute(
     "github",
     "Receive GitHub webhook delivery",
@@ -112,4 +119,4 @@ GITHUB = IntakeRoute(
     ),
 )
 
-ROUTES = (JOB, DEPLOY, GITHUB)
+ROUTES = (JOB, DEPLOY, GRAFANA, AGENT, GITHUB)

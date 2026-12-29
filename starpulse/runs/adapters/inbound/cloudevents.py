@@ -111,6 +111,15 @@ class CloudEventsIngest:
         """The producer the bearer token belongs to, or None."""
         return token_owner(self._tokens, authorization)
 
+    def kept(self, name: str) -> dict[str, tuple[set[str], set[str]]]:
+        """Each machine producer `name` may write that this server draws: its events, and the `data` fields they store."""
+        producer = self._producers.get(name)
+        return {
+            machine: ({t["event"] for t in self._machines[machine]["transitions"]}, self._fields(machine))
+            for machine in (producer.machines if producer else ())
+            if machine in self._machines and machine != "board"
+        }
+
     def __call__(self, authorization: str | None, content_type: str | None, raw: bytes) -> tuple[int, dict[str, Any]]:
         if (name := self.owner(authorization)) is None:
             return 401, {"error": "a valid producer token is required: Authorization: Bearer <token>"}
@@ -235,7 +244,7 @@ class CloudEventsIngest:
         self._declared(producer, machine, event.type, event.actor)
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
-        data = project(event.data or {}, {*self._stored.get(machine, SHARED), *self._guarded(machine)})
+        data = project(event.data or {}, self._fields(machine))
         return {
             "event_id": f"{event.source}/{event.id}",
             "machine": machine,
@@ -246,6 +255,10 @@ class CloudEventsIngest:
             "source": event.source,
             **({"data": data} if data else {}),
         }
+
+    def _fields(self, machine: str) -> set[str]:
+        """The `data` fields an event of `machine` stores."""
+        return {*self._stored.get(machine, SHARED), *self._guarded(machine)}
 
     def _guarded(self, machine: str) -> set[str]:
         """The `data` fields `machine`'s guards read, which its file so declares."""

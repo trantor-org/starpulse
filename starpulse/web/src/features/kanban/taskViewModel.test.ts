@@ -29,6 +29,7 @@ import {
   setArea,
   taskActivity,
   taskBody,
+  type Item,
   type MenuState,
   type TaskRecord,
 } from "./taskViewModel";
@@ -453,6 +454,94 @@ describe("saving one section", () => {
       { n: 1, text: "a gate", checked: true },
       { text: "a new gate", checked: false },
     ]);
+  });
+});
+
+describe("striking and rewriting a saved criterion", () => {
+  const merge = {
+    n: 1,
+    text: "The pull request is merged",
+    checked: false,
+    proof: "event" as const,
+    machine: "pull-request",
+    event: "PR_MERGED",
+  };
+  const done = { n: 4, text: "It is fast", checked: true, proof: "word" as const };
+  const base = { ...(record as TaskRecord), etag: "e1", acceptanceCriteria: [merge, done] };
+  const writer = (...answers: Response[]) => {
+    const fetcher = vi.fn<typeof fetch>();
+    for (const answer of answers) fetcher.mockResolvedValueOnce(answer);
+    return fetcher;
+  };
+  const wrote = (etag: string) => new Response(JSON.stringify(spelled({ etag })));
+  const sent = (fetcher: ReturnType<typeof writer>) =>
+    fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)) as { etag: string; changes: object });
+  const save = (acceptanceCriteria: Item[], fetcher: ReturnType<typeof writer>) =>
+    saveSection("TASK-9", "acceptanceCriteria", base, { ...base, acceptanceCriteria }, {}, fetcher);
+
+  it("numbers what a rewrite adds before the other new rows, with the old one's proof", async () => {
+    const fetcher = writer(wrote("e2"));
+
+    await save(
+      [{ ...merge, text: "Both are merged", why: "There are two" }, done, { n: 0, text: "Another", checked: false }],
+      fetcher,
+    );
+
+    const { n: _n, ...proof } = merge;
+    expect(sent(fetcher)[0].changes).toEqual({
+      acceptanceCriteria: [
+        { ...merge, text: "~~The pull request is merged~~ There are two", evidence: { to: { n: 5 } } },
+        done,
+        { ...proof, text: "Both are merged" },
+        { text: "Another", checked: false },
+      ],
+    });
+  });
+
+  it("strikes a criterion whose text was cleared", async () => {
+    const fetcher = writer(wrote("e2"));
+
+    await save([{ ...merge, text: " ", why: "Not needed" }, done], fetcher);
+
+    expect(sent(fetcher)[0].changes).toEqual({
+      acceptanceCriteria: [{ ...merge, text: "~~The pull request is merged~~ Not needed" }, done],
+    });
+  });
+
+  it("writes nothing for a text typed back to what it was", async () => {
+    const fetcher = writer();
+
+    expect(await save([{ ...merge, why: "Never mind" }, done], fetcher)).toMatchObject({ ok: true, changed: [] });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("unchecks a met criterion in a write of its own before it strikes it, as the board asks", async () => {
+    const fetcher = writer(wrote("e2"), wrote("e3"));
+
+    const result = await save([merge, { ...done, cut: true, why: "Not measured" }], fetcher);
+
+    expect(sent(fetcher)).toMatchObject([
+      { etag: "e1", changes: { acceptanceCriteria: [merge, { ...done, checked: false }] } },
+      {
+        etag: "e2",
+        changes: { acceptanceCriteria: [merge, { ...done, text: "~~It is fast~~ Not measured", checked: false }] },
+      },
+    ]);
+    expect(result).toMatchObject({ ok: true, record: { etag: "e3" } });
+  });
+
+  it("hands back the task as it stands when the strike of an unchecked criterion is refused", async () => {
+    const refused = new Response(JSON.stringify(spelled({ error: { message: "frozen", details: [] } })), {
+      status: 422,
+    });
+
+    const result = await save([merge, { ...done, cut: true, why: "Not measured" }], writer(wrote("e2"), refused));
+
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "#4 unchecked, but not struck: frozen",
+      fresh: { etag: "e2", acceptanceCriteria: [merge, { ...done, checked: false }] },
+    });
   });
 });
 

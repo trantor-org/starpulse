@@ -42,6 +42,9 @@ export interface Item {
   event?: string | null;
   /** Who or what met or struck it, and when (epoch seconds, as `instants.ts` reads an `at`); where a struck one went, none for one dropped, and the operator's words that approved it. */
   evidence?: (Omit<CriterionEvidence, "at"> & { at: number }) | null;
+  /** A draft's alone, never sent: whether ✕ is pressed on a saved criterion, and why it is struck or rewritten. */
+  cut?: boolean;
+  why?: string;
 }
 
 /** One Start Criterion of a task as the board reader evaluates it: `status` is `met`, `unmet`, `error` or `not evaluated`, and `checked` an ISO time. */
@@ -126,18 +129,18 @@ export function changedFields(base: TaskRecord, draft: TaskRecord): TaskDiff {
 /**
  * The draft's checklist over `fresh`. A row is the one the draft opened only while its words are unchanged, since a
  * removed row's number is given out again: any other row stands as another writer left it, and words the draft typed
- * over a row that has since gone or changed come back as a new one.
+ * over a row that has since gone or changed come back as a new one. A strike or rewrite not yet saved stays open.
  */
 function rebasedItems(fresh: Item[], base: Item[], mine: Item[]): Item[] {
   const opened = new Map(base.map((item) => [item.n, item]));
   const drafted = new Map(mine.filter((item) => item.n).map((item) => [item.n, item]));
   const words = new Map(fresh.map((item) => [item.n, item.text]));
-  const standing = fresh.flatMap((item) => {
+  const standing = fresh.map((item) => {
     const was = opened.get(item.n),
       draft = drafted.get(item.n);
-    if (item.text !== was?.text) return [item];
-    if (!draft) return [];
-    return [{ ...item, text: draft.text, checked: draft.checked === was.checked ? item.checked : draft.checked }];
+    if (item.text !== was?.text || !draft) return item;
+    const { text, cut, why } = draft;
+    return { ...item, text, cut, why, checked: draft.checked === was.checked ? item.checked : draft.checked };
   });
   const added = mine.flatMap((item) => {
     if (!item.n) return [item];
@@ -161,6 +164,9 @@ export function newlyChecked(base: TaskRecord, draft: TaskRecord): number[] {
   return draft.acceptanceCriteria.filter((item) => item.checked && !was.get(item.n)).map((item) => item.n);
 }
 
+const unproven = (base: TaskRecord, draft: TaskRecord, evidence: Record<number, string>): number[] =>
+  newlyChecked(base, draft).filter((n) => !evidence[n]?.trim());
+
 /** The one struck span an item's text opens with and the reason after it, as the board reads it (`~~text~~ reason`); null for an item not struck. */
 export function strikeOf({ text }: Item): { text: string; reason: string } | null {
   const [lead, span, ...rest] = text.trim().split("~~");
@@ -171,6 +177,45 @@ const struck = (item: Item): boolean => strikeOf(item) !== null;
 
 /** Whether nothing is left to do for a criterion: it is met or struck. */
 export const resolved = (item: Item): boolean => item.checked || struck(item);
+
+/** What a draft does to the saved criterion `was`: `strike` it (✕, or its text cleared), `rewrite` it, or neither. */
+export function deedOf(item: Item, was: Item | undefined): "strike" | "rewrite" | null {
+  if (!was || struck(was)) return null;
+  const text = item.text.trim();
+  if (item.cut || !text) return "strike";
+  return text === was.text.trim() ? null : "rewrite";
+}
+
+/** A strike marks one span, so neither the text it crosses out nor its reason may hold marks of their own. */
+const unmarked = (text = ""): string => text.replaceAll("~~", "").trim();
+
+/** The drafted checklist as it is saved, each strike and rewrite made, and the numbers of those with no reason. No saved criterion leaves the list: a rewrite strikes the old wording and adds the new one, with its proof, ahead of the other new rows. */
+function withDeeds(base: Item[], draft: Item[]): { items: Item[]; unexplained: number[] } {
+  const saved = new Map(base.map((item) => [item.n, item]));
+  const unexplained: number[] = [];
+  const reworded: Item[] = [];
+  const top = Math.max(0, ...draft.map((item) => item.n));
+  const rows = draft
+    .filter((item) => item.n)
+    .map(({ cut, why, ...item }) => {
+      const was = saved.get(item.n);
+      const deed = deedOf({ ...item, cut }, was);
+      if (!was || !deed) return { ...item, text: was?.text ?? item.text };
+      const reason = unmarked(why);
+      if (!reason) unexplained.push(item.n);
+      if (deed === "rewrite") {
+        const { proof, machine, event } = was;
+        reworded.push({ n: 0, text: item.text.trim(), checked: false, proof, machine, event });
+      }
+      // the board numbers new rows after the highest, in the order sent
+      const to = deed === "rewrite" ? { n: top + reworded.length } : undefined;
+      const evidence = { by: "operator", at: Date.now() / 1000, to } as NonNullable<Item["evidence"]>;
+      return { ...item, text: `~~${unmarked(was.text)}~~ ${reason}`, checked: false, evidence };
+    });
+  // the board refuses a checklist item with no text, so a row added and left empty is not part of the write
+  const added = draft.filter((item) => !item.n && item.text.trim());
+  return { items: [...rows, ...reworded, ...added], unexplained };
+}
 
 /** A checklist's count: met of all, or `1 met · 2 struck` once a criterion is struck. */
 export function checkCount(items: Item[]): string {
@@ -215,20 +260,22 @@ export function proofLine(item: Item, now: number): string {
 
 export type SaveResult =
   | { ok: true; changed: TaskField[]; record: TaskRecord }
+  /** The criteria checked with no evidence, or struck or rewritten with no reason. */
   | { ok: false; missingEvidence: number[]; record: TaskRecord }
   /** `fresh` is the task read again after a stale edit: what the next save is made over. */
   | { ok: false; reason: string; skill: string; fields: TaskField[]; record: TaskRecord; fresh?: TaskRecord };
 
-/** A checklist item added in the editor carries n 0 until the board numbers it; the writer takes an item without a number as new. Its evidence is the board's to keep. */
-const withoutNew = (changes: Partial<TaskRecord>): Partial<TaskRecord> =>
-  Object.fromEntries(
-    Object.entries(changes).map(([field, value]) => [
-      field,
-      field === "acceptanceCriteria"
-        ? (value as Item[]).map(({ n, evidence: _evidence, ...rest }) => (n ? { n, ...rest } : rest))
-        : value,
-    ]),
-  );
+/** A checklist item as the writer takes it: one added in the editor carries n 0 until the board numbers it, so it is sent without a number. Its evidence is the board's to keep, except where a strike this edit makes went. */
+function sentItem({ n, evidence, ...rest }: Item, base: Item[]): object {
+  const was = base.find((item) => item.n === n);
+  const to = was && !struck(was) && struck(rest as Item) ? evidence?.to : undefined;
+  return { ...(n && { n }), ...rest, ...(to && { evidence: { to } }) };
+}
+
+const sentChanges = ({ acceptanceCriteria: items, ...changes }: Partial<TaskRecord>, base: Item[]): object => ({
+  ...changes,
+  ...(items && { acceptanceCriteria: items.map((item) => sentItem(item, base)) }),
+});
 
 /** One row of Activity or Comments: who wrote it, when (epoch seconds), its Markdown body, and for a checkpoint the criterion it verified and the command output it recorded. */
 export interface ActivityEvent {
@@ -385,11 +432,27 @@ export async function saveTask(
 ): Promise<SaveResult> {
   const diff = changedFields(base, draft);
   const checked = newlyChecked(base, draft);
-  const missingEvidence = checked.filter((n) => !evidence[n]?.trim());
+  const missingEvidence = unproven(base, draft, evidence);
   if (missingEvidence.length) return { ok: false, missingEvidence, record: draft };
   if (!diff.fields.length) return { ok: true, changed: [], record: draft };
+  const cutWhileMet = base.acceptanceCriteria.filter(
+    (was) => was.checked && !struck(was) && draft.acceptanceCriteria.some((item) => item.n === was.n && struck(item)),
+  );
+  if (cutWhileMet.length) {
+    // the board strikes a met criterion only once an earlier write has unchecked it
+    const acceptanceCriteria = base.acceptanceCriteria.map((item) =>
+      cutWhileMet.includes(item) ? { ...item, checked: false, evidence: undefined } : item,
+    );
+    const unchecked = await saveTask(task, base, { ...base, acceptanceCriteria }, {}, fetcher, "", roles);
+    if (!unchecked.ok) return { ...unchecked, record: draft };
+    const result = await saveTask(task, unchecked.record, draft, evidence, fetcher, planReason, roles);
+    if (!("reason" in result)) return result;
+    const numbers = cutWhileMet.map((item) => `#${item.n}`).join(", ");
+    return { fresh: unchecked.record, ...result, reason: `${numbers} unchecked, but not struck: ${result.reason}` };
+  }
   const reason = diff.fields.includes("plan") ? planReason.trim() : "";
-  const changes = reason ? { ...withoutNew(diff.changes), planReason: reason } : withoutNew(diff.changes);
+  const sent = sentChanges(diff.changes, base.acceptanceCriteria);
+  const changes = reason ? { ...sent, planReason: reason } : sent;
   const comment = checked.map((n) => `AC #${n}: ${evidence[n].trim()}`).join("\n");
   let response: Response;
   try {
@@ -467,8 +530,11 @@ export async function saveSection(
     ...base,
     ...Object.fromEntries(SECTION_FIELDS[section].map((field) => [field, draft[field]])),
   } as TaskRecord;
-  // the board refuses a checklist item with no text, so a row added and left empty is not part of the write
-  scoped.acceptanceCriteria = scoped.acceptanceCriteria.filter((item) => item.text.trim());
+  const { items, unexplained } = withDeeds(base.acceptanceCriteria, scoped.acceptanceCriteria);
+  scoped.acceptanceCriteria = items;
+  if (unexplained.length) {
+    return { ok: false, missingEvidence: [...unexplained, ...unproven(base, scoped, evidence)], record: draft };
+  }
   return saveTask(task, base, scoped, evidence, fetcher, planReason, roles);
 }
 

@@ -45,6 +45,13 @@ describe("editing one section at a time", () => {
   const open = (host: HTMLElement) => host.querySelectorAll(".sec.on, .tvhead .on");
   const pen = (host: HTMLElement, name: string) => q<HTMLButtonElement>(host, `button.pen[aria-label="Edit ${name}"]`);
 
+  const strike = (host: HTMLElement, n: number) =>
+    q<HTMLButtonElement>(host, `.sec.on button[aria-label="Strike Acceptance criteria #${n}"]`);
+  const why = (host: HTMLElement, label: string) =>
+    [...host.querySelectorAll(".sec.on .evidence")]
+      .find((l) => l.textContent?.startsWith(label))
+      ?.querySelector("textarea") ?? null;
+
   it("puts a ✎ Edit beside each section heading, the title and Details", () => {
     const host = taskView();
 
@@ -99,7 +106,7 @@ describe("editing one section at a time", () => {
     );
   });
 
-  it("adds and removes a checklist row in the editor, and Cancel restores the list", () => {
+  it("adds a checklist row, whose ✕ removes it at once with no reason, and Cancel restores the list", () => {
     const host = taskView();
 
     click(pen(host, "acceptance criteria"));
@@ -111,16 +118,15 @@ describe("editing one section at a time", () => {
     );
     expect(rows()).toHaveLength(3);
     type(rows()[2], "a third gate");
-    click(q(host, '.sec.on button[aria-label="Remove Acceptance criteria #1"]'));
-    expect([...rows()].map((r) => (r as HTMLTextAreaElement).value)).toEqual([
-      "make lint-changed passes",
-      "a third gate",
-    ]);
+    click(q(host, '.sec.on button[aria-label="Remove Acceptance criteria #new"]'));
+    expect(rows()).toHaveLength(2);
+    expect(q(host, ".sec.on .evidence")).toBeNull();
+    type(rows()[1], "a changed gate");
     click([...host.querySelectorAll<HTMLElement>(".sec.on button")].find((b) => b.textContent === "Cancel") ?? null);
 
     expect(open(host)).toHaveLength(0);
-    expect(host.textContent).toContain("A Vitest test failed first");
-    expect(host.textContent).not.toContain("a third gate");
+    expect(host.textContent).toContain("make lint-changed passes");
+    expect(host.textContent).not.toContain("a changed gate");
   });
 
   it("saves only the open section on Ctrl+Enter, toasts it and reports it saved", async () => {
@@ -422,16 +428,28 @@ describe("editing one section at a time", () => {
     click(pen(host, "acceptance criteria"));
     type(q(host, '.sec.on textarea[aria-label="Acceptance criteria #2"]'), "Reworded");
     type(q(host, '.sec.on textarea[aria-label="Acceptance criteria #5"]'), "Mine");
-    click(q(host, '.sec.on [aria-label="Remove Acceptance criteria #4"]'));
+    click(strike(host, 4));
+    type(why(host, "Why rewrite #2"), "Too vague");
+    type(why(host, "Why strike #4"), "Not needed");
+    type(why(host, "Why rewrite #5"), "Too narrow");
     await key("Enter", { ctrlKey: true });
     await vi.waitFor(() => expect(host.textContent).toContain("changed since it was opened"));
     await key("Enter", { ctrlKey: true });
 
-    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    await vi.waitFor(() => expect(writes).toHaveLength(3));
+    // theirs checked #2, which the board strikes only once a write has unchecked it
     expect(writes[1]!.changes.acceptanceCriteria).toEqual([
       item(1, "Approve me", true),
-      item(2, "Reworded", true),
+      item(2, "Reword me"),
+      item(4, "I remove me"),
       item(5, "Theirs"),
+    ]);
+    expect(writes[2]!.changes.acceptanceCriteria).toEqual([
+      item(1, "Approve me", true),
+      { ...item(2, "~~Reword me~~ Too vague"), evidence: { to: { n: 6 } } },
+      item(4, "~~I remove me~~ Not needed"),
+      item(5, "Theirs"),
+      { text: "Reworded", checked: false },
       { text: "Mine", checked: false },
     ]);
   });
@@ -553,5 +571,84 @@ describe("editing one section at a time", () => {
     click([...host.querySelectorAll(".sec.on button")].find((b) => b.textContent === "Cancel") ?? null);
     expect(box(host, 1)!.checked).toBe(true);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  const word = { n: 1, text: "Cards redraw", checked: false, proof: "word" as const };
+  const signOff = { n: 2, text: "The fade is approved", checked: false, proof: "sign-off" as const };
+  const cut = { n: 3, text: "~~An old gate~~ Out of scope", checked: false, proof: "word" as const };
+  const criteria = () => taskView({ record: { ...record, acceptanceCriteria: [word, signOff, cut] } });
+
+  it.each([word, signOff])(
+    "strikes saved $proof criterion #$n with a reason, and a second ✕ takes it back",
+    async (item) => {
+      const fetcher = stubWriter();
+      const host = criteria();
+      click(pen(host, "acceptance criteria"));
+      const field = () => q(host, `.sec.on textarea[aria-label="Acceptance criteria #${item.n}"]`);
+
+      click(strike(host, item.n));
+      expect(q(host, ".sec.on .tx.cut")?.textContent).toBe(item.text);
+      expect(field()).toBeNull();
+      expect(document.activeElement).toBe(why(host, `Why strike #${item.n}`));
+
+      click(q(host, `.sec.on button[aria-label="Keep Acceptance criteria #${item.n}"]`));
+      expect(field()).toBeTruthy();
+      expect(q(host, ".sec.on .evidence")).toBeNull();
+
+      click(strike(host, item.n));
+      type(why(host, `Why strike #${item.n}`), "No longer wanted");
+      await key("Enter", { ctrlKey: true });
+
+      const sent = (await wrote(fetcher)).changes.acceptanceCriteria;
+      expect(sent).toHaveLength(3);
+      expect(sent[item.n - 1]).toEqual({ ...item, text: `~~${item.text}~~ No longer wanted` });
+    },
+  );
+
+  it("asks why a saved criterion's text changed, and one save strikes the old wording and adds the new", async () => {
+    const fetcher = stubWriter();
+    const host = criteria();
+    click(pen(host, "acceptance criteria"));
+
+    type(q(host, '.sec.on textarea[aria-label="Acceptance criteria #2"]'), "The slide is approved");
+    type(why(host, "Why rewrite #2"), "The fade was cut");
+    await key("Enter", { ctrlKey: true });
+
+    expect((await wrote(fetcher)).changes.acceptanceCriteria).toEqual([
+      word,
+      { ...signOff, text: "~~The fade is approved~~ The fade was cut", evidence: { to: { n: 4 } } },
+      cut,
+      { text: "The slide is approved", checked: false, proof: "sign-off" },
+    ]);
+  });
+
+  it("marks only the reason left empty, and sends nothing", async () => {
+    const fetcher = stubWriter();
+    const host = criteria();
+    click(pen(host, "acceptance criteria"));
+    click(strike(host, 1));
+    type(q(host, '.sec.on textarea[aria-label="Acceptance criteria #2"]'), "The slide is approved");
+    type(why(host, "Why rewrite #2"), "The fade was cut");
+    act(() => (document.activeElement as HTMLElement).blur());
+
+    await key("Enter", { ctrlKey: true });
+
+    expect(fetcher).not.toHaveBeenCalled();
+    expect([...host.querySelectorAll(".sec.on .evidence.missing")].map((l) => l.textContent)).toEqual([
+      "Why strike #1",
+    ]);
+    expect(q(host, ".sec.on .bad")).toBeNull();
+    expect(document.activeElement).toBe(why(host, "Why strike #1"));
+  });
+
+  it("draws a criterion already struck as plain text with no ✕", () => {
+    const host = criteria();
+    click(pen(host, "acceptance criteria"));
+
+    const row = host.querySelectorAll(".sec.on .item")[2];
+    expect(row.querySelector(".tx.cut")?.textContent).toBe("An old gate");
+    expect(row.querySelector("textarea, button")).toBeNull();
+    const drawn = row.querySelector<HTMLInputElement>('input[aria-label="Acceptance criteria #3 struck"]')!;
+    expect([drawn.disabled, drawn.indeterminate]).toEqual([true, true]);
   });
 });

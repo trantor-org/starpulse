@@ -1,35 +1,32 @@
-"""The `job` and `deploy` intake adapters: a producer's CloudEvent at `POST /ingest/job` or `POST /ingest/deploy`.
+"""The sender adapters' intake: a producer's CloudEvent at `POST /ingest/<adapter>`, for `job`, `deploy`, `grafana` and `agent`.
 
-A runner shim or an apply posts one CloudEvent (structured JSON) with `Authorization: Bearer <token>`, the password the
+A runner shim, an apply or an agent's program posts one CloudEvent (structured JSON) with `Authorization: Bearer <token>`, the password the
 adapter's `token_env` names. The receiver answers 202 once JetStream holds it, and the adapter's consumer writes it through the CloudEvents
-ingest, which checks it as it does a post to the ingest: a run's or workflow's event for `job`, the `deploy` machine's
-`APPLIED` or `FAILED` for `deploy`. A fault no retry mends is dead-lettered; a log that did not take the event is tried again.
+ingest, which checks it as it does a post to the ingest: an event of a machine the adapter's row keeps or, for `job`, a
+run's or workflow's. A fault no retry mends is dead-lettered; a log that did not take the event is tried again.
 """
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Protocol
 
 from sqlalchemy import Engine, Table
 
 from starpulse.intake.declaration import Kept
-from starpulse.intake.declaration.stored import FIELDS
 from starpulse.intake.receiving import routes
 from starpulse.intake.receiving.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 from starpulse.runs.model import run_events
 
-__all__ = ["DEPLOY", "DEPLOY_DATA", "DEPLOY_TYPES", "JOB", "JOB_DATA", "JOB_TYPES", "ProducerIntake"]
+__all__ = ["JOB", "JOB_DATA", "JOB_TYPES", "ProducerIntake"]
 
 JOB = routes.JOB.adapter
-DEPLOY = routes.DEPLOY.adapter
 JOB_TYPES = routes.JOB.types
-DEPLOY_TYPES = routes.DEPLOY.types
+_MACHINE = "the machine event (`CloudEventsIngest`)"
 _RUN = "a run's or workflow's entry in the run log (`CloudEventsIngest`)"
 #: The `data` fields a run's or workflow's event keeps: what the ingest reads of a Step or Workflow event.
 JOB_DATA: Kept = dict.fromkeys(
     ("workflow", "status", "step", "depends", *run_events.RUN_FACTS, *run_events.WORKFLOW_FACTS), _RUN
 )
-DEPLOY_DATA: Kept = FIELDS["deploy"]
 _ENVELOPE = dict.fromkeys(
     ("specversion", "id", "source", "type", "subject", "run", "time", "machine", "actor"),
     "the CloudEvents ingest's check and entry",
@@ -45,8 +42,9 @@ class Ingest(Protocol):
 
 
 class ProducerIntake:
-    """An adapter whose POST is a sender's CloudEvent: `types` are the event types it takes, `machine` the machine its
-    events name (none for a run's, which name no machine), `data` the fields of an event's `data` it keeps. The delivery id is `<source>/<id>`, so a sender's retry
+    """An adapter whose POST is a sender's CloudEvent: `types` are the event types it takes that name no machine, with
+    `data` the fields of their `data` it keeps, and `machines` each machine it keeps with that machine's events and the
+    fields they store (`CloudEventsIngest.kept`). The delivery id is `<source>/<id>`, so a sender's retry
     of one event is no new delivery."""
 
     tables: Sequence[Table] = ()
@@ -54,12 +52,25 @@ class ProducerIntake:
     retry = RetryPolicy(attempts=40, delay_s=30.0)
 
     def __init__(
-        self, name: str, types: Sequence[str], events: Ingest, machine: str | None = None, data: Kept | None = None
+        self,
+        name: str,
+        types: Sequence[str],
+        events: Ingest,
+        data: Kept | None = None,
+        machines: Mapping[str, tuple[Collection[str], Collection[str]]] | None = None,
     ) -> None:
-        self.name, self._types, self._events, self._machine = name, tuple(types), events, machine
-        self.consumers: Mapping[str, Sequence[str]] = {"events": self._types}
-        kept = {**_ENVELOPE, **{f"data.{field}": reader for field, reader in (data or {}).items()}}
-        self.keeps: Mapping[str, Kept] = dict.fromkeys(self._types, kept)
+        self.name, self._events = name, events
+        self._types: dict[str | None, Collection[str]] = {None: types}
+        kept = {event: dict(data or {}) for event in types}
+        for machine, (declared, fields) in (machines or {}).items():
+            self._types[machine] = declared
+            for event in sorted(declared):  # two machines may name one event: the ingest keeps each its own fields
+                kept.setdefault(event, {}).update(dict.fromkeys(fields, _MACHINE))
+        self.consumers: Mapping[str, Sequence[str]] = {"events": tuple(kept)}
+        self.keeps: Mapping[str, Kept] = {
+            event: {**_ENVELOPE, **{f"data.{field}": reader for field, reader in fields.items()}}
+            for event, fields in kept.items()
+        }
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
         if self._events.owner(header("Authorization")) != self.name:
@@ -70,10 +81,9 @@ class ProducerIntake:
             return Refusal(400, "invalid")
         if not isinstance(event, dict) or not all(isinstance(event.get(key), str) for key in ("id", "source", "type")):
             return Refusal(400, "invalid")
-        if event["type"] not in self._types:
+        machine = event.get("machine")
+        if not isinstance(machine, str | None) or event["type"] not in self._types.get(machine, ()):
             return Refusal(400, "undeclared")
-        if event.get("machine") != self._machine:
-            return Refusal(400, "invalid")
         subject = event.get("subject") or event.get("run") or ""
         return Delivery(f"{event['source']}/{event['id']}", event["type"], subject if isinstance(subject, str) else "")
 

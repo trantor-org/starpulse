@@ -103,11 +103,11 @@ from: set it only where no hand-run `cargo` writes that directory.
 A pull request's `build` check needs no Docker: it builds the page and the package
 (`ci/run.sh wheel DIR`). `ci/run.sh build` runs after a merge that changes what the image takes, and in the nightly full
 run.
-`uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`), the
-agent tool server (`agent_tools`), the task actor (`actor`),
-the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
-the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,
-and siblings on one line never import each other. `runtime` and `cli` are the only composition roots: no context
+`uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`),
+the agent tool server (`agent_tools`), the task actor (`actor`), the forge adapter (`github`), the producers (`pulls`,
+`scheduler` and `bridge`, then `sessions`, then `runs` and `harness`), the derived `history`, then `board`, then the
+core (`event_log`, `machine_engine`, `ssh`, `contracts`). A package imports its own tier or one below, and siblings on
+one line never import each other. `runtime` and `cli` are the only composition roots: no context
 imports them, and `runtime` owns the root config loader (`starpulse/runtime/config/loading.py`) that reads `starpulse.toml` and
 hands each context its typed section, which lives in that context (`[scheduler]` in `scheduler/model/config.py`, for
 one); `cli` reads the same loader. The `store-table-private` contract lets only the event store import its tables, so
