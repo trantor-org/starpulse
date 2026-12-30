@@ -292,7 +292,9 @@ A consumer that is down delays its work only: the stream holds its messages.
 3. The `pr-checks` rollup reads GitHub once per head: its open pull requests and posted checks, kept in memory and
    updated by each later delivery, so a restart costs one read per head. A check whose payload names only unlinked pull
    requests reads nothing. A rate-limited read (403 or 429 with a reset time) is delivered again after the
-   reset with no attempt spent, and no read is made before then.
+   reset with no attempt spent, and no read is made before then. A `ROLLUP_FAILING` carries a `reason` a policy can
+   quote: the failed check and the first error line of its check run summary or commit status description, its link when
+   there is none, or the failed checks' names when no report named the failure.
 4. The `pulls` consumer applies deliveries in the stream's order and hands a merge to the task actor in the same process as it commits, so a Review task moves to Done with no wait on a poll.
    The `pull-reads` consumer takes only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
    thread of its own, so a push's mergeability read per open pull request never holds up a `pulls` write. A push to a base branch

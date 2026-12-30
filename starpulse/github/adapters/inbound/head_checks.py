@@ -23,9 +23,18 @@ from dataclasses import dataclass
 from typing import Any
 
 from starpulse.contracts.values.pull_values import CheckState
+from starpulse.contracts.values.record import REASON_CAP
 from starpulse.event_log.schema.stamps import iso_utc
 from starpulse.github.adapters.outbound.rest import RateLimited
-from starpulse.github.model.checks import HeadRequired, Report, dict_of, no_head_checks, report_of, rollup
+from starpulse.github.model.checks import (
+    HeadRequired,
+    Report,
+    dict_of,
+    first_error,
+    no_head_checks,
+    report_of,
+    rollup,
+)
 from starpulse.github.model.events import SOURCE
 from starpulse.github.ports.events import Head, Links, Published, Reader
 
@@ -85,6 +94,7 @@ def _rollup_event(
     state: str,
     required: frozenset[str],
     unfinished: list[str],
+    results: Mapping[str, str],
 ) -> dict[str, Any]:
     repository, number = pull
     data = {
@@ -95,6 +105,8 @@ def _rollup_event(
         "required": sorted(required),
         "unfinished": unfinished,
     }
+    if state == CheckState.FAILING:  # a failure no report named says which checks
+        data["reason"] = ", ".join(sorted(name for name in required if results.get(name) == state))
     return _event(f"ROLLUP_{state.upper()}", task, (repository, number, sha, state, key), data)
 
 
@@ -314,9 +326,12 @@ class HeadChecks:
             if head.draft or last == mark or (last is not None and last[:2] == mark[:2] and not refailed):
                 continue
             rolled[repository, head.number] = mark
-            event_of_head = _rollup_event(task, (repository, head.number), sha, key, state, required, unfinished)
+            pull = repository, head.number
+            event_of_head = _rollup_event(task, pull, sha, key, state, required, unfinished, results)
             if refailed and report is not None:  # the wake line reads alike without them
-                event_of_head["data"] |= {"check": report.name, "at": report.at or None}
+                said = first_error(report.text) or report.link
+                reason = f"{report.name}: {said}" if said else report.name
+                event_of_head["data"] |= {"check": report.name, "at": report.at or None, "reason": reason[:REASON_CAP]}
             events.append(event_of_head)
 
         def settle() -> None:
@@ -348,7 +363,7 @@ class HeadChecks:
             self._told.pop((repository, number), None)
             self._last[repository, number] = head, state, ""
 
-        rolled = _rollup_event(task, (repository, number), head, key, state, required, unfinished)
+        rolled = _rollup_event(task, (repository, number), head, key, state, required, unfinished, results)
         return Plan([rolled], settle)
 
     @staticmethod
