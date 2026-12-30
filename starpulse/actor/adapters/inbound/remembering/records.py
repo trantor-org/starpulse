@@ -175,6 +175,9 @@ class RecordsMixin:
                     self.queued(name, lambda: self._send_limit(name))
                 elif not keeps and not self._picked_in(name, now[0]):
                     self._stop_waiting(name, verb)  # a start kept since that read is its sender's
+                left_ready = verb is None and before is not None and before[0] == self._feed.roles.ready
+                if left_ready and now[0] != working and not self._pending(name):
+                    self._end_unmade(name)  # what a pick dropped for want of a slot left is given up
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free
                 kept: dict[str, Any] = {"tries": None, "unready": None}
@@ -319,6 +322,7 @@ class RecordsMixin:
         self._deadlines.cancel(_STARTED + name)
         self._deadlines.cancel(_RETRY + name)
         self._retries.owed.pop(name, None)
+        self._end_unmade(name, gone=True)  # no retry or restart is left to start it
         self._open.dates.pop(name, None)
         self._open.memories.pop(name, None)
         self._unwatch(name)

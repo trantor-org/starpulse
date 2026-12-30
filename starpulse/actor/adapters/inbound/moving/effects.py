@@ -173,6 +173,7 @@ class EffectsMixin:
                 logger.warning("task actor: the release of %s is left for the next start: %s", name, error)
                 return
             if not start_requests.transient(str(error)):
+                self._policy_ran(name, str(error))  # given up: a run an earlier held try left waiting fails
                 with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
                     self._memory.keep(name, release_due=None)
                 raise

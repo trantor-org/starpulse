@@ -13,18 +13,20 @@ the records before the first claim join the first task. A session that names no 
 import base64
 import glob
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, claimed
+from starpulse.event_log.sessions import claude_sessions
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
 from starpulse.harness.model.analytics import Analytics
 from starpulse.history.model.session_health import attributed
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
-__all__ = ["records_by_task", "session_records", "session_records_through"]
+__all__ = ["records_by_task", "session_records", "session_records_through", "user_wrote_through"]
 
 _RECORD = "record"
 #: The bytes of a file one command reads: as base64, the 8 MiB of output that herdr, the least of the adapters, keeps.
@@ -57,6 +59,42 @@ def session_records_through(route: Multiplexer, env: Mapping[str, str], session:
     the machine cannot be read."""
     if not _names_a_file(session):
         return None
+    found, piece = _copies_through(route, env, session)
+    return _merged(
+        [
+            _parsed(b"".join(piece(path, start, min(_PIECE, size - start)) for start in range(0, size, _PIECE)))
+            for size, path in found
+        ]
+    )
+
+
+def user_wrote_through(
+    route: Multiplexer, env: Mapping[str, str], session: str, *, since: float, size: int = claude_sessions.TAIL_BYTES
+) -> float | None:
+    """`claude_sessions.user_wrote_at` of the machine `route` reaches. Each copy is read from its end, `size` bytes and
+    then more, only as far back as `since`. Raises `MultiplexerError` when the machine cannot be read."""
+    if not _names_a_file(session):
+        return None
+    found, piece = _copies_through(route, env, session)
+
+    def end_of(path: str, whole: int, asked: int) -> list[str]:
+        start = max(0, whole - asked)
+        first = max(0, start - 1)  # the byte before says whether `start` begins a line
+        read = b"".join(piece(path, at, min(_PIECE, whole - at)) for at in range(first, whole, _PIECE))
+        lines = read.decode(errors="replace").split("\n")
+        return lines[1:] if start else lines
+
+    typed = (
+        claude_sessions.last_typed(partial(end_of, path, whole), whole, since=since, size=size) for whole, path in found
+    )
+    return max((at for at in typed if at is not None), default=None)
+
+
+def _copies_through(
+    route: Multiplexer, env: Mapping[str, str], session: str
+) -> tuple[list[tuple[int, str]], Callable[[str, int, int], bytes]]:
+    """The size and path of each copy of `session`'s transcript on `route`'s machine, in path order, and what reads a
+    piece of one there."""
 
     def ran(script: str, *args: str) -> str:
         done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"), timeout=_READ_S)
@@ -80,14 +118,7 @@ def session_records_through(route: Multiplexer, env: Mapping[str, str], session:
     # standard error is in the output, so a warning or a file `wc` cannot open shows as an entry that is not two parts
     if rest or not all(len(each) == 2 and each[0].isdigit() for each in found):
         raise MultiplexerError(f"the transcripts were not listed: {listing.replace(chr(0), ' ').strip()}")
-    return _merged(
-        [
-            _parsed(
-                b"".join(piece(path, start, min(_PIECE, int(size) - start)) for start in range(0, int(size), _PIECE))
-            )
-            for size, path in sorted(found, key=lambda each: each[1])
-        ]
-    )
+    return [(int(size), path) for size, path in sorted(found, key=lambda each: each[1])], piece
 
 
 def _names_a_file(session: str) -> bool:

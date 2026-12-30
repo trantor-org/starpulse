@@ -151,10 +151,12 @@ class RestartMixin:
     def _not_restarted(self: TaskActor, name: str, holder: str, why: str) -> None:
         self._withdraw_restart_checkpoint(name)  # no stop of this restart is left to hear
         self._apply(name, {}, f"Not restarted: {why}", session=holder)
+        self._end_dropped(name)  # a policy's start the restart stood in for
 
     def _not_resumed(self: TaskActor, name: str, holder: str, session: str) -> None:
         """Park the task whose stopped `session` did not resume; a lane that parks no failed start says it on the task."""
         why = f"session {session} was stopped for a restart and did not resume"
+        self._policy_ran(name, why)  # a policy's start the restart stood in for fails with it
         with self._lock:
             # the restart is over: its start bound resumes nothing past the park, and no stop of it is left to hear
             self._memory.keep(name, restarting=None, resumed=True)
@@ -172,6 +174,7 @@ class RestartMixin:
         with self._lock:
             self._memory.keep(name, lost=True, **flags)
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])
+        self._end_dropped(name)  # behind the resume that touch queued, if it found one to make
 
     def _say_stays_closed(self: TaskActor, name: str) -> None:
         why = "reopened session ended again with no turn run in it, so it stays closed until the question is answered."
@@ -284,6 +287,7 @@ class RestartMixin:
             if start_requests.held_elsewhere(str(error)):
                 self._deadlines.cancel(_STARTED + name)  # refused, not lost: no start is on its way
                 logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
+                self._policy_ran(name, None)  # nothing failed
                 with self._lock:
                     self._memory.keep(name, resumed=None)  # no resume of this actor's: the holder's end is a new loss
                 return False
@@ -299,6 +303,7 @@ class RestartMixin:
                     unsent(str(error))
                 return None
             logger.warning("task actor: %s has no live session and could not be resumed: %s", name, error)
+            self._policy_ran(name, str(error))  # given up: a run an earlier held try left waiting fails
             with self._lock:
                 now = self._feed.task(name, lean=True)
                 if now and now["state"] == self._feed.roles.working:  # a parked task is already with the operator

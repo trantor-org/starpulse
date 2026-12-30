@@ -205,6 +205,13 @@ class SessionHarness(Protocol):
         """When the user last typed a message in the session, None when not after `since` or the harness does not say."""
         ...
 
+    def user_wrote_through(
+        self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float
+    ) -> float | None:
+        """`user_wrote_at` as the account's machine, reached by `route`, says. Raises `MultiplexerError` when it cannot
+        be read."""
+        ...
+
     def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
         """Which of `accounts` the ended conversation `session` belongs to; None where any may reopen it, and
         `StartFailedError` when it belongs to none of them."""

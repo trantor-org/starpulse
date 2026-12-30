@@ -264,25 +264,29 @@ def user_wrote_at(root: Path, session: str, *, since: float, size: int = TAIL_BY
             path = next(iter(_list_transcripts(root, session, None, 0.0)[1].get(session, ())), None)
         if path is None or path.stat().st_mtime <= since:
             return None
-        whole = path.stat().st_size
-        while True:
-            for line in reversed(tail(path, size)):
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(entry, dict) or not entry.get("timestamp"):
-                    continue
-                at = _seconds(entry["timestamp"])
-                if at <= since:
-                    return None
-                if _typed(entry):
-                    return at
-            if size >= whole:
-                return None
-            size *= 8
+        return last_typed(functools.partial(tail, path), path.stat().st_size, since=since, size=size)
     except OSError:  # removed since it was listed
         return None
+
+
+def last_typed(end_of: Callable[[int], list[str]], whole: int, *, since: float, size: int = TAIL_BYTES) -> float | None:
+    """`user_wrote_at` of a transcript of `whole` bytes, the whole lines of whose last bytes `end_of` reads."""
+    while True:
+        for line in reversed(end_of(size)):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) or not entry.get("timestamp"):
+                continue
+            at = _seconds(entry["timestamp"])
+            if at <= since:
+                return None
+            if _typed(entry):
+                return at
+        if size >= whole:
+            return None
+        size *= 8
 
 
 def owner_uuid(root: Path, session: str) -> str:

@@ -52,7 +52,8 @@ class DeadlinesMixin:
                     self.touch([TaskTouched(task, Trigger.ON_IDLE, "holder lost")])
             return
         if name.startswith(_RESTARTED):
-            self._restart_unstarted(name.removeprefix(_RESTARTED))
+            self._restart_unstarted(task := name.removeprefix(_RESTARTED))
+            self._end_dropped(task)  # a policy's start the restart stood in for, behind any resume just queued
             return
         if name.startswith(_LEASE):
             self._end_unanswered(name.removeprefix(_LEASE))
