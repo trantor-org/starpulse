@@ -5,16 +5,18 @@ description: Gets StarPulse running and checks the install. Use when asked to se
 
 # Setting Up StarPulse
 
-StarPulse needs `uv`. Run it from the project whose work it should draw.
+StarPulse runs from its image, through the `compose.yaml` of its public repository, and needs Docker
+with Compose. Its CLI is in the image: run each `starpulse` command below, in the folder that holds `compose.yaml`,
+as `docker compose exec starpulse starpulse ...`, with `run --rm` in place of `exec` before the server is up.
 
 ## Set up a new project
 
-1. Install a StarPulse release with `uv tool install`, as its README shows, so `starpulse` is on `PATH`.
+1. Follow its README's quick start in an empty folder, up to the `.env` file.
 2. Ask which workspace fits (see `[workspace]` below), and for each account its harness, how StarPulse reaches its
    machine (`herdr` or `ssh`) and that adapter's address.
-3. Run `starpulse init --workspace <kind> --account <name> --multiplexer <way> ...` in the project, every answer as a
-   flag (`starpulse init --help`).
-4. Relay what it prints: what to add outside StarPulse for each account, the line for a session the owner opens, the
+3. Run `docker compose run --rm starpulse starpulse init --workspace <kind> --account <name> --multiplexer <way> ...`,
+   every answer as a flag (`starpulse init --help`), then the quick start's `migrate` and `machines import`.
+4. Relay what `init` prints: what to add outside StarPulse for each account, the line for a session the owner opens, the
    Cursor diff and each missing program. On a conflict in a Cursor file it wrote neither: show the owner both values and
    let them change one.
 
@@ -23,7 +25,7 @@ install's files and prints the same instructions.
 
 ## Start and verify
 
-1. Run `uvx starpulse serve`. The page is at `http://localhost:8766`; `--port` changes the port.
+1. Run `docker compose up --detach`. The page is at `http://localhost:8766`.
 2. Run `starpulse doctor`. It reports `ok` and one `{check, status, reason}` per check, runs every check even after a
    failure and exits 1 when any fails.
 3. Fix each failing `reason`, then run `starpulse doctor` again.
@@ -34,8 +36,7 @@ action needs, or it launches a session and no account names an `adapter`.
 
 ## Config
 
-`starpulse serve --config .starpulse/starpulse.toml` reads one TOML file; `.starpulse/starpulse.toml` in the working
-directory is read when it exists. Keys: `database_url` (a `sqlite:///` URL), `[board]` with `type`, and one `[[runs]]` table per runs adapter with
+The server reads one TOML file, `data/.starpulse/starpulse.toml` beside `compose.yaml`. Keys: `database_url` (a `sqlite:///` URL), `[board]` with `type`, and one `[[runs]]` table per runs adapter with
 `name`, `type`, `url`. SQLite must be on a local disk; set `database_url` to a file on one when the config or project
 lives on NFS or SMB. Run `starpulse doctor --config .starpulse/starpulse.toml` after an edit.
 
@@ -86,12 +87,11 @@ Done when `board_take` from a session opened by hand answers that session's row 
 
 ## Show Claude Code sessions
 
-1. Run the receiver beside the server: `uvx --from starpulse python -m starpulse.runtime.claude_code`.
+1. Enable the `claude_code` adapter (`starpulse init --adapter claude_code`, as the quick start does), so the server
+   takes the export on its intake receiver (the `github` adapter's port, else 4318).
 2. Start Claude Code with `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`,
    `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`,
    `OTEL_LOG_TOOL_DETAILS=1` and `OTEL_RESOURCE_ATTRIBUTES="vcs.ref.head.name=$(git branch --show-current)"`.
-   A `serve` with the `claude_code` adapter enabled takes the export itself, so step 1 is not needed: the endpoint is its
-   intake receiver (the `github` adapter's port, else 4318).
 
 Done when the session appears on the page.
 

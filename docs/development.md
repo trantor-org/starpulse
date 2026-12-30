@@ -1,5 +1,7 @@
 # Development
 
+A checkout is for developing StarPulse; to run it, [install the image](../README.md#installation).
+
 ```sh
 git clone https://github.com/trantor-org/starpulse && cd starpulse
 uv sync

@@ -6,6 +6,9 @@ and `skills`. `session` holds a session's own calls. It has no verb that reads o
 An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest).
 
+The CLI is in [the image](../README.md#installation): run a verb as `docker compose exec starpulse starpulse <verb>`, or
+from a checkout as `uv run starpulse <verb>`.
+
 ```sh
 starpulse help --agent        # the verb manifest: verbs, arguments, output keys and exit codes, as JSON
 starpulse doctor              # check the server, its jobs and the install

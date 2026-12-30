@@ -49,13 +49,13 @@ Most issue trackers treat a status as a label: anyone, or any agent, can drag a 
 - **Paused work says why.** A paused task sits in Waiting when it is blocked on something specific, or in Needs attention when a person has to act, with the reason recorded on the task.
 - **Every move is an event.** A task's row holds its state and its version, so a stale write is refused, and a machine's moves are append-only events, in one portable SQLite database. Prometheus `/metrics`, OTLP agent telemetry and flow and session analytics sit on top of that record.
 - **One model for agents, code and workflows.** A task board, a delivery pipeline, a skill's steps and a pull request's CI are all machines. Agents, workflow schedulers such as Temporal or GitHub Actions, and plain code move them through the same enforced write path.
-- **Yours to run.** [Install it from a GitHub Release](#installation) and run `starpulse serve`. There is no hosted service and no per-seat pricing; `serve` supervises its own workers, and your board is files and a database you own.
+- **Yours to run.** [Run its image](#installation) with `docker compose up`. There is no hosted service and no per-seat pricing; `serve` supervises its own workers, and your board is files and a database you own.
 
 ### Compared with a hosted tracker
 
 | | Typical hosted tracker | StarPulse |
 |---|---|---|
-| Where it runs | The vendor's cloud | Your machine, installed from a GitHub Release |
+| Where it runs | The vendor's cloud | Your machine, from a container image |
 | Cost | Usually per seat | Free and open source (MIT) |
 | Status changes | Free-form; anyone can move anything | Declared machines and guards; refused moves are never written |
 | Agent work | Agents act when a person assigns or mentions them | The scheduler admits Ready tasks into agent sessions |
@@ -65,11 +65,14 @@ Hosted tools such as Linear have polished planning features (cycles, projects, t
 
 ## Installation
 
-StarPulse requires Python 3.15 or later.
+StarPulse is installed one way: the container image `ghcr.io/trantor-org/starpulse`, run by the
+[`compose.yaml`](compose.yaml) in this repository. It is tested on Linux x86-64, WSL included; macOS, Windows and ARM are
+untested, not unsupported.
 
-### Platforms and systemd
+You need Docker with Compose, and `openssl` for the quick start's token. The image holds the server, its page and the NATS server. `compose.yaml` pulls the
+`latest` tag; set `STARPULSE_IMAGE` in `.env` to run a version's tag instead.
 
-The server targets Linux and macOS. Native Windows cannot run the server today.
+### systemd
 
 systemd is not required: `starpulse serve` starts and supervises its own processes. It is used only where you opt in or
 where it is already in charge:
@@ -79,46 +82,24 @@ where it is already in charge:
   ([details](docs/serving.md#serve-on-a-socket-the-service-manager-passes-in)).
 - Under a systemd unit, the `serve.ready` and `serve.crashed` events carry the unit's `INVOCATION_ID` as `unit`.
 
-### Install from a GitHub Release
-
-New versions are published as GitHub Releases. Each
-Release carries the versioned Linux wheel (`cp315-abi3-manylinux_2_28_x86_64`),
-`starpulse-latest-cp315-abi3-manylinux_2_28_x86_64.whl` (the same wheel under a name that never changes), the source
-distribution `starpulse-<version>.tar.gz` and `starpulse-web.tar.gz` (the built web page). The latest Release's fixed URL is
-`https://github.com/trantor-org/starpulse/releases/latest/download/starpulse-latest-cp315-abi3-manylinux_2_28_x86_64.whl`.
-Installers read the version from a wheel's file name and `latest` is not a version, so fetch the wheel by that URL and
-install the copy under its own name:
-
-```sh
-dir=$(mktemp -d)
-curl -fsSL --max-time 120 -o "$dir/latest.whl" \
-  https://github.com/trantor-org/starpulse/releases/latest/download/starpulse-latest-cp315-abi3-manylinux_2_28_x86_64.whl
-name=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); w = next(n for n in z.namelist() if n.endswith('.dist-info/WHEEL')); print(w.split('/')[0][:-len('.dist-info')] + '-' + next(l[5:] for l in z.read(w).decode().splitlines() if l.startswith('Tag: ')) + '.whl')" "$dir/latest.whl")
-mv "$dir/latest.whl" "$dir/$name"
-uv tool install "$dir/$name"
-```
-
-### Install on another platform
-
-The wheel is built for x86-64 Linux only, because StarPulse compiles a Rust extension. On any other platform, install the
-Release's source distribution; the install compiles the extension, so it needs a Rust toolchain, version 1.97 or later
-([rustup](https://rustup.rs)):
-
-```sh
-uv tool install https://github.com/trantor-org/starpulse/releases/download/v<version>-<sha7>/starpulse-<version>.tar.gz
-```
-
 ## Quick start
 
+Save [`compose.yaml`](compose.yaml) in an empty folder, and run these there:
+
 ```sh
-starpulse init --account main                   # scaffold .starpulse/starpulse.toml, board.yaml and .starpulse/board/
-export STARPULSE_TOKEN=$(openssl rand -hex 16)  # producer token read by the scaffolded config
-starpulse serve                                 # open http://localhost:8766, then add a task on the page
+mkdir data    # the settings, the store and the NATS data
+printf 'STARPULSE_USER=%s:%s\nSTARPULSE_TOKEN=%s\n' "$(id -u)" "$(id -g)" "$(openssl rand -hex 32)" >.env
+docker compose run --rm starpulse starpulse init --harness claude-code --account main --adapter claude_code
+docker compose run --rm starpulse starpulse migrate
+docker compose run --rm starpulse starpulse machines import
+docker compose up --detach
 ```
 
-`init` writes a board machine with its roles declared, a `[board.actor]` table and a `[scheduler]` table. It sets up the
-harness it finds (`claude`, else `cursor-agent`; `--harness` to choose), and says so when no account names a multiplexer
-to start sessions through. It also creates the store and applies `policies/session-steps.json`
+Open http://127.0.0.1:8766 and add a task on the page. The server runs as your own user, keeps everything in `data` and
+publishes its ports on loopback only, since the page has no sign-in ([Security](docs/security.md)).
+
+`init` writes a board machine with its roles declared, a `[board.actor]` table and a `[scheduler]` table. `--harness`
+chooses `claude-code` or `cursor`, and `init` says so when no account names a multiplexer to start sessions through. It also creates the store and applies `policies/session-steps.json`
 there: a policy that names the board's roles, launches a session once a start finds room, nudges a settled or silent
 session, resumes a lost one, moves a task to Needs attention when a session could not be started or the task actor
 faulted, archives a task an agent asked to archive and, once a task has ended and its sessions have settled, stops them
@@ -132,29 +113,32 @@ that account's machine and shows the change. Run it again with the same answers 
 
 `--workspace` chooses the folder a task's sessions work in: `none` (default), `harness`, or `commands`, which writes
 `.starpulse/workspace.sh`, a git worktree script to change as you like.
-`starpulse doctor` checks the config, the server and each adapter.
 
 ## Using StarPulse with agents
 
-Install the bundled skills into a project:
+Add the bundled skills to Claude Code from this repository's plugin marketplace:
 
 ```sh
-starpulse skills install --claude-code
+claude plugin marketplace add trantor-org/starpulse
+claude plugin install starpulse@starpulse
 ```
 
-For any other harness, point the agent at the CLI from `AGENTS.md` or `CLAUDE.md`:
+For any other harness, point the agent at the board from `AGENTS.md` or `CLAUDE.md`:
 
 ```md
 ## Tasks
 
 This project tracks work on a StarPulse board. Read and write the board through
-the `starpulse` MCP tools (`board_task`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
+the `starpulse` MCP tools (`board_task`, `board_create`, `board_edit`).
 ```
 
 A session StarPulse starts has the MCP server, and a session you open takes it from the line `starpulse init` prints;
-`starpulse skills install` registers none. A project set up by hand names it under `mcpServers` in `.mcp.json` and in
-`enabledMcpjsonServers` (see `docs/cli.md`); without that, an agent reads the board through `starpulse help --agent`'s
-process verbs.
+the plugin registers none. A project set up by hand names it under `mcpServers` in `.mcp.json` and in
+`enabledMcpjsonServers` (see `docs/cli.md`); without that, an agent reads the board through the process verbs that
+`docker compose exec starpulse starpulse help --agent` lists.
+
+Once an account names a multiplexer, `docker compose exec starpulse starpulse doctor` checks the config, the server and
+each adapter.
 
 The same verbs work by hand, and **New task** on the Kanban view writes to the same board.
 

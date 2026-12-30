@@ -311,4 +311,5 @@ Only a rule of the owner's policy ends a task's session.
 
 StarPulse is versioned `0.y.z` until its interfaces settle: a minor version can break the config file, the HTTP API,
 the events or the command line, and a patch release never does. Each release is a
-[GitHub Release](https://github.com/trantor-org/starpulse/releases) whose notes list the pull requests it contains.
+[GitHub Release](https://github.com/trantor-org/starpulse/releases) whose notes list the pull requests it contains. It publishes
+the image `ghcr.io/trantor-org/starpulse`, the only published install.
