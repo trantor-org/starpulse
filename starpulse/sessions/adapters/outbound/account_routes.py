@@ -247,15 +247,24 @@ class AccountRoutes:
         def of(session: str, config_dir: str | None) -> Multiplexer:
             return self.reaching(engine, mine, session, config_dir)[1]
 
-        def start(session: str, command: Sequence[str], cwd: PurePosixPath) -> bool:
+        def starting(session: str) -> tuple[Account, Multiplexer] | None:
             account = named.get(session_tasks.account_of(engine, harness, session))
-            if not (starts and (route := self.of(account))):
+            route = self.of(account) if starts else None
+            return (account, route) if account and route else None
+
+        def start(session: str, command: Sequence[str], cwd: PurePosixPath) -> bool:
+            if not (found := starting(session)):
                 return False
+            account, route = found
             opening = hook_rules.issued(session, command, self.env(account))
             route.start(session_name(engine, session), opening, cwd)
             return True
 
-        return SessionReach(of, partial(self.running, engine), start)
+        def close(session: str) -> None:
+            if found := starting(session):
+                found[1].close(session_name(engine, session))
+
+        return SessionReach(of, partial(self.running, engine), start, close)
 
     def holding(
         self, engine: Engine, accounts: Sequence[Account], session: str, config_dir_of: Callable[[str], str | None]

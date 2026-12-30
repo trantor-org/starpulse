@@ -303,8 +303,8 @@ class HolderIdleMixin:
             return
         if not (agent.get("stuck") and (ask := derivation.unanswered(agent))):
             return  # no question of the board's: its holder is not read
-        # only a session known to run: the bridge passes an ended one's line as its prompt
-        if not (holder := self._holder(name)) or self._port.alive(name) is not True:
+        # only a session known to run and typed to: the bridge passes any other's line as its prompt
+        if not (holder := self._holder(name)) or self._port.alive(name) is not True or not self._takes_typed(holder):
             return
         line = chat_line(name, ask)
         asked = [derivation.entered(agent), line]
@@ -588,7 +588,9 @@ class HolderIdleMixin:
         holder = self._holder(name)
         # a restart under way reopens the session it stopped, which replaces nobody
         lost = holder and not self._memory.has(name, "restarting") and self._port.alive(name) is not True
-        if lost and not self._replaceable(holder):
+        # events handed for a holder are its delivery's word that it can be reopened, watched or not
+        handed = None if self._state is None else start_requests.handed_of(self._state, name)
+        if lost and not handed and not self._replaceable(holder):
             logger.warning("task actor: %s is given no new session: %s cannot be watched", name, holder)
             return
         refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused

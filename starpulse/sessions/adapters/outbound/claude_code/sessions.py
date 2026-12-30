@@ -134,6 +134,9 @@ class ClaudeCodeSessions:
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
+    def turn_over(self, session: str) -> None:
+        return None  # it takes messages in its inbox, mid-turn too
+
     def user_stopped_at(self, session: str) -> float | None:
         return claude_sessions.user_stopped_at(self.transcripts, session)
 

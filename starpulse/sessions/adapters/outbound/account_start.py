@@ -352,6 +352,8 @@ def account_starter(
         route = routes.adapters[account.harness, account.name]
         name = f"starpulse-{task}"
         if reopens:
+            if closing:
+                closing()
             return reopens(answer or "\n".join(filter(None, (f"{verb} {task}", text))), bool(answer))
         text = "\n".join(filter(None, (answer, text)))
         try:

@@ -22,14 +22,21 @@ def model_flags(pair: tuple[str, str | None] | None) -> list[str]:
 
 
 def resume_through(
-    routes: SessionReach, agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None
+    routes: SessionReach,
+    agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
+    turn_over: Callable[[str], bool] = lambda session: False,
 ) -> Callable[[Registration, str], bool]:
-    """Resume a session on its account's machine, as `routes` starts it, on the model `agent` answers for it;
-    `MultiplexerError` when no account's route reaches it, that route is down or the session's name is still running."""
+    """Resume a session on its account's machine, as `routes` starts it, on the model `agent` answers for it. One still up
+    is closed first once `turn_over` says its last turn ended, and is otherwise left alone, the resume False.
+    `MultiplexerError` when no account's route reaches it or that route is down."""
 
     def resume(registration: Registration, prompt: str) -> bool:
         session = registration.session
         routes.of(session, registration.config_dir)
+        if routes.running(session):
+            if not turn_over(session):
+                return False
+            routes.close(session)
         command = ["cursor-agent", "--resume", session, *model_flags(agent(session)), "--force", prompt]
         return routes.start(session, command, PurePosixPath(registration.cwd))
 

@@ -85,19 +85,21 @@ def account_reopen(
             account = runs_on(registration)
             if not account or not (route := routes.of(account)):
                 return False
-            reached, prompt = routes.reached(account, server), line if typed else ""
+            # a harness with no inbox is given the line as its prompt, the one way it reads it
+            prompted = typed or harness.turn_over(session) is not None
+            reached, prompt = routes.reached(account, server), line if prompted else ""
             if not (command := harness.reopen(session, reached, prompt, agent(session))):
                 return False
             name = session_name(engine, session)
             if route.running(name):  # refused before `hold`: the line held is for the one running, and is left to it
                 raise MultiplexerError(f"{name} is already running")
-            if not typed:
+            if not prompted:
                 held_lines.hold(lines, harness.name, account.name, session, line)
             issued = hook_rules.issued(session, command, routes.env(account))
             try:
                 route.start(name, issued, PurePosixPath(registration.cwd))
             except MultiplexerError:
-                if not typed:
+                if not prompted:
                     held_lines.drop(lines, session)
                 raise
         except (StartFailedError, MultiplexerError, OSError) as exc:  # a transcript that cannot be read: `OSError`
