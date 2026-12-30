@@ -63,7 +63,7 @@ def _rows(steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, f
             step["tokens"],
             1,
             0,
-            wte(step["tokens"]),
+            wte(step),
             int(step.get("background", False)),
             # an opening step is setup's, so it is no phase's building
             "opening" if step.get("opening") else "building" if step.get("building") else None,

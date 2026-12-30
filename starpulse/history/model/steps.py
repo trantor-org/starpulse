@@ -117,7 +117,7 @@ def profile_totals(steps: list[dict[str, Any]], before: dict[str, float] | None 
     for step in steps:
         if step["origin"] == "main" and step["model"]:
             pair = f"{step['model']} {step['effort']}"
-            held[pair] = held.get(pair, 0.0) + wte(step["tokens"])
+            held[pair] = held.get(pair, 0.0) + wte(step)
     return held
 
 

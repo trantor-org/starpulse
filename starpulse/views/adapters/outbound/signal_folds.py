@@ -73,9 +73,18 @@ def counting(titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]]) -> C
 
 
 class SpendNorm:
-    """Stores each finished task's weights per phase and the medians of its cell, as it finishes or spends more."""
+    """Stores each finished task's weights per phase and the medians of its cell, as it finishes or spends more.
+    `on_first_pass` is called once, when the first pass to succeed has stored them."""
 
-    def __init__(self, events: EventLog, stays: SpentStays, state: Bucket, phase_machine: str | None) -> None:
+    def __init__(
+        self,
+        events: EventLog,
+        stays: SpentStays,
+        state: Bucket,
+        phase_machine: str | None,
+        on_first_pass: Callable[[], object] = lambda: None,
+    ) -> None:
+        self._on_first_pass = on_first_pass
         self._events = events
         self._stays = stays
         self._state = state
@@ -114,7 +123,10 @@ class SpendNorm:
             for first in range(0, max(len(weighed), len(lacking), 1), _BATCH):
                 batch = slice(first, first + _BATCH)
                 self._keep(set(weighed[batch]), lacking[batch])
+            first = self._seq is None
             self._seq, self._spent = newest, spent
+            if first:
+                self._on_first_pass()
 
     def _keep(self, named: set[str], lacking: Sequence[str]) -> None:
         """Weigh each of `named` that is finished, and where its rows differ from those stored, store them with the

@@ -11,8 +11,9 @@ subagent launch, or from an edit until the next one, and those of a subagent tha
 the rest of what the board machine's Stays hold, those fixes and that building with it, and all of a task with no
 WORKTREE_READY. A phase with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
 
-`wte` weighs a step's tokens as the provider prices them against one uncached input token: a cache write 1.25, a
-cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
+`wte` weighs a step's tokens as the provider prices them against one uncached input token of the step's model: an
+output token 5, a cache read at the model's multiplier (`_CHEAP_READS`), and a cache write 2 when the main thread made
+it, which keeps it one hour, else 1.25, the five minutes a subagent keeps it. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
 has, per phase, a `phase_norm_wte`, the median `wte` of that phase over the cell's tasks that ran it; a row whose
 profile cell is under `MIN_N` falls back to the mixed kind x size cell, and its `norm_profile` says which cell it
 took (its own profile, `mixed`, or null with no norm). A phase over `FLAG_RATIO` times it is `phase_above_norm`. A task's `norm_wte` sums the norms of the phases it ran, so a qa round
@@ -29,6 +30,7 @@ A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the pha
 change to a rule is made in both.
 """
 
+import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
@@ -80,13 +82,26 @@ PHASES = ("setup", MachineState.DISCOVERY, *TIMED_PHASES)
 READY = (MachineState.DISCOVERY, "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
+#: A cache write's and a cache read's published price against one uncached input token of the same model: a write by
+#: how long it is kept, a read by model id, `_ANY_READ` for any model not listed.
+_HOUR_WRITE = 2.0
+_FIVE_MINUTE_WRITE = 1.25
+_CHEAP_READS = (
+    (re.compile(r"(?:fable|mythos)-5-[12](?!\d)"), 0.025),
+    (re.compile(r"(?:opus|sonnet)-5-[56](?!\d)"), 0.05),
+)
+_ANY_READ = 0.1
 #: What a pair counts apart, as `opening_<name>`, for the opening steps among its own.
 OPENED = ("steps", *CLASSES, "wte")
 
 
-def wte(tokens: Mapping[str, int]) -> float:
-    """The weighted token equivalent of one step's `tokens` (see the module docstring)."""
-    return tokens["input"] + 1.25 * tokens["cache_write"] + 0.1 * tokens["cache_read"] + 5 * tokens["output"]
+def wte(step: Mapping[str, Any]) -> float:
+    """The weighted token equivalent of one `step` (see the module docstring)."""
+    tokens = step["tokens"]
+    write = _HOUR_WRITE if step.get("origin") == "main" else _FIVE_MINUTE_WRITE
+    model = step.get("model") or ""
+    read = next((price for named, price in _CHEAP_READS if named.search(model)), _ANY_READ)
+    return tokens["input"] + write * tokens["cache_write"] + read * tokens["cache_read"] + 5 * tokens["output"]
 
 
 _FIELDS = (*CLASSES, "steps", "compactions", "wte")
