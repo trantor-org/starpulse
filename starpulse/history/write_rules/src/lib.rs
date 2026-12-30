@@ -65,6 +65,8 @@ struct Row<'a> {
     sha: Option<&'a str>,
     /// How many policy actions led to the event.
     depth: i64,
+    /// The fields the event was stored with.
+    data: Option<&'a Value>,
 }
 
 fn text<'a>(fields: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
@@ -132,6 +134,7 @@ pub fn record(
             .and_then(|data| data.get("depth"))
             .and_then(Value::as_i64)
             .unwrap_or(0),
+        data: fields.get("data"),
     };
     // an event of a task no row holds names it as a run, not as a task
     if let Some(task) = row.task
@@ -156,9 +159,12 @@ pub fn record(
     keep(store, &row)
 }
 
-/// Put the edge the event took on the moves stream.
+/// Put the edge the event took on the moves stream, with the event's `data` for a rule to test.
 fn moved(store: &impl Store, row: &Row, from: &str, to: &str) -> Result<(), Stop> {
     let mut entry = json!({"machine": row.machine, "event": row.event, "from": from, "to": to});
+    if let Some(data) = row.data {
+        entry["data"] = data.clone();
+    }
     if let Some(task) = row.task {
         entry["task"] = json!(task);
     }

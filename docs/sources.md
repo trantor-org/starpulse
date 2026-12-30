@@ -396,6 +396,10 @@ curl -H "Authorization: Bearer $CI_BOT_TOKEN" -H "Content-Type: application/clou
 It answers 202 once the stream holds the event, and 400 for an event no machine in the adapter's `machines` declares; the
 ingest's other checks run when the event is applied. A `grafana` or `agent` adapter that names no `machines` has no route.
 
+The ingest stores only the `data` fields StarPulse declares or the machine's guards name. Every machine keeps `reason`,
+the text of why the event happened, cut at 2,000 characters and dropped when it is not text; a policy rule can test the
+event's fields and put the reason in its message ([policies](endpoints/policies.md)).
+
 An adapter whose senders report a run system's Step events may set `adapter` to that system's run Adapter type
 (`"adapter": "github_actions"`): its events then carry the system's own status label in `data.status`, and the ingest reads it
 through the adapter's `status_of`, so a hook posts the label as it is and an unknown label is a 400.

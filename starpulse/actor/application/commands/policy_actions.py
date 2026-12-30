@@ -34,6 +34,7 @@ from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.pulls.pull_urls import pull_url
 from starpulse.contracts.tasks.risk import risk_state
 from starpulse.contracts.values.pull_values import TaskLinkRole
+from starpulse.contracts.values.record import REASON_CAP
 from starpulse.contracts.values.state_values import LaunchState
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.log import changes, events
@@ -57,7 +58,6 @@ from starpulse.sessions.ports.multiplexer import Multiplexer, called_for
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 from starpulse.sessions.workspace import (
     NO_WORKSPACE,
-    REASON_CAP,
     HeldSession,
     Workspaces,
     WorkspaceSettings,
@@ -96,11 +96,15 @@ Keeps = Callable[[str, Collection[str], Callable[[float], float | None], bool], 
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
 
 
+def _filled(text: str, task: str, reason: str) -> str:
+    return text.replace("{task}", task).replace("{reason}", reason)
+
+
 def _said(action: Mapping[str, Any], task: Mapping[str, Any]) -> Said:
     """What `action` says of `task`, each `{task}` its key and each `{reason}` the failed action's reason."""
 
     def filled(text: str) -> str:
-        return text.replace("{task}", task["id"]).replace("{reason}", task.get("failure_reason", ""))
+        return _filled(text, task["id"], task.get("failure_reason", ""))
 
     ask = action.get("ask")
     return Said(
@@ -438,7 +442,8 @@ class PolicyActions:
             return row, hooks, None
         if fields["machine"] == BOARD:  # a lane move is raised from the task's Event
             return None
-        moved = [transition(fields["machine"], fields["event"], fields["from"], fields["to"])]
+        hook = transition(fields["machine"], fields["event"], fields["from"], fields["to"])
+        moved = [{**hook, "data": fields.get("data") or {}}]
         if fields["machine"] in TASKLESS:  # its run stands in for the task, which a policy write refused to read
             return {"id": fields["run"]}, moved, None
         pull = _pull_of_run(fields)
@@ -476,13 +481,16 @@ class PolicyActions:
         asked: set[tuple[str, int]] = set()  # the pull requests this moment has asked a merge of
         for policy, binding, number in matching(running, hook):
             name = policy.document["name"]
-            facts = self._facts(conditions.reads(number), task, pull)
+            facts = self._facts(conditions.reads(number), task, pull, hook.get("data"))
             decided = decide(binding, hook, facts, depth, asked, conditions=conditions, number=number)
             if isinstance(decided, Skip):
                 if decided.too_deep:
                     self._skipped.labels(name, binding["name"]).inc()
                 continue
             action, meeting = binding["action"], decided.pulls
+            if action["kind"] == "send_message":
+                why = hook.get("data", {}).get("reason") or task.get("failure_reason", "")
+                action = {**action, "text": _filled(action["text"], task["id"], str(why)[:REASON_CAP])}
             if action["kind"] == "launch" and self._reopened(hook, task):
                 continue
             if action["kind"] == "merge_pull_requests" and meeting is not None:
@@ -570,12 +578,19 @@ class PolicyActions:
         return generate_latest(self.registry).decode()
 
     def _facts(
-        self, reads: Sequence[tuple[str, str]], task: Mapping[str, Any], pull: tuple[str, int] | None
+        self,
+        reads: Sequence[tuple[str, str]],
+        task: Mapping[str, Any],
+        pull: tuple[str, int] | None,
+        event: Mapping[str, Any] | None = None,
     ) -> dict[str, list[Mapping[str, Any]]]:
         """The stored records of each subject `reads` names: the task, its session, workspace, criteria, dependency links
-        and milestone, and the pull request the hook point names or else those the task delivers."""
+        and milestone, the pull request the hook point names or else those the task delivers, and the `event` that fired
+        the hook point."""
         facts: dict[str, list[Mapping[str, Any]]] = {}
         subjects = {subject for subject, _ in reads}
+        if "event" in subjects and event is not None:
+            facts["event"] = [event]
         if "workspace" in subjects:
             made = self._workspaces.read(task["uuid"]) if task.get("uuid") else None
             facts["workspace"] = [] if made is None else [made]

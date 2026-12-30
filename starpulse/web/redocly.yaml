@@ -103,7 +103,7 @@ rules:
       # policies
       - [is, is_not, in, has, all_match, set, unset, matches, no_match, at_least, unchanged, no_more, retained, last_after]
       - [task, task_before, session, workspace, criterion, dependency_link, milestone, pull_request, named_task,
-         added_dependency, linked_pull_request, added_pull_request, trail]
+         added_dependency, linked_pull_request, added_pull_request, trail, event]
       - [replaced, partly_replaced, open_criteria, hook_blocked]
       - [transition, task_change, condition, write, fact]
       - [add_criterion, close_pull_requests, create_task, freeze, launch, make_workspace, merge_pull_requests,

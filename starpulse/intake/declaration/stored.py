@@ -13,8 +13,12 @@ from starpulse.intake.declaration import Kept
 
 __all__ = ["FIELDS", "SHARED", "STORED"]
 
+#: The fields every machine's events keep, whoever feeds it.
+_EVERY: Kept = {"reason": "a rule's `event` test and message: why the event happened, cut at `REASON_CAP`"}
+
 #: The fields StarPulse reads from an event of any machine, which the ingest keeps on a machine no adapter feeds.
 SHARED: Kept = {
+    **_EVERY,
     "sha": "the history store: the commit on the event's row",
     "depth": "the write rules: how many policy actions led to the event",
     "verdict": "the task actor: the outcome of a delivery run",
@@ -86,5 +90,7 @@ STORED: dict[str, dict[str, Kept]] = {
     },
 }
 
-#: Each machine an adapter feeds to the fields it declares for it.
-FIELDS: Mapping[str, Kept] = {machine: fields for machines in STORED.values() for machine, fields in machines.items()}
+#: Each machine an adapter feeds to the fields its events keep.
+FIELDS: Mapping[str, Kept] = {
+    machine: {**fields, **_EVERY} for machines in STORED.values() for machine, fields in machines.items()
+}

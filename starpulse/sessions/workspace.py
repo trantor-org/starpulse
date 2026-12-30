@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from starpulse.contracts.values.record import REASON_CAP
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 if TYPE_CHECKING:  # a config load reads the settings alone, so it loads no store and no SQLAlchemy
@@ -18,7 +19,6 @@ if TYPE_CHECKING:  # a config load reads the settings alone, so it loads no stor
 
 __all__ = [
     "NO_WORKSPACE",
-    "REASON_CAP",
     "HeldSession",
     "Run",
     "WorkspaceKind",
@@ -32,8 +32,6 @@ __all__ = [
 _COMMAND_S = 60.0
 #: How long a `[workspace]` command may take: a new checkout's setup can compile for minutes.
 _WORKSPACE_COMMAND_S = 600.0
-#: How much of a failed command's output a logged reason keeps.
-REASON_CAP = 2000
 # A route merges the two outputs, so what the command printed is held back until its errors are out
 _PRINTED_LAST = """out=$("$@"); code=$?; printf '%s\\n' "$out"; exit "$code" """
 # Runs the argv where the folder `$0` names is, so a retry, or a machine that never held it, is no failure

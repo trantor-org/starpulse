@@ -46,6 +46,7 @@ from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.events.adapter_records import CloudEvent, LinkRequest, StartIntent
 from starpulse.contracts.requests.refusals import InvalidBody
+from starpulse.contracts.values.record import REASON_CAP
 from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.log.events import STREAM
 from starpulse.event_log.metrics import sieve
@@ -245,6 +246,9 @@ class CloudEventsIngest:
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
         data = project(event.data or {}, self._fields(machine))
+        reason = data.pop("reason", None)
+        if isinstance(reason, str):
+            data["reason"] = reason[:REASON_CAP]
         return {
             "event_id": f"{event.source}/{event.id}",
             "machine": machine,

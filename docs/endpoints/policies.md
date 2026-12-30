@@ -47,7 +47,12 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    subject's `paths` are the changed paths of its current head against its base, a rename's old path
                    included, unset while the listing is unread or cut short. A `merge_pull_requests` action whose
                    condition reads `pull_request` runs when the condition holds over all of them, and merges only those
-                   it also holds for when judged as the only one, pinned to the head judged. A `post_event` that moves a task out of Review tells its
+                   it also holds for when judged as the only one, pinned to the head judged. The `event` subject is the
+                   event that fired the binding, and its fields are those the server stored of the event's `data`,
+                   such as `verdict` and `reason`: `{subject: "event", field: "verdict", op: "is", value: "red"}`.
+                   Only a `transition` hook point of a machine other than `board` takes it. In a `send_message` text
+                   `{task}` is the task's key and `{reason}` that event's reason (for a `failed_action`, the failed
+                   action's), empty when it gave none. A `post_event` that moves a task out of Review tells its
                    holder, unless it says `wake_holder: false`, which tells no session of the move.
                    A `post_event` may carry `reason`, the comment the move writes (the comment alone where the event
                    keeps the task's lane), and `ask`, `{happened, blocker, options, question}` with two to five
@@ -79,7 +84,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    `type` and `kind` narrows it. The task actor adds it just after the create.
                    422, nothing stored, for a hook, `post_event` or `add_criterion` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
-                   apart from its path, a binding name listed twice, an `action` binding whose `condition` is not
+                   apart from its path, a binding name listed twice, an `event` clause on any hook point but a
+                   `transition` of a machine other than `board`, an `action` binding whose `condition` is not
                    a group of those blocks or does not compile, or a `refuse` binding the board cannot load: one with no
                    `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
                    condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
