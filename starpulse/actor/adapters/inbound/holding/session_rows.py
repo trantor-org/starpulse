@@ -254,7 +254,7 @@ class SessionRowsMixin:
             return
         if field == "ended_session":
             if (heard := self._session_of(name)) is not None:
-                self._end_lease(name, heard.session, replaced=heard.event == derivation.SESSION_REPLACED)
+                self._end_lease(name, heard.session)
         elif field == "dispatch_held":
             if not self._pin(name, *evidence[:2]):
                 self._unsend_row(name, field)

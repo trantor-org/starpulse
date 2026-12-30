@@ -98,12 +98,15 @@ class RestartMixin:
         keeps the restart asked: the session is busy, until it settles, or a locked database holds the checkpoint back."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-        if agent is None or agent.get("assignee") != holder:
+        assignee = "" if agent is None else agent.get("assignee") or ""
+        if agent is None or assignee not in (holder, ""):
             return True
         running = self._restartable(name, holder, sessions)
         if isinstance(running, str):
             if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
                 self._not_restarted(name, holder, running)
+            return True
+        if not assignee:  # an end releases the task before this runs, but this session runs on
             return True
         if self._busy(name, running):
             return False
@@ -383,4 +386,3 @@ class RestartMixin:
             self._memory.keep(name, lost=True, unreachable=True)
             # under the lock: a session starting between would lose its lease
             self.harness_event(name, derivation.SESSION_ENDED, session=str(session))
-            self._end_unanswered(name)  # its start had the bound already

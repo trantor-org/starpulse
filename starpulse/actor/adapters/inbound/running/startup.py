@@ -10,7 +10,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import shared
-from starpulse.actor.adapters.inbound.shared import _LEASE, _RESTARTED, logger, one_pass
+from starpulse.actor.adapters.inbound.shared import _RESTARTED, logger, one_pass
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.derivation import SESSION_DISPATCHED, SESSION_SETTLED, SessionEvent, held_answer
 from starpulse.actor.model.session_memory import AT_WORK, STOPPED
@@ -220,10 +220,12 @@ class StartupMixin:
                 self._arm_silence(name, agent)
                 self._owner_ready(agent)
                 kept = self._memory.of(name, read_of_many)
-                # the stop lost the bound on its next conversation
-                if "ending" in kept:
-                    self._deadlines.arm(_LEASE + name, self._wall() + self._limits.attach_s)
-                # and the bound on a restart whose resume never answered, which alone still parks it
+                if ended := kept.get("ending"):
+                    try:
+                        self._end_held(name, str(ended))
+                    except Exception:  # the mark stays for the next start, and the other tasks start
+                        logger.exception("task actor: cannot answer the end of %s at start", name)
+                # the stop lost the bound on a restart whose resume never answered, which alone still parks it
                 if kept.get("resume_unanswered") and "restarting" in kept:
                     self._deadlines.arm(_RESTARTED + name, self._wall() + self._limits.attach_s)
 

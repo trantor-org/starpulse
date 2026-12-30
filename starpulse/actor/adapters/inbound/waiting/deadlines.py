@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound import shared
 from starpulse.actor.adapters.inbound.reading.pull_reader import AWAITS
 from starpulse.actor.adapters.inbound.shared import (
-    _LEASE,
     _PHASE,
     _RESTARTED,
     _RETRY,
@@ -54,9 +53,6 @@ class DeadlinesMixin:
         if name.startswith(_RESTARTED):
             self._restart_unstarted(task := name.removeprefix(_RESTARTED))
             self._end_dropped(task)  # a policy's start the restart stood in for, behind any resume just queued
-            return
-        if name.startswith(_LEASE):
-            self._end_unanswered(name.removeprefix(_LEASE))
             return
         if name.startswith(shared._OWED):
             with self._lock:

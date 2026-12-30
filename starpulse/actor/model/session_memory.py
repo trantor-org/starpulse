@@ -94,11 +94,7 @@ def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = Fal
     turn, looped = _turn_changes(kept, event, works, blocked)
     changes.update(turn)
     if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
-        if "ending" in kept and (seen := kept.get("session_event")):
-            changes["lost_answered"] = SessionEvent(
-                *seen
-            ).seq  # it answers the end held for it: no later read finds that
-        changes.update(resumed=None, release_due=None, revive=None, restarting=None, ending=None, stuck=None)
+        changes.update(resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
         changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
         changes["silence_recorded"] = None  # its start came: a later one records a silence of its own
     return Moved(changes, works, looped)

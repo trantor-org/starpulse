@@ -18,11 +18,21 @@ from starpulse.intake.receiving.metrics import Metrics
 from starpulse.intake.telemetry.session import SessionAdapter
 
 
+def halts(config: Any) -> Callable[[str, str], float | None]:
+    """When a harness's session halted for good, read from its transcript; None when its last turn is no such halt."""
+    transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
+    halt_of = claude_sessions.terminal_halt(lambda session: claude_sessions.last_turn(transcripts, session))
+
+    def halted(harness: str, session: str) -> float | None:
+        halt = halt_of(session) if harness == CLAUDE_CODE else None
+        return halt and halt[0]
+
+    return halted
+
+
 def start(config: Any, log: EventLog, stop: StopEvent, ledger: Callable[[], SessionLedger]) -> None:
     """Run the consumer until `stop`. A Claude Code session whose turn ended in a terminal halt is ended with its settle,
     and what its exports opened in `ledger()` is closed. Raises `Unavailable` when the NATS server does not answer."""
-    transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
-    halt_of = claude_sessions.terminal_halt(lambda session: claude_sessions.last_turn(transcripts, session))
 
     def bound(session: str) -> tuple[str, str | None]:
         with log.engine.connect() as db:
@@ -31,12 +41,8 @@ def start(config: Any, log: EventLog, stop: StopEvent, ledger: Callable[[], Sess
                     return harness, task
         return config.harness, None
 
-    def halted(harness: str, session: str) -> float | None:
-        halt = halt_of(session) if harness == CLAUDE_CODE else None
-        return halt and halt[0]
-
     adapter = SessionAdapter(
-        log, bound, halted, lambda harness, session: telemetry_log(ledger()).close(harness, session)
+        log, bound, halts(config), lambda harness, session: telemetry_log(ledger()).close(harness, session)
     )
     url = f"nats://127.0.0.1:{config.bridge.port}"
     consume(url, Intake(url), adapter, log.engine, dead_letters(url), Metrics(), stop)
