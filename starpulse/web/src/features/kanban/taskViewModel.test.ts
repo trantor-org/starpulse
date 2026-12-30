@@ -34,7 +34,7 @@ import {
   type TaskRecord,
 } from "./taskViewModel";
 import { detailOf } from "../../tests/taskViewFixtures";
-import { v1Detail } from "../../tests/v1Answers";
+import { v1Detail, v1History } from "../../tests/v1Answers";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { said, spelled } from "../../tests/spelled";
 
@@ -732,23 +732,24 @@ describe("a task's rows read over those the stream held", () => {
 });
 
 describe("a task's machine rows", () => {
-  it("are read from every machine's rows without trails, only those it ran on, and are null when that read fails", async () => {
+  it("are where it is now on every machine but the Board, by machine, without trails, null when the read fails", async () => {
     const asked: string[] = [];
-    const row = { key: "TASK-1", taskId: "0190-uuid", activeOn: 1 };
     const items = [
-      { ...row, machine: "ci", state: "s", steps: 1 },
-      { ...row, machine: "qa", state: "queued", steps: 0 },
+      { id: "TASK-1", machine: "board", state: "ready", active: 1 },
+      { id: "TASK-1", machine: "harness", state: "s", active: 2 },
+      { id: "TASK-1", machine: "ci", state: "s", active: 1 },
     ];
     const fetcher = async (url: string) => {
       asked.push(url);
-      return new Response(JSON.stringify(spelled({ position: 1, rows: items, nextPageToken: "" })));
+      return new Response(JSON.stringify(spelled(v1History(items))));
     };
 
     const held = { id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "" };
     expect(await fetchRows("TASK-1", fetcher)).toEqual([
-      { ...held, machine: "ci", state: said("s"), steps: 1, at: 1, trail: [] },
+      { ...held, machine: "ci", state: said("s"), from: null, at: 1, trail: [] },
+      { ...held, machine: "harness", state: said("s"), from: null, at: 2, trail: [] },
     ]);
-    expect(asked).toEqual(["/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-1"]);
+    expect(asked).toEqual(["/api/v1/machines/-/history?pageSize=500&filter=taskId%3DTASK-1%20AND%20latest%3Dtrue"]);
     expect(await fetchRows("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
     expect(
       await fetchRows("TASK-1", async () => {

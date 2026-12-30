@@ -5,6 +5,7 @@ import type { Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 import { spelled } from "../tests/spelled";
+import { v1History } from "../tests/v1Answers";
 
 const push = vi.hoisted(() => ({
   snapshot: null as null | ((s: Snapshot) => void),
@@ -112,15 +113,13 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     vi.stubGlobal("innerHeight", 900);
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       asked.push({ url, body: String(init?.body) });
-      if (!url.startsWith("/api/v1/machines/-/rows?")) throw new Error("the page reads no history");
-      // a machine the task never ran on answers a row of no steps
-      const row = { key: "TASK-9", taskId: "0190-uuid", activeOn: NOW - 90 };
+      if (!url.startsWith("/api/v1/machines/-/history?")) throw new Error("the page reads no history");
+      const row = { id: "TASK-9", active: NOW - 90 };
       const rows = [
-        { ...row, machine: "build", state: "merged", steps: 3 },
-        { ...row, machine: "qa", state: "queued", steps: 0 },
-        { ...row, machine: "drafting", state: "start", steps: 2 }, // a step machine, which the page draws nowhere
+        { ...row, machine: "build", state: "merged" },
+        { ...row, machine: "drafting", state: "start" }, // a step machine, which the page draws nowhere
       ];
-      return Response.json(spelled({ position: 1, rows, nextPageToken: "" }));
+      return Response.json(spelled(v1History(rows)));
     });
   });
   afterEach(() => {
@@ -131,7 +130,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
   });
 
   it("lists nothing until its lane path is read, then lists it and lights the hop into the state, reading no other machine's trail", async () => {
-    const READ = "/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-9";
+    const READ = "/api/v1/machines/-/history?pageSize=500&filter=taskId%3DTASK-9%20AND%20latest%3Dtrue";
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement,
       panel = document.getElementById("panel")!;
@@ -204,7 +203,7 @@ describe("a task's path open on the Board", () => {
     vi.stubGlobal("devicePixelRatio", 1);
     vi.stubGlobal("innerWidth", 1000);
     vi.stubGlobal("innerHeight", 900);
-    vi.stubGlobal("fetch", async () => Response.json(spelled({ position: 1, rows: [], nextPageToken: "" })));
+    vi.stubGlobal("fetch", async () => Response.json(spelled(v1History([]))));
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     const { picture } = stubContext(cv);

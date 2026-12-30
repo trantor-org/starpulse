@@ -269,7 +269,8 @@ class MachineDrawing(_Api):
 class MachineRecord(_Request):
     """A machine in the structured shape `GET /api/v1/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
-    Board's `layout`. `skill`, `starMap`, `hash` and `geometry` are read only, `base` is written only."""
+    Board's `layout`. `skill`, `starMap`, `unstepped`, `stateOnly`, `hash` and `geometry` are read only, `base` is
+    written only."""
 
     name: Annotated[str, Field(pattern=_NAME, description="The machine's name, which no other machine has.")]
     type: MachineType = Field(description=MACHINE_TYPE)
@@ -318,6 +319,19 @@ class MachineRecord(_Request):
         None,
         alias="starMap",
         description="What the Star Map reads of its rounds and event names; absent when it declares none.",
+        json_schema_extra={"readOnly": True},
+    )
+    unstepped: list[str] | SkipJsonSchema[None] = Field(
+        None,
+        description="The events that take no step of a task's path, though declared from where it stands; absent when "
+        "it names none.",
+        json_schema_extra={"readOnly": True},
+    )
+    state_only: bool | SkipJsonSchema[None] = Field(
+        None,
+        alias="stateOnly",
+        description="True on a machine that keeps no history, so a thing on it has one history entry, where it is now; "
+        "absent on any other.",
         json_schema_extra={"readOnly": True},
     )
     hash: Annotated[

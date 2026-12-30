@@ -90,7 +90,7 @@
     // of its lists, so the last two are answered within the time the open tasks take.
     var first = name === "kanban"
       ? [tasks, "/api/v1/board", "/api/v1/machines/board", relations, milestones]
-      : [tasks, "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25", "/api/v1/board", "/api/v1/machines/board/drawing"];
+      : [tasks, "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25", "/api/v1/board", "/api/v1/machines/board/drawing"];
     first.forEach(function (url) { early(url); });
     // The Kanban's code is asked for now on its address, not once the entry script comes to it, and the task dialog's
     // where the address names a task. The build writes their chunks' names here (vite.config.ts).

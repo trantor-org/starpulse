@@ -46,6 +46,7 @@ import { stillLayer } from "./stillLayer";
 import { drawTails, placeDots, resyncDots } from "./transit";
 import { openHealth, type Watch } from "../api/health";
 import { openStream, type BoardView } from "../api/pageStream";
+import { keepsHistory } from "../api/machineRows";
 import { sizes } from "./grow";
 import {
   laneRun,
@@ -485,7 +486,8 @@ export function renderer(
     if (trailPanel) redrawTrail(trailPanel);
     if (resynced) {
       [resynced, replace] = [false, true];
-      if (pin?.kind === "task") stream?.wantTrace(pin.id, "board"); // the new connection holds no lane path: the pinned task's is read again
+      // the new connection holds no path: the pinned one is read again, and the redraw asks a hovered one's
+      if (pin) stream?.wantTrace(pin.id, pin.kind === "task" ? "board" : pin.flow);
     }
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
@@ -688,13 +690,15 @@ export function renderer(
   }
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
-  /** The steps a task took on a machine and how many it has taken, as the sky's rows of that machine hold them. */
+  /** The steps a task took on a machine and how many it has taken, as the sky's rows of that machine hold them; no count
+   * while a row is as a list read brought it. */
   function stepsOn(task: string, machine: string) {
     const rows = (S!.flows[machine]?.agents ?? []).filter((a) => a.task === task || a.id === task);
     const path = rows
       .flatMap((a) => (a.trail ?? []).map(({ at, event, state }) => ({ at, event, state })))
       .sort((a, b) => a.at - b.at);
-    return { path, steps: rows.reduce((n, a) => n + (a.steps ?? 0), 0) };
+    const listed = rows.some((a) => a.steps === undefined);
+    return { path, steps: listed ? undefined : rows.reduce((n, a) => n + a.steps!, 0) };
   }
   /** A task's lane changes: its lane path once a trace read brought it, else the one that brought it to its lane, its card's or its settled entry's. */
   function laneStepsOf(task: string): LaneStep[] {
@@ -714,21 +718,27 @@ export function renderer(
     if (latest && latest.at > end.at && latest.to !== end.to) path.push({ ...latest, from: end.to });
     return path;
   }
-  /** A settled task's one entry names no lane it came from, so it has no run until its lane path is read. */
-  const lanePathUnread = (task: string) =>
-    !S!.lanePaths?.[task] && !!S!.settled[task] && !S!.board.agents.some((a) => a.id === task);
+  /** A settled task's entry holds no lane it came from, and a Done card's comes with its history row, which the first read leaves
+   * out: neither has a run until its lane path is read. */
+  const lanePathUnread = (task: string) => {
+    if (S!.lanePaths?.[task]) return false;
+    const card = S!.board.agents.find((a) => a.id === task);
+    return card ? card.previous === undefined && card.state === S!.roles.done : !!S!.settled[task];
+  };
   /** The tasks whose last trace read failed. */
   const unreadable = new Set<string>();
   const awaitsPath = (h: Hover) => h.kind === "task" && lanePathUnread(h.o.id) && !unreadable.has(h.o.id);
-  /** A task's run. */
-  function runFor(s: Subject): Run | "loading" | "unavailable" {
+  /** A task's run; "unkept" on a machine that keeps no history, which has none. */
+  function runFor(s: Subject): Run | "loading" | "unavailable" | "unkept" {
     if (s.kind === "task") {
       if (lanePathUnread(s.id)) return unreadable.has(s.id) ? "unavailable" : "loading";
       return laneRun(laneStepsOf(s.id), S!.board.machine, T);
     }
-    const rows = stepsOn(s.id, s.flow),
+    if (!keepsHistory(S!.flows[s.flow]?.machine)) return unreadable.has(s.id) ? "unavailable" : "unkept";
+    const { path, steps } = stepsOn(s.id, s.flow),
       m = S!.flows[s.flow]?.machine;
-    return m ? machineRun(rows.path, m, rows.steps, T) : "unavailable";
+    if (steps === undefined) return unreadable.has(s.id) ? "unavailable" : "loading";
+    return m ? machineRun(path, m, steps, T) : "unavailable";
   }
   const SLOT = '<div id="trace-slot"></div>';
   /** The pinned panel's hop table, once the history has it. */
@@ -736,9 +746,9 @@ export function renderer(
     const slot = panel.querySelector<HTMLElement>("#trace-slot");
     if (!slot || !pin || !S) return;
     const run = runFor(pin);
-    // empty while a task's lane path is still being read
+    // empty while a task's lane path is still being read, and where no path is kept
     slot.innerHTML =
-      run === "loading"
+      run === "loading" || run === "unkept"
         ? ""
         : run === "unavailable"
           ? `<div class="k" style="margin-top:12px">history unavailable</div>`
@@ -762,9 +772,17 @@ export function renderer(
       case "mtask": {
         const o = h.o,
           at = subjectOf(h)!,
-          kind = `${kickerOf(o)} · click to pin its path`;
+          path = keepsHistory(sky.flows[o.machine!]?.machine),
+          kind = `${kickerOf(o)} · click to ${path ? "pin its path" : "open"}`,
+          newest = path ? undefined : trailOf(o).at(-1);
         return traceCard(
-          { kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine!]?.machine) },
+          {
+            kind,
+            id: o.id,
+            title: "",
+            goal: goalOf(sky.flows[o.machine!]?.machine),
+            newest: newest && `${newest.event} → ${lower(newest.state)}`,
+          },
           runFor(at),
           prefs().clock,
         );
@@ -805,10 +823,12 @@ export function renderer(
   let trailPanel: Body | null = null;
   /** The machine and state a machine task is on, as its card and panel head them. */
   const kickerOf = (o: Body) => taskKicker(o.machine!, o.state, sourceOf(o.machine));
-  /** A machine task's newest steps, from the row the sky holds now: its whole trail once read. */
+  /** A machine task's steps, from the row the sky holds now: its whole trail once read. */
+  const trailOf = (o: Body) => S?.flows[o.machine!]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail ?? [];
+  /** The newest of them a panel lists: only the newest where no history is kept. */
   const stepRows = (o: Body) =>
-    (S?.flows[o.machine!]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail ?? [])
-      .slice(-12)
+    trailOf(o)
+      .slice(keepsHistory(S?.flows[o.machine!]?.machine) ? -12 : -1)
       .map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(lower(t.state))}</td></tr>`)
       .join("");
   function redrawTrail(o: Body) {

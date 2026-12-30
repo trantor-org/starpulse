@@ -1,6 +1,6 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
 import type { DependencyV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRelationV1, TaskRowV1 } from ".";
-import type { GqlRow, GqlSettled, GqlTask } from "./pageStream";
+import type { GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
 export const PAGE_SIZE = 250;
@@ -65,10 +65,7 @@ export function waitsOf(relations: TaskRelationV1[]): Map<string, Wait[]> {
   return waits;
 }
 
-/** The most rows a page of the v1 rows read holds. */
-const ROWS_PAGE = 500;
-
-/** A machine row as `/api/v1` answers it: a task's own rows hold their trails, a machine's none. */
+/** A machine row as a task's record answers it, with its trail. */
 export type RowV1 = MachineRowV1 & Partial<Pick<TaskRowV1, "trail" | "finishedRounds">>;
 
 /** A v1 row as the page holds one, its id and title the row's key: tied to that Task unless it is a row of none. */
@@ -82,13 +79,6 @@ export function rowOfV1({ key, taskId, activeOn, trail, ...row }: RowV1) {
     active: activeOn,
     ...(trail && { trail: trail.map(({ occurredOn, ...step }) => ({ ...step, at: occurredOn })) }),
   };
-}
-
-/** Every row the v1 rows read at `path` keeps under `filter`, over all its pages, and its stream position; throws when a page is refused. */
-export async function listedRows(ask: Ask, path: string, filter: string) {
-  const url = `${path}?pageSize=${ROWS_PAGE}&filter=${encodeURIComponent(filter)}`;
-  const { position, items } = await listed<RowV1>(ask, url, "rows");
-  return { position, items: items.map(rowOfV1) as GqlRow[] };
 }
 
 /** `path` with its `{id}` or `{name}` as `key`. */

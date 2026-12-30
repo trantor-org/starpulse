@@ -17,7 +17,7 @@ import { BoardKeepStore } from "../features/admin/boardKeep";
 import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
-import { v1Change, v1Relations, v1Session, v1Tasks } from "./v1Answers";
+import { v1Change, v1History, v1Relations, v1Session, v1Tasks } from "./v1Answers";
 import { keepBootRead } from "../shared/bootRead";
 import { detailOf, wholeOf } from "./taskViewFixtures";
 import { said, spelled } from "./spelled";
@@ -106,11 +106,9 @@ const session = (state: string, lastTurn: number) => ({
 });
 const phaseRow = (machine: string, state: string) => ({
   machine,
-  key: "PROJ-1",
-  taskId: "0190-uuid",
+  id: "PROJ-1",
   state,
-  steps: 1,
-  activeOn: AT - 90,
+  active: AT - 90,
 });
 /** The reads of a board whose working state runs the In Progress machine, whose build phase runs the build machine. */
 const phased = (cards: ReturnType<typeof summary>[]) => ({
@@ -182,11 +180,9 @@ const served = (
 });
 const ciRow = {
   machine: "ci",
-  key: "PROJ-1",
-  taskId: "0190-uuid",
+  id: "PROJ-1",
   state: "passing",
-  steps: 1,
-  activeOn: AT - 60,
+  active: AT - 60,
 };
 const phaseRows = [phaseRow("in-progress", "build"), phaseRow("build", "red_proven")];
 /** What `/api/v1` answers a list read at `url` over the fixtures `reads` holds; undefined for any other URL. */
@@ -247,21 +243,14 @@ function server(reads: Record<string, unknown>) {
           nextPageToken: "",
         });
       // the status rows of a listed Done task, which no test here gives one
-      if (/^\/api\/v1\/machines\/\w+\/rows\?pageSize=500&filter=taskId/.test(url))
-        return answer({ position: 7, rows: [], nextPageToken: "" });
+      if (/^\/api\/v1\/machines\/\w+\/history\?pageSize=500&filter=taskId/.test(url)) return answer(v1History([]));
       // PROJ-4's phase machine is one no step of its leads to, so its row places no phase
-      if (url === "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue")
-        return answer({
-          position: 7,
-          rows: [ciRow, ...phaseRows, { ...phaseRow("review-triage", "replies_posted"), key: "PROJ-4" }],
-          nextPageToken: "",
-        });
-      if (url === "/api/v1/tasks/PROJ-1/rows?pageSize=250")
-        return answer({
-          position: 7,
-          rows: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", occurredOn: AT - 60 }] }, ...phaseRows],
-          nextPageToken: "",
-        });
+      if (url === "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue")
+        return answer(
+          v1History([ciRow, ...phaseRows, { ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4" }]),
+        );
+      if (url === "/api/v1/machines/-/history?pageSize=500&filter=taskId%3DPROJ-1%20AND%20latest%3Dtrue")
+        return answer(v1History([ciRow, ...phaseRows]));
       return url in reads ? answer(reads[url]) : { ok: false, status: 404, json: async () => spelled({}) };
     }),
   );
@@ -368,7 +357,7 @@ describe("the Kanban page", () => {
     expect(asked).toContain(`/api/v1/milestones?pageSize=250&filter=${encodeURIComponent('id = "m-1"')}`);
     await until(() => expect(document.querySelector("#kbm")?.textContent).toContain("milestonem-2"));
     // a card in Ready has no phase track, so its rows are not read
-    expect(asked.filter((url) => url === "/api/v1/tasks/PROJ-1/rows")).toEqual([]);
+    expect(asked.filter((url) => url.includes("/history?pageSize=500&filter=taskId%3DPROJ-1"))).toEqual([]);
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: summary("in_progress", "pending", 300) });
     await until(() => expect(card("in_progress")).toBeTruthy());
     expect(card("ready")).toBeNull();

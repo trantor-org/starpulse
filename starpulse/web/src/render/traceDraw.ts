@@ -23,7 +23,7 @@ export interface TraceIO {
   readonly W: number;
   readonly H: number;
   level(): Level;
-  runFor(s: Subject): Run | "loading" | "unavailable";
+  runFor(s: Subject): Run | "loading" | "unavailable" | "unkept";
 }
 
 /** One frame's trace, worked out before the level is drawn: `lanesNamed` are the lanes whose names it writes, which the Board then leaves out. */

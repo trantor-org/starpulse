@@ -52,7 +52,7 @@ function server(refusal: object) {
         tasks: [],
         milestones: [],
         sessions: [],
-        rows: [],
+        history: [],
         taskRelations: [],
         items: [],
         nextPageToken: "",

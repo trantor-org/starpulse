@@ -55,7 +55,7 @@ const CARDS = [OPEN, "/api/v1/board", "/api/v1/machines/board", RELATIONS, MILES
 /** The reads of the Star Map's first picture the head sends at once, and the two it sends as they answer. */
 const STAR = [
   OPEN,
-  "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
+  "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue",
   "/api/v1/machines?view=FULL&pageSize=25",
 ];
 const BOARD = "/api/v1/board";

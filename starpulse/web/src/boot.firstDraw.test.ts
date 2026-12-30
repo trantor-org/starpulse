@@ -37,7 +37,7 @@ const TASK = { id: "0190-1", key: "TASK-1", state: "ready", labels: [], dependen
 /** The reads of the map's first picture, by path. */
 const FIRST: Record<string, object> = {
   "/api/v1/tasks": { position: 1, tasks: [TASK], nextPageToken: "" },
-  "/api/v1/machines/-/rows": { position: 1, rows: [], nextPageToken: "" },
+  "/api/v1/machines/-/history": { position: 1, history: [], nextPageToken: "" },
   "/api/v1/machines": { machines: [MACHINE], nextPageToken: "" },
   "/api/v1/machines/board/drawing": DRAWING,
   "/api/v1/board": { taskPrefix: "TASK", roles: { ready: "ready" }, phaseMachine: null },

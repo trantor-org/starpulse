@@ -95,3 +95,29 @@ export const v1Relations = (position: number, tasks: Fixture[]) => {
   );
   return { position, taskRelations, nextPageToken: "", totalSize: taskRelations.length };
 };
+
+/** Rows as a page holds them, as `GET /api/v1/machines/{name}/history` answers them newest first: with `whole` an entry for each
+ * step of a row's trail, else only where each is now. A Task's key says it is one. */
+export function v1History(rows: Fixture[], whole = false, position = 7) {
+  const entry = (row: Fixture, step: Fixture, from: string | null, latest: boolean) => ({
+    machine: row.machine,
+    key: row.id,
+    taskId: /^[A-Z]+-\d+$/.test(row.id) ? "0190-uuid" : null,
+    from,
+    to: step.state,
+    event: step.event ?? "MOVED",
+    by: null,
+    occurredOn: step.at,
+    latest,
+    final: false,
+  });
+  const history = rows.flatMap((row) => {
+    const trail: Fixture[] = row.trail?.length ? row.trail : [{ state: row.state, at: row.active }];
+    const all = trail.map((step, i) =>
+      entry(row, step, i ? trail[i - 1]!.state : (row.from ?? null), i === trail.length - 1),
+    );
+    return whole ? all : all.slice(-1);
+  });
+  history.sort((a, b) => b.occurredOn - a.occurredOn);
+  return { position, history, nextPageToken: "", totalSize: history.length };
+}

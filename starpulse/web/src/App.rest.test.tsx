@@ -37,7 +37,7 @@ const EMPTY: Record<string, unknown> = {
     nextPageToken: "",
   },
   "/api/v1/sessions?pageSize=250": { position: 7, sessions: [], nextPageToken: "" },
-  "/api/v1/machines/-/rows?pageSize=500&filter=": { position: 7, rows: [], nextPageToken: "" },
+  "/api/v1/machines/-/history?pageSize=500&filter=": { position: 7, history: [], nextPageToken: "" },
 };
 const HEALTH = {
   components: [{ name: "board", ready: true, detail: "" }],

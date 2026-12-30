@@ -14,11 +14,12 @@ GET /api/v1/machines/{name}/history
                    `name` of `-` reads every machine the server serves (AIP-159). `key` is the task's key, or the thing's own
                    id where there is no task (`taskId` null). `from` is null when no earlier state is kept, `to` when the
                    event recorded none, and `by` when no sender was; `latest` marks a thing's newest entry in its machine,
-                   `final` a `to` that ends it. It takes `pageSize` (default 50, at most 100), `pageToken` and `filter`:
+                   `final` a `to` that ends it. It takes `pageSize` (default 50, at most 500, or 100 on `-` with
+                   no `taskId`, `key` or `open`), `pageToken` and `filter`:
                    `taskId =` a task's UUID or key, `key =`, `state =` (the `to`), `event =`, `occurredOn` (joined by `AND` alone),
                    `final = true`, `latest = true` and `open = true`, which keeps open tasks'; `OR` joins a field only with itself.
                    An event of no task keeps only its newest entry, save on the machines whose runs keep a trail, and an
-                   agent session has one entry, where it is now, with no `by`. `totalSize` is an estimate for `latest = true` with
+                   agent session or a pull request's checks have one entry, where it is now, with no `by`. `totalSize` is an estimate for `latest = true` with
                    nothing beside it but `final = true` or `occurredOn`, across every machine: it counts the things that
                    are somewhere now, and a few keep no entry. With `final = true` it can read a few percent high, and more
                    over events recorded before StarPulse stored an event's state. A machine the server does not serve
@@ -69,7 +70,9 @@ GET /api/v1/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
                    transitions, writers, launches, parents, children, layout, next}`, each state, event row, writer and
                    launch a row with its `id`, `event` or `name`, and `parents` and `children` the links both ways. `skill`
-                   is the one its first parent link runs it with (empty when none names one). `etag` is the store's active
+                   is the one its first parent link runs it with (empty when none names one). `starMap` and `unstepped`, each
+                   absent when the machine declares none, and `stateOnly`, true only on a machine that keeps no
+                   history (`harness`, `pr-checks`), are read only. `etag` is the store's active
                    version. `geometry` is deprecated and on no list: read `machines/{name}/drawing`. An unknown name is 404
 GET /api/v1/machines/{name}/drawing
                    Where the page places the machine: `{steps, levels, review, skills}`. `steps` is the machine drawn alone, a sun

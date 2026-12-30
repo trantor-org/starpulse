@@ -271,11 +271,18 @@ export interface CardHead {
   title: string;
   /** Where a live run is headed, for the forecast slot. */
   goal: string;
+  /** The newest event of a thing on a machine that keeps no history, once read: all its card says of its past. */
+  newest?: string;
 }
 const plural = (n: number, w: string) => `<b>${n}</b> ${w}${n === 1 ? "" : "s"}`;
 
-export function traceCard(head: CardHead, run: Run | "loading" | "unavailable", clock: ClockMode = "24"): string {
+export function traceCard(
+  head: CardHead,
+  run: Run | "loading" | "unavailable" | "unkept",
+  clock: ClockMode = "24",
+): string {
   const top = `<div class="k">${esc(head.kind)}</div><div class="n">${esc(head.id)}</div>${esc(head.title)}`;
+  if (run === "unkept") return `${top}<div class="k">${head.newest ? esc(head.newest) : "reading…"}</div>`;
   if (typeof run === "string")
     return `${top}<div class="k">${run === "loading" ? "tracing its path…" : "history unavailable"}</div>`;
   return `${top}<div class="stats"><span>${plural(run.total, "step")}</span><span>${plural(run.loops, "loop")}</span><span><b>${fmtDur(run.end - run.start)}</b> ${run.live ? "so far" : "start to end"}</span></div>

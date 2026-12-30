@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { lensStates, progressRead, starRead } from "./starReads";
+import { lensStates, progressRead, starRead, wholeRows } from "./starReads";
 import { kanbanReads } from "./kanbanReads";
 import type { Ask } from "./v1";
 import type { RawTask } from ".";
-import { v1Milestones, v1Tasks } from "../tests/v1Answers";
+import { v1History, v1Milestones, v1Tasks } from "../tests/v1Answers";
 
 const step = (state: string, event: string) => ({ state, event });
 const QA = { round: "ROUND_STARTED", starts: { UI_STARTED: "ui" }, labels: { PASSED: "PASS", FOUND: "CHANGES" } };
@@ -60,6 +60,7 @@ const RECORDS: Record<string, object> = {
   }),
   qa: record("qa", {
     states: [state("ux", true), state("ux_dirty"), state("ux_failed"), state("done", false, true)],
+    transitions: [{ event: "ROUND_STARTED", from: "ux", to: "ux" }],
     starMap: QA,
   }),
 };
@@ -95,10 +96,10 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
       return v1Tasks(4, tasks[field ?? "open"] ?? []) as T;
     }
     // two pages, so a list the server cuts is followed
-    // two pages of one row each, so a row read the server cuts is followed; a row names its Task by id
-    if (path === "/api/v1/machines/-/rows") {
-      const [id, next] = query.includes("pageToken=") ? ["PROJ-7", ""] : ["PROJ-6", "m"];
-      return { position: 4, rows: [{ machine: "build", key: id, taskId: "0190-uuid" }], nextPageToken: next } as T;
+    // two pages of one entry each, so a history the server cuts is followed; an entry names its Task by id
+    if (path === "/api/v1/machines/-/history") {
+      const [id, nextPageToken] = query.includes("pageToken=") ? ["PROJ-7", ""] : ["PROJ-6", "m"];
+      return { ...v1History([{ machine: "build", id, state: "a", active: 1 }], false, 4), nextPageToken } as T;
     }
     if (path === "/api/v1/machines") {
       const [first, ...rest] = Object.values(RECORDS);
@@ -106,9 +107,9 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
         query.includes("pageToken=") ? { machines: rest, nextPageToken: "" } : { machines: [first], nextPageToken: "n" }
       ) as T;
     }
-    if (path!.startsWith("/api/v1/tasks/")) {
-      const trail = [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")];
-      return { position: 4, rows: [{ machine: "qa", key: "PROJ-1", trail }], nextPageToken: "" } as T;
+    if (path === "/api/v1/machines/qa/history") {
+      const trail = [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")].map((s, at) => ({ ...s, at }));
+      return v1History([{ machine: "qa", id: "PROJ-1", trail }], true, 4) as T;
     }
     const [, , , , name, part] = path!.split("/");
     return (part === "drawing" ? DRAWINGS : RECORDS)[name!] as T;
@@ -137,7 +138,7 @@ describe("the Star Map's read", () => {
     const list = "/api/v1/tasks?pageSize=250";
     expect(asked.filter((url) => !url.includes("pageToken="))).toEqual([
       `${list}&filter=ended%3Dfalse`,
-      "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
+      "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue",
       "/api/v1/machines?view=FULL&pageSize=25",
       "/api/v1/board",
       "/api/v1/machines/board/drawing",
@@ -158,13 +159,14 @@ describe("the Star Map's read", () => {
     const { ask, asked } = fake();
     const read = await whole(ask);
 
-    expect(asked.filter((url) => /\/rows/.test(url))).toEqual([
-      "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue",
-      "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue&pageToken=m",
+    expect(asked.filter((url) => /\/history/.test(url))).toEqual([
+      "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue",
+      "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue&pageToken=m",
     ]);
+    const at = { machine: "build", model: "", state: "a", from: null, active: 1 };
     expect(read.tasks.machineTasks).toEqual([
-      { machine: "build", id: "PROJ-6", task: "PROJ-6", title: "PROJ-6", model: "" },
-      { machine: "build", id: "PROJ-7", task: "PROJ-7", title: "PROJ-7", model: "" },
+      { ...at, id: "PROJ-6", task: "PROJ-6", title: "PROJ-6" },
+      { ...at, id: "PROJ-7", task: "PROJ-7", title: "PROJ-7" },
     ]);
   });
 
@@ -256,7 +258,9 @@ describe("the In Progress level", () => {
       { id: "PROJ-1", phase: "qa", round: 2, lenses: { ux: "queued" } },
       { id: "PROJ-2", phase: "build", round: null, lenses: null },
     ]);
-    expect(asked.filter((url) => url.startsWith("/api/v1/tasks/"))).toEqual(["/api/v1/tasks/PROJ-1/rows?pageSize=250"]);
+    expect(asked.filter((url) => url.includes("filter=taskId"))).toEqual([
+      "/api/v1/machines/qa/history?pageSize=500&filter=taskId%3DPROJ-1",
+    ]);
   });
 
   /** The level where `[board] phase_machine` declares `phase`, of a Board that links `children`, and the drawings read for it. */
@@ -297,5 +301,24 @@ describe("the In Progress level", () => {
 
   it("is empty when the declared machine's drawing has no levels", async () => {
     expect((await declaring("qa", [phases])).model).toEqual(EMPTY);
+  });
+});
+
+describe("a ledger's rows", () => {
+  it("are what moved since the oldest kept finish, and each finished Task that last moved before it, in one read more", async () => {
+    const asked: string[] = [];
+    const ask: Ask = async <T>(url: string) => {
+      asked.push(decodeURIComponent(url).split("filter=")[1]!);
+      const id = url.includes("taskId") ? "PROJ-3" : "PROJ-2";
+      return v1History([{ machine: "build", id, state: "a", active: 1 }]) as T;
+    };
+
+    const rows = await wholeRows(ask, ["build"], 0, ["PROJ-2", "PROJ-3", "PROJ-4"]);
+
+    expect(rows.map((r) => r.id)).toEqual(["PROJ-2", "PROJ-3"]);
+    expect(asked).toEqual([
+      'occurredOn >= "1970-01-01T00:00:00.000Z" AND latest=true',
+      "taskId=PROJ-3 OR taskId=PROJ-4 AND latest=true",
+    ]);
   });
 });

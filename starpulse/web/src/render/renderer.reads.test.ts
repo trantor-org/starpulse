@@ -7,6 +7,7 @@ import { layoutOf } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 import { spelled } from "../tests/spelled";
+import { v1History } from "../tests/v1Answers";
 
 const push = vi.hoisted(() => ({
   handlers: null as null | {
@@ -118,9 +119,9 @@ describe("the Star Map's later reads", () => {
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
       const rows = [{ machine: "ci", state: "passing", steps: 2, active: 1 }];
-      // a clicked task's own rows are v1's, which names them `rows`
-      const own = [{ machine: "ci", key: "TASK-1", taskId: "0190-uuid", state: "passing", steps: 2, activeOn: 1 }];
-      return Promise.resolve(Response.json(spelled({ position: 1, items: rows, rows: own, nextPageToken: "" })));
+      // a clicked task's own rows are its newest history entries
+      const { history } = v1History([{ machine: "ci", id: "TASK-1", state: "passing", active: 1 }]);
+      return Promise.resolve(Response.json(spelled({ position: 1, items: rows, history, nextPageToken: "" })));
     });
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
@@ -470,7 +471,7 @@ describe("the Star Map's later reads", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(push.wantTrace).toHaveBeenCalledWith("TASK-1", "board");
     expect(fetches.filter((u) => u.includes("TASK-1"))).toEqual([
-      "/api/v1/machines/-/rows?pageSize=250&filter=taskId%3DTASK-1",
+      "/api/v1/machines/-/history?pageSize=500&filter=taskId%3DTASK-1%20AND%20latest%3Dtrue",
     ]);
     expect(document.getElementById("panel")!.textContent).toContain("ci · passing");
     r.stop();
@@ -529,6 +530,93 @@ describe("the Star Map's later reads", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(vi.mocked(push.wantTrace).mock.calls).toEqual([["TASK-1", "ci"]]);
     expect(document.getElementById("tip")!.textContent).toContain("1 step");
+    r.stop();
+  });
+
+  it("shows only the newest event of a task on a machine that keeps no history, on its card and its panel", async () => {
+    const [board, ci] = ciSnap.flows;
+    const session = (trail?: { state: string; event: string; at: number }[]) =>
+      ({
+        ...ciSnap,
+        graphs: ["board", "harness"],
+        suns: { harness: ciSnap.suns!.ci },
+        flows: [
+          {
+            ...board,
+            machine: { ...board!.machine, submachines: [{ state: "review", machine: "harness", when: "" }] },
+          },
+          {
+            ...ci,
+            name: "harness",
+            machine: { ...ci!.machine, stateOnly: true },
+            agents: [{ ...ci!.agents[0], steps: trail?.length, trail }],
+          },
+        ],
+      }) as unknown as Snapshot;
+    const r = await open(session());
+    r.go([...BOARD, { kind: "state", id: "review" }]);
+    await vi.advanceTimersByTimeAsync(2500);
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    const point = () => {
+      const dot = (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } })
+        .flowProbe()
+        .targets.find((t) => t.name === "TASK-1")!;
+      return { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
+    };
+    const tip = () => document.getElementById("tip")!.textContent;
+    cv.dispatchEvent(new MouseEvent("mousemove", point()));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tip()).toContain("reading…");
+
+    push.handlers!.snapshot(
+      session([
+        { state: "opened", event: "SESSION_STARTED", at: 1_699_999_800 },
+        { state: "passing", event: "SESSION_STOPPED", at: 1_699_999_900 },
+      ]),
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    cv.dispatchEvent(new MouseEvent("mousemove", point()));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tip()).toContain("SESSION_STOPPED → passing");
+    expect(tip()).not.toMatch(/SESSION_STARTED|step|loop|so far|since|forecast|path/);
+
+    cv.dispatchEvent(new MouseEvent("mousedown", point()));
+    cv.dispatchEvent(new MouseEvent("mouseup", point()));
+    await vi.advanceTimersByTimeAsync(200);
+    const panel = document.getElementById("panel")!;
+    expect([...panel.querySelectorAll(".steps tr td:last-child")].map((td) => td.textContent)).toEqual([
+      "SESSION_STOPPED → passing",
+    ]);
+    expect(panel.querySelector("#trace-slot")!.textContent).toBe("");
+    r.stop();
+  });
+
+  it("reads the path of a hovered and a pinned machine task again on a new connection, and none with neither", async () => {
+    const r = await open(ciSnap);
+    r.go([...BOARD, { kind: "state", id: "review" }]);
+    await vi.advanceTimersByTimeAsync(2500);
+    const reconnected = async () => {
+      vi.mocked(push.wantTrace).mockClear();
+      push.handlers!.live(false);
+      push.handlers!.live(true);
+      push.handlers!.snapshot(ciSnap);
+      await vi.advanceTimersByTimeAsync(200);
+      return vi.mocked(push.wantTrace).mock.calls;
+    };
+    expect(await reconnected()).toEqual([]);
+    const dot = (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } })
+      .flowProbe()
+      .targets.find((t) => t.name === "TASK-1")!;
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
+    cv.dispatchEvent(new MouseEvent("mousemove", pointer));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await reconnected()).toEqual([["TASK-1", "ci"]]);
+
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseleave"));
+    expect(await reconnected()).toEqual([["TASK-1", "ci"]]); // the pointer is off the map: the pin alone asks
     r.stop();
   });
 
