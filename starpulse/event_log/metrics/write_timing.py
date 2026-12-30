@@ -4,8 +4,8 @@ transaction of the store waited for the write lock, and how long it then held it
 `TimedConnection` times them on every connection `store_engine` opens. A write pysqlite would open a transaction for
 takes the lock in its own `BEGIN IMMEDIATE` first, so its wait is never counted in its hold. A statement that commits
 itself takes and drops the lock inside one call, recorded whole as wait with no hold: taking its lock apart would hold
-it across Python. A write the writer makes is observed by its caller as `writer`: its wait for the writer, from the send
-to the start of its work, and the hold of the whole batch it committed in. Nothing is observed while the lock is held."""
+it across Python. A write the writer makes is observed by its caller as `writer`: as its wait, the exchange less the
+writer's work, so answer delivery counts, and as its hold, that of the whole batch. Nothing is observed under the lock."""
 
 import sqlite3
 import time

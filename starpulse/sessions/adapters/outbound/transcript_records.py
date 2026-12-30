@@ -29,6 +29,9 @@ __all__ = ["records_by_task", "session_records", "session_records_through"]
 _RECORD = "record"
 #: The bytes of a file one command reads: as base64, the 8 MiB of output that herdr, the least of the adapters, keeps.
 _PIECE = 6 * 1024 * 1024
+#: Seconds one command of a read may take before its machine counts as unreachable. A slow link takes over a minute to
+#: carry one piece.
+_READ_S = 300.0
 #: Each copy of the transcript of session `$2` under the config directory `$1`, as its size and path ended by a NUL.
 _COPIES = """
 for file in "${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"/projects/*/"$2".jsonl; do
@@ -56,7 +59,7 @@ def session_records_through(route: Multiplexer, env: Mapping[str, str], session:
         return None
 
     def ran(script: str, *args: str) -> str:
-        done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"))
+        done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"), timeout=_READ_S)
         if done.exit_code:
             raise MultiplexerError(done.output.strip() or f"the command exited {done.exit_code}")
         return done.output

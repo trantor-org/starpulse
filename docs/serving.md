@@ -1099,7 +1099,7 @@ the streams open when it arrived.
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 and a `sql` for each statement the request ran, with the statement's first 500
 characters as `db.statement`. Each write the request sent to the store's writer is a `store_write`, from the send to the
-answer. It carries the write's name as `starpulse.write`, the wait for the writer to start on it as
+answer. It carries the write's name as `starpulse.write`, the exchange less the writer's work (below) as
 `starpulse.writer_wait_seconds`, and how long the writer held the store for the whole batch the write was committed in as
 `starpulse.writer_hold_seconds`. A write the writer never answered has no such span.
 

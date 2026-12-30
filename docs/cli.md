@@ -241,13 +241,10 @@ The endpoint is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabl
 sees no change. It is the service's own, so a service that is down serves no tool, `board_incident` included, so a board-down incident has no MCP path while the service is down. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
 fetches a schema on first use.
 
-Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the launch command exports it as
-`STARPULSE_SESSION`, with `STARPULSE_HARNESS=claude`. An `env` entry or a `${...}` reference in `.mcp.json` is expanded from
-the harness's own environment instead, which does not hold the session's ID.
-
-The server reads that variable once, at launch. `/clear` gives the session a new ID that the running server does not see,
-so after it pass `session` on `board_create`, `board_edit`, `board_start` and each create and patch of a `board_batch`. Every other
-write, a lane's exit tools included, takes none and records the launch session until the server restarts.
+The launch command of a session the board starts exports the id the board issued it as `STARPULSE_LAUNCH`, which the
+`X-Starpulse-Session` header above carries on every request. `/clear` gives the session a new ID of the harness's own and
+leaves that one as it was. `STARPULSE_SESSION` and `STARPULSE_HARNESS` name the writer of a command run from a shell, and
+the launch command exports neither.
 
 The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field
 (`starpulse.agent_tools.serving.task_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,

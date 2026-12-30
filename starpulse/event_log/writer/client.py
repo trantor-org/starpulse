@@ -182,7 +182,7 @@ def send(database: str | None, change: Write, unheld: Any = None) -> Any:
         if "resend" not in reply:
             _record(reply.get("timed"))
             if lock := reply.get("lock"):  # what the writer timed, recorded here since it serves no metrics
-                # its wait runs from its first send to the start of its work; a writer of the release before names none
+                # the whole exchange less its work; a writer of the release before names none, only the wait for its start
                 took = _clock() - sent
                 waited = took - lock["worked"] if "worked" in lock else lock["waited"]
                 write_timing.observe("writer", waited, lock.get("held"))
