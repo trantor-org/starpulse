@@ -26,6 +26,7 @@ import { StartCriteria } from "./StartCriteria";
 import { DocReader, DocRows } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
+import { UnreadNote } from "../../shared/UnreadNote";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail, plural } from "./spend";
 import { useKinds } from "./kinds";
@@ -131,6 +132,8 @@ export interface TaskViewProps {
   move: (to: string) => void;
   start: () => void;
   archive?: () => void;
+  /** The States that end a task: the board refuses to archive a task in one, so the menu leaves Archive out. */
+  ended?: string[];
   /** Open the dialog that asks why to freeze the task; absent where the page cannot write. */
   freeze?: () => void;
   /** Ask the task actor to unfreeze the task at once. */
@@ -1059,24 +1062,6 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
 
 const unnumbered = (r: TaskRecord) => r.acceptanceCriteria.some((item) => !item.n);
 
-/** A read that failed (the task's record unless `what` names another), with the button that reads it again. */
-export function UnreadNote({
-  retry,
-  what = "The full record could not be read.",
-}: {
-  retry: () => void;
-  what?: string;
-}) {
-  return (
-    <div className="editrefusal" role="alert">
-      <b>{what}</b>{" "}
-      <button className="hidebtn" onClick={retry}>
-        Retry
-      </button>
-    </div>
-  );
-}
-
 /** The links of task `id`, read as the dialog opens on it and again each time the page reads its cards again. */
 function useLinks(id: string, ready: boolean) {
   const reads = useSyncExternalStore(streamedLinks.subscribe, streamedLinks.reads, streamedLinks.reads);
@@ -1596,7 +1581,9 @@ export function TaskView(p: TaskViewProps) {
       : p.freeze
         ? [{ key: "freeze", body: "Freeze…", className: "ice", run: p.freeze }]
         : []),
-    ...(p.archive ? [{ key: "archive", body: "Archive…", className: "danger", run: p.archive }] : []),
+    ...(p.archive && !p.ended?.includes(p.task.lane)
+      ? [{ key: "archive", body: "Archive…", className: "danger", run: p.archive }]
+      : []),
   ];
 
   const rail = (

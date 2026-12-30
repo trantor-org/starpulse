@@ -48,6 +48,8 @@ export interface HudState {
   names: Record<string, string>;
   /** Each Board state's declared type (initial, final, ready, working, review, attention, done), null when the machine declares none. */
   types?: Record<string, string | null>;
+  /** The Board states that end a task, final or resting, as the board's machine marks them. */
+  ended?: string[];
   /** Which of those States plays which part: the Kanban draws and gates by these, never by a State's name. */
   roles: Roles;
 }

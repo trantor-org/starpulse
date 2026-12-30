@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, type Post } from "./move";
 import { StartStore } from "./start";
+import { loadTaskDialog } from "./taskDialog";
 import type { TaskRecord } from "./taskViewModel";
 import { detailOf, wholeOf } from "../../tests/taskViewFixtures";
 import { spelled } from "../../tests/spelled";
@@ -70,6 +71,7 @@ const pickReview = () => {
   act(() => void document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());
 };
 
+beforeAll(async () => void (await loadTaskDialog()));
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();

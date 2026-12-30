@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { pageBuild } from "../../api/pageBuild";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
@@ -9,6 +9,7 @@ import { detailOf } from "../../tests/taskViewFixtures";
 import { Kanban } from "../../templates/kanban/Kanban";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { loadTaskDialog } from "./taskDialog";
 import { card } from "../../tests/cards";
 import { spelled } from "../../tests/spelled";
 
@@ -31,6 +32,7 @@ const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const alert = () => dialog()?.querySelector<HTMLElement>("[role=alert]") ?? null;
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => spelled(body) });
 
+beforeAll(async () => void (await loadTaskDialog()));
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();

@@ -73,7 +73,8 @@ export {
   type Pick,
   type StartStore,
 } from "../features/kanban/start";
-export { TaskView, UnreadNote } from "../features/kanban/TaskView";
+export { TaskDialog, useTaskDialog } from "../features/kanban/taskDialog";
+export { UnreadNote } from "../shared/UnreadNote";
 export {
   READ_AHEAD_MS,
   DetailCache,

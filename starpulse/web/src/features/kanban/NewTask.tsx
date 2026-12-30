@@ -11,7 +11,7 @@ import {
   type NewTaskDraft,
 } from "./newTaskModel";
 import { useKinds } from "./kinds";
-import { UnreadNote } from "./TaskView";
+import { UnreadNote } from "../../shared/UnreadNote";
 import { FIELD_VALUES, LEVELS, PRIORITIES } from "./taskViewModel";
 
 type Field = Exclude<keyof NewTaskDraft, "acceptanceCriteria">;

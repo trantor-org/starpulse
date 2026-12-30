@@ -112,6 +112,7 @@ describe("index.html's early reads", () => {
   it.each([
     ["the Kanban's address", "?view=kanban", {}, ["/assets/Kanban.js"]],
     ["a phone, which shows the Kanban for the Star Map's", "?view=star-map", { phone: true }, ["/assets/Kanban.js"]],
+    ["a task's address, which opens its dialog", "?view=kanban&task=T-9", {}, ["/assets/Kanban.js", "/assets/Task.js"]],
     ["the Star Map's address", "", {}, []],
     ["the Admin's address", "?view=admin", {}, []],
   ])(
@@ -119,11 +120,13 @@ describe("index.html's early reads", () => {
     (_, search, set, hrefs) => {
       const asked: { rel?: string; href?: string }[] = [];
       const document = { createElement: () => ({}), head: { appendChild: (link: object) => void asked.push(link) } };
-      // as the build writes the chunk's name in (vite.config.ts)
+      // as the build writes the chunks' names in (vite.config.ts)
       start(search, {
         ...set,
         document,
-        script: inline[0].replace("/*starpulse:kanban-code*/", '"/assets/Kanban.js"'),
+        script: inline[0]
+          .replace("/*starpulse:kanban-code*/", '"/assets/Kanban.js"')
+          .replace("/*starpulse:task-code*/", '"/assets/Task.js"'),
       });
 
       expect(asked.map((link) => [link.rel, link.href])).toEqual(hrefs.map((href) => ["modulepreload", href]));

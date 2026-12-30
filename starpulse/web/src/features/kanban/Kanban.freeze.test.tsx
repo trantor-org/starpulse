@@ -2,7 +2,7 @@
 // Freeze… asks its reason in a dialog over the open task, and a conflicted pull request looks the same with and without merge intent.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { card } from "../../tests/cards";
@@ -11,6 +11,7 @@ import { detailOf, record, wholeOf } from "../../tests/taskViewFixtures";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { loadTaskDialog } from "./taskDialog";
 import { spelled } from "../../tests/spelled";
 
 const url = "https://github.com/o/r/pull/12";
@@ -99,6 +100,7 @@ const pick = (text: string) => {
 };
 const askFreeze = () => pick("Freeze…");
 
+beforeAll(async () => void (await loadTaskDialog()));
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();

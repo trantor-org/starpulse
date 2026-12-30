@@ -275,6 +275,16 @@ describe("the ⋯ menu", () => {
     }
   });
 
+  it("offers Archive… only in a state the board does not say ends a task", () => {
+    const menuIn = (lane: string) => {
+      show(inLane(lane, { archive: () => {}, freeze: () => {}, ended: ["shipped"] }));
+      return rows().map((r) => r.textContent);
+    };
+
+    expect(menuIn("shipped")).toEqual(["Hide task", "Freeze…"]);
+    expect(menuIn("done")).toEqual(["Hide task", "Freeze…", "Archive…"]);
+  });
+
   it("offers no freeze where the page cannot write one", () => {
     show();
 

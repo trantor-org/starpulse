@@ -172,7 +172,7 @@ const served = (
   },
   "/api/v1/tasks?limit=250": page(cards),
   "/api/v1/tasks?completeTime=&limit=250": page(done),
-  "/api/v1/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
+  "/api/v1/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"], { layout: { rests: ["done"] } }),
   "/api/v1/machines/harness": record("harness", ["running"]),
   "/api/v1/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
   "/api/v1/milestones?ids=m-1&limit=250": {
@@ -496,6 +496,20 @@ describe("the Kanban page", () => {
     expect(host.querySelectorAll(".card")).toHaveLength(3);
     expect(asked.filter((url) => url.startsWith("/api/v1/tasks?") && url.includes("ended"))).toHaveLength(1);
     expect(most).toBe(3);
+  });
+
+  it("offers Archive… on a task that has not ended and not on one in a state the board's machine rests in", async () => {
+    const finished = summary("done", "pass", AT - 10, "PROJ-9");
+    const { health } = server(served([summary("ready", "pending", 200)], [finished]));
+    history.replaceState(null, "", "/?view=kanban&task=PROJ-9");
+    start();
+    health.send(HEALTH);
+    const menu = () => [...document.querySelectorAll("#kbm .moremenu [role=menuitem]")].map((row) => row.textContent);
+    await until(() => expect(menu()).toEqual(["Hide task", "Freeze…"]));
+    await until(() => expect(card("ready")).toBeTruthy());
+
+    act(() => (card("ready") as HTMLElement).click());
+    await until(() => expect(menu()).toEqual(["Hide task", "Freeze…", "Archive…"]));
   });
 
   it("counts a Done task older than a day while the Done cards are kept longer", async () => {

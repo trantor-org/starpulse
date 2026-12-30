@@ -29,9 +29,11 @@ const scalar = {
 // What the Kanban's first cards are drawn by: the view, the page it sits in (`src/main.tsx`) and the models its cards are
 // made by (`src/render/hudViews.ts`).
 const KANBAN_CODE = ["templates/kanban/Kanban.tsx", "src/mount.tsx", "dags/dagsModel.ts", "kanban/kanbanDerived.ts"];
+// What the dialog of a task the address names is drawn by, beside the Kanban's code.
+const TASK_CODE = ["kanban/TaskView.tsx"];
 
-// Writes the chunks of KANBAN_CODE, and each chunk they import, into index.html's head script, which asks for them on
-// the Kanban's address. Their names are known only once built.
+// Writes the chunks of KANBAN_CODE and of TASK_CODE, and each chunk they import, into index.html's head script, which
+// asks for them on the Kanban's address and a task's. Their names are known only once built.
 const kanbanCode = () => {
   let base = "/";
   return {
@@ -43,13 +45,20 @@ const kanbanCode = () => {
         type Chunk = { fileName: string; facadeModuleId?: string | null; imports?: string[]; isEntry?: boolean };
         const chunks = bundle as Record<string, Chunk>;
         const all = Object.values(chunks);
-        const views = all.filter((c) => KANBAN_CODE.some((source) => c.facadeModuleId?.endsWith(source)));
         // the page's own tags already ask for the entry chunk and what it imports
         const asked = new Set(all.flatMap((c) => (c.isEntry ? [c.fileName, ...(c.imports ?? [])] : [])));
-        const wanted = new Set(views.map((c) => c.fileName));
-        for (const file of wanted) for (const next of chunks[file]?.imports ?? []) wanted.add(next);
-        const hrefs = [...wanted].filter((file) => !asked.has(file)).map((file) => JSON.stringify(base + file));
-        return html.replace("/*starpulse:kanban-code*/", hrefs.join(","));
+        // the chunks of `code` no list before it asks for
+        const hrefs = (code: string[]) => {
+          const views = all.filter((c) => code.some((source) => c.facadeModuleId?.endsWith(source)));
+          const wanted = new Set(views.map((c) => c.fileName));
+          for (const file of wanted) for (const next of chunks[file]?.imports ?? []) wanted.add(next);
+          const left = [...wanted].filter((file) => !asked.has(file));
+          left.forEach((file) => asked.add(file));
+          return left.map((file) => JSON.stringify(base + file)).join(",");
+        };
+        return html
+          .replace("/*starpulse:kanban-code*/", hrefs(KANBAN_CODE))
+          .replace("/*starpulse:task-code*/", hrefs(TASK_CODE));
       },
     },
   };
