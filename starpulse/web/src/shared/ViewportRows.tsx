@@ -40,7 +40,11 @@ export function Viewport({
     if (!active || typeof IntersectionObserver === "undefined") return;
     const watching = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) rows.current.get(entry.target as HTMLElement)?.(entry.isIntersecting);
+        for (const entry of entries) {
+          // a box that is not displayed reports every row gone: emptying them would move its scroll place on its return
+          if (entry.rootBounds?.height === 0) continue;
+          rows.current.get(entry.target as HTMLElement)?.(entry.isIntersecting);
+        }
       },
       { root: root.current, rootMargin },
     );
