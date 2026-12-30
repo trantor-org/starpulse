@@ -101,7 +101,8 @@ _USES = {
         "task resumes by itself once `until` is met. A question only the operator can answer is board_ask. To wait for "
         "a merged change to be live, name its deploy event with `commit`, never the merged task. Example: "
         '{"until": "PROJ-1", "reason": "waits on PROJ-1\'s fix", '
-        '"checkpoint": {"state": "built; one test fails on the open bug", "next": "rerun that test"}}'
+        '"checkpoint": {"state": "built; one test fails on the open bug", "next": "rerun that test", '
+        '"tried": "nothing", "files": "test_map.py fails on the bug"}}'
     )
 }
 # Claude Code aborts a tool call that sends nothing for 300 s, so a step that may be called again is answered first

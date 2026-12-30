@@ -15,7 +15,7 @@ from pydantic_core import PydanticCustomError
 
 from starpulse.agent_tools.client import api_client
 from starpulse.agent_tools.serving.openapi_tools import ApiTool
-from starpulse.contracts.requests.tool_arguments import Text, schema_of
+from starpulse.contracts.requests.tool_arguments import CHECKPOINT_FIELDS, AgentCheckpoint, Text, schema_of
 from starpulse.contracts.tasks.operator_ask import AnswerChoice, Approval, OperatorAsk
 
 __all__ = ["verb_tools"]
@@ -67,6 +67,7 @@ _ASK_FIELDS: dict[str, Any] = {
 }
 _SIGN_OFF = "an open sign-off criterion's number: answers keep the task parked until it is approved or struck"
 _ASK_FIELDS["signOff"] = (Annotated[int, Field(ge=1)] | SkipJsonSchema[None], Field(None, description=_SIGN_OFF))
+_ASK_FIELDS["checkpoint"] = (AgentCheckpoint, Field(description=CHECKPOINT_FIELDS))
 _Ask = create_model("_Ask", __base__=_Verb, **_ASK_FIELDS)
 
 
@@ -138,7 +139,7 @@ def _ask(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     }
     if (sign_off := arguments.get("signOff")) is not None:
         ask["signOff"] = sign_off
-    return {"changes": {"ask": ask}}
+    return {"changes": {"ask": ask, "parkNote": arguments["checkpoint"]}}
 
 
 def _answer(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
@@ -192,7 +193,8 @@ def verb_tools(held: bool) -> list[ApiTool]:
             "ask with nothing left to ask, call board_answer before other work, and park in that same turn when the "
             "answer means waiting; any other reply records nothing. Example: "
             '{"happened": "the deploy stalled", "blocker": "no maintenance window is named", '
-            '"options": ["Deploy tonight (recommended)", "Wait for the weekend"], "question": "Which window?"}',
+            '"options": ["Deploy tonight (recommended)", "Wait for the weekend"], "question": "Which window?", '
+            '"checkpoint": {"state": "built", "next": "deploy", "tried": "nothing", "files": "deploy.sh runs it"}}',
             _Ask,
             _ask,
             held=held,

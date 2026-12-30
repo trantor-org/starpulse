@@ -8,7 +8,8 @@ description: Operates a StarPulse task board through the starpulse MCP tools, ne
 Read the board with `board_tasks` and `board_task` and write it with one narrow tool per action: `board_move` moves a task, `board_comment` adds a comment,
 `board_check` checks or unchecks a criterion with its evidence, `board_park` parks the task on a task or an event,
 `board_answer` relays the operator's answer, `board_freeze` freezes a task you do not hold or lifts the freeze, `board_ask` asks the
-operator (again, on a Needs attention task you hold, to replace the ask) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. Before the turn that asks ends, write the question in the chat, with what happened and the options. A refused tool call answers its cause and message. Never edit a task file to change its column: the board's guard decides which moves are legal,
+operator (again, on a Needs attention task you hold, to replace the ask; `board_park` and `board_ask` both take a
+`checkpoint`) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. Before the turn that asks ends, write the question in the chat, with what happened and the options. A refused tool call answers its cause and message. Never edit a task file to change its column: the board's guard decides which moves are legal,
 and a hand edit skips it.
 
 A list tool takes one `filter` string and a `pageSize`; while its answer holds a `nextPageToken`, pass that as `pageToken`
@@ -57,7 +58,8 @@ Done when you can state, for the column asked about, the reason and the one thin
 1. Read the task's moves, as above, and take an `allowed` event that leads to the target column. A column only an
    automated actor writes, such as review on a board whose task actor moves a delivered PR there, has none for you.
 2. Call `board_move` with `name: board`, `key: PROJ-45`, that `event`, its column as `to`, and a `comment` saying why.
-   A park or a question is no move: `board_park` and `board_ask` make those.
+   A park or a question is no move: `board_park` and `board_ask` make those. Each takes a `checkpoint` for the session that
+   resumes: `state`, `next`, `tried` (what was rejected and why) and `files` (which matter and what they showed).
 3. Read the answer: with an `occurredOn` the move is made, and with none it is a request the task actor carries out. A
    refusal carries the guard's `reason` and `skill`; do the skill's step, then move again, and do not retry unchanged.
 
