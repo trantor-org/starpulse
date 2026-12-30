@@ -94,7 +94,8 @@ class CursorAgentSessions:
         return ["cursor-agent", "--resume", session, *model, *own, "--force", line]
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
-        return None
+        # its chat is reopened in the folder it was launched in, once it has said anything
+        return None if self.transcript_written(session) is None else cwd
 
     def reopen(
         self,
@@ -103,7 +104,8 @@ class CursorAgentSessions:
         prompt: str = "",
         agent: tuple[str, str | None] | None = None,
     ) -> list[str] | None:
-        return None  # its launch is its resume, and nothing here stops or ends a Cursor session to reopen
+        model = cursor_agent_notify.model_flags(agent)
+        return ["cursor-agent", "--resume", session, *model, "--force", *([prompt] if prompt else [])]
 
     def last_message(self, session: str) -> dict[str, str]:
         return {}  # its transcript stamps no message
@@ -116,6 +118,9 @@ class CursorAgentSessions:
 
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
+
+    def turn_over(self, session: str) -> bool:
+        return cursor_sessions.turn_over(self.transcripts, session)
 
     def user_stopped_at(self, session: str) -> float | None:
         return None  # no Cursor session is stopped or resumed on a prompt here
@@ -172,7 +177,7 @@ class CursorAgentSessions:
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> cursor_agent_notify.CursorAgentNotifier:
         return cursor_agent_notify.CursorAgentNotifier(
-            resume=cursor_agent_notify.resume_through(routes, agent),
+            resume=cursor_agent_notify.resume_through(routes, agent, self.turn_over),
             now=time.monotonic,
             delivered=delivered,
         )

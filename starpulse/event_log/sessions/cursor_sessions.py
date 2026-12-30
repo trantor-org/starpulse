@@ -24,6 +24,7 @@ __all__ = [
     "running",
     "transcript_path",
     "transcript_written",
+    "turn_over",
 ]
 
 DEFAULT_TRANSCRIPTS = "~/.cursor/projects"
@@ -101,6 +102,18 @@ def running(root: Path, *, now: float) -> set[str]:
     """The sessions `live` answers yes to, of every transcript under ``root``."""
     named = ((each.name, each / f"{each.name}.jsonl") for each in root.glob("*/agent-transcripts/*"))
     return {session for session, path in named if _recent(_written(path), now, LIVE_WINDOW_S)}
+
+
+def turn_over(root: Path, session: str) -> bool:
+    """Whether the last record of ``session``'s transcript closes a turn; a prompt or a step after it opens the next."""
+    path = transcript_path(root, session)
+    for line in reversed(tail(path, TAIL_BYTES) if path else []):
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        return isinstance(entry, dict) and entry.get("type") == "turn_ended"
+    return False
 
 
 def last_turn_at(root: Path, session: str) -> str | None:

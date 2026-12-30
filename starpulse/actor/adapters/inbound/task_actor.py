@@ -238,6 +238,7 @@ class TaskActor(
         alert_prefix: str | None = None,
         limits: SessionLimits = DEFAULT_LIMITS,
         replaceable: Callable[[str], bool] = lambda session: True,
+        takes_typed: Callable[[str], bool] = lambda session: True,
         merge_label: str | None = None,
         bus_board: str = "default",
     ) -> None:
@@ -247,6 +248,8 @@ class TaskActor(
         self._limits = limits
         #: Whether a session holding a task can be watched; one that cannot is never replaced.
         self._replaceable = replaceable
+        #: Whether a session takes a line while it runs; one that does not is reopened with it as its prompt.
+        self._takes_typed = takes_typed
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
         self._read = read_in_pass(read, lambda: self._memory.landed)

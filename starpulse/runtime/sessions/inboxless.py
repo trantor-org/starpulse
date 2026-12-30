@@ -1,0 +1,82 @@
+"""The sessions whose harness takes no message while it runs (Cursor Agent): each is told between turns, by reopening
+its chat, and only one an account's adapter opened can be.
+
+A consumer whose session is mid-turn waits, and so does one just woken whose transcript is not written yet. One with no
+transcript to read here is sent nothing, so its consumer is left behind. One whose
+events the task actor was handed keeps them until its start sends them, so a start that cannot be made leaves the
+consumer behind; a parked task's wait for its answer is the actor's to hold.
+"""
+
+import time
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from starpulse.event_log.asks import start_requests
+from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state.bucket import Bucket
+from starpulse.sessions.adapters.outbound.cursor_agent.notify import RESUME_GRACE_S
+from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.multiplexer import SessionReach
+from starpulse.sessions.ports.notify import Notifier, Registration
+
+if TYPE_CHECKING:  # annotation only
+    from sqlalchemy import Engine
+
+
+@dataclass
+class Inboxless:
+    engine: Engine
+    harness: SessionHarness
+    routes: SessionReach
+    state: Bucket | None
+    notifier: Notifier
+    #: The open task a session holds: one that holds none is woken by nothing, its chat's work being over.
+    held: Callable[[str], str | None]
+    #: The folder a task's session opens in.
+    folder: Callable[[str], str]
+    parked: Callable[[str], bool] = lambda _task: False
+    clock: Callable[[], float] = time.time
+    _woken: dict[str, float] = field(default_factory=dict)
+
+    def _opened(self, session: str) -> bool:
+        row = session_tasks.opened_by(self.engine, session)
+        return row is not None and row[0] == self.harness.name
+
+    def registration(self, session: str) -> Registration | None:
+        if not (self._opened(session) and (task := self.held(session))):
+            return None
+        return Registration(session, "", "", self.folder(task))
+
+    def woke(self, session: str) -> None:
+        self._woken[session] = self.clock()
+
+    def _starting(self, session: str) -> bool:
+        woken = self._woken.get(session)
+        if woken is None or self.clock() - woken >= RESUME_GRACE_S:
+            return False
+        written = self.harness.transcript_written(session)
+        return written is None or written < woken
+
+    def unreadable(self, session: str) -> bool:
+        """Whether `session` has no transcript here to say its turn ended, and none is awaited from a wake."""
+        return self.harness.transcript_written(session) is None and not self._starting(session)
+
+    def _mid_turn(self, session: str) -> bool:
+        return (
+            self.harness.turn_over(session) is False
+            and self.harness.transcript_written(session) is not None
+            and bool(self.routes.running(session))
+        )
+
+    def busy(self, names: Collection[str]) -> set[str]:
+        """Those of `names` that take nothing now."""
+        return {name for name in names if self._opened(name) and (self._starting(name) or self._mid_turn(name))}
+
+    def unsent(self, session: str) -> bool:
+        if self.state is None:
+            return False
+        return any(
+            row["session"] == session and not self.parked(task)
+            for task, row in start_requests.handed(self.state).items()
+        )

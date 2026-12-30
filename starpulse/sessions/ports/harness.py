@@ -188,6 +188,11 @@ class SessionHarness(Protocol):
         """When the session's transcript was last written; None for no session or no transcript."""
         ...
 
+    def turn_over(self, session: str) -> bool | None:
+        """Whether `session`'s last turn has ended, for a harness whose running session takes no message, so it is told
+        between turns by reopening it; None for a harness that takes them."""
+        ...
+
     def user_stopped_at(self, session: str) -> float | None:
         """When the user stopped the session, if that was their last action in it; None otherwise, or where the harness
         records no stop."""

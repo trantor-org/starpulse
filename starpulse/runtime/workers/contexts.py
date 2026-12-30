@@ -33,12 +33,16 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
+lazy from starpulse.contracts.values.store_values import Harness
+lazy from starpulse.event_log.database.location import project_folder
+lazy from starpulse.event_log.store.workspaces import WorkspaceRecords
 lazy from starpulse.harness.adapters.inbound.telemetry import exported_telemetry
 lazy from starpulse.history.application.queries import stays
 lazy from starpulse.runtime.collaborators import buckets
 lazy from starpulse.runtime.collaborators.wiring import github_actions_transport
 lazy from starpulse.runtime.sessions import reopen as session_reopen
 lazy from starpulse.runtime.sessions import reports
+lazy from starpulse.runtime.sessions.inboxless import Inboxless
 lazy from starpulse.runtime.workers import board_figures
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.identity import halted
@@ -368,6 +372,33 @@ def default_starters(
             agent=session_reopen.session_model(config, harness.name, log, lambda: shared()[1]),
         )
         registry = inbox.registry_in(base, config.bridge.sessions_dir)
+        cursor = config.session_harnesses()[Harness.CURSOR]
+        cursor_routes = adapters.sessions(log.engine, cursor.name, config.accounts, starts=config.start_sessions)
+
+        def folder(task: str) -> str:
+            built = shared.peek()
+            uuid = built[1].uuid_of(task) if built else None
+            made = WorkspaceRecords(log.engine).read(uuid) if uuid else None
+            return made["folder"] if made and made["removedOn"] is None else str(project_folder(base))
+
+        def parked(task: str) -> bool:
+            built = shared.peek()
+            return built is not None and lane_of(task) == built[1].roles.attention
+
+        inboxless = Inboxless(
+            log.engine,
+            cursor,
+            cursor_routes,
+            state,
+            cursor.notifier(
+                wakes,
+                routes=cursor_routes,
+                agent=session_reopen.session_model(config, cursor.name, log, lambda: shared()[1]),
+            ),
+            held_by,
+            folder,
+            parked,
+        )
         check_ends, unwatched = end_watcher(
             log,
             registry,
@@ -425,6 +456,7 @@ def default_starters(
                 routes=routes,
                 successor=successor_of(lambda: built[1] if (built := shared.peek()) else None, task_of),
                 task_of=task_of,
+                inboxless=inboxless,
             ),
             forget_ended(registry, harness, routes),
             watch_ends,
@@ -433,7 +465,9 @@ def default_starters(
             lambda name: shared.peek() is None or held_by(name) is not None,
             task_of,
             state=state,
-            halted=lambda names: halted(built[1], names) if (built := shared.peek()) else (),
+            halted=lambda names: (
+                inboxless.busy(names) | (halted(built[1], names) if (built := shared.peek()) else set())
+            ),
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:

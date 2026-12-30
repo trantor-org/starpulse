@@ -190,6 +190,16 @@ def turn_ended(harness: SessionHarness, feed: BoardFeed, registry: Registry) -> 
     return ended
 
 
+def takes_typed(harnesses: Mapping[str, SessionHarness], log: EventLog) -> Callable[[str], bool]:
+    """Whether the session named takes a line while it runs, as the harness of its row says; one with no row does."""
+
+    def typed(session: str) -> bool:
+        harness = session_tasks.harness_bound(log.engine, session)
+        return harness is None or harnesses[harness].turn_over(session) is None
+
+    return typed
+
+
 def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], float | None]:
     """When the background command the session holding a task, given its id, runs last wrote its output."""
 
@@ -381,6 +391,10 @@ def _resumer(
     routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
     halted = halts(config)
 
+    def turn_ended_if_inboxless(row: session_tasks.Listed) -> bool | None:
+        """Whether `row`'s last turn has ended, for a session told only by reopening it; None for any other."""
+        return config.session_harnesses()[row.harness].turn_over(row.runs)
+
     def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
             raise StartFailedError(f"{task} is running at {session} but was not pinned: the log did not answer")
@@ -462,6 +476,9 @@ def _resumer(
                         replaced, closing = last, {"closing": partial(close, routes, last)}
             elif capped(task, bound):
                 replaced, closing = bound, {"closing": partial(close, routes, bound)}
+            elif text and turn_ended_if_inboxless(bound) and routes.running(log.engine, bound.session):
+                # its process is up but idle: closed, and its chat reopened with `text` as the next turn
+                replaced, earlier, closing = bound, bound, {"closing": partial(close, routes, bound)}
             elif reused(routes, task, bound, text, bool(asked.get("quiet"))):
                 return
             elif not moved_off(bound):
@@ -482,7 +499,10 @@ def _resumer(
             reopen = {}  # the starter gives the new session an `answer` it was handed
             if pause.asked and not answering and (answer := derivation.answer_key(agent)):
                 text = f"{answer}\n{text}" if text else answer
-        query = {"harness": selected(), "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
+        # a chat that takes no message is reopened by the harness that holds it, whichever one is selected
+        own = reopen and conversation and turn_ended_if_inboxless(conversation) is not None
+        harness_of = conversation.harness if own else selected()
+        query = {"harness": harness_of, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         before = str(agent.get("assignee") or "")
         session = start(task, **query, **closing)
         agent = feed.task(task, lean=True) or {}
@@ -716,6 +736,7 @@ def start_delivery(
             memories=feed.actor_memories,
             idle=IN_PROCESS,
             resume=resume,
+            takes_typed=takes_typed(config.session_harnesses(), log),
             session_gone=died,
             alive=_holder_running(
                 harness,

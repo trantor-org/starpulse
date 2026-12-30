@@ -81,6 +81,7 @@ from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.requests import coalesced
 from starpulse.pulls.ports.stored_pulls import PULL_URL
+from starpulse.runtime.sessions.inboxless import Inboxless
 from starpulse.sessions.adapters.outbound.claude_code import listing as claude_code_listing
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.adapters.outbound.session_ends import SessionEnds
@@ -544,8 +545,10 @@ def route(
     quiet_checks: Collection[str] = (),
     successor: Callable[[str], tuple[str, str] | None] | None = None,
     task_of: Callable[[str], str | None] | None = None,
+    inboxless: Inboxless | None = None,
 ) -> Route:
-    """A session with no registration has no route, so its events stay on its consumer. The events of an ended session
+    """A session with no registration has no route, so its events stay on its consumer, unless `inboxless` knows it takes
+    no message: it is told only by reopening its chat, whether or not its process is up. The events of an ended session
     whose task another session holds (`successor`, from `successor_of`) take that session's route, which sends none it
     already heard: nothing is sent to the ended one or left waiting on it. `head` is the
     store's head of a repository's pull request by number, empty or None when it holds none. An event the session
@@ -595,7 +598,8 @@ def route(
             return taker and (lambda events: taker(_inherited(events, task)))
         if (registration := registry.get(key)) is None:
             if (registration := kept.get(key)) is None:
-                return None
+                by_chat = inboxless.registration(key) if inboxless else None
+                return handler(key, by_chat, inboxless) if by_chat else None
             if not alive_now(registration.session):
                 logger.warning("registration %s was routed before and is gone: nothing in this process removed it", key)
                 kept.delete(key)
@@ -605,10 +609,16 @@ def route(
         elif kept.get(key) != registration:
             kept.put(key, registration)
 
-        session, target = registration.session, registration
+        return handler(key, registration, None)
+
+    def handler(key: str, target: Registration, mute: Inboxless | None):
+        session = target.session
 
         def deliver(events: list[Event]) -> bool:
-            own = harness.local_id(session)
+            # `local_id` is the default harness's, which knows no chat of an inboxless one
+            own = session if mute else harness.local_id(session)
+            if mute and mute.unsent(own):
+                return False
             # a process about to be stopped, or not yet resumed, takes no event and is resumed by no one else
             if state is not None and _restart_stops(registry, harness, state, own, continuation):
                 logger.info("session %s: %s held for its restart", key, ", ".join(event.subject for event in events))
@@ -651,8 +661,17 @@ def route(
                 received.update(before)
                 keep_heard()
 
-            recipient, resuming = target, bool(lines) and not alive_now(session)
-            if resuming and continuation and (found := _continued(registry, harness, target, continuation(own))):
+            recipient, resuming = target, bool(lines) and (mute is not None or not alive_now(session))
+            # `halted` looks only at the consumer's own session, never one that replaced it
+            if mute and resuming and (mute.busy({own}) or mute.unreadable(own)):
+                logger.info("session %s: %s wait for session %s", key, ", ".join(e.subject for e in events), own)
+                return False
+            if (
+                resuming
+                and not mute
+                and continuation
+                and (found := _continued(registry, harness, target, continuation(own)))
+            ):
                 recipient, resuming = found, False
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
             if resuming:
@@ -669,7 +688,7 @@ def route(
                     notified = True
                     if lines:
                         with called_for(_recorded_task(task_of, session), "wake"):
-                            notified = notifier.notify(recipient, lines)
+                            notified = (mute.notifier if mute else notifier).notify(recipient, lines)
                 else:
                     notified = taken
             except MultiplexerError as down:
@@ -690,7 +709,9 @@ def route(
                 remember()
                 if sent:
                     keep_heard()
-            delivered = notified and not held
+            if mute and resuming and notified:
+                mute.woke(own)
+            delivered = notified and not held and not (mute and mute.unsent(own))
             outcome = (
                 "held for the freeze"
                 if held

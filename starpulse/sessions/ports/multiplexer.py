@@ -91,6 +91,10 @@ def _starting_none(session: str, command: Sequence[str], cwd: PurePosixPath) -> 
     return False
 
 
+def _closing_none(session: str) -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class SessionReach:
     """What reaches each session on its account's machine; by default no session is reached."""
@@ -103,6 +107,9 @@ class SessionReach:
     #: Starts `command` in `cwd` on the machine of a session `of` reaches, under the session's name and with its
     #: account's variables; False where this server starts none.
     start: Callable[[str, Sequence[str], PurePosixPath], bool] = _starting_none
+    #: Closes the command of a session `start` starts, for it to be started again under the same name; nothing where this
+    #: server starts none.
+    close: Callable[[str], None] = _closing_none
 
     def reaches(self, session: str, config_dir: str | None) -> bool:
         """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""
