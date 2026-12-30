@@ -263,6 +263,7 @@ def serve_page(
     )
     answers = link_events.Answers(log, stop)
     accounts, routes = host.account_seams(config, log, feed)
+    registrations = inbox.registry_of(path, config.bridge.sessions_dir)
     report_session = session.publisher(f"nats://127.0.0.1:{config.bridge.port}")
     services = Services(
         machines=MachineStore(log.engine),
@@ -300,7 +301,7 @@ def serve_page(
         tell_holder=host.teller(log, feed),
         open_incident=partial(incident_requests.request, state) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,
-        entrypoint=partial(inbox.entrypoint, inbox.registry_of(path, config.bridge.sessions_dir)),
+        entrypoint=partial(inbox.entrypoint, registrations),
         live=identity.current().live,
         running=identity.current().running,
         restarts=host.restarts(config.session_harness()) if config.start_sessions else None,
@@ -348,7 +349,9 @@ def serve_page(
         config.task_search_url,
         lane_in=lambda task: feed.lane_of(task)[1],
         account_of=lambda caller: routes.reaching(log.engine, config.accounts, caller.session, caller.config_dir),
-        machine_of=lambda session: routes.machine_of(log.engine, session, config.accounts),
+        machine_of=lambda session: routes.machine_of(
+            log.engine, session, config.accounts, inbox.config_dir(registrations, session)
+        ),
         refused_of=lambda caller: switched.refusal(switched.of(state, caller.session)),
     )
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop)
