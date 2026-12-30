@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ptr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -195,6 +196,9 @@ impl Board for Unread<'_> {
     }
 }
 
+/// Whether each rule that reads no lane breaks for one task, by the rule's address: every lane of it shares the answer.
+type Judged = HashMap<*const Rule, bool>;
+
 /// A board's write rules.
 pub struct Rules(RuleSet);
 
@@ -279,7 +283,7 @@ impl Rules {
         let staying = config.is_waiting(status);
         if staying && !config.ready.is_empty() && actor != TASK_ACTOR {
             let (released, _) =
-                self.standing_verdict(config, board, after, &config.ready, TASK_ACTOR, false)?;
+                self.standing_verdict(config, board, after, &config.ready, TASK_ACTOR, None)?;
             // the task actor would never release it: a Waiting task nothing can ready is a stuck one
             if let Some(rule) = released.first() {
                 return Ok(Verdict {
@@ -298,7 +302,7 @@ impl Rules {
     }
 
     /// The rules that refuse, then those that warn, moving `task` to `lane` by `actor` whatever other tasks hold.
-    /// A rule that reads a machine's trail is judged only with `trails`.
+    /// A rule that reads a machine's trail is judged only with `judged`, which keeps the answers another lane shares.
     fn standing_verdict(
         &self,
         config: &Config,
@@ -306,12 +310,12 @@ impl Rules {
         task: &Task,
         lane: &str,
         actor: &str,
-        trails: bool,
+        mut judged: Option<&mut Judged>,
     ) -> Result<(Vec<&Rule>, Vec<&Rule>), String> {
         let unread = Unread {
             board,
             read: Cell::new(false),
-            trails,
+            trails: judged.is_some(),
         };
         let mut moved = task.front.clone();
         moved.insert("status".to_owned(), Value::from(lane));
@@ -329,28 +333,50 @@ impl Rules {
         };
         let before = task.record(None);
         let after = entered.record(Some(&before));
+        if entered.front != moved {
+            judged = None; // the lane changed more than the status, so no other lane shares an answer
+        }
         let mut broken = Vec::new();
         for rule in self.met(Some(&before), &after, actor, &unread) {
-            unread.read.set(false);
-            if rule.breaks(&facts(config, &after, &unread))? && !unread.read.get() {
+            let mut shared = judged.as_deref_mut().filter(|_| !rule.reads_status());
+            let known = shared
+                .as_ref()
+                .and_then(|held| held.get(&ptr::from_ref(rule)));
+            let breaks = if let Some(&breaks) = known {
+                breaks
+            } else {
+                unread.read.set(false);
+                let breaks = rule.breaks(&facts(config, &after, &unread))? && !unread.read.get();
+                if let Some(held) = &mut shared {
+                    held.insert(ptr::from_ref(rule), breaks);
+                }
+                breaks
+            };
+            if breaks {
                 broken.push(rule);
             }
         }
         Ok(refusing_and_warned(broken, &config.warn_actors, actor))
     }
 
-    /// The move update of the board rule that refuses moving `task` to `lane`, or None when none does: the verdict as an
-    /// actor no rule exempts meets it, with that of each exempt or warned actor that differs.
-    pub fn standing(
+    /// For each of `lanes`, the move update of the board rule that refuses moving `task` there, null when none does: the
+    /// verdict as an actor no rule exempts meets it, with that of each exempt or warned actor that differs.
+    pub fn standings(
         &self,
         config: &Config,
         board: &dyn Board,
         task: &Task,
-        lane: &str,
-    ) -> Result<Option<Value>, String> {
-        // judged once: an actor's verdict differs only by the rules that exempt or warn it
-        let (every, _) = self.standing_verdict(config, board, task, lane, "", true)?;
-        Ok(self.0.move_update(&every, &config.warn_actors))
+        lanes: &[String],
+    ) -> Result<Map<String, Value>, String> {
+        let mut judged = Judged::new();
+        let mut standing = |lane: &String| {
+            // judged once: an actor's verdict differs only by the rules that exempt or warn it
+            let (every, _) =
+                self.standing_verdict(config, board, task, lane, "", Some(&mut judged))?;
+            let refused = self.0.move_update(&every, &config.warn_actors);
+            Ok((lane.clone(), refused.unwrap_or_default()))
+        };
+        lanes.iter().map(&mut standing).collect()
     }
 
     /// The write of `after` over `earlier` by `actor`, once the effects of the lane it enters have run, with the task they leave.

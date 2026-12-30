@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::loaded::loaded;
 use crate::task_write::TaskWrite;
@@ -38,11 +38,7 @@ fn writes(store: &str, writes: &[Judging]) -> Result<Value, String> {
             Stop::Store(error) => error.to_string(),
         })?;
         let board = write.board(&db);
-        let mut standing = Map::new();
-        for lane in lanes {
-            let found = rules.standing(write.config(), &board, &judged.after, lane)?;
-            standing.insert(lane.clone(), found.unwrap_or_default());
-        }
+        let standing = rules.standings(write.config(), &board, &judged.after, lanes)?;
         if let Some(error) = board.failed.into_inner() {
             return Err(failed(error));
         }

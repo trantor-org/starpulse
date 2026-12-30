@@ -1,6 +1,7 @@
 //! The board's blocks, what a write rule reads: the task a write leaves and the one it replaces, and what the board
 //! holds about them. Each fact is worked out only when a clause asks it.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
@@ -54,7 +55,11 @@ const ROLES: &[&str] = &[
 ];
 
 /// How a block reads `field` in each record of its subject.
-type Read = for<'f, 'r> fn(&Facts<'f, 'r>, &str) -> Result<Vec<Value>, String>;
+type Read = for<'a, 'f, 'r> fn(&'a Facts<'f, 'r>, &str) -> Result<Vec<Cow<'a, Value>>, String>;
+
+fn owned<'a>(values: Vec<Value>) -> Vec<Cow<'a, Value>> {
+    values.into_iter().map(Cow::Owned).collect()
+}
 
 /// The subjects a write rule may read, each with its block.
 pub(crate) const BLOCKS: [(&str, Read); 9] = [
@@ -63,24 +68,26 @@ pub(crate) const BLOCKS: [(&str, Read); 9] = [
     }),
     ("task_before", |facts, field| Ok(facts.task_before(field))),
     ("dependency_link", |facts, field| {
-        Ok(facts.dependency_links(field))
+        Ok(owned(facts.dependency_links(field)))
     }),
-    ("named_task", |facts, _| facts.named_tasks()),
+    ("named_task", |facts, _| facts.named_tasks().map(owned)),
     ("added_dependency", |facts, field| {
-        Ok(facts.added_dependencies(field))
+        Ok(owned(facts.added_dependencies(field)))
     }),
     ("linked_pull_request", |facts, field| {
-        facts.pulls(&facts.linked(ROLES), field)
+        facts.pulls(&facts.linked(ROLES), field).map(owned)
     }),
     ("added_pull_request", |facts, field| {
-        facts.pulls(&facts.added_pulls()?, field)
+        facts.pulls(&facts.added_pulls()?, field).map(owned)
     }),
     ("pull_request", |facts, field| {
-        facts.pulls(&facts.work_pulls(), field)
+        facts.pulls(&facts.work_pulls(), field).map(owned)
     }),
     ("trail", |facts, field| {
         let task = facts.record.held("id");
-        Ok(vec![Value::Array(facts.board.trail_of(field, &task))])
+        Ok(owned(vec![Value::Array(
+            facts.board.trail_of(field, &task),
+        )]))
     }),
 ];
 
@@ -112,7 +119,7 @@ pub(crate) struct Facts<'f, 'r> {
 }
 
 impl Subjects for Facts<'_, '_> {
-    fn values(&self, subject: &str, field: &str) -> Result<Vec<Value>, String> {
+    fn values(&self, subject: &str, field: &str) -> Result<Vec<Cow<'_, Value>>, String> {
         rules::block(&BLOCKS, subject).map_or_else(|| Ok(Vec::new()), |read| read(self, field))
     }
 }
@@ -151,8 +158,8 @@ fn reaches(board: &dyn Board, starts: Vec<String>, goal: &str) -> bool {
 
 impl Facts<'_, '_> {
     /// The task's field, or the fact StarPulse computes under that name.
-    fn task(&self, record: &Record, field: &str) -> Value {
-        match field {
+    fn task<'a>(&self, record: &'a Record, field: &str) -> Cow<'a, Value> {
+        let computed = match field {
             "status" => {
                 let status = record.front.get("status").and_then(Value::as_str);
                 status.map_or(Value::Null, |status| json!(self.board.key_of(status)))
@@ -195,17 +202,21 @@ impl Facts<'_, '_> {
                 };
                 json!(["model", "effort"].iter().any(differs))
             }),
-            _ => record.front.get(field).cloned().unwrap_or_default(),
-        }
+            _ => {
+                let held = record.front.get(field);
+                return held.map_or_else(Cow::default, Cow::Borrowed);
+            }
+        };
+        Cow::Owned(computed)
     }
 
     /// The task before the write, no record on a create.
-    fn task_before(&self, field: &str) -> Vec<Value> {
+    fn task_before(&self, field: &str) -> Vec<Cow<'_, Value>> {
         self.record
             .earlier
             // a task that stands has an id, which a clause reads to tell a create
             .map(|before| match self.task(before, field) {
-                Value::Null if field == "id" => Value::Bool(true),
+                held if held.is_null() && field == "id" => Cow::Owned(Value::Bool(true)),
                 held => held,
             })
             .into_iter()

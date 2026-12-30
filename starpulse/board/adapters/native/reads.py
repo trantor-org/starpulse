@@ -3,7 +3,6 @@
 `NativeBoard` binds them.
 """
 
-import json
 import threading
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
@@ -55,10 +54,10 @@ def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], 
             return {}
         with judging:
             held = versions.get(row["id"])
-            if held is not None and held[5] is row:  # an unmoved row is the same object: nothing to encode
+            if held is not None and held[5] is row:  # an unmoved row is the same object: nothing to compare
                 fields = held[0][1]
             else:
-                fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
+                fields = {key: value for key, value in row.items() if key not in _MOVING}
             rules = guard.rules()
             content = (rules, fields)
             if (

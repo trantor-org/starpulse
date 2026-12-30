@@ -177,6 +177,7 @@ impl Rules {
 
     /// For each of `lanes`, the move update of the rule that refuses moving the task there, null when none does, as one
     /// JSON object; the task and `config` are parsed once for them all, and a text check they share runs once.
+    #[expect(clippy::needless_pass_by_value, reason = "Python hands over a list")]
     fn standings(
         &self,
         config: &str,
@@ -193,13 +194,7 @@ impl Rules {
         };
         let task = task(front, body)?;
         let _reuse = Reuse::start();
-        let found: Result<Map<String, Value>, String> = lanes
-            .into_iter()
-            .map(|lane| {
-                let refused = self.0.standing(&config, &reads, &task, &lane)?;
-                Ok((lane, refused.unwrap_or_default()))
-            })
-            .collect();
+        let found = self.0.standings(&config, &reads, &task, &lanes);
         spelled(&reads.done(found)?)
     }
 }

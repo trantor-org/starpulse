@@ -1,6 +1,7 @@
 //! The one condition language: fixed blocks over the stored fields of each subject's records, compiled once, with an
 //! index from each field to the conditions that read it.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use fancy_regex::Regex;
@@ -19,21 +20,22 @@ const BEFORE: &str = "task_before";
 
 /// Where a condition reads its subjects' records.
 pub trait Subjects {
-    /// The value of `field` in each record of `subject`, null where a record lacks it.
+    /// The value of `field` in each record of `subject`, null where a record lacks it; lent where a record holds it, for
+    /// a comment list is long and every clause on it reads it.
     ///
     /// # Errors
     ///
     /// Why the records could not be read.
-    fn values(&self, subject: &str, field: &str) -> Result<Vec<Value>, String>;
+    fn values(&self, subject: &str, field: &str) -> Result<Vec<Cow<'_, Value>>, String>;
 }
 
 /// Each subject's records as a list under its name.
 impl Subjects for Map<String, Value> {
-    fn values(&self, subject: &str, field: &str) -> Result<Vec<Value>, String> {
+    fn values(&self, subject: &str, field: &str) -> Result<Vec<Cow<'_, Value>>, String> {
         let records = self.get(subject).and_then(Value::as_array);
         let held = records.into_iter().flatten();
         Ok(held
-            .map(|record| record.get(field).cloned().unwrap_or_default())
+            .map(|record| record.get(field).map_or_else(Cow::default, Cow::Borrowed))
             .collect())
     }
 }
@@ -389,8 +391,8 @@ impl Block {
                 let values = subjects.values(subject, field)?;
                 if test.compares() {
                     let before = subjects.values(BEFORE, field)?;
-                    let held = values.first().unwrap_or(&Value::Null);
-                    return test.compared(held, before.first());
+                    let held = values.first().map_or(&Value::Null, AsRef::as_ref);
+                    return test.compared(held, before.first().map(AsRef::as_ref));
                 }
                 if values.is_empty() {
                     return test.passes(&Value::Null);
