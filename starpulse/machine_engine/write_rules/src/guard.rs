@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value, json};
 
-use crate::{Group, Subjects, rules, strip};
+use crate::{Field, Group, Subjects, rules, strip};
 
 /// One compiled write rule.
 pub struct Rule {
@@ -72,6 +72,13 @@ impl Rule {
             }
         }
         slug.trim_matches('_').chars().take(64).collect()
+    }
+
+    /// Whether the rule's condition reads the state the write leaves the task in.
+    #[must_use]
+    pub fn reads_status(&self) -> bool {
+        let status = |(subject, field): &Field| subject == "task" && field == "status";
+        self.refused.reads().iter().any(status)
     }
 
     /// Whether the rule refuses the write `subjects` reads.

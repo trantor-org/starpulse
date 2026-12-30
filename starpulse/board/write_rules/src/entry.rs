@@ -1,5 +1,7 @@
 //! What entering a lane does to a task, whichever writer moves it.
 
+use std::borrow::Cow;
+
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use starpulse_contracts::task_values::{effort_level, model_class};
@@ -83,9 +85,9 @@ pub(crate) fn entered(
             .filter(|effect| key(&effect.lane) == lane)
             .collect::<Vec<_>>()
     };
-    let mut seen = front.clone();
+    let mut seen = Cow::Borrowed(front);
     if let Some(criteria) = criteria {
-        seen.insert(
+        seen.to_mut().insert(
             "acceptance_criteria".to_owned(),
             Value::from(criteria.to_vec()),
         );
