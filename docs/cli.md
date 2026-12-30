@@ -188,6 +188,13 @@ to open.
 `board_briefs`, `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
 `board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. `board_search` is listed only with [`task_search_url`](serving.md#settings-reference) set. A relative path they take is read from the service's directory.
 
+`board_task`'s `FULL` view joins the task to its comments and returns those worth reading: each one a person wrote or
+that quotes a person (an `actor` that is neither `agent` nor a program's `<instance>/<name>`), each a `claude-cloud`
+session wrote (it relays a person's words), the latest park note and the 5 newest of the rest. A session that records
+what a person said passes `quotesPerson: true` to `board_comment`, which writes the comment as `quoted-by-agent`. A
+`decide` task's comments all come back. `commentsOmitted` counts those left out, and `allComments: true` returns every
+one. A recorded answer is read from the task's `startCriteria` whichever is asked. The HTTP API returns every comment.
+
 `board_briefs(ids)` answers the key, title, state, description and criteria of at most 25 tasks, archived ones too,
 from every page of `GET /api/v1/tasks?view=FULL`, and is listed with `readOnlyHint`. It leaves out a key that names no task. It
 leaves out comments too, since with them a page does not fit one tool answer: `board_task` reads a task's.
@@ -247,7 +254,7 @@ leaves that one as it was. `STARPULSE_SESSION` and `STARPULSE_HARNESS` name the 
 the launch command exports neither.
 
 The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field
-(`starpulse.agent_tools.serving.task_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
+(`starpulse.agent_tools.serving.task_verbs`): `board_comment(text, quotesPerson)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
 `board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)` (a freeze of the task the caller holds is refused, since it would halt the caller); a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own

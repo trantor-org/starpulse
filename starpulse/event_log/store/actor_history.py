@@ -80,6 +80,13 @@ class ActorHistory:
         outcome = ActionOutcome.DONE if failed is None else ActionOutcome.FAILED
         return client.write(self._engine, CloseRuns(ids=list(ids), outcome=outcome, reason=failed or note))
 
+    def drop(self, run: str) -> None:
+        """Delete the entry `run` if it still waits, leaving no record of it."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
+        from starpulse.event_log.writer.writes import DiscardRun  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        client.write(self._engine, DiscardRun(id=run))
+
     def fail(self, task: str, kind: str, reason: str) -> None:
         """Keep a failed entry of `kind` on the task keyed `task`, of no policy, for a failure no action made."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic

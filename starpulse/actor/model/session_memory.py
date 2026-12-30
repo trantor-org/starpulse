@@ -100,6 +100,7 @@ def moved(kept: Mapping[str, Any], event: str, at: float, *, blocked: bool = Fal
             ).seq  # it answers the end held for it: no later read finds that
         changes.update(resumed=None, release_due=None, revive=None, restarting=None, ending=None, stuck=None)
         changes.update(lost=None, unreachable=None, resume_held=None)  # a session at work answers a held loss
+        changes["silence_recorded"] = None  # its start came: a later one records a silence of its own
     return Moved(changes, works, looped)
 
 

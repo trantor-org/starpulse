@@ -112,6 +112,8 @@ class Capacity:
         }  # what its asker kept stays
         row["dimension"] = refused[0] if refused else ""
         row.pop("at_once", None)
+        if kept and kept["verb"] != verb:
+            row.pop("silence_recorded", None)  # it was said of the other start
         if at_once:
             row["at_once"] = True
         if row != kept:  # each write wakes every waiter's retry

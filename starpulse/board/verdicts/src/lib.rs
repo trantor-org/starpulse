@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use starpulse_board::activation::{self, ActivateMachine, RetireMachine};
-use starpulse_board::actor_history::{CloseRuns, KeepFailedRun, OpenRun};
+use starpulse_board::actor_history::{CloseRuns, DiscardRun, KeepFailedRun, OpenRun};
 use starpulse_board::create::CreateTasks;
 use starpulse_board::docs::PutDocs;
 use starpulse_board::edit::EditTask;
@@ -459,6 +459,12 @@ fn close_runs(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
     saved(connection, record, CloseRuns::apply)
 }
 
+/// `DiscardRun::apply`.
+#[pyfunction]
+fn discard_run(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
+    saved(connection, record, DiscardRun::apply)
+}
+
 /// `KeepFailedRun::apply`.
 #[pyfunction]
 fn keep_failed_run(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<String> {
@@ -569,6 +575,7 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(put_docs, module)?,
         wrap_pyfunction!(open_run, module)?,
         wrap_pyfunction!(close_runs, module)?,
+        wrap_pyfunction!(discard_run, module)?,
         wrap_pyfunction!(keep_failed_run, module)?,
         wrap_pyfunction!(keep_workspace, module)?,
         wrap_pyfunction!(end_workspace, module)?,

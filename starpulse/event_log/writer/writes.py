@@ -39,6 +39,7 @@ __all__ = [
     "AppendEvent",
     "BindSession",
     "CloseRuns",
+    "DiscardRun",
     "EndWorkspace",
     "KeepWorkspace",
     "SpendMedian",
@@ -732,6 +733,17 @@ class CloseRuns(Write):
 
     def apply(self, db: Connection) -> list[dict[str, str]]:
         return json.loads(_starpulse_board.close_runs(db, self.model_dump_json()))
+
+
+class DiscardRun(Write):
+    """Delete the run `id` if it still waits, leaving no record of it."""
+
+    name: ClassVar[str] = "discard_run"
+    repeatable: ClassVar[bool] = True
+    id: str
+
+    def apply(self, db: Connection) -> None:
+        _starpulse_board.discard_run(db, self.model_dump_json())
 
 
 class KeepFailedRun(Write):

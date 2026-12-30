@@ -52,7 +52,8 @@ _HELD_UP = (
     rf"|\d+ execs are running already|has no \S.* yet|is not a session its harness confirms live|{_UNDER_WAY}"
 )
 _HELD = re.compile(_HELD_UP, re.IGNORECASE)
-_TRANSIENT = re.compile(rf"did not answer|timed out|{_HELD_UP}", re.IGNORECASE)
+_SILENT = re.compile(r"did not answer|timed out", re.IGNORECASE)
+_TRANSIENT = re.compile(rf"{_SILENT.pattern}|{_HELD_UP}", re.IGNORECASE)
 
 
 def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
@@ -194,6 +195,13 @@ def mark_unanswered(state: Bucket, task: str) -> None:
     )
 
 
+def mark_silence_recorded(state: Bucket, task: str) -> None:
+    """Note on `task`'s waiting start that a failed run already says its service did not answer."""
+    kept.swap_entry(
+        state, WAITING, task, lambda row: {**row, "silence_recorded": True} if isinstance(row, dict) else row
+    )
+
+
 def mark_held(state: Bucket, task: str, dimension: str) -> None:
     """Note on `task`'s waiting pick the full `dimension` that holds it, which tells it from one being sent."""
     kept.swap_entry(
@@ -271,6 +279,11 @@ def mark_kept(state: Bucket, task: str, seen: dict[str, Any]) -> None:
 def forgive(state: Bucket, task: str) -> None:
     """Take a failed start back: the task moved for it, or it no longer needs one."""
     kept.keep_entry(state, FAILED, task, None)
+
+
+def silent(text: str) -> bool:
+    """Whether `text` names a service that did not answer or timed out."""
+    return _SILENT.search(text) is not None
 
 
 def transient(text: str) -> bool:

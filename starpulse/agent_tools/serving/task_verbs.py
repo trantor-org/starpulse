@@ -22,6 +22,8 @@ __all__ = ["verb_tools"]
 
 _PATH = "/api/v1/tasks/{task}"
 _TASK = "the task's key (`PROJ-45`)"
+#: The actor of a comment in which a session records what a person said: not `agent`, so a task read keeps it.
+_QUOTED = "quoted-by-agent"
 _ASKED = {
     "happened": "what happened, on one line",
     "blocker": "what stops the work",
@@ -46,6 +48,9 @@ class _Verb(BaseModel):
 
 class _Comment(_Verb):
     text: Text = Field(description="the comment")
+    quotesPerson: bool = Field(
+        False, description="true when the comment records what a person said; a task read never leaves it out"
+    )
 
 
 class _Check(_Verb):
@@ -97,6 +102,10 @@ class _Freeze(_Verb):
         if (self.reason is None) == (self.lift is None):
             raise PydanticCustomError("freeze_one_of", "name `reason` to freeze or `lift` to lift it, one of the two")
         return self
+
+
+def _comment(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
+    return {"comment": arguments["text"]} | ({"actor": _QUOTED} if arguments.get("quotesPerson") else {})
 
 
 def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
@@ -163,13 +172,7 @@ def _verb(
 def verb_tools(held: bool) -> list[ApiTool]:
     """The verb tools, for a session that holds a task (`held`) or none."""
     return [
-        _verb(
-            "board_comment",
-            "Add a comment to the task.",
-            _Comment,
-            lambda arguments, base: {"comment": arguments["text"]},
-            held=held,
-        ),
+        _verb("board_comment", "Add a comment to the task.", _Comment, _comment, held=held),
         _verb(
             "board_check",
             "Check or uncheck one acceptance criterion in one write, recording the evidence (the command run and its "

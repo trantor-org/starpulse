@@ -100,8 +100,9 @@ NonBlank = Annotated[str, AfterValidator(_nonblank)]
 
 
 class _Writer(_Request):
-    """The writer a board write names: `actor` is `operator` from the page and `agent` from a session; a write naming
-    neither is `anonymous`. The `session` and `harness` it names land on the change's `board:lanes` row."""
+    """The writer a board write names: `actor` is `operator` from the page and `agent` from a session, or
+    `quoted-by-agent` on a session's comment that records a person's words; a write naming neither is `anonymous`. The
+    `session` and `harness` it names land on the change's `board:lanes` row."""
 
     actor: NonBlank | None = None
     session: SessionId | None = None

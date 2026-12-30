@@ -18,7 +18,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import ColumnElement, Connection, Engine, bindparam, case, exists, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from starpulse.contracts.sessions.harness import Harness, SessionId, holder_id
+from starpulse.contracts.sessions.harness import ADAPTERS, SessionId, holder_id
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.outbox.stream import Unavailable
@@ -112,7 +112,7 @@ def bind(
     account: str | None = None,
     terminal: str | None = None,
 ) -> None:
-    """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already; the task's newest binding is its one live session. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
+    """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already; the task's newest binding is its one live session. A blank `session` binds nothing; a `harness` with no adapter or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
     session bound to the task already takes it in place of its last. `reason` is why the session started: a session
@@ -130,10 +130,12 @@ def bind(
         if dispatch is not None
         else {}
     )
-    harness_name, session_id = Harness(harness).value, _SESSION.validate_python(session)
+    if harness not in ADAPTERS:
+        raise ValueError(f"the harness {harness!r} has no adapter")
+    session_id = _SESSION.validate_python(session)
     at = time.time() if at is None else at
     change = BindSession(
-        harness=harness_name,
+        harness=harness,
         session=session_id,
         task=task,
         at=at,
@@ -165,7 +167,7 @@ def recorded(db: Connection, appended: Iterable[StoredEvent]) -> None:
 
 def elsewhere(db: Connection, task: str, session: str) -> str | None:
     """The key of a task other than `task` whose row names `session`, which so takes no second task; None for none."""
-    rows = (_row(db, harness.value, session) for harness in Harness)
+    rows = (_row(db, harness, session) for harness in ADAPTERS)
     return next((row.task for row in rows if row is not None and row.task != task), None)
 
 
@@ -216,13 +218,13 @@ _CONTINUES: ColumnElement[str] = func.coalesce(
 def task_of(engine: Engine, session: str) -> str | None:
     """The key of the task `session`'s row names, under any harness and any of its ids; None for one with no row."""
     with engine.connect() as db:
-        return next(filter(None, (bound(db, harness.value, session)[0] for harness in Harness)), None)
+        return next(filter(None, (bound(db, harness, session)[0] for harness in ADAPTERS)), None)
 
 
 def harness_bound(engine: Engine, session: str) -> str | None:
     """The harness of `session`'s row, under any of its ids; None for one with no row."""
     with engine.connect() as db:
-        return next((harness.value for harness in Harness if _row(db, harness.value, session)), None)
+        return next((str(harness) for harness in ADAPTERS if _row(db, harness, session)), None)
 
 
 def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float | None]:
@@ -248,9 +250,9 @@ def opened_by(engine: Engine, session: str) -> tuple[str, str, str] | None:
     """The harness, account and terminal of `session`'s row, under any of its ids, when a launch opened it through a
     terminal adapter; None for any other session."""
     with engine.connect() as db:
-        for harness in Harness:
-            if (row := _row(db, harness.value, session)) and row.account and row.terminal:
-                return harness.value, row.account, row.terminal
+        for harness in ADAPTERS:
+            if (row := _row(db, harness, session)) and row.account and row.terminal:
+                return str(harness), row.account, row.terminal
     return None
 
 
@@ -275,9 +277,9 @@ _WHOLE = select(
 def session_row(engine: Engine, session: str) -> tuple[str, Any] | None:
     """The harness and row of the session `session` names, under any of its ids; None for one with no row."""
     with engine.connect() as db:
-        for harness in Harness:
-            if found := _row(db, harness.value, session):
-                return harness.value, db.execute(_WHOLE, {"harness": harness.value, "session": found.issued}).one()
+        for harness in ADAPTERS:
+            if found := _row(db, harness, session):
+                return str(harness), db.execute(_WHOLE, {"harness": harness, "session": found.issued}).one()
     return None
 
 

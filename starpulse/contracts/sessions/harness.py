@@ -7,7 +7,33 @@ from pydantic import AfterValidator, StringConstraints, TypeAdapter
 
 from starpulse.contracts.values.store_values import Harness
 
-__all__ = ["Harness", "HolderId", "SessionId", "checked_session_ref", "holder_id", "session_ref"]
+__all__ = [
+    "ADAPTERS",
+    "Harness",
+    "HarnessName",
+    "HolderId",
+    "SessionId",
+    "checked_session_ref",
+    "holder_id",
+    "session_ref",
+]
+
+#: The adapters that ship, each a `module:class` taking the environment and the transcripts directory. A session is
+#: stored only under a harness named here: the database holds no list of its own.
+ADAPTERS: dict[str, str] = {
+    Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code.sessions:ClaudeCodeSessions",
+    Harness.CURSOR: "starpulse.sessions.adapters.outbound.cursor_agent.sessions:CursorAgentSessions",
+}
+
+
+def _adapted(name: str) -> str:
+    if name not in ADAPTERS:
+        raise ValueError(f"the harness {name!r} has no adapter")
+    return name
+
+
+#: A stored row's harness: one with an adapter. No `Enum`, as no table lists the harnesses.
+HarnessName = Annotated[str, AfterValidator(_adapted)]
 
 
 def _canonical_uuid(value: str) -> str:

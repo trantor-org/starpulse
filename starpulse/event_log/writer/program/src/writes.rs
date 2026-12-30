@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
 use crate::activation::{ActivateMachine, RetireMachine};
-use crate::actor_history::{CloseRuns, KeepFailedRun, OpenRun};
+use crate::actor_history::{CloseRuns, DiscardRun, KeepFailedRun, OpenRun};
 use crate::create::CreateTasks;
 use crate::docs::PutDocs;
 use crate::edit::EditTask;
@@ -75,6 +75,7 @@ pub(crate) enum Write {
     RetireMachine(RetireMachine),
     OpenRun(OpenRun),
     CloseRuns(CloseRuns),
+    DiscardRun(DiscardRun),
     KeepFailedRun(KeepFailedRun),
     KeepWorkspace(KeepWorkspace),
     EndWorkspace(EndWorkspace),
@@ -185,6 +186,7 @@ impl Write {
             "retire_machine" => typed(record).map(Self::RetireMachine),
             "open_run" => typed(record).map(Self::OpenRun),
             "close_runs" => typed(record).map(Self::CloseRuns),
+            "discard_run" => typed(record).map(Self::DiscardRun),
             "keep_failed_run" => typed(record).map(Self::KeepFailedRun),
             "keep_workspace" => typed(record).map(Self::KeepWorkspace),
             "end_workspace" => typed(record).map(Self::EndWorkspace),
@@ -331,6 +333,7 @@ impl Write {
             Self::ActivateMachine(record) => return record.apply(transaction),
             Self::RetireMachine(record) => return record.apply(transaction),
             Self::OpenRun(record) => return record.apply(transaction),
+            Self::DiscardRun(record) => return record.apply(transaction),
             Self::CloseRuns(record) => return record.apply(transaction),
             Self::KeepFailedRun(record) => return record.apply(transaction),
             Self::KeepWorkspace(record) => return record.apply(transaction),

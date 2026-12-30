@@ -264,7 +264,7 @@ A write names its actor, which `unless_actor` matches. `POST /api/v1/tasks`, `PO
 take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other. The page names
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
 names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the
-operator's. An MCP tool task write, but a restore, names `agent` whatever `actor` the call sends; a direct HTTP write is judged by the actor
+operator's. An MCP tool task write, but a restore, names `agent` whatever `actor` the call sends, or `quoted-by-agent` for a `board_comment` that passes `quotesPerson: true`; a direct HTTP write is judged by the actor
 it names. The write's `board:lanes` row carries all three.
 
 Every task, doc, milestone, machine and policy row holds `created_by` and `updated_by`: `operator`, `<harness>:<session>`, a

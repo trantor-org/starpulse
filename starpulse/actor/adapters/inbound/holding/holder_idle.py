@@ -16,6 +16,7 @@ from starpulse.actor.adapters.inbound.shared import (
     note_unsettled,
 )
 from starpulse.actor.adapters.outbound.task_memory import digest
+from starpulse.actor.application.commands.policy_actions import SILENCE_RECORDED
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import START_FAULT, StartFailure
 from starpulse.actor.model.move_rules import watches_field
@@ -542,6 +543,31 @@ class HolderIdleMixin:
         return None
 
     def _start_session_of(self: TaskActor, name: str) -> None:
+        with self._silence_recorded_once(name):
+            self._open_session_of(name)
+
+    @contextmanager
+    def _silence_recorded_once(self: TaskActor, name: str) -> Generator[None]:
+        """Have the launch rules record one failed run for a service that does not answer, however often the start made
+        within is tried again. The task's memory keeps the mark for the lane visit, until the start ends or a session
+        starts."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            visit = [agent["state"], derivation.entered(agent)] if agent else []
+            recorded = {name} if self._memory.of(name).get("silence_recorded") == visit else set()
+        token = SILENCE_RECORDED.set(recorded)
+        owed = False
+        try:
+            yield
+        except Exception as error:
+            owed = name in recorded and start_requests.transient(str(error))
+            raise
+        finally:
+            SILENCE_RECORDED.reset(token)
+            with self._lock:
+                self._memory.keep(name, silence_recorded=visit if owed else None)
+
+    def _open_session_of(self: TaskActor, name: str) -> None:
         """Reuse the task's live session, else start one on its profile, which the resumer pins in place of a dead
         holder, leaving the task in its lane."""
         if self._resumer is None:

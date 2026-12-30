@@ -7,7 +7,7 @@ and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.sessions.harness import Harness, HolderId
+from starpulse.contracts.sessions.harness import HarnessName, HolderId
 from starpulse.contracts.values.store_values import CriterionKind, Effort, LinkRole, Proof, PullState, SessionState
 
 __all__ = [
@@ -86,7 +86,7 @@ class SessionTaskRow(_Row):
     """`session_tasks`: the task the board dispatched a session to, so the session's spend bills to it."""
 
     id: str
-    harness: Harness
+    harness: HarnessName
     session: HolderId
     task_id: str
     at: AwareDatetime | None

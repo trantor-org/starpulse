@@ -16,6 +16,7 @@ from pydantic_core import from_json, to_json
 from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.sessions.harness import ADAPTERS
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
@@ -35,7 +36,6 @@ from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_w
 from starpulse.event_log.schema.tables import (
     RUN_TRAIL_MACHINES,
     SESSION_LINKED,
-    Harness,
     UtcDateTime,
     epoch_sql,
     iso_epoch_sql,
@@ -745,7 +745,7 @@ def _links_to(name: str) -> str:
 
 #: Whether the session link `s` is a harness session's, and whether no link of its Task is newer. The second reads the
 #: Task's other links, so a filter asks it last.
-_HARNESS_LINK = f's."harness" IN ({", ".join(_q(harness.value) for harness in Harness)})'
+_HARNESS_LINK = f's."harness" IN ({", ".join(_q(harness) for harness in ADAPTERS)})'
 _NEWEST_LINK = (
     f'NOT EXISTS (SELECT 1 FROM "{session_tasks.name}" AS n WHERE n."task_id" = s."task_id" '
     f"AND {SESSION_LINKED.format('n')} > {SESSION_LINKED.format('s')})"
