@@ -11,6 +11,7 @@ vi.mock("./features/dags/Dags", () => ({}));
 vi.mock("./features/clusters/Clusters", () => ({}));
 vi.mock("./AdminPage", () => ({}));
 vi.mock("./features/kanban/Markdown", () => ({ warmMarkdown: vi.fn() }));
+vi.mock("./features/kanban/TaskView", () => ({ TaskView: () => null }));
 
 afterEach(() => vi.restoreAllMocks());
 

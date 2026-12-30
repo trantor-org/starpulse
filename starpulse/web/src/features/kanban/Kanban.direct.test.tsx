@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
@@ -10,6 +10,7 @@ import { NO_DERIVED } from "../../host/derive";
 import { BOARD_DRAWN } from "../../shared/boardMark";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { loadTaskDialog } from "./taskDialog";
 import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
 import { spelled } from "../../tests/spelled";
@@ -66,6 +67,7 @@ const draw = (search: string, state: HudState = hud) => {
   );
 };
 
+beforeAll(async () => void (await loadTaskDialog()));
 beforeEach(() => {
   localStorage.clear();
   drawn.length = 0;

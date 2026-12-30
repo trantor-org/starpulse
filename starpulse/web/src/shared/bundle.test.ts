@@ -86,6 +86,17 @@ describe("the built page", () => {
     expect(needed.filter((source) => !holds(sources, source))).toEqual([]);
   });
 
+  it("asks for the task dialog's code only on an address that names a task, so the first cards do not wait on it", () => {
+    const html = readFileSync(join(served, "index.html"), "utf8");
+    const sources = (list: string) => {
+      const named = JSON.parse(new RegExp(`var ${list} = (\\[[^\\]]*\\]);`).exec(html)![1]) as string[];
+      return chunks(served).flatMap((c) => (named.includes(`/assets/${c.name}`) ? c.sources : []));
+    };
+    const dialog = ["kanban/TaskView.tsx", "kanban/Markdown.tsx"];
+    expect(dialog.filter((source) => holds(sources("kanbanCode"), source))).toEqual([]);
+    expect(dialog.filter((source) => !holds(sources("taskCode"), source))).toEqual([]);
+  });
+
   it("still ships every view, each in a chunk the page loads on demand", () => {
     const all = chunks(served).flatMap((c) => c.sources);
     expect(LAZY_VIEWS.filter((v) => !holds(all, v))).toEqual([]);

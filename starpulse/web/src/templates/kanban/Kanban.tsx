@@ -25,7 +25,7 @@ import {
   PHONE,
   DetailCache,
   SearchClear,
-  TaskView,
+  TaskDialog,
   UnreadNote,
   Viewport,
   ViewportRow,
@@ -76,6 +76,7 @@ import {
   useMarkDrawn,
   usePhone,
   useScrollRest,
+  useTaskDialog,
   useViewActive,
   warnsOf,
   withRecordPulls,
@@ -752,6 +753,7 @@ function Modal({
   open,
   hide,
   archive,
+  ended,
   freeze,
   unfreeze,
   starMap,
@@ -778,6 +780,7 @@ function Modal({
   open: (id: string) => void;
   hide: () => void;
   archive: () => void;
+  ended?: string[];
   freeze: () => void;
   unfreeze: () => void;
   starMap: () => void;
@@ -854,9 +857,10 @@ function Modal({
     };
   }, [held, records, streamed.id, streamed.lane, lastWriteAt, attempt, saves, done, waiting]);
   const whole = record !== null;
+  const dialog = useTaskDialog();
   useEffect(() => {
-    if (whole || failed) drawn(streamed.id, whole);
-  }, [whole, failed, drawn, streamed.id]);
+    if (dialog && (whole || failed)) drawn(streamed.id, whole);
+  }, [dialog, whole, failed, drawn, streamed.id]);
   // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts read for this lane
   const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.whole.moves)) : streamed;
   const full = useMemo(() => {
@@ -866,7 +870,8 @@ function Modal({
     return record ? withRecordPulls(withRows, record, roles) : withRows;
   }, [task, read, record, roles, steps]);
   return (
-    <TaskView
+    <TaskDialog
+      view={dialog}
       task={full}
       tasks={tasks}
       record={record}
@@ -911,6 +916,7 @@ function Modal({
       close={close}
       hide={hide}
       archive={archive}
+      ended={ended}
       freeze={freeze}
       unfreeze={unfreeze}
       starMap={starMap}
@@ -1693,6 +1699,7 @@ function KanbanView({
             setOpen(null);
           }}
           archive={() => setArchiving(task)}
+          ended={hud.ended}
           freeze={() => setFreezing(task)}
           unfreeze={() =>
             void postFreeze(task.id, null).then((r) =>
@@ -1731,6 +1738,7 @@ function KanbanView({
       setOpen,
       hud.cards,
       hud.names,
+      hud.ended,
       hud.tree?.steps,
       cards,
       roles,
@@ -2130,7 +2138,7 @@ function KanbanView({
 }
 
 /** The `hud` fields the view draws. The rest of the HUD (the clock, the DAGs, the feed) changes on most stream events and none of it is on the Kanban. */
-const SHOWN = ["cards", "derived", "names", "roles", "types", "milestoneDone", "doneCount"] as const;
+const SHOWN = ["cards", "derived", "names", "roles", "types", "ended", "milestoneDone", "doneCount"] as const;
 
 /** `KanbanView`, drawn again only when a field it shows or another prop changes, so an event that moves no card draws none. */
 export const Kanban = memo(

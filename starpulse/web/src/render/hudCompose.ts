@@ -64,6 +64,7 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
     milestoneDone: sky.milestoneDone,
     doneCount: sky.roles.done ? stateCount(sky, sky.roles.done) : 0,
     names: Object.fromEntries(board.machine.states.map((s) => [s.id, s.name])),
+    ended: board.machine.states.filter((s) => s.final).map((s) => s.id),
     types: Object.fromEntries(board.machine.states.map((s) => [s.id, s.role ?? null])),
     roles: sky.roles,
     // the note beside the dot names the time of the Board drawn, so a Board drawn after the link changed (the kept one, drawn after the server was found down) is dated

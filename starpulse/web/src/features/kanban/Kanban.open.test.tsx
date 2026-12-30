@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, fetchStanding } from "./move";
 import { StartStore, startLane } from "./start";
+import { loadTaskDialog } from "./taskDialog";
 import { TaskView } from "./TaskView";
 import { DETAIL_TIMEOUT_MS, DetailCache, READ_AHEAD_MS, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
@@ -110,6 +111,7 @@ const reply = (body: object) => ({ ok: true, status: 200, json: async () => spel
 const whole = (over: object = {}, detail: object = {}) => wholeOf(detailOf(detail), { rows: ROWS, ...over });
 const recordReply = reply(whole());
 
+beforeAll(async () => void (await loadTaskDialog()));
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();

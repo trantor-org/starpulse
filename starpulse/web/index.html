@@ -32,6 +32,7 @@
   var boot = window.__boot;
   // Each early read names the page and the commit of its code: the served release's, else the one it was built from.
   var client = { "X-StarPulse-Client": "web", "X-StarPulse-Client-Commit": (boot && boot.commit) || "%BUILT_FROM%" };
+  var task = new URLSearchParams(window.location.search).get("task");
   if (boot) {
     var where = window.location, named = new URLSearchParams(where.search).get("view");
     var retired = (where.pathname !== "/" && !/\.html$/.test(where.pathname)) || where.hash !== "";
@@ -91,11 +92,12 @@
       ? [tasks, "/api/v1/board", "/api/v1/machines/board", relations, milestones]
       : [tasks, "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue", "/api/v1/machines?view=FULL&pageSize=25", "/api/v1/board", "/api/v1/machines/board/drawing"];
     first.forEach(function (url) { early(url); });
-    // The Kanban's code is asked for now on its address, not once the entry script comes to it. The build writes its
-    // chunks' names here (vite.config.ts).
+    // The Kanban's code is asked for now on its address, not once the entry script comes to it, and the task dialog's
+    // where the address names a task. The build writes their chunks' names here (vite.config.ts).
     var kanbanCode = [/*starpulse:kanban-code*/];
+    var taskCode = [/*starpulse:task-code*/];
     if (chosen === "kanban" || (phone && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin")) {
-      kanbanCode.forEach(function (href) {
+      kanbanCode.concat(task ? taskCode : []).forEach(function (href) {
         var link = document.createElement("link");
         link.rel = "modulepreload";
         link.crossOrigin = "";
@@ -107,7 +109,6 @@
   // A task the address names: its Detail and comments are asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over. Each is given up at a Detail read's limit (DETAIL_TIMEOUT_MS in
   // src/features/kanban/taskViewModel.ts), which the read that takes it over cannot apply to it.
-  var task = new URLSearchParams(window.location.search).get("task");
   if (task) {
     var one = "/api/v1/tasks/" + encodeURIComponent(task);
     var web = { headers: client, signal: AbortSignal.timeout(15000) };
