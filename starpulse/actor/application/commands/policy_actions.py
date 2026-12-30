@@ -543,9 +543,9 @@ class PolicyActions:
                     self._skipped.labels(name, binding["name"]).inc()
                 continue
             action, meeting = binding["action"], decided.pulls
-            if action["kind"] == "send_message":
+            if field := {"send_message": "text", "launch": "prompt"}.get(action["kind"]):
                 why = hook.get("data", {}).get("reason") or task.get("failure_reason", "")
-                action = {**action, "text": _filled(action["text"], task["id"], str(why)[:REASON_CAP])}
+                action = {**action, field: _filled(action.get(field) or "", task["id"], str(why)[:REASON_CAP])}
             if action["kind"] == "launch" and self._reopened(hook, task):
                 continue
             if action["kind"] == "merge_pull_requests" and meeting is not None:

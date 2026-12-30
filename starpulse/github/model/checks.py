@@ -5,6 +5,7 @@ the base branch's rules on the current head: a required check that has posted no
 """
 
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -37,6 +38,8 @@ _STATUS = {
     "error": CheckState.FAILING,
 }
 _WORST = (CheckState.FAILING, CheckState.PENDING, CheckState.PASSED)
+#: A line a tool wrote about one fault: a lint code, a failed test, an exception or an `error:`.
+_ERROR_LINE = re.compile(r"\b[A-Z]{1,4}\d{3,4}\b|^(?:E|FAILED)\s|\w(?:Error|Exception):|\b(?i:error|fatal):")
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,19 @@ class Report:
     cancelled: bool = False
     """Whether CI stopped the check instead of judging it: it reads `failing`, yet is no new failure of a head that has
     already named one."""
+    text: str = ""
+    """What the report says of the check: a check run's output summary, a commit status's description."""
+    link: str = ""
+
+
+def first_error(text: str) -> str:
+    """The first line of a report's `text` naming a fault, else its first that is no Markdown heading; empty for none."""
+    lines = [line.strip() for line in text.splitlines()]
+    lines = [line for line in lines if line and not line.startswith("```")]
+    found = next((line for line in lines if _ERROR_LINE.search(line.lstrip("#>*- "))), None) or next(
+        (line for line in lines if not line.startswith("#")), lines[0] if lines else ""
+    )
+    return " ".join(found.lstrip("#>*- ").split())
 
 
 def dict_of(value: object) -> dict[str, Any]:
@@ -86,6 +102,7 @@ def report_of(event: str, body: bytes) -> Report | None:
         sha, name, raw = _text(payload.get("sha")), _text(payload.get("context")), _text(payload.get("state"))
         state, key, pulls, at = _STATUS.get(raw), f"{payload.get('id')}:{raw}", (), _text(payload.get("updated_at"))
         listed = cancelled = False
+        text, link = _text(payload.get("description")), _text(payload.get("target_url"))
     elif event in ("check_run", "check_suite"):
         thing = dict_of(payload.get(event))
         sha, status, conclusion = _text(thing.get("head_sha")), thing.get("status"), thing.get("conclusion")
@@ -101,11 +118,13 @@ def report_of(event: str, body: bytes) -> Report | None:
         )
         suite = thing if event == "check_suite" else dict_of(thing.get("check_suite"))
         listed = isinstance(named, list) and bool(_text(suite.get("head_branch")))
+        text = _text(dict_of(thing.get("output")).get("summary"))
+        link = _text(thing.get("details_url")) or _text(thing.get("html_url"))
     else:
         return None
     if not (repository and sha and name and state):
         return None
-    return Report(repository, sha, name, state, key, pulls, at, listed, cancelled)
+    return Report(repository, sha, name, state, key, pulls, at, listed, cancelled, text, link)
 
 
 def required_of(rules: Iterable[Mapping[str, Any]]) -> frozenset[str]:

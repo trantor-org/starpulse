@@ -57,6 +57,9 @@ def _checks(key: str) -> Kept:
         f"{key}.pull_requests.base.sha",
         f"{key}.check_suite.id",
         f"{key}.check_suite.head_branch",
+        f"{key}.output.summary",
+        f"{key}.details_url",
+        f"{key}.html_url",
     )
 
 
@@ -128,6 +131,7 @@ KEEPS: dict[str, Kept] = {
             "id",
             "updated_at",
             "target_url",
+            "description",
         ),
     },
     "merge_group": {**_REPOSITORY, "merge_group.head_sha": "the relay's settle subject"},

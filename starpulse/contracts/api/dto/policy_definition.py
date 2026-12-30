@@ -204,7 +204,9 @@ class MakeWorkspaceAction(_Request):
 class LaunchAction(_Request):
     kind: Literal["launch"] = _kind("starts a session for the task, or messages the one already running")
     prompt: Text | None = Field(
-        None, description="The word or words put before the task's key in what the session is told; null for `Start`."
+        None,
+        description="The word or words put before the task's key in what the session is told, `{task}` and `{reason}` "
+        "filled as in `send_message`; null for `Start`.",
     )
 
 

@@ -47,7 +47,7 @@ STORED: dict[str, dict[str, Kept]] = {
             "state": "CHECK_REPORTED and the head verdict: the check's or the head's verdict",
             "required": "CHECK_REPORTED: whether the base requires the check; the head verdict: the required names",
             "unfinished": "the head verdict: the required checks not yet passed",
-            "check": "a refailed head verdict: the check that failed again",
+            "check": "a refailed head verdict: the check that failed again, which a rule tests",
             "at": "a refailed head verdict: when it failed, which the wake line names",
         },
         "ci-job": {
