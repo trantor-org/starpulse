@@ -1,5 +1,5 @@
 """The starts waiting for room, the starts that failed and the restarts asked for and the events the bridge handed over: maps
-of the `state` bucket (`kept`), an entry per task (per session for a restart).
+of the `state` bucket (`kept`), an entry per task (per session for a restart, per run for a held one).
 
 Sessions keeps a start it refused for want of room as `waiting`; the task actor sends it once room frees, and the
 scheduler leaves it out of Ready work. The scheduler's own pick is a `waiting` start it writes, which the task actor
@@ -29,6 +29,9 @@ CHECKPOINTS = "restarts.checkpoint"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
 #: for, their `lines` and the `reason` a session started with them is bound with.
 HANDED = "starts.handed"
+#: The waiting runs of a start's actions that a refusal holds up, between tries: by run id, the moment whose retry takes
+#: it, empty for a launch's step, which the next try of its start takes.
+HELD_RUNS = "starts.held"
 #: The scheduler's last start time of each task, one JSON map under one key.
 STARTS = "scheduler.starts"
 #: The starts that can wait for room, by the verb each carries.
@@ -42,10 +45,10 @@ _UNDER_WAY = (
     r"a live terminal is already named|duplicate session: |starpulse-\S+ is already running"
     r"|was already loaded or has a fragment file"
 )
-#: A start held up rather than failed: no room for it yet, herdr running its most commands at once, an earlier one under
-#: way or its session still coming up.
+#: A start held up rather than failed: no room for it yet, a locked store, herdr running its most commands at once, an
+#: earlier one under way or its session still coming up.
 _HELD_UP = (
-    rf"{NO_ACCOUNT}|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
+    rf"{NO_ACCOUNT}|database is locked|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
     rf"|\d+ execs are running already|has no \S.* yet|is not a session its harness confirms live|{_UNDER_WAY}"
 )
 _HELD = re.compile(_HELD_UP, re.IGNORECASE)
@@ -148,6 +151,16 @@ def handed_sent(state: Bucket, task: str, lines: Mapping[str, str]) -> None:
         return {**row, "lines": left} if left else None
 
     kept.swap_entry(state, HANDED, task, drop)
+
+
+def hold_run(state: Bucket, run: str, moment: str | None) -> None:
+    """Keep the run `run` as held up until `moment` takes it again, or with None drop it: it is taken or has ended."""
+    kept.keep_entry(state, HELD_RUNS, run, moment)
+
+
+def held_runs(state: Bucket) -> dict[str, str]:
+    """Each held run, to the moment whose retry takes it, as `hold_run` keeps them."""
+    return kept.load_map(state, HELD_RUNS)
 
 
 def keep_checkpoint(state: Bucket, task: str, checkpoint: str | None) -> None:
@@ -262,7 +275,7 @@ def forgive(state: Bucket, task: str) -> None:
 
 def transient(text: str) -> bool:
     """Whether `text` names the board or the terminal not answering or timing out, no room for the
-    process, an earlier start of the task still under way, a started session whose claim a locked store dropped, or a
+    process, a locked store, an earlier start of the task still under way, a started session whose claim was dropped, or a
     pane whose harness has not yet confirmed its id live (a fresh Cursor pane's conversation id, or any session the
     board's own live check has not caught up to): the next start may pass, so neither the scheduler nor the task
     actor parks the task on it, and the scheduler keeps retrying the one task rather than moving to the next Ready
@@ -271,8 +284,9 @@ def transient(text: str) -> bool:
 
 
 def held_up(text: str) -> bool:
-    """Whether `text` refuses a start only for now, for want of room or while the task's session comes up. A service that
-    did not answer is not one: a policy's start fails on it, where `transient` has any other start sent again."""
+    """Whether `text` refuses a start only for now, for want of room, on a locked store or while the task's session comes
+    up. A service that did not answer is not one: a policy's start fails on it, where `transient` has any other start sent
+    again."""
     return _HELD.search(text) is not None
 
 

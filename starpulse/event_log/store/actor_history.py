@@ -31,6 +31,8 @@ _FIELDS = {
 _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
 #: The kind whose entry stays `waiting` after its action returned, until the start it asked for is made or fails.
 _START = "launch"
+#: The kinds a start is made of, whose entry stays `waiting` while the start is held up.
+_STARTS = (_START, "make_workspace")
 #: The kinds whose entry stays `waiting` until a settle, which a restart does not lose.
 SETTLE_KINDS = ("sleep", "wake")
 #: The kinds whose entry waits while the operator's last message keeps a session, which a restart does not lose either.
@@ -107,17 +109,30 @@ class ActorHistory:
 
     def waiting_starts(self, task: str) -> list[str]:
         """The entries that wait on a start of the task `task` names."""
-        return self.waiting(task, _START).get(_START, [])
+        return [run for runs in self.waiting(task, *_STARTS).values() for run in runs]
 
-    def waiting_but(self, resent: Collection[str]) -> list[str]:
-        """Every waiting entry a restart cuts off: not those on a settle or a kept session, nor on the start of a task `resent` names by key."""
+    def waiting_run(self, task_id: str, policy: str, rule: str, kind: str) -> str | None:
+        """The entry of `rule` of `policy` that waits on the task `task_id` names, None for none."""
+        query = select(actor_history.c.id).where(
+            actor_history.c.outcome == ActionOutcome.WAITING,
+            actor_history.c.task_id == task_uuid.of(task_id),
+            actor_history.c.policy == policy,
+            actor_history.c.rule == rule,
+            actor_history.c.kind == kind,
+        )
+        with self._engine.connect() as db:
+            return db.execute(query.limit(1)).scalar_one_or_none()
+
+    def waiting_but(self, resent: Collection[str]) -> dict[str, str | None]:
+        """Every waiting entry a restart cuts off, to the key of its task: not those on a settle or a kept session, nor
+        on the start of a task `resent` names by key."""
         key = task_uuid.key_of(actor_history.c.task_id).label("task")
         query = select(actor_history.c.id, actor_history.c.kind, key).where(
             actor_history.c.kind.not_in(SETTLE_KINDS + HELD_KINDS)
         )
         with self._engine.connect() as db:
             found = db.execute(query.where(actor_history.c.outcome == ActionOutcome.WAITING)).all()
-        return [run.id for run in found if not (run.kind == _START and run.task in resent)]
+        return {run.id: run.task for run in found if not (run.kind == _START and run.task in resent)}
 
     def page(self, groups: Sequence[Sequence[Term]], after: str | None, size: int) -> tuple[list[dict[str, Any]], int]:
         """Up to `size` entries that meet `groups`, newest first, starting past the entry `after`, and how many meet them."""

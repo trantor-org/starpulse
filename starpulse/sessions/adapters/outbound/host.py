@@ -1,15 +1,17 @@
 """The session host over a harness adapter: its inbox notifier, its freeze and its stop."""
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
 
 from starpulse.event_log.tasks.incident_scope import token
 from starpulse.sessions.adapters.outbound.account_routes import Holding
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.ports.harness import ACTION_ABILITIES, SessionHarness
+from starpulse.sessions.ports.harness import ACTION_ABILITIES, Account, SessionHarness
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
 
+logger = logging.getLogger(__name__)
 _SUBJECT = "starpulse.policy.message"
 
 
@@ -18,7 +20,8 @@ class HarnessHost:
 
     `holding` answers a session on an account an adapter reaches, which freezes and stops on that adapter's machine, and
     `task_routes` the adapters of a task's sessions, with the sessions none reaches. Both are given what reads the settings folder a session registered
-    from, which tells the account of one whose row names none."""
+    from, which tells the account of one whose row names none. `machine_of`, given that folder, is the account and
+    adapter of a session whose transcript is on the account's machine."""
 
     def __init__(
         self,
@@ -34,7 +37,9 @@ class HarnessHost:
         task_routes: Callable[
             [str, Callable[[str], str | None]], tuple[Sequence[Multiplexer], Sequence[str]]
         ] = lambda task, config_dir_of: ((), ()),
+        machine_of: Callable[[str, str | None], tuple[Account, Multiplexer] | None] = lambda session, config_dir: None,
     ) -> None:
+        self._machine_of = machine_of
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._routes = routes
         self._others = others or {}
@@ -50,7 +55,14 @@ class HarnessHost:
         return self._routes.runs(session, self._harness.identity().live)
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
-        return self._harness.user_wrote_at(session, since)
+        if (machine := self._machine_of(session, self.config_dir(session))) is None:
+            return self._harness.user_wrote_at(session, since)
+        account, route = machine
+        try:
+            return self._harness.user_wrote_through(session, route, account.env, since=since)
+        except MultiplexerError as error:  # a machine that does not answer takes no message either
+            logger.warning("cannot tell whether the user wrote in session %s: %s", session, error)
+            return None
 
     def message(self, session: str, text: str) -> None:
         self._needs("send_message")

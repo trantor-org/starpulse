@@ -7,7 +7,17 @@ from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.shared import _ASK, _LAUNCH, _LIMIT, _RETRY, _ROOM, _WINDOW, BLOCKED, logger
+from starpulse.actor.adapters.inbound.shared import (
+    _ASK,
+    _LAUNCH,
+    _LIMIT,
+    _OWED,
+    _RETRY,
+    _ROOM,
+    _WINDOW,
+    BLOCKED,
+    logger,
+)
 from starpulse.actor.adapters.inbound.starting.owner import waits_on_its_sender
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
@@ -34,6 +44,7 @@ lazy from starpulse.sessions.capacity import HEADROOM
 _POLICY = "policy"  # a policy's `launch` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
 _KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT, _ASK)  # the starts that wait in the log until sent
+_GIVEN_UP = "given up before a session started"
 
 
 def _past_slots(row: dict[str, Any], refused: tuple[str, str]) -> bool:
@@ -129,11 +140,14 @@ class StartMixin:
         if self._capacity is not None and self._capacity.release(name):
             self.capacity_changed()
 
-    def _stop_waiting(self: TaskActor, name: str, seen: str | None = "") -> None:
-        with self._lock:  # a policy's start withdrawn with no retry owed is never made: its runs are done
-            withdrawn = seen in ("", _POLICY) and name not in self._retries.owed
-            if withdrawn and self._memory.has(name, "policy_start"):
-                self._policy_ran(name, None)
+    def _stop_waiting(
+        self: TaskActor, name: str, seen: str | None = "", *, started: bool = False, held: bool = False
+    ) -> None:
+        """Withdraw `name`'s waiting start. With no retry owed its runs end (`_end_unmade`), `started` when the caller
+        heard its session start, unless it is still `held` up, as a pick dropped for want of a slot is."""
+        with self._lock:
+            if seen is not None and not held and name not in self._retries.owed:
+                self._end_unmade(name, started)
         try:
             if self._capacity is not None:
                 self._capacity.withdraw(name, seen)
@@ -219,7 +233,8 @@ class StartMixin:
             if _past_slots(row, refused):
                 if not row.get("unanswered"):
                     start_requests.forget_start(self._state, name)  # nothing launched: no cooldown
-                self._stop_waiting(name, _PICK)  # picks never queue for a slot: the scheduler ranks it afresh
+                # picks never queue for a slot: the scheduler ranks it afresh, and its next try takes the waiting run
+                self._stop_waiting(name, _PICK, held=True)
             else:
                 self._hold_start(name, row, refused[0])
             return  # still no room: what waits keeps its place
@@ -277,11 +292,14 @@ class StartMixin:
             self._stop_waiting(name)
 
     def close_cut_off_runs(self: TaskActor) -> None:
-        """Fail each policy action's run the last stop cut off, but those this start takes or sends again."""
+        """Fail each policy action's run the last stop cut off, but a held one and those this start takes or sends
+        again."""
         if self._policy is None:
             return
         waiting = {} if self._state is None or self._session_start is None else start_requests.waiting(self._state)
-        self._policy.close_cut_off({name for name, row in waiting.items() if row["verb"] == _POLICY})
+        held = self._policy.close_cut_off({name for name, row in waiting.items() if row["verb"] == _POLICY})
+        for name in held - waiting.keys():  # a resume's retry, which lived in memory, held its run
+            self._retry_later(name, lambda: None)  # given up unless a start takes that run within the start bound
 
     def policy_moment(self: TaskActor, entry: Entry, ack: Callable[[], None] = lambda: None) -> None:
         """A hook point's event touched a task: carry out the actions of the policy bindings it matches, in the task's
@@ -289,6 +307,8 @@ class StartMixin:
         when the actor stops is carried out again by the next start."""
         policy = self._policy
         if policy is None or not (moment := policy.resolve(entry)):
+            if policy is not None:
+                policy.give_up(entry)  # one handed again whose task is gone tries nothing it held
             ack()
             return
 
@@ -312,6 +332,7 @@ class StartMixin:
                     raise  # `queued` runs it again, and the ack waits for that
                 self._window_again(moment[0]["id"], error)
                 logger.exception("task actor: the policy actions of moment %s raised", entry.id)
+            policy.give_up(entry)  # the pass is over: a run it held before and did not take again is given up
             # a moment whose actions raised is acked too, or each start would read it again
             self._queue(moment[0]["id"], ack)
 
@@ -478,8 +499,10 @@ class StartMixin:
             now = self._feed.task(name, lean=True)
             asked = self._memory.of(name).get("policy_start")
         if now is None or not asked or now.get("frozen") or self._alive(name) or self._under_restart(name):
-            # the task left, a live session holds it or a restart resumes it
-            self._policy_done(name, "nothing to start")
+            # a live session holds it or a restart resumes it, else the task left and the start is given up
+            if asked:
+                self._end_unmade(name, note="nothing to start")
+            self._policy_done(name)
             return
         if not self._room_in(name, _POLICY, now["state"]):
             return
@@ -488,8 +511,7 @@ class StartMixin:
                 name,
                 lambda: session_start(name, asked["prompt"], asked["holder"]),
                 lambda: self._send_policy(name),
-                held=lambda text: start_requests.held_up(text) or locked(text),
-                failed=lambda why: self._policy_ran(name, why),
+                held=start_requests.held_up,
             )
         if started:
             self._policy_done(name)
@@ -543,7 +565,7 @@ class StartMixin:
             return
         resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit", unsent=unsent)
         if resumed is not None:  # None: refused or unanswered, tried again once the start bound passes
-            self._end_limit(name, state, row)
+            self._end_limit(name, state, row, resumed)
 
     def _limit_moves(self: TaskActor, agent: dict[str, Any]) -> bool:
         """Whether a usage-limit stop of `agent`'s holder cut work off: In Progress, in Review, or in Needs attention on
@@ -555,9 +577,13 @@ class StartMixin:
             agent["state"] == roles.attention and derivation.held_answer(agent) is not None
         )
 
-    def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any]) -> None:
-        self._stop_waiting(name, _LIMIT)
+    def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any], resumed: bool | None = None) -> None:
+        """Settle `name`'s usage-limit stop, `resumed` being what its one resume answered, None when none is made."""
+        self._stop_waiting(name, _LIMIT, started=bool(resumed))
         with self._lock:
+            # given up while the stop still tells its session apart; a retry the resume owes finds no stop to answer
+            if resumed is None and not self._asked_for(name):
+                self._end_unmade(name)
             self._memory.keep(name, limit_said=None)
         usage_limits.settle(state, name, row["at"])
 
@@ -610,11 +636,12 @@ class StartMixin:
         start: Callable[[], object],
         again: Callable[[], None],
         held: Callable[[str], bool] = start_requests.transient,
-        failed: Callable[[str], None] = lambda _why: None,
     ) -> bool:
-        """Run `start`; whether it is over. A refusal `held` takes runs `again` once the start bound passes; any other
-        failure is told to `failed` and kept for `touch_failed_starts` to park."""
+        """Run `start`; whether it is over, which ends the runs waiting on it. A refusal `held` takes leaves them waiting
+        and runs `again` once the start bound passes; any other failure fails them and is kept for `touch_failed_starts`
+        to park."""
         if self._feed.is_archived(name):  # an archive can land while an earlier try of this start is in flight
+            self._end_unmade(name)
             self._give_back(name)
             return True
         try:
@@ -629,25 +656,79 @@ class StartMixin:
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._state is not None:  # `touch_failed_starts` parks it with the reason
                 start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False))
-            if not start_requests.held_elsewhere(str(error)):  # a running session holds the task: nothing failed
-                failed(str(error))
+            # a running session holds the task: nothing failed
+            self._policy_ran(name, None if start_requests.held_elsewhere(str(error)) else str(error))
             self._give_back(name)
         else:
+            self._policy_ran(name, None)
             self._sent(name)
         return True
+
+    def _end_unmade(
+        self: TaskActor, name: str, started: bool = False, note: str | None = None, *, gone: bool = False
+    ) -> None:
+        """End the runs waiting on a start of `name` that no try is left to make: done with `note` when `started`, its
+        session heard starting or its start call made, or when a running session holds the task, else failed, the one
+        failure of a start given up. A session stopped on its usage limit runs on, and is no start. A restart under way
+        stands in for the start of a task not `gone`: its session start, or its failure, ends them."""
+        if self._policy is None or not self._policy.waiting_starts(name):  # asked first: `_alive` asks the adapter
+            return
+        if not (started or gone) and self._under_restart(name):
+            return
+        # a session record not yet ended is no evidence: one that crashed, or was stopped on its limit, stays that way
+        made = started or (self._alive(name) and (self._state is None or name not in usage_limits.stopped(self._state)))
+        self._policy_ran(name, None if made else _GIVEN_UP, note)
+
+    def _pending(self: TaskActor, name: str) -> bool:
+        """Whether something is still to start `name`: an owed retry or send, or a start asked for (`_asked_for`)."""
+        with self._lock:
+            if name in self._retries.owed or f"{_OWED}{name}:send" in self._retries.later:
+                return True
+        return self._asked_for(name)
+
+    def _asked_for(self: TaskActor, name: str) -> bool:
+        """Whether a policy's start of `name` or a waiting one is still to be sent."""
+        with self._lock:
+            if self._memory.has(name, "policy_start"):
+                return True
+        return self._state is not None and start_requests.waiting_of(self._state, name) is not None
+
+    def _end_dropped(self: TaskActor, name: str) -> None:
+        """Behind what is queued for `name` now, give up the runs waiting on a start of it that nothing is left to
+        make."""
+
+        def end() -> None:
+            with self._lock:
+                if not self._pending(name):
+                    self._end_unmade(name)
+
+        if self._policy is not None and self._policy.waiting_starts(name):
+            self._queue(name, end)
+
+    def _switch_answered(self: TaskActor, name: str) -> None:
+        """A switch of `name` is answered: a start it was refused is not sent again, so what that left waiting is given
+        up, though the task's holder runs on."""
+        with self._lock:
+            if not self._pending(name):
+                self._policy_ran(name, _GIVEN_UP)
 
     def _policy_ran(self: TaskActor, name: str, failed: str | None, note: str | None = None) -> None:
         if self._policy is not None:
             self._policy.end_starts(name, failed, note)
 
-    def _policy_done(self: TaskActor, name: str, note: str | None = None) -> None:
-        self._policy_ran(name, None, note)
+    def _policy_done(self: TaskActor, name: str) -> None:
         with self._lock:
             self._memory.keep(name, policy_start=None)
         self._stop_waiting(name)
 
     def _retry_later(self: TaskActor, name: str, again: Callable[[], None]) -> None:
-        """Run `again` once the start bound has passed, unless a session starts first."""
+        """Run `again` once the start bound has passed, unless a session starts first. A run of a start that `again`
+        leaves with nothing to make it is given up."""
+
+        def retried() -> None:
+            again()
+            self._end_dropped(name)
+
         with self._lock:
-            self._retries.owed[name] = again
+            self._retries.owed[name] = retried
         self._deadlines.arm(_RETRY + name, self._wall() + self._limits.attach_s)

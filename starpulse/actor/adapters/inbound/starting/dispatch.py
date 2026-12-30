@@ -72,7 +72,13 @@ class DispatchMixin:
         if ask.get("switch"):
             if switch := self._answer_switch:
                 answering = partial(switch, pin=partial(self._dispatch_now, switching=True))
-                self.queued(str(ask["task"]), partial(self._publish_answer, ask, answering, start_intents.MACHINE))
+                name = str(ask["task"])
+
+                def answer_switch() -> None:
+                    self._publish_answer(ask, answering, start_intents.MACHINE)
+                    self._switch_answered(name)
+
+                self.queued(name, answer_switch)
         elif answer := self._answer_start:
             self._publish_answer(ask, partial(self._pinned_start, answer), start_intents.MACHINE)
 

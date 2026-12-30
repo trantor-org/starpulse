@@ -20,7 +20,7 @@ from starpulse.sessions.adapters.outbound.claude_code import notify as claude_co
 from starpulse.sessions.adapters.outbound.claude_code import trust as claude_code_trust
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of
-from starpulse.sessions.adapters.outbound.transcript_records import session_records_through
+from starpulse.sessions.adapters.outbound.transcript_records import session_records_through, user_wrote_through
 from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
@@ -147,6 +147,11 @@ class ClaudeCodeSessions:
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
         return claude_sessions.user_wrote_at(self.transcripts, session, since=since)
+
+    def user_wrote_through(
+        self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float
+    ) -> float | None:
+        return user_wrote_through(route, env, session, since=since)
 
     def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
         # Claude Code stops a resume on any other account at a dialog that waits for its user

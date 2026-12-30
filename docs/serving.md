@@ -1740,8 +1740,9 @@ nudge for that move. The end of a session heard while its task waits is no lost 
 A message the user typed in a session keeps it for 30 minutes: a `sleep`, a `stop`, a `remove_workspace` and the
 `teardown` of an ended task wait until then, across a restart too, and a later message starts the 30 minutes
 again. A session that asked for its own task's move to the waiting lane after that message is not kept. A `wake`
-of a task back at work ends a `sleep` that still waits. The harness's transcript on this machine says who typed a prompt, so a Cursor
-session, or one on another machine, is never kept. While a stop waits so, the settled session's `stopsOn` in
+of a task back at work ends a `sleep` that still waits. The harness's transcript says who typed a prompt, read through
+the account's adapter where it names one, else on this machine, so a Cursor session is never kept, and neither is one
+whose machine cannot be read. While a stop waits so, the settled session's `stopsOn` in
 `GET /api/v1/sessions` says when it is due, and its stream sends each change of it; an ended task's session is listed
 until then.
 

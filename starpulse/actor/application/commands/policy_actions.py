@@ -37,6 +37,7 @@ from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.record import REASON_CAP
 from starpulse.contracts.values.state_values import LaunchState
 from starpulse.contracts.values.store_values import SessionState
+from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import changes, events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
@@ -45,6 +46,7 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.queries import PLAIN_KIND
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.actor_history import HELD_KINDS, SETTLE_KINDS, ActorHistory
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
@@ -94,6 +96,11 @@ Keeps = Callable[[str, Collection[str], Callable[[float], float | None], bool], 
 
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
+
+
+def _held_by(entry: Entry) -> str:
+    """What a run that a pass over `entry` holds up is kept under."""
+    return f"{entry.stream}:{entry.event_id}"
 
 
 def _filled(text: str, task: str, reason: str) -> str:
@@ -151,6 +158,7 @@ class PolicyActions:
         machines: Mapping[str, Mapping[str, Any]],
         pulls: CitedPulls,
         links: TaskLinkReads,
+        bucket: Bucket,
         state: ForgeState | None = None,
         cwd: Path | None = None,
         forge: Forge | None = None,
@@ -202,6 +210,9 @@ class PolicyActions:
         )
         self._ends_seen: set[str] = set()  # by teardown key, so only an end's first moment can count it as early
         self._waking: set[str] = set()  # wake runs being told, so a later moment wakes nobody twice
+        self._trying: set[str] = set()  # the runs of a `launch`'s steps being tried now, which only that try ends
+        self._bucket = bucket
+        self._held_runs = start_requests.held_runs(bucket)  # read once: only this writes them
         self.stopping = threading.Event()  # set once the server stops: a moment then begins no further binding's action
         self.decides_starts = decides_starts  # whether `launch` makes the board's starts, so each waits for room
 
@@ -228,17 +239,21 @@ class PolicyActions:
                 if kind not in LAUNCH_STEPS:
                     continue
                 run = self._open_start(row, policy, version, binding)
+                self._trying.add(run)
                 try:
                     started = start() if kind == "launch" else ""
                     failed = None if kind == "launch" else self._workspace(kind, row, route, account)
                 except Exception as error:
-                    self._end([run], str(error))
+                    self._end_start([run], str(error))
                     raise
-                self._end([run], failed)
+                finally:
+                    self._trying.discard(run)
+                self._end_start([run], failed)
                 if kind == "launch":
                     return started
                 if failed is not None:
-                    self._fact("WORKSPACE_FAILED", task, reason=failed)
+                    if not start_requests.held_up(failed):
+                        self._fact("WORKSPACE_FAILED", task, reason=failed)
                     raise StartFailedError(f"the workspace of {task} was not made: {failed}")
                 made = True
         raise StartFailedError(f"no rule of the policy launches a session for {task}")
@@ -247,16 +262,19 @@ class PolicyActions:
         events.publish(LAUNCH.name, event, actor=TASK_ACTOR, task=task, data=data or None, log=self._log)
 
     def _open_start(self, row: Mapping[str, Any], policy: str, version: str, binding: Mapping[str, Any]) -> str:
-        run = self._runs.open(
+        # a held try left its run waiting: the next takes it, so one start is one run however often it is tried
+        rule, kind = binding["name"], binding["action"]["kind"]
+        run = self._runs.waiting_run(row.get("uuid") or "", policy, rule, kind) or self._runs.open(
             key=f"start:{uuid4().hex}",
             task_id=row.get("uuid"),
             policy=policy,
             version=version,
-            rule=binding["name"],
-            kind=binding["action"]["kind"],
+            rule=rule,
+            kind=kind,
             depth=chain_depth() + 1,
         )
         assert run is not None  # a fresh key has no ended run
+        self._hold(run, None)
         return run
 
     def _bound(self, hook: Mapping[str, Any], task: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, Any]]]:
@@ -283,15 +301,16 @@ class PolicyActions:
         session is woken: (task, what ends the wake). `keeps` says whether the operator's last message holds a stop."""
         running = self._policies_on()
         task, raised, pull = moment
+        held_by = _held_by(entry)
         if not running.policies:
             self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
             return
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
-            self._raise(source, hook, task, running, pull, starts, moves, depth, keeps)
+            self._raise(source, hook, task, running, pull, starts, moves, depth, keeps, held_by)
         self._stop_held(task, starts, keeps)
-        self._tear_down(task, running, starts, moves, keeps)
+        self._tear_down(task, running, starts, moves, keeps, held_by)
         self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
 
     def carry_out_owed(
@@ -304,12 +323,20 @@ class PolicyActions:
         keeps: Keeps,
     ) -> None:
         """Carry out the stop, teardown, sleep and wake the task `name` is still owed, each callback as `run` takes it."""
-        if not (task := self._row(self._stream(name))):
-            return
-        self._stop_held(task, starts, keeps)
-        if (running := self._policies_on()).policies:
-            self._tear_down(task, running, starts, moves, keeps)
-        self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
+        held_by = f"owed:{name}"
+        if task := self._row(self._stream(name)):
+            self._stop_held(task, starts, keeps)
+            if (running := self._policies_on()).policies:
+                self._tear_down(task, running, starts, moves, keeps, held_by)
+            self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
+        self.give_up(held_by)
+
+    def give_up(self, held_by: Entry | str) -> None:
+        """End failed each run held up by `held_by`, a moment's entry or an owed pass, whose pass is over without taking
+        it again: nothing else tries it."""
+        by = held_by if isinstance(held_by, str) else _held_by(held_by)
+        runs = [run for run, moment in list(self._held_runs.items()) if moment == by]
+        self._end(runs, "given up: the moment that held it did not try it again")
 
     def _stop_held(self, task: Mapping[str, Any], starts: Callable[[str, str, str], None], keeps: Keeps) -> None:
         """Carry out `task`'s stops and workspace removals that waited on the operator's last message, once `keeps` holds
@@ -372,6 +399,7 @@ class PolicyActions:
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
         keeps: Keeps,
+        held_by: str,
     ) -> None:
         """Raise `TEARDOWN` for a moment's task that has ended with no session working or held by `keeps`, or count its
         end as early. The end and the settle each raise a moment, so the second one finds both; the run's key names the end, so each rule
@@ -387,7 +415,7 @@ class PolicyActions:
             if self._kept(task["id"], uuid, keeps, stops=stops):
                 self._ends_seen.add(key)
                 return
-            self._raise(key, TEARDOWN, task, running, None, starts, moves, 0, keeps)
+            self._raise(key, TEARDOWN, task, running, None, starts, moves, 0, keeps, held_by)
         elif key not in self._ends_seen:  # a session that wakes on an end already seen is not early
             self._early_ends.inc()
         self._ends_seen.add(key)
@@ -475,6 +503,7 @@ class PolicyActions:
         moves: Callable[[str, str, str, str, bool, Said], bool],
         depth: int,
         keeps: Keeps,
+        held_by: str,
     ) -> None:
         conditions = running.conditions
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
@@ -509,6 +538,7 @@ class PolicyActions:
             )
             if run is None:  # it ended before this moment was handed again
                 continue
+            self._hold(run, None)
             uuid, stops = task.get("uuid"), action["kind"] == "stop"
             if action["kind"] in HELD_KINDS and uuid and self._kept(task["id"], uuid, keeps, stops=stops):
                 continue  # `_stop_held` carries it out
@@ -524,14 +554,31 @@ class PolicyActions:
                 with chained(depth + 1), called_for(task["id"], action["kind"]):
                     failed = self._act(action, task, event_id, pull, meeting, left, start, moves, by)
             except Exception as error:
+                self._wait_if_held(action, run, str(error), held_by)
                 if not (isinstance(error, Raced) or locked(str(error))):  # held up, it waits and is taken again
                     self._end([run], str(error))
                 raise
             if failed is not None and action["kind"] in _BOARD_WRITES and locked(failed):
                 raise Raced(failed)
+            self._wait_if_held(action, run, failed or "", held_by)
             # the start a run handed on ends it (`end_starts`), and `_sleep_and_wake` ends a sleep or wake
             if failed is not None or not (handed or action["kind"] in SETTLE_KINDS):
                 self._end([run], failed)
+
+    def _wait_if_held(self, action: Mapping[str, Any], run: str, refusal: str, held_by: str) -> None:
+        """Raise `Raced` where `refusal` only holds up the start `action` is part of: its run waits, held by `held_by`,
+        and the moment is tried again."""
+        if action["kind"] in LAUNCH_STEPS and start_requests.held_up(refusal):
+            self._hold(run, held_by)
+            raise Raced(refusal)
+
+    def _hold(self, run: str, held_by: str | None) -> None:
+        """Keep `run` as held up by `held_by`, "" for a launch's step, or with None as held no longer."""
+        if held_by is not None:
+            self._held_runs[run] = held_by
+        elif self._held_runs.pop(run, None) is None:
+            return
+        start_requests.hold_run(self._bucket, run, held_by)
 
     def ran(self, name: str, lane: str, field: str, at: float) -> None:
         """Record a run of each rule that reads `field` in `lane`, whose session step the task actor took on `name`."""
@@ -558,20 +605,40 @@ class PolicyActions:
             if run is not None:
                 self._end([run], None)
 
-    def end_starts(self, task: str, failed: str | None = None, note: str | None = None) -> None:
-        """End the runs waiting on a start of `task`: as failed with the reason `failed`, else as done with `note`."""
-        self._end(self._runs.waiting_starts(task), failed, note)
+    def waiting_starts(self, task: str) -> list[str]:
+        """The runs waiting on a start of `task`, but those only their own try or the moment that holds them ends."""
+        found = self._runs.waiting_starts(task)
+        return [run for run in found if run not in self._trying and not self._held_runs.get(run)]
 
-    def close_cut_off(self, resent: Collection[str]) -> None:
-        """Fail each run a restart cut off, but those taken again: on a stop, workspace removal, sleep or wake, or on the
-        start of a task in `resent`, which the task actor sends again."""
-        self._end(self._runs.waiting_but(resent), "cut off by a restart")
+    def end_starts(self, task: str, failed: str | None = None, note: str | None = None) -> None:
+        """End the `waiting_starts` of `task`: as failed with the reason `failed`, else as done with `note`."""
+        self._end_start(self.waiting_starts(task), failed, note)
+
+    def close_cut_off(self, resent: Collection[str]) -> set[str]:
+        """Fail each run a restart cut off, but a held one and those taken again: on a stop, workspace removal, sleep or
+        wake, or on the start of a task in `resent`, which the task actor sends again. Answers each task, by key, with a
+        `launch`'s step still held."""
+        found = self._runs.waiting_but(resent)
+        held = dict(self._held_runs)
+        self._end([run for run in found if run not in held], "cut off by a restart")
+        return {task for run, task in found.items() if task and held.get(run) == ""}
+
+    def _end_start(self, runs: Sequence[str], refusal: str | None, note: str | None = None) -> None:
+        """End the runs of a start: done, or failed with `refusal`. One that only holds the start up leaves them
+        waiting, held for its next try, so a held answer is never written as a failure."""
+        if refusal is None or not start_requests.held_up(refusal):
+            self._end(runs, refusal, note)
+            return
+        for run in runs:
+            self._hold(run, "")
 
     def _end(self, runs: Sequence[str], failed: str | None, note: str | None = None) -> None:
         for run in self._runs.close(runs, None if failed is None else failed[:REASON_CAP], note):
             if failed is not None:
                 logger.warning("policy %s binding %s: %s failed: %s", run["policy"], run["rule"], run["kind"], failed)
             self._counted.labels(run["policy"], run["rule"], run["kind"], "ok" if failed is None else "failed").inc()
+        for run in runs:
+            self._hold(run, None)
 
     def exposition(self) -> str:
         """The actions taken since this process started, one series for each policy, binding, action and outcome."""

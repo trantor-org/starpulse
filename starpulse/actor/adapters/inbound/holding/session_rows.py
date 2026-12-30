@@ -48,7 +48,7 @@ class SessionRowsMixin:
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
                 self._sent(name)  # its slot stays held until the board counts it
                 owed = self._retries.owed.pop(name, None)  # before the withdrawal, which leaves a start still owed
-                self._stop_waiting(name)  # its process runs: no start waits
+                self._stop_waiting(name, started=True)  # its process runs: no start waits
                 if self._state is not None:
                     usage_limits.settle(self._state, name, at)
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came

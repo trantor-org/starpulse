@@ -547,6 +547,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, fe
         queue=partial(session_lines.publish, log),
         holding=partial(routes.holding, log.engine, config.accounts),
         task_routes=partial(routes.task_routes, log.engine, config.accounts, harness.name),
+        machine_of=lambda session, config_dir: routes.machine_of(log.engine, session, config.accounts, config_dir),
     )
 
 
@@ -560,6 +561,7 @@ def policy_actions(
     harness: SessionHarness,
     base: Path,
     cursors: Cursors,
+    bucket: Bucket,
 ) -> PolicyActions | None:
     """What the task actor does for a policy's moment, over the log's policies; None for a start with no event log."""
     if log is None:
@@ -577,6 +579,7 @@ def policy_actions(
         machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
         pulls=pulls,
         links=TaskLinks(log.engine),
+        bucket=bucket,
         state=GitHubState(pulls, reads),
         cwd=project_folder(base),
         forge=_forge(),
@@ -620,7 +623,7 @@ def start_delivery(
         harness = config.session_harness()
         registry = inbox.registry_in(base or Path.cwd(), config.bridge.sessions_dir)
         routes = account_routes(config)
-        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept)
+        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept, state)
         launched = rules.launch if rules else None  # how the built-in starter opens a session
         # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
         resume = _resumer(
