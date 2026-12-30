@@ -381,8 +381,12 @@ impl Board for Stored<'_> {
             "labels" | "references" | "documentation" => {
                 format!("EXISTS (SELECT 1 FROM json_each(t.\"{field}\") WHERE trim(value) = ?2)")
             }
-            "kind" | "size" | "source" | "type" | "title" | "follows" | "priority" | "impact"
-            | "urgency" | "tier" | "model" | "effort" => {
+            // read from its index, not from every task's row: each create of a source asks, before its batch
+            "source" => "t.id IN (SELECT id FROM tasks INDEXED BY ix_tasks_source \
+                 WHERE trim(CAST(\"source\" AS TEXT)) = ?2)"
+                .to_owned(),
+            "kind" | "size" | "type" | "title" | "follows" | "priority" | "impact" | "urgency"
+            | "tier" | "model" | "effort" => {
                 format!("trim(CAST(t.\"{field}\" AS TEXT)) = ?2")
             }
             "assignee" => format!("trim({CLAIMED}) = ?2"),
