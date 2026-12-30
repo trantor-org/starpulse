@@ -4,21 +4,15 @@ Each source moves tasks or runs through a machine on the page: agent sessions, s
 
 ## Show your Claude Code sessions
 
-Run the receiver beside the server, then start Claude Code with its log export pointed at it. The receiver publishes
-through the event log of the history database the server reads, so give it the server's `--config`
-(`starpulse-history.sqlite` beside that file; without one, the working directory's). Port 4318, OpenTelemetry's
-default, is often taken: `--port` moves the receiver, and the endpoint below follows it.
-
-`starpulse serve` takes the export itself when the `claude_code` adapter is enabled (`host`, `redactor`, set through the
-Admin API or `starpulse init --adapter claude_code`; see [Adapters](serving.md#adapters)): the routes are on its intake
-receiver, on the `github` adapter's port or else 4318, and no second process or unit is needed.
+`starpulse serve` takes Claude Code's log export itself when the `claude_code` adapter is enabled (`host`, `redactor`,
+set through the Admin API or `starpulse init --adapter claude_code`; see [Adapters](serving.md#adapters)): the routes are
+on its intake receiver, on the `github` adapter's port or else 4318, and no second process or unit is needed. The
+[quick start](../README.md#quick-start) enables it. Start Claude Code with its log export pointed there:
 
 ```sh
-uvx --from starpulse python -m starpulse.runtime.claude_code --config .starpulse/starpulse.toml --port 4319
-
 claude --settings '{"env": {
   "CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_LOGS_EXPORTER": "otlp", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-  "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4319", "OTEL_LOG_TOOL_DETAILS": "1",
+  "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318", "OTEL_LOG_TOOL_DETAILS": "1",
   "OTEL_RESOURCE_ATTRIBUTES": "vcs.ref.head.name='"$(git branch --show-current)"'"}}'
 ```
 

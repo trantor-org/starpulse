@@ -47,7 +47,7 @@ cursor file of its own to lose.
 
 The stream keeps a message only while a durable consumer filters its subject, so declare your consumer before the
 entries you want are written. The loop below does that with [`nats-py`](https://github.com/nats-io/nats.py) and
-[`jsonschema`](https://github.com/python-jsonschema/jsonschema) (`pip install nats-py jsonschema`), filtering the
+[`jsonschema`](https://github.com/python-jsonschema/jsonschema) (`uv add nats-py jsonschema`), filtering the
 streams above, and prints each entry it stored. Run it with the server's `[bridge]` address and board and the folder
 that holds the schema files:
 

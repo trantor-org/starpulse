@@ -12,6 +12,10 @@ operator (again, on a Needs attention task you hold, to replace the ask; `board_
 `checkpoint`) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. Before the turn that asks ends, write the question in the chat, with what happened and the options. A refused tool call answers its cause and message. Never edit a task file to change its column: the board's guard decides which moves are legal,
 and a hand edit skips it.
 
+StarPulse's CLI is in its image: run each `starpulse` command below as
+`docker compose -f <StarPulse's folder>/compose.yaml exec starpulse starpulse ...`, with `-e NAME` for each variable of
+your shell it reads.
+
 A list tool takes one `filter` string and a `pageSize`; while its answer holds a `nextPageToken`, pass that as `pageToken`
 for the next page. A `board_edit` of a field sends back the `etag` `board_task` answered and is refused when the task
 changed since: read it again and resend. `changes.archived` goes alone, with `reason`: true archives, false restores.
@@ -32,7 +36,8 @@ Done when you can name the task and why nothing it depends on is open.
 
 A session the board launched holds its task already. One a person opened asks for it with `board_take` of the task's
 `id`, leaving `session` out: StarPulse's hook names it. When the tool answers that it cannot tell which session this
-is, run `starpulse session take PROJ-45` in the session's shell. Never type a session id. A refusal names who holds the
+is, run `starpulse session take PROJ-45` from the session's shell, with `-e CLAUDE_CODE_SESSION_ID` (Cursor:
+`-e CURSOR_CONVERSATION_ID`). Never type a session id. A refusal names who holds the
 task or what else stops it: report it and do not take another.
 
 Done when the call answers this session's row.

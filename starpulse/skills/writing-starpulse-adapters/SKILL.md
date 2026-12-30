@@ -19,6 +19,10 @@ Pick the contract first: a hook that says a task moved is machine events, a sche
 contract: StarPulse serves its native Markdown board directly, and pluggable boards are withdrawn until a second tracker is
 planned (ADR: Pluggable boards are withdrawn).
 
+StarPulse's CLI is in its image: run each `starpulse` command below as
+`docker compose -f <StarPulse's folder>/compose.yaml exec starpulse starpulse ...`, with `-e NAME` for each variable of
+your shell it reads.
+
 ## Declare the adapter
 
 The ingest takes events from a cron line, a systemd unit, a CI job or a scheduler hook, with no access to the database.
@@ -40,7 +44,8 @@ for a step's entry `step` with `depends` naming the steps it waits on. A workflo
 `WorkflowChanged` events (docs/sources.md).
 
 ```sh
-starpulse event emit --source ci-bot --type StepStarted --subject r1 --token-env CI_BOT_TOKEN \
+docker compose -f <StarPulse's folder>/compose.yaml exec -e CI_BOT_TOKEN starpulse \\
+  starpulse event emit --source ci-bot --type StepStarted --subject r1 --token-env CI_BOT_TOKEN \
   --data workflow=nightly --data status=running
 ```
 

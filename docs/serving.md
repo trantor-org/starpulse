@@ -1939,6 +1939,9 @@ the machines it holds a session in (`N machines holding <task>`); closing its ca
 
 ## First install
 
+The [quick start](../README.md#quick-start) runs this in the image, as
+`docker compose run --rm starpulse starpulse init`.
+
 `starpulse init [--dir DIR] [--harness claude-code|cursor] [--workspace none|harness|commands] [--account NAME ...]`
 scaffolds a first install: `starpulse.toml` (`harness`, a `[workspace]` table, a native `[board]` with a
 `[board.actor]` table, a `[scheduler]` table, an `[[accounts]]` table per account) and the `agent` adapter's row, whose
