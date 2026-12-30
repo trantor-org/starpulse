@@ -74,20 +74,23 @@ class WriteHook(_Request):
 
 #: What a clause can speak about: StarPulse's own models, then those its adapters report. An owner declares none.
 SUBJECTS = (
-    *("task", "session", "workspace", "criterion", "dependency_link", "milestone"),
+    *("task", "session", "workspace", "criterion", "dependency_link", "milestone", "event"),
     *(model for models in ADAPTER_MODELS.values() for model in models),
 )
 
 
 #: The subjects a moment holds at most one record of, so every test of one of their fields reads one value.
-ONE_RECORD_SUBJECTS = ("task", "session", "workspace", "milestone")
+ONE_RECORD_SUBJECTS = ("task", "session", "workspace", "milestone", "event")
 
 
 class Clause(_Request):
     """One test of a stored field. `all_match` holds when the field is a non-empty list whose every item the regular
     expression `value` finds."""
 
-    subject: Literal[SUBJECTS] = Field(description="Which record it tests.")  # ty: ignore[invalid-type-form]
+    subject: Literal[SUBJECTS] = Field(  # ty: ignore[invalid-type-form]
+        description="Which record it tests. `event` is the event that fired the binding, its fields those the server "
+        "stored, on a `transition` hook point of a machine other than `board`."
+    )
     field: Text = Field(description="The field of that record it tests.")
     op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"] = Field(
         description="The test: the field equals `value` (`is`) or does not (`is_not`), is one of the list `value` (`in`), "
@@ -207,7 +210,10 @@ class LaunchAction(_Request):
 
 class SendMessageAction(_Request):
     kind: Literal["send_message"] = _kind("sends the task's session a message")
-    text: Text = Field(description="The message.")
+    text: Text = Field(
+        description="The message. `{task}` in it is the task's key and `{reason}` the reason of the event that fired "
+        "the binding (on a `failed_action` binding, the failed action's reason), empty when there is none."
+    )
 
 
 class SleepAction(_Request):
@@ -411,6 +417,13 @@ class Binding(_Request):
             raise ValueError("a write hook point takes a refuse outcome")
         if self.action is not None and self.condition is not None and not isinstance(self.condition, Condition):
             raise ValueError("an action binding's condition is {all|any|none: [blocks]} or left out")
+        if (
+            isinstance(self.condition, Condition)
+            and any(clause.subject == "event" for clause in self.condition.clauses())
+            # a lane move carries no fields, so only another machine's transition has them
+            and not (isinstance(self.hook, TransitionHook) and self.hook.machine != "board")
+        ):
+            raise ValueError("an event clause is on a transition hook point of a machine other than board")
         return self
 
 
