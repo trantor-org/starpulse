@@ -51,7 +51,8 @@ class SessionRoutes(Protocol):
         ...
 
     def machine_of(
-        self, engine: Engine, session: str, accounts: Sequence[Account]
+        self, engine: Engine, session: str, accounts: Sequence[Account], config_dir: str | None = None
     ) -> tuple[Account, Multiplexer] | None:
-        """The account `session` runs on and its adapter, however the session was opened; None when it names none."""
+        """The account `session` runs on and its adapter, told as `reaching` tells them, however the session was opened;
+        None when it tells none."""
         ...

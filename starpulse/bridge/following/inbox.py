@@ -54,6 +54,11 @@ def record(config: Path | None, settings: Any, registration: Registration) -> No
     _wake_delivery(settings)
 
 
+def config_dir(registry: Registry, session: str) -> str | None:
+    """The settings folder `session` registered from, empty for the default one; None when it said none."""
+    return registration.config_dir if (registration := registry.get(token(session))) else None
+
+
 def entrypoint(registry: Registry, session: str) -> str:
     """How `session` was opened, as its hooks registered it in `registry`; empty when they did not say."""
     held = registry.get(token(session))

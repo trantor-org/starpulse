@@ -212,15 +212,17 @@ class AccountRoutes:
         return held_lines.hand(folder, self.adapters, session, socket, token, queue)
 
     def machine_of(
-        self, engine: Engine, session: str, accounts: Sequence[Account]
+        self, engine: Engine, session: str, accounts: Sequence[Account], config_dir: str | None = None
     ) -> tuple[Account, Multiplexer] | None:
-        """The Claude Code account `session` runs on and its adapter, however the session was opened; None when the
-        account names no adapter."""
+        """The Claude Code account `session` runs on and its adapter, told as `reaching` tells them, however the session
+        was opened; None when neither is known or the account names no adapter."""
         if not self.adapters:
             return None
-        name = session_tasks.account_of(engine, CLAUDE_CODE, session)
-        named = (a for a in accounts if (a.harness, a.name) == (CLAUDE_CODE, name))
-        return next(((a, route) for a in named if (route := self.of(a))), None)
+        with suppress(MultiplexerError):
+            account, route = self.reaching(engine, accounts, session, config_dir)
+            if account.harness == CLAUDE_CODE:
+                return account, route
+        return None
 
     def running(self, engine: Engine, session: str) -> bool | None:
         """Whether `session` still runs, as the adapter it was opened through says; None for one opened through none. An
