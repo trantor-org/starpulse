@@ -509,8 +509,12 @@ def handing(
                 break
         if task is None:
             return None
-        start_requests.hand_events(state, task, session, {line.subject: line.text for line in lines}, reason)
-        delivered(session, lines)
+        newest = {line.subject: line for line in lines}  # as a notifier posts them: what is counted is what is handed
+        unsent = (start_requests.handed_of(state, task) or {}).get("lines", {})
+        start_requests.hand_events(
+            state, task, session, {subject: line.text for subject, line in newest.items()}, reason
+        )
+        delivered(session, [line for subject, line in newest.items() if unsent.get(subject) != line.text])
         return True
 
     return hand
