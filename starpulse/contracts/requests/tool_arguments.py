@@ -12,6 +12,8 @@ from starpulse.contracts.requests.refusals import FieldFault
 
 __all__ = [
     "OLD_LIST",
+    "CHECKPOINT_FIELDS",
+    "AgentCheckpoint",
     "Checkpoint",
     "FieldFault",
     "InvalidArguments",
@@ -45,12 +47,37 @@ class Checkpoint(TypedDict):
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # ty: ignore[invalid-typed-dict-statement]
     state: Text
     next: Text
+    tried: NotRequired[Text]
+    files: NotRequired[Text]
     at: NotRequired[float]  # when the board stored it; a writer's own value is replaced
 
 
-def note_text(note: Checkpoint) -> str:
+class AgentCheckpoint(TypedDict):  # an agent leaves all of `Checkpoint`; no docstring, as each listing would carry it
+    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # ty: ignore[invalid-typed-dict-statement]
+    state: Text
+    next: Text
+    tried: Text
+    files: Text
+
+
+#: What the tools that leave a checkpoint say of it.
+CHECKPOINT_FIELDS = (
+    "for a fresh session, left as a task comment: where the work stands, the next step, what was tried and rejected "
+    "and why, and which files matter and what they showed; each short, or that there is nothing to say"
+)
+
+_NOTE_LINES = {
+    "state": "Where the work stands",
+    "next": "Next step",
+    "tried": "Tried and rejected",
+    "files": "Files that matter",
+}
+
+
+def note_text(note: Checkpoint | AgentCheckpoint) -> str:
     """The comment a park's note is left as."""
-    return f"Where the work stands: {note['state'].strip()}\n\nNext step: {note['next'].strip()}"
+    left = {field: str(text).strip() for field, text in note.items()}
+    return "\n\n".join(f"{label}: {left[field]}" for field, label in _NOTE_LINES.items() if field in left)
 
 
 class InvalidArguments(BaseModel):
@@ -96,10 +123,7 @@ class ParkArguments(BaseModel):
         "first arrival releases the task (a YAML list of `{id, kind: event, subject}` names several); to ask the "
         "operator instead, use board_ask"
     )
-    checkpoint: Checkpoint = Field(
-        description="where the work stands (`state`) and the next step (`next`), left as a comment on the task: the "
-        "session that resumes it may start fresh and reads this first"
-    )
+    checkpoint: AgentCheckpoint = Field(description=CHECKPOINT_FIELDS)
     commit: Annotated[Text | None, AfterValidator(_beside_a_deploy)] = Field(
         None,
         description="beside a deploy `until`, the SHA, or TASK-<n> for its merge commit, that must be live: only a build "

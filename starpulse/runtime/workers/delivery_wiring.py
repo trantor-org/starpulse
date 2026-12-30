@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
+from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.adapters.task.links import TaskLinks, cite_by_ref
@@ -60,6 +61,7 @@ from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
+from starpulse.runtime.sessions.long_pause import outlived
 from starpulse.runtime.sessions.reopen import (
     account_routes,
     opens_sessions,
@@ -460,10 +462,24 @@ def _resumer(
                 return
             elif not moved_off(bound):
                 earlier = bound
-        # a start the operator asked for names its own verb, and opens a new session
+        # a start the operator asked for names its own verb, and opens a new session; a quiet one only holds the
+        # conversation open for an answer still to come, so it is no wake
         reopen = {"reopen": earlier.runs} if earlier and "verb" not in asked else {}
+        conversation = earlier if reopen and "quiet" not in asked else None
+        if answering := "answer" in asked:  # of the session its user stopped, which the actor names
+            reopen = {"reopen": asked.pop("reopen")}
+            rows = session_tasks.listed(log.engine, task)
+            conversation = next((row for row in rows if reopen["reopen"] in (row.session, row.runs)), None)
+        agent = feed.task(task, lean=True) or {}
+        limit = config.session.fresh_after_s
+        if conversation and (
+            pause := outlived(log.engine, feed.roles, task, agent.get("state"), conversation, limit, stopped=answering)
+        ):
+            reopen = {}  # the starter gives the new session an `answer` it was handed
+            if pause.asked and not answering and (answer := derivation.answer_key(agent)):
+                text = f"{answer}\n{text}" if text else answer
         query = {"harness": selected(), "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
-        before = str((feed.task(task, lean=True) or {}).get("assignee") or "")
+        before = str(agent.get("assignee") or "")
         session = start(task, **query, **closing)
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")

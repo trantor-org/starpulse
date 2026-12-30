@@ -988,6 +988,7 @@ Control session.
 - `attach_s` (number, above 0, default `300.0`): Seconds a launched or resumed session has to report its start and still record why it was started; the task actor also waits this long before it tries a start it could not send again.
 - `phase_s` (number, above 0, default `21600.0`): Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs attention, whatever its holder does; time it was frozen does not count.
 - `phase_resumes` (whole number, 1 or more, default `3`): How often a holder is resumed in one phase with no phase-final event before its task is parked.
+- `fresh_after_s` (number, 0 or more, default `0.0`): Seconds a task may be paused before its wake starts a new session, which reads the checkpoint the pause left, instead of reopening the earlier conversation. A pause that left none reopens it. 0, the default, always reopens.
 
 #### [worker_memory.<context>]
 
@@ -1041,6 +1042,7 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_SESSION_ATTACH_S`: `attach_s` under `[session]`
 - `STARPULSE_CONFIG_SESSION_PHASE_S`: `phase_s` under `[session]`
 - `STARPULSE_CONFIG_SESSION_PHASE_RESUMES`: `phase_resumes` under `[session]`
+- `STARPULSE_CONFIG_SESSION_FRESH_AFTER_S`: `fresh_after_s` under `[session]`
 - `STARPULSE_CONFIG_WORKSPACE_KIND`: `kind` under `[workspace]`
 - `STARPULSE_CONFIG_BRIDGE_PORT`: `port` under `[bridge]`
 - `STARPULSE_CONFIG_BRIDGE_STORE_DIR`: `store_dir` under `[bridge]`
@@ -1417,6 +1419,13 @@ in is gone, when the terminal does not reopen it, when the task was switched off
 when the resume starts another harness than the one it ran in, and for Cursor. A session stopped on its account's
 usage limit still moves to another account in a new session, and a start from the Start button is always a new one.
 
+With `[session] fresh_after_s` set, a task woken longer than that after it paused starts a new session too, when the
+pause left a checkpoint: the comment `board_park` and `board_ask` leave of where the work stands, the next step, what was
+tried and rejected, and which files matter. The new session is handed the question's answer with `Resume <task>`, and one
+first bound after that checkpoint was left, as it is, is reopened by later wakes. It is decided at the wake, with no
+timer. A session still running takes its lines in its inbox as before; one its user stopped is ended to be answered, so
+it follows the same rule.
+
 A Claude Code launch also carries, on its command, HTTP hooks that post each prompt, turn end and `board_take` call to
 `POST /api/v1/sessions:hook`, and the `starpulse` tool server; it writes neither to a settings file of the harness. Both name
 StarPulse's address as the session's machine reaches it: the account's `starpulse_url`, else `STARPULSE_URL`, else
@@ -1658,7 +1667,7 @@ The fields:
 - `unused_answer`: the task's `operator_answer` criterion is met by a recorded answer (`board_answer`; its citation is not checked against any transcript), and its
   comments read. A `wait` answer never holds it. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
-  covers the task. A Claude Code holder whose user's last action was to stop it takes no message from a program, so the actor instead ends its process if one runs (a busy one is tried again) and has it resumed with the answer as the user's own prompt. When the starter cannot reopen it, the answer is in the new session's first message. An answer still owed when the harness reports that the session started or took a prompt is tried again after the start bound: one its user wrote to takes it in the inbox, and one still stopped, reopened with nothing typed included, is resumed with it. An open `global` incident covering the task holds an answer not yet submitted for the task's next session start. The answered move of an open one is marked quiet too, since that prompt carries the answer. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody while that session's turn is open. When the session settles with the move unheard, the settle resumes it as any idle holder.
+  covers the task. A Claude Code holder whose user's last action was to stop it takes no message from a program, so the actor instead ends its process if one runs (a busy one is tried again) and has it resumed with the answer as the user's own prompt. When the starter cannot reopen it, or `[session] fresh_after_s` starts it fresh, the answer is in the new session's first message. An answer still owed when the harness reports that the session started or took a prompt is tried again after the start bound: one its user wrote to takes it in the inbox, and one still stopped, reopened with nothing typed included, is resumed with it. An open `global` incident covering the task holds an answer not yet submitted for the task's next session start. The answered move of an open one is marked quiet too, since that prompt carries the answer. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody while that session's turn is open. When the session settles with the move unheard, the settle resumes it as any idle holder.
 - `stale_owner`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. It closes a Ready task, and the closing note names the green commit.
 - `heard_waits`: an event the task is parked on arrived (below) and no dependency is open. The move marks every `event` Start Criteria met, the unheard ones too, so no later answered `wait` parks on them.
 - `past_deadline`: a Waiting task is past its service level expectation, which the lane's state declares as

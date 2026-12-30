@@ -560,6 +560,15 @@ class SessionFile(_Table):
         ge=1,
         description="How often a holder is resumed in one phase with no phase-final event before its task is parked.",
     )
+    fresh_after_s: float = Field(
+        default=SessionLimits().fresh_after_s,
+        ge=0,
+        description=(
+            "Seconds a task may be paused before its wake starts a new session, which reads the checkpoint the pause "
+            "left, instead of reopening the earlier conversation. A pause that left none reopens it. 0, the default, "
+            "always reopens."
+        ),
+    )
 
 
 class CiFile(_Table):
