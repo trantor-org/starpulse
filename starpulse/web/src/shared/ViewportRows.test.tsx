@@ -77,6 +77,27 @@ describe("viewport rows", () => {
     expect(rows[1].style.minBlockSize).toBe("");
   });
 
+  it("keeps its rows as they are while the box is not displayed, so it is returned to where it was left", () => {
+    act(() =>
+      root.render(
+        <Viewport>
+          <ViewportRow initial estimate={40}>
+            <span>card</span>
+          </ViewportRow>
+        </Viewport>,
+      ),
+    );
+    const target = host.querySelector<HTMLElement>("[data-viewport-row]")!;
+    act(() =>
+      notify(
+        [{ target, isIntersecting: false, rootBounds: { height: 0 } } as unknown as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      ),
+    );
+
+    expect(host.textContent).toBe("card");
+  });
+
   it("keeps an unmounted row at its last measured height so re-entering the overscan edge never resizes it", () => {
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(82);
     act(() =>
