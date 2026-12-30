@@ -40,7 +40,6 @@ from starpulse.contracts.values.store_values import (
     ActionOutcome,
     Density,
     Effort,
-    Harness,
     KeepMode,
     LinkRole,
     PullState,
@@ -53,7 +52,6 @@ metadata = MetaData()
 
 #: The closed sets of the settings tables, as plain values so the tables import no model: `tests/unit/contracts/
 #: test_settings_model.py` holds each equal to its model's `Literal` or enum.
-_HARNESSES = ("claude-code", "cursor")
 _OPENS_ON = ("star-map", "kanban")
 _CLOCK = ("24", "12")
 
@@ -215,7 +213,6 @@ scheduler_settings = Table(
     Column("cpu_limit", Float),
     Column("memory_limit", Float),
     CheckConstraint("slot = 1", name="ck_scheduler_settings_one_row"),
-    one_of("scheduler_settings", "harness", _HARNESSES),
     one_of("scheduler_settings", "account_rule", list(map(str, AccountRule))),
     CheckConstraint(
         "account_high_water_percent >= 1 AND account_high_water_percent <= 100",
@@ -280,7 +277,6 @@ harness_config = Table(
     Column("sessions", Boolean, nullable=False),
     Column("reason", String),
     Column("tiers", JSON, nullable=False),
-    one_of("harness_config", "harness", _HARNESSES),
 )
 
 #: An adapter's settings, one row per adapter name: whether it runs and the settings its kind validates. A secret is
@@ -812,8 +808,8 @@ spend_writes = Table(
 )
 
 #: The task (its UUID, `task_id`) the board dispatched each session to, by the session's own (transcript) id, a UUID, with
-#: the harness' enum name: its spend bills to it. One row per session, written by `event_log.sessions.tasks` as the
-#: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_on` are the
+#: the name of its harness, one that has an adapter: its spend bills to it. One row per session, written by
+#: `event_log.sessions.tasks` as the dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_on` are the
 #: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
 #: when; null for a session no dispatch bound. `model` and `effort` did most of the session's main-thread work, as the
 #: session ledger folds its telemetry; null before any. `reason` is why the session started: `claim` for a dispatch nothing
@@ -845,7 +841,6 @@ session_tasks = Table(
     Column("harness_ids", JSON),  # the harness's own ids of this session, oldest first; `session` is the issued one
     # the task's recorded holder: a claim marks it, its release clears it. A dispatch's row is live before its claim
     Column("claimed_on", UtcDateTime),
-    one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     one_of("session_tasks", "state", list(map(str, SessionState))),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_on"),

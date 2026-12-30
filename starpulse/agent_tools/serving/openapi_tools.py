@@ -15,7 +15,9 @@ from pydantic_core import ErrorDetails
 lazy import httpx2
 
 from starpulse.agent_tools.client import api_client
+from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
+from starpulse.scheduler.model.admission import needs_operator
 lazy from starpulse.agent_tools.serving.task_verbs import verb_tools
 
 __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
@@ -65,12 +67,22 @@ _ARCHIVED = {
 _ARCHIVE_REASON = "Why the task is archived: only beside `changes.archived: true`, recorded as its comment."
 #: The arguments an edit of `changes.archived` may name.
 _ARCHIVE_TAKES = {"id", "changes", "reason", "etag", "requestId", "actor", "session", "harness"}
-#: The actor a tool call writes as, which the server otherwise takes from a session the call may not have.
+#: The actor a tool call writes as, which the server otherwise takes from a session the call may not have; a comment
+#: that quotes a person is written as another (`task_verbs`).
 _AGENT = "agent"
 _EDIT = "board_edit"
 _TASK = "board_task"
 #: The most comments one page of a task's comments read holds.
 _COMMENT_PAGE = 250
+#: How many of the comments nothing else keeps a `board_task` read returns: the newest ones.
+_NEWEST_KEPT = 5
+_ALL_COMMENTS = "allComments"
+_ALL_COMMENTS_SCHEMA = {
+    "type": "boolean",
+    "description": "true returns every comment. Left out, the `FULL` view returns those a person or a cloud session "
+    f"wrote or that quote a person, the latest park note and the {_NEWEST_KEPT} newest of the rest, or all of a "
+    "`decide` task's, and `commentsOmitted` counts the ones left out.",
+}
 _BODY = "body"
 #: The type a query argument has, by the one its served schema names.
 _QUERY_TYPES = {"string": StrictStr, "integer": StrictInt, "boolean": StrictBool}
@@ -217,6 +229,8 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
     if name == _EDIT and "changes" in properties:
         properties["changes"]["properties"]["archived"] = _ARCHIVED
         properties["reason"] = {**properties["reason"], "description": _ARCHIVE_REASON}
+    if name == _TASK:
+        properties[_ALL_COMMENTS] = _ALL_COMMENTS_SCHEMA
     if name == _TAKE:
         required.remove("session")
         properties["session"] = {"type": "string", "description": _NAMED_FOR_YOU}
@@ -289,9 +303,9 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
     if tool.body:
         body = {
             **signed,
+            "actor": _AGENT,  # which a verb's own body may replace; no argument of a call reaches it unnamed
             **tool.body(arguments, base),
             **({"requestId": rest["requestId"]} if "requestId" in rest else {}),
-            "actor": _AGENT,
         }
     else:
         body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
@@ -319,10 +333,42 @@ def send(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mappin
     changes = arguments.get("changes")
     if tool.name == _EDIT and isinstance(changes, Mapping) and "archived" in changes:
         return _send_archive(base, tool, arguments, environ)
-    status, reply = _exchange(base, tool, arguments, environ)
-    if tool.name == _TASK and status == 200 and arguments.get("view", "FULL") == "FULL":
-        return _with_comments(base, tool, reply, environ)
-    return status, reply
+    if tool.name == _TASK:
+        return _read_task(base, tool, arguments, environ)
+    return _exchange(base, tool, arguments, environ)
+
+
+def _read_task(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
+    """The task `arguments` name, in the `FULL` view with the comments worth reading, or all of them when asked."""
+    asked = {name: value for name, value in arguments.items() if name != _ALL_COMMENTS}
+    status, task = _exchange(base, tool, asked, environ)
+    if status != 200 or asked.get("view", "FULL") != "FULL":
+        return status, task
+    status, reply = _with_comments(base, tool, task, environ)
+    if status != 200 or arguments.get(_ALL_COMMENTS):
+        return status, reply
+    kept = _worth_reading(task, reply["comments"])
+    return status, {**reply, "comments": kept, "commentsOmitted": len(reply["comments"]) - len(kept)}
+
+
+def _worth_reading(task: Mapping[str, Any], said: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The comments of `said` a read of `task` returns unasked, in order. Those with a person's words are kept at any
+    age: a person's own, one a session marks `quotesPerson`, a cloud session's, which relays them, and every one of a
+    task that asks a person to decide."""
+    if needs_operator(task):
+        return said
+    park = max((each["n"] for each in said if each["parkNote"]), default=0)
+    rest = [
+        each["n"] for each in said if each["n"] != park and each["harness"] != CLOUD and not _by_a_person(each["actor"])
+    ]
+    older = set(rest[:-_NEWEST_KEPT])
+    return [each for each in said if each["n"] not in older]
+
+
+def _by_a_person(actor: str) -> bool:
+    """Whether `actor` holds a person's words: it is neither a session's own (`agent`) nor a program's, which is named
+    `<instance>/<name>`."""
+    return actor != _AGENT and "/" not in actor
 
 
 def _with_comments(base: str, tool: ApiTool, task: dict[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:

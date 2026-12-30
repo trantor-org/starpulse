@@ -19,6 +19,7 @@ from starpulse.actor.adapters.inbound.shared import (
     logger,
 )
 from starpulse.actor.adapters.inbound.starting.owner import waits_on_its_sender
+from starpulse.actor.application.commands.policy_actions import SILENCE_RECORDED
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.model.writes import Raced, locked
@@ -644,9 +645,14 @@ class StartMixin:
             self._end_unmade(name)
             self._give_back(name)
             return True
+        row = None if self._state is None else start_requests.waiting_of(self._state, name)
+        recorded = {name} if row and row.get("silence_recorded") else set()
+        token = SILENCE_RECORDED.set(recorded)
         try:
             start()
         except Exception as error:
+            if self._state is not None and name in recorded:
+                start_requests.mark_silence_recorded(self._state, name)
             if self._state is not None and getattr(error, "unanswered", False):
                 start_requests.mark_unanswered(self._state, name)
             if held(str(error)):
@@ -662,6 +668,8 @@ class StartMixin:
         else:
             self._policy_ran(name, None)
             self._sent(name)
+        finally:
+            SILENCE_RECORDED.reset(token)
         return True
 
     def _end_unmade(

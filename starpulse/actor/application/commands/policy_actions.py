@@ -15,6 +15,7 @@ import logging
 import re
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -86,6 +87,10 @@ _LAUNCH_FACTS = (
     ("ROOM_FOUND", LaunchState.ASKED, LaunchState.ADMITTED),
     ("WORKSPACE_READY", LaunchState.ADMITTED, LaunchState.READY),
 )
+
+#: The tasks whose start under way already has a failed run for a service that did not answer: the task actor sets it
+#: around each try, so a retry that meets the same silence records no second one.
+SILENCE_RECORDED: ContextVar[set[str] | None] = ContextVar("silence_recorded", default=None)
 
 #: A moment's task as its row stands, the hook points it raises and the pull request it names.
 Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
@@ -244,19 +249,40 @@ class PolicyActions:
                     started = start() if kind == "launch" else ""
                     failed = None if kind == "launch" else self._workspace(kind, row, route, account)
                 except Exception as error:
-                    self._end_start([run], str(error))
+                    self._end_step(run, task, str(error))
                     raise
                 finally:
                     self._trying.discard(run)
-                self._end_start([run], failed)
+                new = self._end_step(run, task, failed)
                 if kind == "launch":
                     return started
                 if failed is not None:
-                    if not start_requests.held_up(failed):
+                    if new and not start_requests.held_up(failed):
                         self._fact("WORKSPACE_FAILED", task, reason=failed)
                     raise StartFailedError(f"the workspace of {task} was not made: {failed}")
                 made = True
         raise StartFailedError(f"no rule of the policy launches a session for {task}")
+
+    def _end_start(self, runs: Sequence[str], refusal: str | None, note: str | None = None) -> None:
+        """End the runs of a start: done, or failed with `refusal`. One that only holds the start up leaves them
+        waiting, held for its next try, so a held answer is never written as a failure."""
+        if refusal is None or not start_requests.held_up(refusal):
+            self._end(runs, refusal, note)
+            return
+        for run in runs:
+            self._hold(run, "")
+
+    def _end_step(self, run: str, task: str, failed: str | None) -> bool:
+        """End the launch step's `run`, or take it back where a retry met a silence the task's start already recorded;
+        whether its outcome is new."""
+        recorded = SILENCE_RECORDED.get()
+        if recorded is not None and failed is not None and start_requests.silent(failed):
+            if task in recorded:
+                self._runs.drop(run)
+                return False
+            recorded.add(task)
+        self._end_start([run], failed)
+        return True
 
     def _fact(self, event: str, task: str, **data: str) -> None:
         events.publish(LAUNCH.name, event, actor=TASK_ACTOR, task=task, data=data or None, log=self._log)
@@ -622,15 +648,6 @@ class PolicyActions:
         held = dict(self._held_runs)
         self._end([run for run in found if run not in held], "cut off by a restart")
         return {task for run, task in found.items() if task and held.get(run) == ""}
-
-    def _end_start(self, runs: Sequence[str], refusal: str | None, note: str | None = None) -> None:
-        """End the runs of a start: done, or failed with `refusal`. One that only holds the start up leaves them
-        waiting, held for its next try, so a held answer is never written as a failure."""
-        if refusal is None or not start_requests.held_up(refusal):
-            self._end(runs, refusal, note)
-            return
-        for run in runs:
-            self._hold(run, "")
 
     def _end(self, runs: Sequence[str], failed: str | None, note: str | None = None) -> None:
         for run in self._runs.close(runs, None if failed is None else failed[:REASON_CAP], note):

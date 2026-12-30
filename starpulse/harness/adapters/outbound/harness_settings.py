@@ -40,7 +40,7 @@ class HarnessSettings:
         raw = {
             "tiers": list(kept[0].tiers),
             "harnesses": {
-                row.harness.value: {
+                row.harness: {
                     "label": row.label,
                     "sessions": row.sessions,
                     "reason": row.reason,

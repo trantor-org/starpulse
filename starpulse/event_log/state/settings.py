@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from starpulse.contracts.sessions.account_pick import AccountRule
-from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.sessions.harness import Harness, HarnessName
 from starpulse.contracts.values.preference_values import (
     SavedBg,
     SavedPack,
@@ -50,7 +50,7 @@ class SchedulerSettings(_Row):
     account_high_water_percent: Annotated[StrictInt, Field(ge=1, le=100)] = 95
     account_target: str = Field(default="", description="An account's name, empty for none.")
     account_turn: str = Field(default="", description="The account round robin took last.")
-    harness: Harness = Harness.CLAUDE_CODE
+    harness: HarnessName = Harness.CLAUDE_CODE
     session_cap_claude_code: Annotated[StrictInt, Field(gt=0)] | None = None
     session_cap_cursor: Annotated[StrictInt, Field(gt=0)] | None = None
     quiet_start: str | None = Field(default=None, description="`HH:MM` on the wall clock of `quiet_timezone`.")
@@ -132,7 +132,7 @@ class TierSpec(BaseModel):
 class HarnessConfig(_Row):
     """One harness's row of `harness_config`: whether a session can start on it and what each tier runs there."""
 
-    harness: Harness
+    harness: HarnessName
     label: str
     sessions: StrictBool
     reason: str | None = Field(default=None, description="Why no session can start, when `sessions` is false.")

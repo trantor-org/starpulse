@@ -34,6 +34,27 @@ pub struct CloseRuns {
     reason: Option<String>,
 }
 
+/// Take back a run still waiting, which has nothing to record: an ended one stays.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiscardRun {
+    id: String,
+}
+
+impl DiscardRun {
+    /// Delete the run if it still waits.
+    ///
+    /// # Errors
+    /// When the store refuses a statement.
+    pub fn apply(&self, db: &dyn Store) -> Result<Value, Stop> {
+        db.execute(
+            &format!("DELETE FROM actor_history WHERE id = ?1 AND outcome = '{WAITING}'"),
+            bound![self.id],
+        )?;
+        Ok(Value::Null)
+    }
+}
+
 /// A failure no action of a policy made: kept already failed, of no policy, raising the same moment.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
