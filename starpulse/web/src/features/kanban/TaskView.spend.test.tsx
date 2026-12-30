@@ -59,6 +59,10 @@ describe("the task view's Spend rail", () => {
     expect(host.querySelector(".spend.skel")).toBeNull();
     expect(pending.filter((c) => c === "spend-row")).toHaveLength(4);
     expect(boxes(host)).toEqual(pending);
+    const weights =
+      "Weighted token equivalents: an uncached input token is 1, an output token 5, " +
+      "and cache reads and writes at their model's published price";
+    expect(host.querySelector(".spend-total .big")?.getAttribute("title")).toBe(spend.length ? weights : undefined);
     act(() => root.unmount());
   });
 

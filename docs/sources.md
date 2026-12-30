@@ -152,7 +152,13 @@ receives no telemetry answers 501. Its columns:
 - `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
-  against one uncached input token: a cache write 1.25, a cache read 0.1, an output token 5.
+  against one uncached input token of the model that used them: an output token 5; a cache read 0.025 on Fable and
+  Mythos 5.1 and 5.2, 0.05 on Opus and Sonnet 5.5 and 5.6, else 0.1; a cache write 2 from the main thread, which keeps it
+  one hour, and 1.25 from a subagent or a background call, which keeps it five minutes. An export names no lifetime, so
+  a main thread whose cache is kept five minutes reads high. Past figures are estimates: migrating a store infers how
+  long its earlier cache writes were kept. An opening step's writes count as one hour. A stored row's other writes count
+  as five minutes when no session on the task ran its model and effort, 70% as one hour when one did, and 50% as one
+  hour when no session on the task has a recorded model.
 - `compactions`: the compactions that fell in the phase. `models`: the models used. `background_models`: the `models` every request of which was a background call, one Claude Code makes beside the work with no subagent behind it (a prompt suggestion, a session title); they stay counted in `steps`, the tokens and `wte`, and the task view's Spend section names them apart, as `background:`. A request recorded before the count was kept reads as no background call.
 - `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind and size that
   ran this phase mostly on the same `<model>-<effort>` (the pair that spent the most `wte`, each `unknown` when the harness
