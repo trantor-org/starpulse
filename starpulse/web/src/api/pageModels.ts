@@ -88,7 +88,7 @@ export type ClustersModel = {
 };
 
 /** A machine the page draws; `name` is the machine's key, and `lenses` is set on the one whose rounds the In Progress level draws. */
-export type GraphMachine = Machine & { name: string; lenses?: true };
+export type GraphMachine = Machine & { name: string; lenses?: true; unstepped?: string[]; stateOnly?: true };
 
 export type JobsModel = {
   rows: JobRow[];

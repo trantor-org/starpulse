@@ -25,7 +25,8 @@ import type {
 import { apiFetch, holdPlace, inTurn } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
-import { dayBefore, KANBAN_READS, kanbanReads, traceRows } from "./kanbanReads";
+import { trailRows } from "./machineRows";
+import { dayBefore, KANBAN_READS, kanbanReads, longestKeep } from "./kanbanReads";
 import type { Ask } from "./v1";
 import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobReads";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
@@ -106,7 +107,6 @@ export type GqlTask = Pick<
       done?: boolean;
     }[];
     prs: GqlPull[];
-    previousLane?: string | null;
     startCriteria?: RawTask["start_criteria"];
   };
 export type GqlSettled = Omit<Settled, "model" | "effort"> & {
@@ -115,7 +115,8 @@ export type GqlSettled = Omit<Settled, "model" | "effort"> & {
   effort: string | null;
 };
 type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" | "steps" | "active" | "trail">;
-export type GqlRow = GqlMachineTask & { machine: string };
+/** A row, `from` the state its newest entry left when a history read brought it. */
+export type GqlRow = GqlMachineTask & { machine: string; from?: string | null };
 export interface Read {
   tasks: {
     position: number;
@@ -193,7 +194,6 @@ const taskOf = ({
   model,
   effort,
   prs,
-  previousLane,
   startCriteria,
   milestone,
   dependencies,
@@ -208,7 +208,6 @@ const taskOf = ({
   dependencies: dependencies.map(dependencyOf),
   incident_parks: parksOf(dependencies),
   workable_since: t.workable ? t.entered : null,
-  previous: previousLane,
   pause_reason: pauseReason,
   prs: prs.map((p) => p.url),
   start_criteria: startCriteria,
@@ -336,10 +335,13 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
 
 export function upsertCard(held: Held, t: GqlTask): boolean {
   const before = held.cards.get(t.id);
+  const left = before && before.state !== t.state ? before.state : before?.previous;
   // the phase and side machine come from the rows (`rephase`), which a card's change does not touch
   const card = keep<RawTask | undefined>(before, {
     ...taskOf(t),
     ...(before?.stored !== undefined && { stored: before.stored, skill: before.skill }),
+    // the lane it left comes from the Board's history, not the listed card: a move seen here leaves the one it was drawn in
+    ...(left !== undefined && { previous: left }),
   })!;
   const pulls = keep(held.pulls[t.id], t.prs.map(pullOf));
   const pullsChanged = pulls !== held.pulls[t.id];
@@ -362,12 +364,23 @@ function upsertOther(held: Held, machine: string, t: GqlMachineTask): boolean {
   return true;
 }
 
+/** The `steps` past the last of `trail`. */
+const after = <T extends { at: number }>(steps: T[], trail: T[]) =>
+  steps.filter((step) => step.at > (trail.at(-1)?.at ?? 0));
+
 /** `held` with `rows` set, a trail already held longer than the one a row brings kept; whether anything differs. */
 function holdRows(held: Held, rows: GqlRow[]): boolean {
   let changed = false;
-  for (const { machine, ...t } of rows) {
+  for (const { machine, from, ...t } of rows) {
     // the Board's row is the task's lane path; its cards hold where each task sits
     if (machine === "board") {
+      const card = held.cards.get(t.id);
+      // an entry that stayed in its lane left none
+      if (card && from !== undefined && from !== t.state && card.state === t.state && card.previous !== from) {
+        held.cards.set(t.id, { ...card, previous: from });
+        changed = true;
+      }
+      if (!t.trail) continue;
       // a lane path only grows: a shorter one is an older read answering last
       if ((t.trail?.length ?? 0) < (held.lanePaths[t.id]?.length ?? 0)) continue;
       const path = keep(held.lanePaths[t.id], t.trail ?? [])!;
@@ -378,12 +391,20 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
       before = row?.trail ?? [],
       read = t.trail ?? [];
     // a change that landed while the rows were read is newer than they are: it stays, behind the trail they bring
-    const next =
-      row && (row.active ?? 0) > (t.active ?? 0)
-        ? { ...row, trail: [...read, ...before.filter((step) => step.at > (read.at(-1)?.at ?? 0))] }
-        : before.length > read.length
-          ? { ...t, trail: before }
-          : t;
+    let next = t;
+    if (row && (row.active ?? 0) > (t.active ?? 0)) {
+      const later = after(before, read);
+      next = {
+        ...row,
+        trail: [...read, ...later],
+        // a row a list read brought says no count, so the one read with the trail stands, with the steps since
+        ...(row.steps == null && t.steps != null && { steps: t.steps + later.length }),
+      };
+    } else if (before.length > read.length) {
+      // a list read brings no trail, and so no count: the one read with the trail held stands while the row has not moved
+      const steps = t.trail || t.active !== row!.active ? t.steps : row!.steps;
+      next = { ...t, steps, trail: [...before, ...after(read, before)] };
+    }
     changed = upsertOther(held, machine, next) || changed;
   }
   return changed;
@@ -1002,14 +1023,31 @@ export function openStream(
       await loadProgress();
     };
     const whole = new Set<string>();
+    /** The machines each traced task was read for, "" for every one at once. */
+    const traced = new Map<string, Set<string>>();
     readRowsNow = kanban
       ? null
       : () => {
           const machines = [...rowsWanted].filter((machine) => !whole.has(machine));
           if (over || !machines.length) return;
           machines.forEach((machine) => whole.add(machine));
-          void wholeRows(own, machines).then(
-            (rows) => void (over || fold(holdRows(held!, rows))),
+          // no level draws a row of a Task with no card, so a settled one is not named
+          const finished = [...held!.cards.values()].filter((c) => c.state === held!.roles.done).map((c) => c.id);
+          const read = async () => {
+            return wholeRows(own, machines, longestKeep(await peekBootRead(), Date.now() / 1000 + skew), finished);
+          };
+          void read().then(
+            (rows) => {
+              if (over) return;
+              fold(holdRows(held!, rows));
+              // a traced row this read moved past has no count: it is read again, every machine at once if it was read so
+              const again = rows
+                .filter(({ machine, id }) => held!.others.get(machine)?.get(id)?.steps === undefined)
+                .map(({ machine, id }) => [id, traced.get(id)?.has("") ? "" : machine] as const)
+                // all are cleared before one is asked, so two rows of a Task ask for every machine once
+                .filter(([id, scope]) => traced.get(id)?.delete(scope));
+              for (const [id, scope] of again) readTraceNow!(id, scope);
+            },
             () => end(),
           );
         };
@@ -1032,8 +1070,6 @@ export function openStream(
             );
           }
         };
-    /** The machines each traced task was read for, "" for every one at once. */
-    const traced = new Map<string, Set<string>>();
     readTraceNow = (task, machine = "") => {
       const scopes = traced.get(task) ?? new Set<string>();
       if (scopes.has("") || scopes.has(machine) || over) return;
@@ -1043,7 +1079,10 @@ export function openStream(
         scopes.delete(machine);
         if (!over) handlers.traceFailed?.(task);
       };
-      void traceRows(own, task, machine).then((rows) => (over ? forget() : fold(holdRows(held!, rows))), forget);
+      void trailRows(own, task, machine, held!.machines).then(
+        (rows) => (over ? forget() : fold(holdRows(held!, rows))),
+        forget,
+      );
     };
     hand();
     if (jobsWanted) void readJobsNow();

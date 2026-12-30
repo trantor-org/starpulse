@@ -20,8 +20,9 @@ from starpulse.views.application.queries.machine_rows import EVERY
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import size_of
 
-#: The most entries a page holds, which it answers inside the 200 ms endpoint budget.
-MAX_ENTRIES = 100
+#: The most entries a page holds, and the most of one over everything on every machine: each is answered inside the
+#: 200 ms endpoint budget.
+MAX_ENTRIES, MAX_OF_EVERYTHING = 500, 100
 _FIRST, _END = machine_history.Kept.since, machine_history.Kept.until
 #: A `Place` a page can end on, then the filter: a time the read model can date and a `seq` SQLite can hold.
 _PLACE = TypeAdapter(tuple[Annotated[int, Field(ge=_FIRST, lt=_END)], Annotated[int, Field(ge=0, lt=2**63)], str, str])
@@ -36,9 +37,10 @@ def list_history(
     listed = f"{machine} {asked.filter}"  # a token reads on in the list it is of
     kept = _kept([machine] if machine != EVERY else list(feed.machines), groups, feed)
     after = machine_history.Place(*page_place(asked.pageToken, listed, _PLACE)[:-1]) if asked.pageToken else None
+    most = MAX_OF_EVERYTHING if machine == EVERY and kept.subjects is None else MAX_ENTRIES
     at = position()  # before the entries: a change after it is replayed, none is missed
     with connected(feed.engine) as db:
-        entries, total, last = machine_history.page(db, kept, after, size_of(MAX_ENTRIES, asked.pageSize))
+        entries, total, last = machine_history.page(db, kept, after, size_of(most, asked.pageSize))
     token = page_token(last, listed) if last else ""
     return MachineHistoryV1.model_validate(
         {"position": at, "history": entries, "nextPageToken": token, "totalSize": total}

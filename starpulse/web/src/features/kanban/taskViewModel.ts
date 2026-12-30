@@ -10,9 +10,10 @@ import type {
 } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import { waitedKey } from "../../api/pageStream";
+import { waitedKey, type GqlRow } from "../../api/pageStream";
 import { streamedLinks } from "../../api/streamedLinks";
 import type { Incident, Roles, TaskSpend } from "../../api";
+import { newestRows } from "../../api/machineRows";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";
 import {
@@ -883,21 +884,22 @@ export function openComments(id: string): Promise<TaskComment[] | null> {
 }
 
 /** The rows of every machine but the board's, as the page's cards hold them. */
-const machinesOf = (items: RowV1[]): KanbanTask["machines"] =>
-  items
+const heldOf = (rows: GqlRow[]): KanbanTask["machines"] =>
+  rows
     .filter((r) => r.machine !== "board")
-    .map(rowOfV1)
-    .map(({ active, ...row }) => ({ ...row, at: active, trail: row.trail ?? [] }));
+    .map(({ active, ...row }) => ({ ...row, at: active, trail: row.trail ?? [] })) as KanbanTask["machines"];
 
-/** The task's row on each machine but the board, none with a trail, or null as `fetchDetail` is. */
+const machinesOf = (items: RowV1[]) => heldOf(items.map(rowOfV1) as GqlRow[]);
+
+/** The task's row on each machine but the board, by machine name, none with a trail, or null as `fetchDetail` is. */
 export async function fetchRows(
   id: string,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<KanbanTask["machines"] | null> {
-  const url = tasksUrl(one(KANBAN_READS.rows, "-"), [`taskId=${id}`]);
-  const read = await readJson<{ rows?: RowV1[] }>(url, fetcher);
-  // this read answers a row of no steps for each machine the task never ran on
-  return read?.rows ? machinesOf(read.rows.filter((r) => r.steps)) : null;
+  const ask: Ask = async <T>(url: string) => (await readJson<T>(url, fetcher)) ?? undefined;
+  const read = await newestRows(ask, "-", `taskId=${id}`).catch(() => null);
+  // the history answers newest first, and the panel lists the machines in one order whatever moved last
+  return read && heldOf(read.items).sort((a, b) => a.machine.localeCompare(b.machine));
 }
 
 /** What one open of a task draws over `GET /api/v1/tasks/{id}/record`: everything but its spend, read beside it. */

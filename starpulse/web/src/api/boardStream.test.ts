@@ -8,7 +8,7 @@ import { merge, Moves } from "../render/sky";
 import { laidOut } from "../tests/sceneFixtures";
 import { jobsData } from "../tests/jobsFixtures";
 import { keepBootRead } from "../shared/bootRead";
-import { v1Change, v1Milestones, v1Relations, v1Session, v1Tasks } from "../tests/v1Answers";
+import { v1Change, v1History, v1Milestones, v1Relations, v1Session, v1Tasks } from "../tests/v1Answers";
 
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
@@ -85,7 +85,7 @@ const JOBS_READ = "/api/v1/jobs?pageSize=250";
 /** The list of the tasks that have not ended. */
 const OPEN_LIST = "/api/v1/tasks?pageSize=250&filter=ended%3Dfalse";
 /** The read of the open tasks' rows on every machine. */
-const OPEN = "/api/v1/machines/-/rows?pageSize=500&filter=open%3Dtrue";
+const OPEN = "/api/v1/machines/-/history?pageSize=500&filter=open%3Dtrue%20AND%20latest%3Dtrue";
 /** The In Progress level of `PHASED`, worked out from its machines, its cards and TASK-1's rows. */
 const LEVEL = {
   layout: [{ name: "in-progress", edges: [] }],
@@ -115,31 +115,11 @@ const ROWS = [
     trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })),
   },
 ];
-/** A row the tests hold as the page does, as `/api/v1` answers it: a run of no Task has a null `taskId`. */
-const v1Row = (held: {
-  id: string;
-  task?: string;
-  title?: string;
-  model?: string;
-  active?: number;
-  trail?: object[];
-}) => {
-  const { id, task: _task, title: _title, model: _model, active, trail, ...row } = held;
-  const steps = trail?.map((step) => {
-    const { at, ...rest } = step as { at: number };
-    return { ...rest, occurredOn: at };
-  });
-  return {
-    ...row,
-    key: id,
-    taskId: id.startsWith("TASK-") ? "0190-uuid" : null,
-    activeOn: active,
-    ...(steps ? { trail: steps } : {}),
-  };
-};
-const TRACE = "/api/v1/tasks/TASK-1/rows?pageSize=250";
-/** The read of TASK-1's row on `machine` alone, which a hover asks. */
-const traceOf = (machine: string) => `${TRACE}&filter=machine%3D${machine}`;
+/** The read of everything a task did on `machine`, which a hover or the In Progress level asks. */
+const traceOf = (machine: string, id = "TASK-1") =>
+  `/api/v1/machines/${machine}/history?pageSize=500&filter=taskId%3D${id}`;
+/** The In Progress level's read of TASK-1's lens rounds. */
+const TRACE = traceOf("qa");
 const LANE_ROW = {
   machine: "board",
   id: "TASK-1",
@@ -289,22 +269,16 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   const stored = (tasks.machineTasks ?? []) as { machine: string; id: string; task?: string }[];
   const [, drawn] = /^\/api\/v1\/machines\/([^/]+)\/drawing$/.exec(path) ?? [];
   if (drawn) return Response.json(spelled(definition(drawn)!.drawing));
-  const [, name, rows] = /^\/api\/v1\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
-  // as the server answers: `machine =` keeps the machines named, `taskId=` the tasks named, `open=true` no Done task
+  const [, name, history] = /^\/api\/v1\/machines\/([^/]+)(\/history)?$/.exec(path) ?? [];
+  // as the server answers: `taskId=` keeps the tasks named, `open=true` no Done task
   const filter = new URLSearchParams(query).get("filter") ?? "";
-  const machines = [...filter.matchAll(/machine = "([^"]+)"/g)].map((m) => m[1]);
   const named = [...filter.matchAll(/taskId=([^ ]+)/g)].map((m) => m[1]);
   const asked = (r: { task?: string }) =>
-    filter === "open=true"
+    filter.startsWith("open=true")
       ? tasks.items.some((t) => t.id === r.task && t.state !== (board.roles as { done?: string }).done)
       : !named.length || named.includes(r.task!);
-  if (rows) {
-    const found = stored
-      .filter((r) => (name === "-" || r.machine === name) && (!machines.length || machines.includes(r.machine)))
-      .filter(asked)
-      .map(v1Row);
-    return Response.json(spelled({ position: 7, rows: found, nextPageToken: "", totalSize: found.length }));
-  }
+  if (history)
+    return Response.json(spelled(v1History(stored.filter((r) => (name === "-" || r.machine === name) && asked(r)))));
   if (name) {
     const found = definition(name);
     return found ? Response.json(spelled(found)) : new Response("{}", { status: 404 });
@@ -365,13 +339,12 @@ function server(read: typeof READ = READ) {
     if (events) rest = true;
     else if (field === "tasks") rest = false;
     if (url === TRACE && control.badProgress) return new Response("not json");
-    if (/^\/api\/v1\/tasks\/[^/]+\/rows\?/.test(url))
+    const [, on, id] = /^\/api\/v1\/machines\/([^/]+)\/history\?pageSize=500&filter=taskId%3D([^%&]+)$/.exec(url) ?? [];
+    if (on)
       return Response.json(
-        spelled({
-          position: 7,
-          rows: url.startsWith("/api/v1/tasks/TASK-1/") ? [LANE_ROW, ...ROWS].map(v1Row) : [],
-          nextPageToken: "",
-        }),
+        spelled(
+          v1History(id === "TASK-1" ? [LANE_ROW, ...ROWS].filter((r) => on === "-" || r.machine === on) : [], true),
+        ),
       );
     if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(spelled(JOBS));
     if (!field && (url === "/graphql" || model)) {
@@ -519,7 +492,7 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(asked.slice(6).sort()).toEqual([
       "/api/v1/machines",
-      "/api/v1/machines/-/rows",
+      "/api/v1/machines/-/history",
       "/api/v1/milestones",
       "/api/v1/sessions",
       "/api/v1/stream",
@@ -1074,7 +1047,7 @@ describe("openStream", () => {
   it("drops the connection when a rows read is refused, rather than leaving the status lines blank", async () => {
     const s = server({ ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] } });
     const post = async (url: string, init?: RequestInit) =>
-      url.startsWith("/api/v1/machines/-/rows") ? new Response("{}", { status: 404 }) : s.post(url, init);
+      url.startsWith("/api/v1/machines/-/history") ? new Response("{}", { status: 404 }) : s.post(url, init);
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
     await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
@@ -1092,7 +1065,7 @@ describe("openStream", () => {
         items: [...working.map((id) => task(id, "in_progress")), task("TASK-4", "ready"), task("TASK-5", "ready")],
         machineTasks: [
           ...[...working, "TASK-4"].flatMap((id) => [row("harness", id), row("build", id)]),
-          { ...row("harness", "TASK-5"), steps: 0 },
+          { ...row("harness", "TASK-5"), state: null, trail: [] }, // its state was never recorded
         ] as never,
       },
       board: {
@@ -1111,7 +1084,7 @@ describe("openStream", () => {
         .flows.find((f) => f.name === machine)!
         .agents.map((a) => a.id)
         .sort();
-    expect([s.seen.filter((q) => q.includes("/rows")), drawn("harness"), drawn("build")]).toEqual([
+    expect([s.seen.filter((q) => q.includes("/history")), drawn("harness"), drawn("build")]).toEqual([
       [OPEN],
       [...working, "TASK-4"],
       working,
@@ -1135,8 +1108,8 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     const harness = skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents;
-    expect([s.seen.filter((q) => q.includes("/rows")), harness.map((a) => a.id).sort()]).toEqual([
-      [OPEN, "/api/v1/machines/harness/rows?pageSize=500&filter=taskId%3DTASK-2"],
+    expect([s.seen.filter((q) => q.includes("/history")), harness.map((a) => a.id).sort()]).toEqual([
+      [OPEN, "/api/v1/machines/harness/history?pageSize=500&filter=taskId%3DTASK-2%20AND%20latest%3Dtrue"],
       ["TASK-1", "TASK-2"],
     ]);
     stream.close();
@@ -1187,7 +1160,7 @@ describe("openStream", () => {
     let answer = () => {};
     const gate = new Promise<void>((go) => (answer = go));
     const post = async (url: string, init?: RequestInit) => {
-      if (url.startsWith("/api/v1/machines/-/rows")) await gate;
+      if (url.startsWith("/api/v1/machines/-/history")) await gate;
       return s.post(url, init);
     };
     const skies: Snapshot[] = [];
@@ -1565,7 +1538,7 @@ describe("openStream", () => {
       s.push("tasks", phased("qa", 12));
       await settle();
       // TASK-2 has moved into the qa phase, with no lens run yet: its rows are read, and TASK-1's are not read again
-      expect([reads(), s.seen.filter((q) => q === "/api/v1/tasks/TASK-2/rows?pageSize=250").length]).toEqual([2, 1]);
+      expect([reads(), s.seen.filter((q) => q === traceOf("qa", "TASK-2")).length]).toEqual([2, 1]);
       expect(last().progress).toEqual({
         ...LEVEL,
         tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: said("qa"), round: 1, lenses: LEVEL.tasks[0]!.lenses }],
@@ -1573,8 +1546,9 @@ describe("openStream", () => {
       stream.close();
     });
 
-    const ROWS_READ = /^\/api\/(v1\/)?machines\/[^/]+\/rows/;
-    const ledgerRead = (filter: string) => `/api/v1/machines/-/rows?pageSize=500&filter=${encodeURIComponent(filter)}`;
+    const ROWS_READ = /^\/api\/(v1\/)?machines\/[^/]+\/history/;
+    /** The machine whose ledger the read `url` asks for: what moved on it since an instant. */
+    const ledgerOf = (url: string) => /machines\/([^/]+)\/history\?pageSize=500&filter=occurredOn/.exec(url)?.[1];
     const machineRow = (id: string, at: string) => ({
       machine: "build",
       id,
@@ -1600,14 +1574,164 @@ describe("openStream", () => {
       stream.wantRows(["build", "harness"]);
       stream.wantRows(["build"]);
       await settle();
-      const asked = ledgerRead('machine = "build" OR machine = "harness"');
-      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([["TASK-1", "run-1"], [asked]]);
+      const ledgers = () => s.seen.flatMap((q) => ledgerOf(q) ?? []);
+      expect([built(last()), ledgers()]).toEqual([
+        ["TASK-1", "run-1"],
+        ["build", "harness"],
+      ]);
 
       s.end("health");
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
       s.push("health", HEALTH);
       await settle();
-      expect([built(last()), s.seen.filter((q) => q === asked).length]).toEqual([["TASK-1", "run-1"], 2]);
+      expect([built(last()), ledgers().length]).toEqual([["TASK-1", "run-1"], 4]);
+      stream.close();
+    });
+
+    it("names the Done cards to a level's read, and no settled Task: none is drawn there", async () => {
+      const settled = {
+        id: "TASK-2",
+        state: "done",
+        at: 200,
+        created: 100,
+        title: "TASK-2",
+        model: null,
+        effort: null,
+      };
+      const items = [task("TASK-1", "done"), task("TASK-3", "ready")];
+      const { s, stream } = await open({
+        ...FINISHING,
+        tasks: { ...READ.tasks, items, settled: [{ ...settled, milestone: "", labels: [] }] as never },
+      });
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantRows(["build"]);
+      await settle();
+
+      const named = s.seen.filter((q) => q.includes("machines/build/history") && q.includes("taskId"));
+      expect(named).toEqual([
+        "/api/v1/machines/build/history?pageSize=500&filter=taskId%3DTASK-1%20AND%20latest%3Dtrue",
+      ]);
+      stream.close();
+    });
+
+    it("keeps a traced Task's steps and their count when its level's rows land after", async () => {
+      const { s, last, stream } = await open(RAN);
+      s.push("health", HEALTH);
+      await settle();
+      stream.wantTrace("TASK-1", "build");
+      await settle();
+      stream.wantRows(["build"]);
+      await settle();
+
+      const row = last()
+        .flows.find((f) => f.name === "build")!
+        .agents.find((a) => a.id === "TASK-1")!;
+      expect([row.steps, row.trail!.length]).toEqual([7, 7]);
+      stream.close();
+    });
+
+    it("keeps the count a trail read brings over a row newer than it", async () => {
+      const newer = { machine: "build", id: "TASK-1", task: "TASK-1", state: "s7", active: 107 };
+      const { s, last, stream } = await open({ ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [newer] as never } });
+      s.push("health", HEALTH);
+      await settle();
+      stream.wantTrace("TASK-1", "build");
+      await settle();
+
+      const row = last().flows.find((f) => f.name === "build")!.agents[0]!;
+      expect([row.state, row.steps, row.trail!.length]).toEqual(["s7", 7, 7]);
+      stream.close();
+    });
+
+    const E7 = { state: "s7", event: "E7", at: 107 };
+    it.each([
+      ["its whole trail", [...ROWS[0]!.trail, E7], 8],
+      ["its newest step alone, as a machine with no history answers", [E7], 1],
+    ])("reads a traced Task again when its level's rows land past it, and takes %s", async (_, trail, steps) => {
+      const s = server(BUILT);
+      const newer = { ...ROWS[0]!, state: "s7", active: 107, from: "s6", trail: [] };
+      let traces = 0;
+      const post = async (url: string, init?: RequestInit) => {
+        if (ledgerOf(url)) return Response.json(spelled(v1History([newer])));
+        if (url !== traceOf("build")) return s.post(url, init);
+        const read = ++traces > 1 ? { ...newer, trail } : ROWS[0]!;
+        return Response.json(spelled(v1History([read], true)));
+      };
+      const skies: Snapshot[] = [];
+      const stream = openStream(
+        { snapshot: (sky) => void skies.push(sky), live: () => {} },
+        post,
+        undefined,
+        "star-map",
+      );
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+      stream.wantTrace("TASK-1", "build");
+      await settle();
+      stream.wantRows(["build"]);
+      await settle();
+
+      const row = skies
+        .at(-1)!
+        .flows.find((f) => f.name === "build")!
+        .agents.find((a) => a.id === "TASK-1")!;
+      expect([traces, row.steps, row.trail!.length, row.trail!.at(-1)!.event]).toEqual([2, steps, 8, "E7"]);
+      stream.close();
+    });
+
+    it("reads a reopened Task's every machine again, once, when two machines' rows land past what it brought", async () => {
+      const names = ["build", "gate"];
+      const settled = {
+        id: "TASK-2",
+        state: "done",
+        at: 300,
+        created: 100,
+        title: "TASK-2",
+        milestone: "",
+        labels: [],
+      };
+      const machines = [...BUILT.board.machines, { ...MACHINE, name: "gate" }];
+      const s = server({
+        ...FINISHING,
+        board: { ...FINISHING.board, machines },
+        tasks: { ...READ.tasks, settled: [settled] as never },
+      });
+      const first = names.map((machine) => ({ ...ROWS[0]!, machine, id: "TASK-2", task: "TASK-2" }));
+      const newer = first.map((row) => ({ ...row, state: "s7", active: 107, from: "s6", trail: [] }));
+      let traces = 0;
+      const post = async (url: string, init?: RequestInit) => {
+        const asked = ledgerOf(url);
+        if (asked) return Response.json(spelled(v1History(newer.filter((row) => row.machine === asked))));
+        if (url !== traceOf("-", "TASK-2")) return s.post(url, init);
+        const read = ++traces > 1 ? newer.map((row) => ({ ...row, trail: [...ROWS[0]!.trail, E7] })) : first;
+        return Response.json(spelled(v1History(read, true)));
+      };
+      const skies: Snapshot[] = [];
+      const stream = openStream(
+        { snapshot: (sky) => void skies.push(sky), live: () => {} },
+        post,
+        undefined,
+        "star-map",
+      );
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+      s.push("tasks", changed("TASK-2", {}));
+      await settle();
+      stream.wantRows(names);
+      await settle();
+
+      const counts = names.map(
+        (name) =>
+          skies
+            .at(-1)!
+            .flows.find((f) => f.name === name)!
+            .agents.find((a) => a.id === "TASK-2")!.steps,
+      );
+      expect([traces, counts]).toEqual([2, [8, 8]]);
       stream.close();
     });
 
@@ -1638,7 +1762,7 @@ describe("openStream", () => {
       const { s, stream } = await open({ ...FINISHING, tasks: { ...READ.tasks, settled: [settled] as never } });
       s.push("health", HEALTH);
       await settle();
-      const reads = () => s.seen.filter((q) => q === "/api/v1/tasks/TASK-2/rows?pageSize=250").length;
+      const reads = () => s.seen.filter((q) => q === traceOf("-", "TASK-2")).length;
       expect(reads()).toBe(0);
 
       s.push("tasks", { position: 8, id: "TASK-2", event: null, card: summary(task("TASK-2", "ready")) });
@@ -1646,7 +1770,7 @@ describe("openStream", () => {
       s.push("tasks", { position: 9, id: "TASK-1", event: null, card: summary(task("TASK-1", "done")) });
       await settle();
 
-      expect([reads(), s.seen.filter((q) => q === TRACE).length]).toEqual([1, 0]);
+      expect([reads(), s.seen.filter((q) => q === traceOf("-")).length]).toEqual([1, 0]);
       stream.close();
     });
 
@@ -1805,11 +1929,37 @@ describe("openStream", () => {
       stream.close();
     });
 
+    it("holds the lane a card left, from its newest Board entry and then from its own move", async () => {
+      const lane = { machine: "board", id: "TASK-1", task: "TASK-1", state: "ready", from: "done", active: 200 };
+      const { s, last, stream } = await open({ ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [lane] as never } });
+      s.push("health", HEALTH);
+      await settle();
+      const left = () => last().flows.find((f) => f.name === "board")!.agents[0]!.previous;
+      expect(left()).toBe(said("done"));
+
+      s.push("tasks", changed("TASK-1", { title: "Renamed" }, 8));
+      await settle();
+      expect(left()).toBe(said("done"));
+      s.push("tasks", changed("TASK-1", { state: "done" }, 9));
+      await settle();
+      expect(left()).toBe(said("ready"));
+      stream.close();
+    });
+
+    it("takes no lane a card left from a Board entry that stayed in its lane", async () => {
+      const lane = { machine: "board", id: "TASK-1", task: "TASK-1", state: "ready", from: "ready", active: 200 };
+      const { s, last, stream } = await open({ ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [lane] as never } });
+      s.push("health", HEALTH);
+      await settle();
+      expect(last().flows.find((f) => f.name === "board")!.agents[0]!.previous).toBeUndefined();
+      stream.close();
+    });
+
     it("reads each machine a hover names alone, once, and those again when the task changes lane", async () => {
       const { s, stream } = await open(BUILT);
       s.push("health", HEALTH);
       await settle();
-      const asked = () => s.seen.filter((q) => q.startsWith("/api/v1/tasks/TASK-1/rows"));
+      const asked = () => s.seen.filter((q) => q.endsWith("taskId%3DTASK-1"));
 
       stream.wantTrace("TASK-1", "board");
       stream.wantTrace("TASK-1", "build");
@@ -1854,9 +2004,9 @@ describe("openStream", () => {
       let traces = 0;
       const post = async (url: string, init?: RequestInit) => {
         if (url !== traceOf("board")) return s.post(url, init);
-        if (++traces > 1) return Response.json(spelled({ position: 9, rows: [v1Row(longer)], nextPageToken: "" }));
+        if (++traces > 1) return Response.json(spelled(v1History([longer], true, 9)));
         await gate;
-        return Response.json(spelled({ position: 7, rows: [v1Row(LANE_ROW)], nextPageToken: "" }));
+        return Response.json(spelled(v1History([LANE_ROW], true)));
       };
       const skies: Snapshot[] = [];
       const stream = openStream(
@@ -1926,7 +2076,7 @@ describe("openStream", () => {
       } as typeof PHASED);
       s.push("health", HEALTH);
       await settle();
-      const reads = () => s.seen.filter((q) => q === TRACE).length;
+      const reads = () => s.seen.filter((q) => q === traceOf("critique")).length;
       stream.wantProgress();
       await settle();
       expect(reads()).toBe(1);
@@ -2066,7 +2216,7 @@ describe("openStream", () => {
           skies: Snapshot[] = [];
         let fail: ((why: Error) => void) | undefined;
         // a read behind the view's first draw
-        const behind = view === "kanban" ? "/api/v1/machines/-/rows" : "completedOn";
+        const behind = view === "kanban" ? "/api/v1/machines/-/history" : "completedOn";
         const stream = openStream(
           { snapshot: (sky) => void skies.push(sky), live: () => {}, link: (l) => void links.push(l) },
           (url, init) =>

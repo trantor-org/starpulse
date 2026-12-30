@@ -15,13 +15,13 @@ import type {
 } from ".";
 import type { GqlRow, GqlSettled, GqlTask, Read } from "./pageStream";
 import type { PageChange } from "./taskChange";
+import { HISTORY_PATH, namedRows, newestRows } from "./machineRows";
 import { keptSince, loadKeeps } from "../shared/boardKeep";
 import {
   PAGE_SIZE,
   cardOfV1,
   listed,
   listedRelations,
-  listedRows,
   milestoneKey,
   milestoneKeys,
   milestoneList,
@@ -29,11 +29,9 @@ import {
   need,
   one,
   readMilestoneKeys,
-  rowOfV1,
   settledOfV1,
   type Ask,
   type CardTask,
-  type RowV1,
   UNFINISHED,
   UNMET,
   RELATIONS_PATH,
@@ -47,7 +45,6 @@ export const KANBAN_READS = {
   health: "/api/v1/health",
   tasks: "/api/v1/tasks",
   task: "/api/v1/tasks/{id}",
-  taskRows: "/api/v1/tasks/{id}/rows",
   transitions: "/api/v1/machines/{name}/transitions",
   taskRecord: "/api/v1/tasks/{id}/record",
   spend: "/api/v1/spend",
@@ -57,7 +54,7 @@ export const KANBAN_READS = {
   machines: "/api/v1/machines",
   machine: "/api/v1/machines/{name}",
   drawing: "/api/v1/machines/{name}/drawing",
-  rows: "/api/v1/machines/{name}/rows",
+  history: HISTORY_PATH,
   sessions: "/api/v1/sessions",
   accounts: "/api/v1/accounts",
   stream: "/api/v1/stream",
@@ -68,18 +65,19 @@ export const KANBAN_READS = {
 const DAY = 86_400;
 /** The status-line machines of a board whose config declares no Kanban View. */
 const STATUS_MACHINES = ["harness", "ci"];
-/** The most Tasks one rows read names: a request line holds only so many. */
-const NAMED = 100;
-
 /** The instant the day's finished and archived Tasks are read from, at `now` seconds. */
 export const dayBefore = (now: number) => new Date((now - DAY) * 1000).toISOString();
 
-/** The instant the oldest Done card a view keeps finished at, by the Admin's `settings`; `since` when none is kept longer. */
-function keptFrom(since: string, settings: unknown) {
+/** The epoch seconds the oldest Done card a view keeps finished at, by the Admin's `settings`; infinite when no view keeps one. */
+export function longestKeep(settings: unknown, now: number) {
   const { board, timezone } = (settings ?? {}) as { board?: unknown; timezone?: unknown };
   const { starmap, kanban, timezone: zone } = loadKeeps(board, timezone);
-  const now = Date.now() / 1000;
-  const from = Math.min(keptSince(starmap, now, zone), keptSince(kanban, now, zone)) * 1000;
+  return Math.min(keptSince(starmap, now, zone), keptSince(kanban, now, zone));
+}
+
+/** The instant the oldest Done card a view keeps finished at, by the Admin's `settings`; `since` when none is kept longer. */
+function keptFrom(since: string, settings: unknown) {
+  const from = longestKeep(settings, Date.now() / 1000) * 1000;
   return from < Date.parse(since) ? new Date(from).toISOString() : since;
 }
 
@@ -87,13 +85,6 @@ function keptFrom(since: string, settings: unknown) {
 export function tasksUrl(path: string, filters: (string | null | undefined)[]) {
   const filter = filters.filter(Boolean).join(" AND ");
   return `${path}?pageSize=${PAGE_SIZE}${filter ? `&filter=${encodeURIComponent(filter)}` : ""}`;
-}
-
-/** A task's rows on every machine (`machine`: that one's alone), each with its whole trail; throws when a page is refused. */
-export async function traceRows(ask: Ask, task: string, machine?: string): Promise<GqlRow[]> {
-  const url = tasksUrl(one(KANBAN_READS.taskRows, task), [machine && `machine=${machine}`]);
-  const { items } = await listed<RowV1>(ask, url, "rows");
-  return items.map(rowOfV1) as GqlRow[];
 }
 
 /** A state's name as the server titles it:its label, else its id with spaces, every word capitalised. */
@@ -134,6 +125,8 @@ export function machineOf(record: MachineRecord): GraphMachine {
   return {
     name,
     ...(source ? { source } : {}),
+    ...(record.unstepped ? { unstepped: record.unstepped } : {}),
+    ...(record.stateOnly ? { stateOnly: true } : {}),
     ...((record.starMap as { round?: string } | null)?.round ? { lenses: true } : {}),
     states: states.map((s) => ({
       id: s.id,
@@ -270,7 +263,7 @@ export function kanbanReads(ask: Ask) {
    * draws a status line: those come from the status machines alone.
    */
   async function phaseRows(read: GqlRow[]): Promise<GqlRow[]> {
-    const held = read.filter((r) => r.machine !== "board" && !status.includes(r.machine) && (r.steps ?? 0) > 0);
+    const held = read.filter((r) => r.machine !== "board" && !status.includes(r.machine));
     await load([drawn.get("board")?.submachines?.[0]?.machine, ...held.map((r) => r.machine)]);
     return held.map((r) => ({ ...r, trail: [], phaseOnly: true }));
   }
@@ -294,19 +287,8 @@ export function kanbanReads(ask: Ask) {
 
   /** The status machines' rows of the Tasks `ids`, read by name. */
   async function named(ids: string[]): Promise<GqlRow[]> {
-    // a request line holds only so many ids
-    const filters = Array.from({ length: Math.ceil(ids.length / NAMED) }, (_, i) =>
-      ids
-        .slice(i * NAMED, (i + 1) * NAMED)
-        .map((id) => `taskId=${id}`)
-        .join(" OR "),
-    );
-    const reads = await Promise.all(
-      status
-        .filter((n) => drawn.has(n))
-        .flatMap((name) => filters.map((filter) => listedRows(ask, one(KANBAN_READS.rows, name), filter))),
-    );
-    return reads.flatMap((read) => read.items);
+    const reads = await Promise.all(status.filter((n) => drawn.has(n)).map((name) => namedRows(ask, name, ids)));
+    return reads.flat();
   }
 
   /**
@@ -316,9 +298,7 @@ export function kanbanReads(ask: Ask) {
    */
   async function rows(every: GqlRow[], ids: Set<string>, working: Set<string>, done: string[]): Promise<GqlRow[]> {
     const finished = await named(done);
-    const found = [...every.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished].filter(
-      (r) => (r.steps ?? 0) > 0,
-    );
+    const found = [...every.filter((r) => status.includes(r.machine) && ids.has(r.id)), ...finished];
     return [...found.map((r) => ({ ...r, trail: [] })), ...(await phaseRows(every.filter((r) => working.has(r.id))))];
   }
 
@@ -375,7 +355,7 @@ export function kanbanReads(ask: Ask) {
     async function later(): Promise<Later> {
       const day = finished(),
         definitions = everyMachine(),
-        openRows = listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true");
+        openRows = newestRows(ask, "-", "open=true");
       // a Task that finished between the two reads is drawn as the later one answers it
       const all = day.then(({ cards }) => [...new Map([...open.items, ...cards].map((t) => [t.key, t])).values()]);
       const keysRead = day.then(({ cards, gone }) =>
@@ -446,7 +426,8 @@ export function kanbanReads(ask: Ask) {
     drawing,
     milestones,
     /** The phase rows of a Task that entered the working lane, from its own rows; none when that read fails. */
-    entered: async (id: string) => phaseRows(await traceRows(ask, id).catch(() => [])),
+    entered: async (id: string) =>
+      phaseRows((await newestRows(ask, "-", `taskId=${id}`).catch(() => ({ items: [] }))).items),
     /**
      * The read a change of the stream waits on: the machine it names that is not yet read, or the key of its card's
      * milestone; null when it needs neither.

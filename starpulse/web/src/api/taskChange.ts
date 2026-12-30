@@ -38,7 +38,8 @@ function moveRow(
     task: id,
     state: to,
     active: at,
-    steps: (before?.steps ?? 0) + 1,
+    // a row a list read brought says no count of its steps, so one more leaves it unsaid
+    steps: before && before.steps === undefined ? undefined : (before?.steps ?? 0) + 1,
     trail: whole ? trail : trail.slice(-TRAIL),
   });
   return true;

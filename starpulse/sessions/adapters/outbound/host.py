@@ -16,7 +16,7 @@ _SUBJECT = "starpulse.policy.message"
 class HarnessHost:
     """`others` maps each other harness's name to its `local_id`, to tell its sessions from ones that ended.
 
-    `holding` answers a session on an account an adapter reaches, which freezes on that adapter's machine, and
+    `holding` answers a session on an account an adapter reaches, which freezes and stops on that adapter's machine, and
     `task_routes` the adapters of a task's sessions, with the sessions none reaches. Both are given what reads the settings folder a session registered
     from, which tells the account of one whose row names none."""
 
@@ -105,12 +105,22 @@ class HarnessHost:
             raise SessionRefused(f"the thaw failed: {'; '.join(failed)}")
 
     def stop(self, session: str) -> None:
-        """A session with no running process has nothing to end, unless another harness runs it."""
+        """One running on this machine is ended here, any other through its account's adapter, which closes only a
+        session StarPulse opened: one a person opened there is refused. With no adapter, a session with no running process
+        has nothing to end, unless another harness runs it."""
         self._needs("stop")
         if running := self._harness.running_session(session):
             self._harness.stop(running)
             return
-        self._refuse_other_harness(session, "stop")
+        if not (far := self._holding(session, self.config_dir)):
+            self._refuse_other_harness(session, "stop")
+        elif not far.name:
+            raise SessionRefused(f"{session} was not opened by StarPulse, so its account's adapter cannot stop it")
+        else:
+            try:
+                far.route.close(far.name)
+            except MultiplexerError as exc:
+                raise SessionRefused(f"the stop failed: {exc}") from exc
 
     def _refuse_other_harness(self, session: str, verb: str) -> None:
         """Refuse to `verb` a session another harness runs."""

@@ -1,26 +1,35 @@
 // The Star Map's reads: the list and detail reads the page arranges into its Board, and the machine and task rows its
 // In Progress level is worked out from. The page counts the rows and works out the steps itself (`render/sky.ts`).
 import type { BoardLevel, BoardReadV1, ProgressLayout, ProgressModel, RawTask, ReviewLevel, TaskListedV1 } from ".";
-import { KANBAN_READS, kanbanReads, tasksUrl, traceRows } from "./kanbanReads";
+import { namedRows, newestRows, trailRows } from "./machineRows";
+import { KANBAN_READS, kanbanReads, tasksUrl } from "./kanbanReads";
 import { archivedLane, type GqlRow, type Read } from "./pageStream";
-import {
-  UNFINISHED,
-  finishedIn,
-  listed,
-  listedRows,
-  milestoneKeys,
-  milestoneList,
-  need,
-  one,
-  settledOfV1,
-  type Ask,
-} from "./v1";
+import { UNFINISHED, finishedIn, listed, milestoneKeys, milestoneList, need, settledOfV1, type Ask } from "./v1";
 import { upper } from "../shared/upper";
 
-/** The whole rows of `machines`, over all their pages, as the page holds a row; throws when a page is refused. */
-export async function wholeRows(ask: Ask, machines: readonly string[]): Promise<GqlRow[]> {
-  const filter = machines.map((name) => `machine = "${name}"`).join(" OR ");
-  return (await listedRows(ask, one(KANBAN_READS.rows, "-"), filter)).items;
+/** The rows of `machines` the first read leaves out: every thing that moved since `since`, in epoch seconds, and each Done card of
+ * `finished` that last moved before it; throws when a page is refused. */
+export async function wholeRows(
+  ask: Ask,
+  machines: readonly string[],
+  since: number,
+  finished: readonly string[],
+): Promise<GqlRow[]> {
+  const read = async (machine: string) => {
+    const moved = Number.isFinite(since)
+      ? (await newestRows(ask, machine, `occurredOn >= "${new Date(since * 1000).toISOString()}"`)).items
+      : [];
+    const held = new Set(moved.map((r) => r.id));
+    return [
+      ...moved,
+      ...(await namedRows(
+        ask,
+        machine,
+        finished.filter((id) => !held.has(id)),
+      )),
+    ];
+  };
+  return (await Promise.all(machines.map(read))).flat();
 }
 
 type Machines = ReturnType<typeof kanbanReads>;
@@ -39,7 +48,7 @@ export async function starRead(
   const [open, rows, , board, drawing] = await Promise.all([
     tasksOf(UNFINISHED),
     // every machine's rows of the open Tasks at once (AIP-159): a level reads its machines' whole rows
-    listedRows(ask, one(KANBAN_READS.rows, "-"), "open=true"),
+    newestRows(ask, "-", "open=true"),
     machines.every(),
     need<BoardReadV1>(ask, KANBAN_READS.board),
     machines.drawing("board"),
@@ -179,7 +188,7 @@ export async function progressRead(
         if (!counted)
           rounds.set(
             card.id,
-            (counted = traceRows(ask, card.id).then((rows) => {
+            (counted = trailRows(ask, card.id, qa.machine, machines.machines()).then((rows) => {
               const trail = rows.find((r) => r.machine === qa.machine)?.trail ?? [];
               return {
                 round: Math.max(trail.filter((s) => s.event === qa.round).length, 1),
