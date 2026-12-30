@@ -95,6 +95,7 @@ lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
 lazy from starpulse.github.application.commands.ci_trail import CiTrail
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
+lazy from starpulse.runtime.sessions.reports import halts
 lazy from starpulse.sessions import identity
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
@@ -378,6 +379,7 @@ def _resumer(
     start = _starter(config, harness, base, feed, log, rules)
     # a config that opens no session has none of its own to look for
     routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
+    halted = halts(config)
 
     def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
@@ -398,13 +400,10 @@ def _resumer(
         return left(row.session) or left(row.runs)
 
     def ended_last(task: str) -> session_tasks.Listed | None:
-        """The session of `task` that ended last, whose conversation a wake reopens; None while it runs elsewhere, or
-        when its task was moved off it."""
+        """The session of `task` that ended last; None when its task was moved off it."""
         rows = [each for each in session_tasks.listed(log.engine, task) if each.ended_on]
         last = max(rows, key=lambda each: str(each.ended_on), default=None)
-        if last is None or moved_off(last) or identity.current().live(last.runs):
-            return None
-        return last
+        return None if last is None or moved_off(last) else last
 
     def capped(task: str, bound: session_tasks.Listed) -> bool:
         """Whether `bound` stopped on its account's usage limit: its resume moves the task to another account."""
@@ -455,7 +454,12 @@ def _resumer(
         closing: dict[str, Any] = {}
         if routes is not None and "answer" not in asked:
             if not (bound := bound_to(task)):
-                earlier = ended_last(task)
+                if last := ended_last(task):
+                    if not identity.current().live(last.runs):
+                        earlier = last  # a wake reopens its conversation, unless that runs elsewhere
+                    elif halted(last.harness, last.runs) and routes.running(log.engine, last.session) is not False:
+                        # it takes no turn again, though its process is still up
+                        replaced, closing = last, {"closing": partial(close, routes, last)}
             elif capped(task, bound):
                 replaced, closing = bound, {"closing": partial(close, routes, bound)}
             elif reused(routes, task, bound, text, bool(asked.get("quiet"))):

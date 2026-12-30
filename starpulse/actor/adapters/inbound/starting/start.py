@@ -14,6 +14,7 @@ from starpulse.actor.adapters.inbound.shared import (
     _OWED,
     _RETRY,
     _ROOM,
+    _STARTED,
     _WINDOW,
     BLOCKED,
     logger,
@@ -498,11 +499,16 @@ class StartMixin:
             return
         with self._lock:
             now = self._feed.task(name, lean=True)
-            asked = self._memory.of(name).get("policy_start")
-        if now is None or not asked or now.get("frozen") or self._alive(name) or self._under_restart(name):
-            # a live session holds it or a restart resumes it, else the task left and the start is given up
+            memory = self._memory.of(name)
+            asked = memory.get("policy_start")
+            restarting = self._under_restart(name)
+            # a resume sent whose session has not started: a start heard clears the mark, one refused the bound
+            coming = not restarting and memory.get("resumed") and self._deadlines.due(_STARTED + name) is not None
+        if now is None or not asked or now.get("frozen") or restarting or coming or self._alive(name):
+            # a live session holds it, or a restart or the actor's own resume brings one, else the task left and the
+            # start is given up
             if asked:
-                self._end_unmade(name, note="nothing to start")
+                self._end_unmade(name, started=bool(coming), note="nothing to start")
             self._policy_done(name)
             return
         if not self._room_in(name, _POLICY, now["state"]):

@@ -101,8 +101,6 @@ _STARTED = "started:"
 _PHASE = "phase:"
 #: The prefix of the deadline key that checks the session a restart resumes started.
 _RESTARTED = "restarted:"
-#: The bound on the next conversation of a holder whose last one ended.
-_LEASE = "lease:"
 #: The prefix of the deadline key that runs again a resume the board or the terminal did not answer.
 _RETRY = "retry:"
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
