@@ -84,9 +84,13 @@ class RestartMixin:
         # the read model may not have folded the one this actor heard
         return max([*starts, *filter(None, [self._memory.of(name).get("prompted_at")])], default=math.inf)
 
-    def _restartable(self: TaskActor, name: str, holder: str, sessions: SessionRestarts) -> RunningSession | None:
+    def _restartable(self: TaskActor, name: str, holder: str, sessions: SessionRestarts) -> RunningSession | str:
+        """The session to restart, else why it is not one."""
         running = sessions.running(holder, self._feed.continuation(name))
-        return running if running and running.cwd else None  # one of no known folder would reopen in the wrong one
+        if running is None:
+            return f"session {holder} is not running"
+        # one of no known folder would reopen in the wrong one
+        return running if running.cwd else f"session {holder} has no known folder to resume it in"
 
     def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
         """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended since the
@@ -97,9 +101,9 @@ class RestartMixin:
         if agent is None or agent.get("assignee") != holder:
             return True
         running = self._restartable(name, holder, sessions)
-        if running is None:
+        if isinstance(running, str):
             if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
-                self._not_restarted(name, holder, f"session {holder} is not running")
+                self._not_restarted(name, holder, running)
             return True
         if self._busy(name, running):
             return False
@@ -116,8 +120,8 @@ class RestartMixin:
             return not written.transient
         # it may have turned busy or ended while the checkpoint was written
         running = self._restartable(name, holder, sessions)
-        if running is None:
-            self._not_restarted(name, holder, f"session {holder} is not running")  # an end heard from here on is a loss
+        if isinstance(running, str):
+            self._not_restarted(name, holder, running)  # an end heard from here on is a loss
             self._restart_unstarted(name)  # one already heard as that stop is a lost session now
             return True
         if self._busy(name, running):

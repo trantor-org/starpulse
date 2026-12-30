@@ -346,11 +346,20 @@ class StartupMixin:
         owed only one that keeps it there (`held_answer`): for any other its session is not started to act."""
         memories = self._memories() if self._memories else None  # one read, not one per open task
         kept = {name: self._memory.of(name) if memories is None else memories.get(name) or {} for name in names}
-        owed = {name for name in names if kept[name].get("answer_due") and self._hears_answer(name)}
-        for name in owed:
-            # the resume that would have followed its stop went with the process, so nothing waits on one
-            self._memory.keep(name, restarting=None, resumed=None)
-            self._queue(name, partial(self._submit_answer, name))
+        owed: set[str] = set()
+        for name in names:
+            if not kept[name].get("answer_due"):
+                continue
+            try:
+                if not self._hears_answer(name):
+                    continue
+                with self._lock:
+                    # the resume that would have followed its stop went with the process, so nothing waits on one
+                    self._memory.keep(name, restarting=None, resumed=None)
+                self._queue(name, partial(self._submit_answer, name))
+            except Exception:  # one task's failure leaves the others theirs
+                logger.exception("task actor: cannot send %s its owed answer at start", name)
+            owed.add(name)  # a failed one too: it is not resumed or reopened without its answer
         return owed
 
     def _hears_answer(self: TaskActor, name: str) -> bool:
