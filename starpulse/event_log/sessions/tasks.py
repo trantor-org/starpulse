@@ -475,11 +475,12 @@ def listed(engine: Engine, task: str | None, *where: ColumnElement[bool]) -> lis
     return [Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:10], _stamp(row[10])]) for row in rows]
 
 
-def unended(engine: Engine) -> dict[str, Listed]:
-    """Each open task's session that has not ended, by the task's key."""
+def unended(engine: Engine, *, claimed: bool = False) -> dict[str, Listed]:
+    """Each open task's session that has not ended, by the task's key; with `claimed`, only its holder's."""
     c = session_tasks.c
     # both: a row ended with no recorded end has no `ended_on`
-    return {row.key: row for row in listed(engine, None, c.state != SessionState.ENDED, c.ended_on.is_(None))}
+    where = [c.state != SessionState.ENDED, c.ended_on.is_(None), *([c.claimed_on.is_not(None)] if claimed else [])]
+    return {row.key: row for row in listed(engine, None, *where)}
 
 
 def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:

@@ -44,10 +44,12 @@ LIVE_WINDOW_S = 600.0
 
 
 def transcript_path(root: Path, session: str) -> Path | None:
-    """``<root>/<project>/agent-transcripts/<session>/<session>.jsonl``, the first match; ``None`` for none."""
+    """``<root>/<project>/agent-transcripts/<session>/<session>.jsonl``; ``None`` for none. A resumed conversation is
+    written whole under the folder it resumes in, so of two copies this is the one written last."""
     if not SESSION_ID.fullmatch(session):
         return None
-    return next(root.glob(f"*/agent-transcripts/{session}/{session}.jsonl"), None)
+    copies = root.glob(f"*/agent-transcripts/{session}/{session}.jsonl")
+    return max(copies, key=lambda path: _written(path) or 0, default=None)
 
 
 def _text(entry: dict[str, Any]) -> str:
