@@ -57,7 +57,7 @@ POST /api/v1/sessions:hook?harness=<name>
                    `CLAUDE_CODE_ENTRYPOINT`. A value of `sdk-cli` marks a Remote Control session, which may claim no
                    task. Without `X-Starpulse-Inbox-Token`: `UserPromptSubmit` (Cursor's `beforeSubmitPrompt`) records
                    `opened`; `Stop` (`stop`) records `active` while a background task of the session runs, else
-                   `settled`. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
+                   `settled`; Cursor's `sessionEnd` records `ended`. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
                    and its `duration`, on the task of the session, or of the launch `X-Starpulse-Session` names (a
                    subagent posts an id of its own), and answer `{}`, on no task too. Other events record nothing. 404
                    `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.

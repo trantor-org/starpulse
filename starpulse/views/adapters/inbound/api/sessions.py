@@ -78,9 +78,9 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
 
 def hook(request: Request) -> SessionHookAnswerV1:
     """Do what a harness's hook input asks: keep the inbox its headers post, name the calling session on a take about to
-    run, note a Cursor tool call, as it starts and as it ends, as its task's activity, else report its turn. A take of a
-    session its launch already named, by the header, keeps its input. A body that cannot be read is counted and answered
-    empty, so a hook never fails the harness's turn."""
+    run, note a Cursor tool call, as it starts and as it ends, as its task's activity, else report its turn or, for
+    Cursor, its end. A take of a session its launch already named, by the header, keeps its input. A body that cannot be
+    read is counted and answered empty, so a hook never fails the harness's turn."""
     if not (harness := query(request).get("harness", [""])[-1]):
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
@@ -102,6 +102,8 @@ def hook(request: Request) -> SessionHookAnswerV1:
             reported = hook_rules.turn_end(payload)
         case "UserPromptSubmit" | "beforeSubmitPrompt":
             reported = SessionReport.OPENED
+        case "sessionEnd":  # Cursor's, on a session that quit; a killed one runs no hook
+            reported = SessionReport.ENDED
         case "preToolUse" | "postToolUse" | "postToolUseFailure":  # Cursor's, which exports no record of the call
             reported = None
         case _:

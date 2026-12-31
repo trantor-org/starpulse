@@ -400,9 +400,9 @@ def _merged(facts: TaskFacts, agent: Agent) -> bool | None:
 
 
 def _lifted(agent: Agent) -> bool:
-    """Whether the task's finished work settles its ask: the actor's own, on a holder that made no progress or a
-    sign-off since given."""
-    return not {LiftName.WAIT, LiftName.SIGN_OFF}.isdisjoint(lifted_by(agent))
+    """Whether the task's finished work settles its ask: the actor's own, on a holder that made no progress, a start
+    that failed or a sign-off since given."""
+    return not {LiftName.WAIT, LiftName.WORK, LiftName.SIGN_OFF}.isdisjoint(lifted_by(agent))
 
 
 def lifts_ask(facts: TaskFacts, agent: Agent) -> bool:
