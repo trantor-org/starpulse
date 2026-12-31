@@ -1,5 +1,6 @@
 """The ask a park puts to the operator: four typed fields, stored on the task, and the paragraph they display as."""
 
+import re
 from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, with_config
@@ -78,15 +79,24 @@ class OperatorAsk(TypedDict):
     ]
 
 
-#: The resume prompt of a restart opens with this; words that open with it are no operator answer.
+#: A prompt the board writes as a session's turn opens with this; words that open with it are no operator answer.
 AUTOMATED_NOTICE = "This is an automated message, not the operator, and it answers no ask."
 #: The comment a restart posts before it stops a holder to resume the same session opens with this: the resumed
 #: session's handover, read by no program.
 RESTART_CHECKPOINT = "Restart checkpoint "
 
 
+#: A prompt may open with the start line, which hides no notice after it.
+_AUTOMATED = re.compile(rf"(?:(?:Start|Resume) \S+\s+)?{re.escape(AUTOMATED_NOTICE)}")
+
+
+def automated(lines: str) -> str:
+    """`lines`, the board's own, as the prompt of a session that reads one as its user's turn."""
+    return lines if lines.startswith(AUTOMATED_NOTICE) else f"{AUTOMATED_NOTICE} {lines}".rstrip()
+
+
 def _typed(words: str) -> str:
-    if words.startswith(AUTOMATED_NOTICE):
+    if _AUTOMATED.match(words):
         raise PydanticCustomError("automated_message", "is an automated message, not the operator's words")
     return words
 

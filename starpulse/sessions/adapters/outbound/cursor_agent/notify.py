@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from pathlib import PurePosixPath
 
+from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.sessions.ports.multiplexer import SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 
@@ -64,7 +65,7 @@ class CursorAgentNotifier:
         last = self._resumed.get(registration.session)
         if last is not None and now - last < RESUME_GRACE_S:
             return False
-        if not self._resume(registration, "\n".join(line.text for line in lines)):
+        if not self._resume(registration, automated("\n".join(line.text for line in lines))):
             return False
         self._resumed[registration.session] = now
         self._delivered(registration.session, lines)
