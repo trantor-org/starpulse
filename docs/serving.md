@@ -2011,7 +2011,11 @@ For a Cursor account that names a multiplexer, each run adds StarPulse's hooks t
 `starpulse` tool server to `~/.cursor/mcp.json` on the account's machine, and prints the diff. The hooks name the
 session on a `board_take` call, and post each prompt, each tool call as it starts and ends, each turn end and the
 session's exit: Cursor exports no telemetry, so those posts are all StarPulse hears of a session, and one that posts
-none is taken as never started. Cursor runs no hook for a killed session or a closed terminal, so the bridge ends a
+none is taken as never started. A turn that ends while a helper the session started in the background still runs reads as
+working, and the lines waiting for the session stay until the helper ends. The helper is judged from its transcript, on
+StarPulse's disk or else on the machine of the session's account; one on a machine that cannot be read counts as running.
+A shell command left in the background is not seen.
+Cursor runs no hook for a killed session or a closed terminal, so the bridge ends a
 session it opened when its terminal does, as it ends a Claude Code one; over SSH, which tells of no end, it finds out at
 the next event. A wake that closes and reopens a session's terminal is no end. A missing key is added, a list gains the entries it lacks, and neither file is written when one holds
 another value or is not JSON. On an SSH

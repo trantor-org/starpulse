@@ -210,6 +210,7 @@ class TaskActor(
         resume: Callable[..., None] | None = None,
         session_gone: Callable[[str], bool] = lambda _session: False,
         background_at: Callable[[str], float | None] = lambda _task: None,
+        helpers_running: Callable[[str], bool] = lambda _session: False,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
         awaits: Sequence[str] = (),
         log: EventLog | None = None,
@@ -275,7 +276,7 @@ class TaskActor(
         self._open = Index(store.rev)
         self._init_pull_reads(store, awaits, owner_source)
         self._init_derive(started, deployed)
-        self._init_holder_idle(resume, background_at, log, requests)
+        self._init_holder_idle(resume, background_at, helpers_running, log, requests)
         self._init_start(alive)
         self._init_owner(alert_prefix)
         self._init_dispatch(answer_link, answer_start, answer_switch, answered)

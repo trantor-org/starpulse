@@ -6,6 +6,7 @@ no entrypoint distinction and no bridge id of its own. Every method here that wo
 """
 
 import json
+import logging
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -14,6 +15,7 @@ from typing import Any
 
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log.sessions import cursor_sessions
+from starpulse.sessions.adapters.outbound import transcript_records
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
 from starpulse.sessions.ports.harness import (
@@ -27,9 +29,11 @@ from starpulse.sessions.ports.harness import (
     Windows,
     unreset,
 )
-from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, SessionReach
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
+
+logger = logging.getLogger(__name__)
 
 #: The posted pool Cursor's own models draw on, and the one every other vendor's model and `auto` do.
 _OWN_POOL, _OTHER_POOL = "included", "other"
@@ -143,6 +147,23 @@ class CursorAgentSessions:
 
     def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
         return None  # Cursor's transcript records no background command's launch or exit
+
+    def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
+        if cursor_sessions.transcript_path(self.transcripts, session) or not (machine := reach(session)):
+            return cursor_sessions.helper_over(self.transcripts, session, helper, since)
+        if not all(map(cursor_sessions.SESSION_ID.fullmatch, (session, helper))):
+            return True
+        account, route = machine
+        try:
+            found = transcript_records.cursor_helper_through(route, account.env, session, helper)
+        except MultiplexerError as error:  # unread is not ended: the session's own end clears the helper
+            logger.warning("cannot tell whether a helper of session %s still runs: %s", session, error)
+            return False
+        if found is None:
+            return True
+        age, lines = found
+        # an age is counted on that machine's clock, in whole seconds, so the two clocks need not agree
+        return age is not None and time.time() - age >= since - 1 and cursor_sessions.closed(lines)
 
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)

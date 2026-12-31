@@ -204,6 +204,12 @@ class SessionHarness(Protocol):
         The transcript is read where `reach` finds the session's machine, else on this disk."""
         ...
 
+    def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
+        """Whether the `helper` that `session` launched in the background at `since` has ended; asked only of a harness
+        whose turn end names no background work. A session with no transcript on this disk is read where `reach` finds
+        its machine."""
+        ...
+
     def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
         """The `last_turn_at` each asked session's transcript says, whether or not it runs; None when it says none.
         Each is a session and the moment since which a transcript it lacks is known to be missing."""

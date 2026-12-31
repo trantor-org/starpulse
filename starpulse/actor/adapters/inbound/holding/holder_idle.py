@@ -80,6 +80,7 @@ class HolderIdleMixin:
         self,
         resume: Callable[..., None] | None,
         background_at: Callable[[str], float | None],
+        helpers_running: Callable[[str], bool],
         log: EventLog | None,
         requests: LaneRequestReads | None,
     ) -> None:
@@ -89,6 +90,8 @@ class HolderIdleMixin:
         self._resumer = resume
         #: When the background command the session holding a task runs last wrote its output, None when it runs none.
         self._background_at = background_at
+        #: Whether a background helper a session launched still runs, for a harness whose `Stop` input names none.
+        self._helpers_running = helpers_running
         #: The request each task asks the actor to carry out, read from its History.
         self._requests = requests
 
@@ -439,7 +442,7 @@ class HolderIdleMixin:
         working tasks it holds. A task is refused once at its progress: the next such stop parks it in Needs attention
         and reads declared. With no rule on `idle_settle` none is refused."""
         session = str(stop.get("session_id") or "")
-        background = waiting(dict(stop))
+        background = waiting(dict(stop)) or self._helpers_running(session)
         with self._lock:
             missing = [
                 card["id"]

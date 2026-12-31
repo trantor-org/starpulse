@@ -21,6 +21,7 @@ from starpulse.contracts.api.dto.v1.sessions import (
 from starpulse.contracts.sessions.signals import Signal
 from starpulse.contracts.values.store_values import SessionReport
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import helpers as kept_helpers
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.sessions import hook_rules
@@ -31,6 +32,7 @@ from starpulse.views.adapters.inbound.api.writing import model_body, whole
 from starpulse.views.adapters.outbound import hook_posts
 
 if TYPE_CHECKING:  # annotation only
+    from starpulse.event_log.sessions.helpers import Helpers
     from starpulse.views.adapters.inbound.api.routing import Api
     from starpulse.views.ports.services import Services
 
@@ -138,6 +140,10 @@ def hook(request: Request) -> SessionHookAnswerV1:
         # its task moved to another session: Claude Code's prompt is refused, and no turn of it says anything of the task
         refused = {"decision": "block", "reason": switched.refusal(mark)}
         return SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {})
+    if helpers := api.services.helpers:
+        _follow_helpers(helpers, harness, session, payload)
+        if reported == SessionReport.SETTLED and _or_refused(helpers.running, session):
+            reported = SessionReport.ACTIVE
     if reported is None:
         # a subagent posts under an id of its own, so its launch's names the task; a session on no task posts too
         if task := next(
@@ -153,11 +159,25 @@ def hook(request: Request) -> SessionHookAnswerV1:
     return SessionHookAnswerV1({})
 
 
+def _follow_helpers(helpers: Helpers, harness: str, session: str, payload: dict[str, Any]) -> None:
+    """Keep the background helper a call launched, and forget a session's helpers once it quits."""
+    if payload["hook_event_name"] == "sessionEnd":
+        _or_refused(kept_helpers.cleared, helpers.state, session)
+    elif helper := hook_rules.background_helper(payload):
+        # the helper started when its call did, so what it wrote while the call ran is its own
+        _or_refused(helpers.launched, harness, session, helper, datetime.now(UTC).timestamp() - _seconds(payload))
+
+
+def _seconds(payload: dict[str, Any]) -> float:
+    """The run time a finished call's hook input gives in `duration`, in ms; 0 when it gives none."""
+    ran_ms = payload.get("duration")
+    return max(ran_ms, 0) / 1000 if isinstance(ran_ms, int | float) else 0.0
+
+
 def _call(harness: str, session: str, event: str, payload: dict[str, Any]) -> Signal:
-    ran_ms = payload.get("duration")  # on a finished call only: its run time is no silence
-    seconds = max(ran_ms, 0) / 1000 if isinstance(ran_ms, int | float) else 0.0
     kind = "decision" if event == "preToolUse" else "tool"
-    return Signal(harness, session, kind, datetime.now(UTC).timestamp(), "", seconds=seconds)
+    # a `duration` is on a finished call only: its run time is no silence
+    return Signal(harness, session, kind, datetime.now(UTC).timestamp(), "", seconds=_seconds(payload))
 
 
 def _registered(request: Request, payload: dict[str, Any], secret: str) -> SessionHookAnswerV1:

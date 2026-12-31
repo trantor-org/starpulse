@@ -7,6 +7,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import helpers
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
 
@@ -26,8 +27,13 @@ def _keep(state: Bucket, session: str, *, done: bool) -> None:
 
 @contextmanager
 def reopening(state: Bucket, session: str) -> Generator[None]:
-    """Hold `session` as being reopened, from before its close until its start is over, however that went."""
+    """Hold `session` as being reopened, from before its close until its start is over, however that went. The close
+    ends its process and the background helpers in it, so those are forgotten."""
     _keep(state, session, done=False)
+    try:
+        helpers.cleared(state, session)
+    except Unavailable:
+        logger.warning("the helpers of session %s were not forgotten", session, exc_info=True)
     try:
         yield
     finally:
