@@ -34,7 +34,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.documents.doc_types import DocType
-from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.store_values import (
     ActionOutcome,
@@ -205,6 +205,7 @@ scheduler_settings = Table(
     Column("account_high_water_percent", Integer, nullable=False, server_default=text("95")),
     Column("account_target", String, nullable=False, server_default=text("''")),
     Column("account_turn", String, nullable=False, server_default=text("''")),
+    Column("account_out_of_usage", String, nullable=False, server_default=text(f"'{OutOfUsage.SWITCH}'")),
     Column("harness", String, nullable=False, server_default=text("'claude-code'")),
     Column("session_cap_claude_code", Integer),
     Column("session_cap_cursor", Integer),
@@ -215,6 +216,7 @@ scheduler_settings = Table(
     Column("memory_limit", Float),
     CheckConstraint("slot = 1", name="ck_scheduler_settings_one_row"),
     one_of("scheduler_settings", "account_rule", list(map(str, AccountRule))),
+    one_of("scheduler_settings", "account_out_of_usage", list(map(str, OutOfUsage))),
     CheckConstraint(
         "account_high_water_percent >= 1 AND account_high_water_percent <= 100",
         name="ck_scheduler_settings_account_high_water",

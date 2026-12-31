@@ -7,7 +7,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Request
 from starpulse.contracts.api.dto.scheduler import QuietHours
-from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.preference_values import (
     Clock,
@@ -136,3 +136,8 @@ class AccountPick(_Request):
         default=95, ge=1, le=100, description="The mark for highWater. The other rules ignore it."
     )
     target: str = Field(default="", description="An account's name, required for manualTarget; empty names none.")
+    outOfUsage: OutOfUsage = Field(
+        default=OutOfUsage.SWITCH,
+        description="What a task does when its account runs out of usage. SWITCH moves it to the next account with room, "
+        "of its own harness and else of the selected one. PAUSE keeps it on its account until that usage resets.",
+    )

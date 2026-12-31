@@ -11,6 +11,24 @@ class AccountRule(StrEnum):
     MANUAL_TARGET = "manualTarget"
 
 
+class OutOfUsage(StrEnum):
+    """What a task does when its account runs out of usage."""
+
+    SWITCH = "SWITCH"
+    PAUSE = "PAUSE"
+
+
+class Kept(NamedTuple):
+    """The account a paused board keeps a task on."""
+
+    harness: str
+    account: str
+    #: The session it asked about, else the task's last one.
+    session: str
+    #: Why a start of the task waits; "" once the account has usage again.
+    waits: str
+
+
 class AccountChoice(NamedTuple):
     rule: AccountRule = AccountRule.CLOSEST_REFRESH
     #: The mark of `HIGH_WATER`; the other rules ignore it.
@@ -19,3 +37,4 @@ class AccountChoice(NamedTuple):
     target: str = ""
     #: The account `ROUND_ROBIN` took last.
     turn: str = ""
+    out_of_usage: OutOfUsage = OutOfUsage.SWITCH

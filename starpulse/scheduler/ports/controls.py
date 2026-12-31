@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.scheduler.model.account_pick import AccountPickSetting
 
 
@@ -21,7 +21,11 @@ class SchedulerControls(Protocol):
     def set_session_cap(self, raw: object) -> None: ...
 
     def set_account_pick(
-        self, rule: AccountRule | None = None, high_water_percent: int | None = None, target: str | None = None
+        self,
+        rule: AccountRule | None = None,
+        high_water_percent: int | None = None,
+        target: str | None = None,
+        out_of_usage: OutOfUsage | None = None,
     ) -> None: ...
 
     def set_full_accounts(self, value: bool) -> None: ...

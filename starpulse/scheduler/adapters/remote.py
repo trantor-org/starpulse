@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.contracts.values.store_values import Dimension, LimitSource
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
@@ -184,10 +184,14 @@ class Remote:
         self._wake()
 
     def set_account_pick(
-        self, rule: AccountRule | None = None, high_water_percent: int | None = None, target: str | None = None
+        self,
+        rule: AccountRule | None = None,
+        high_water_percent: int | None = None,
+        target: str | None = None,
+        out_of_usage: OutOfUsage | None = None,
     ) -> None:
         """Keep which account takes the next session."""
-        self.account_pick.set(rule, high_water_percent, target)
+        self.account_pick.set(rule, high_water_percent, target, out_of_usage)
         self._wake()
 
     def set_full_accounts(self, value: bool) -> None:

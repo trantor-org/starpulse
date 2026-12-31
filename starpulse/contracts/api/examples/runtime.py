@@ -4,7 +4,7 @@ by schema name."""
 from typing import Any
 
 from starpulse.contracts.api.examples import samples as s
-from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.contracts.values.state_values import Lane, Role
 from starpulse.contracts.values.store_values import (
     Ability,
@@ -131,7 +131,7 @@ VIEWS: dict[str, dict[str, Any]] = {
 BODIES: dict[str, Any] = {
     "AdminV1": _ADMIN | {"etag": s.ETAG},
     "Admin": {"sessionCap": 4, "cpuLimit": 80},
-    "AccountPickV1": _ACCOUNT_PICK | {"target": "", "etag": s.ETAG},
+    "AccountPickV1": _ACCOUNT_PICK | {"target": "", "outOfUsage": OutOfUsage.SWITCH, "etag": s.ETAG},
     "AccountPick": _ACCOUNT_PICK,
     "AdapterConfigV1": _ADAPTER,
     "AdapterConfigsV1": {"adapters": [_ADAPTER], "total": 1},

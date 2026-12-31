@@ -1282,8 +1282,8 @@ sampler's full/free log lines still read the configured limit.
 ### Account pick
 
 Which of a harness's `[[accounts]]` takes the next session the built-in starter starts is one stored choice, kept in the
-history store beside the scheduler's settings. `GET /api/v1/accountPick` answers `rule`, `highWaterPercent` and `target`,
-and `PATCH` changes what it names:
+history store beside the scheduler's settings. `GET /api/v1/accountPick` answers `rule`, `highWaterPercent`, `target`
+and `outOfUsage` ("A task out of usage", below), and `PATCH` changes what it names:
 
 - `closestRefresh`, the default: among accounts with room, one under 95% of every window goes before one over it, then
   the one whose week resets soonest, else the first listed.
@@ -1300,6 +1300,23 @@ is reached. Admin's `fullAccounts` lets one that is full by its posted usage tak
 target, else one only when no account has room. An account that is down takes none under any rule, whatever
 `fullAccounts` says. A `rule` that is none of the four, a mark out of range, a manual target that names no account or a
 `target` that names none is a 422 that changes nothing. A session already running keeps its account.
+
+#### A task out of usage
+
+`outOfUsage` says what a task that has had a session does when that session's account runs out: it stopped on a usage
+limit, it is full by its posted usage while `fullAccounts` is off, or the pool its model draws on is spent.
+
+- `SWITCH`, the default: the next account of its own harness with room takes it, as `rule` picks, and an account of the
+  selected harness when its own has none.
+- `PAUSE`: the task stays on its account, though another has room. Its start is refused, naming the account and when its
+  usage resets, and is tried again after `[session] attach_s`, or once an account has room when admission refused it. The
+  task actor comments the account and reset once, whichever refused. After the reset, until a resume of the task goes
+  through, it still takes that account alone and carries the conversation it waited for on, however long it waited: a
+  session stopped on the limit is closed and reopened there, and `[session] fresh_after_s` starts none anew.
+
+A change to `SWITCH` frees a paused task at its next try. `:switchAccount` and a start that names another harness move a
+task whatever the choice, as does a policy's or the scheduler's start of a Ready task while another harness is selected.
+A task with no session is not paused.
 
 A harness in `harnesses_file` or `PATCH /api/v1/harnesses` may declare its `usage_period` (`usagePeriod` in the API):
 `FIVE_HOUR_WEEKLY`, `WEEKLY` or `MONTHLY`, a monthly one with a `reset_day` (`resetDay` in the API) from 1 to 31, which a
@@ -1431,20 +1448,22 @@ A task that has had a session stays on that session's harness, whichever one Aut
 when moved to In Progress and a policy's start of it all take it, as does a `POST /api/v1/tasks/{id}:start` that names no
 harness. A Ready task is new work, so a policy's or the scheduler's start of it takes the selected harness, as does a task
 with no earlier session. A start that names a harness, as the Start button does, keeps it. So that a harness switch still
-moves it, a task also takes the selected one when its session stopped on a usage limit, or when its harness has no
-account with usage left: each is stopped on a limit, has the pool the task's model draws on spent, or is full while Admin
-takes no full account, or the config names none. An account at its session limit or down only makes the start wait.
+moves it, a task also takes the selected one when its harness has no account with usage left and the account pick's
+`outOfUsage` is `SWITCH`: each is stopped on a limit, has the pool the task's model draws on spent, or is full while
+Admin takes no full account, or the config names none. So does a task stopped on a limit whose session records no
+account. An account at its session limit or down only makes the start wait.
 
 A resume of a task whose Claude Code session ended reopens that conversation (`claude --resume <id>`) on the account it
 ran on, and hands it `Resume <task>` and any held lines the same way. It starts a new session instead, on
 the account the account rule picks, when that account is down or has no room, when the transcript or the folder it began
 in is gone, when the terminal does not reopen it, when the task was switched off that session,
 and when the resume starts another harness than the one it ran in. A session stopped on its account's
-usage limit still moves to another account in a new session, and a start from the Start button is always a new one.
+usage limit moves to another account in a new session unless `outOfUsage` is `PAUSE`, and a start from the Start button
+is always a new one.
 
 With `[session] fresh_after_s` set, a task woken longer than that after it paused starts a new session too, when the
 pause left a checkpoint: the comment `board_park` and `board_ask` leave of where the work stands, the next step, what was
-tried and rejected, and which files matter. The new session is handed the question's answer with `Resume <task>`, and one
+tried and rejected, and which files matter. A task `outOfUsage` `PAUSE` kept waiting for its account reopens instead. The new session is handed the question's answer with `Resume <task>`, and one
 first bound after that checkpoint was left, as it is, is reopened by later wakes. It is decided at the wake, with no
 timer. A session still running takes its lines in its inbox as before; one its user stopped is ended to be answered, so
 it follows the same rule.
@@ -1819,7 +1838,8 @@ unit that makes its workspace still runs. A resume of a task whose bound session
 starter sends that session the resume's lines, or the default line `Resume <task>` when there are none and its turn has
 ended. A quiet resume sends no default line. The starter refuses the resume while a different running session holds the
 task. A bound session stopped on its account's usage limit is replaced: once
-another account has room, its terminal is closed and the new session opens under the task's name. This covers a task in
+another account has room, its terminal is closed and the new session opens under the task's name, or under `PAUSE` once
+its own account's usage resets, when its conversation is reopened. This covers a task in
 progress, in review, or needing attention with an answer that keeps it there. The stop of any other task, or of a frozen
 one, starts nothing.
 

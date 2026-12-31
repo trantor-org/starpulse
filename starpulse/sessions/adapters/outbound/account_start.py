@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 
 from starpulse.contracts.events.adapter_records import StartFailedError
-from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule
+from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule, Kept
 from starpulse.contracts.values.store_values import Ability
 from starpulse.event_log.log import events
 from starpulse.event_log.log.event_log import EventLog
@@ -178,6 +178,7 @@ def account_starter(
     took: Callable[[str], None] = lambda account: None,
     others: Mapping[str, SessionHarness] = MappingProxyType({}),
     shown: Callable[[str], tuple[str | None, str | None]] = lambda task: (None, None),
+    keeps: Callable[[str], Kept | None] = lambda task: None,
 ) -> Callable[..., str]:
     """Start a task's session through its account's multiplexer adapter, in the workspace a rule made for it else `cwd`,
     and answer the new session's id. The session's row in `log`'s store names its task from the start. A start this config
@@ -197,6 +198,8 @@ def account_starter(
     it, raises `StartFailedError` naming the cause, as does a `harness` with no adapter of its own.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
+    Any other start of a task `keeps` on an account of the same harness takes that account alone, and raises while it
+    waits for usage.
     `closing` closes the stopped session this one replaces, whose terminal holds the task's name: it is called once an
     account has room, just before the new one opens.
     `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
@@ -304,6 +307,13 @@ def account_starter(
             pool = [a for a in accounts if a.name != leaving and to in (None, a.name)]
             if not any(a.harness == chosen.name for a in pool):
                 raise StartFailedError("no other account has room")
+        by = choice
+        held_to = keeps(task) if leaving is None else None
+        if held_to and held_to.harness == chosen.name:
+            if held_to.waits:
+                raise StartFailedError(f"no {chosen.name} account has room: {held_to.waits}")
+            # its own account alone, whatever the stored choice names
+            pool, by = [a for a in accounts if (a.harness, a.name) == (chosen.name, held_to.account)], AccountChoice
         counted = running if any(a.session_limit for a in pool) else lambda harness: {}
         any_other = leaving is not None and to is None
 
@@ -347,7 +357,7 @@ def account_starter(
                         return open_on(account, reopens)
                     except _ReopenRefusedError as refused:
                         logger.warning("%s starts a new session: %s", task, refused)
-            return open_on(claim(pool, choice))
+            return open_on(claim(pool, by))
 
     def open_session(
         chosen: SessionHarness,

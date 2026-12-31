@@ -302,6 +302,7 @@ class RestartMixin:
                 with self._lock:
                     self._memory.keep(name, resumed=None)
                 self._retry_later(name, again)
+                self._say_refused(name, str(error), "resume")
                 if unsent is not None:
                     unsent(str(error))
                 return None

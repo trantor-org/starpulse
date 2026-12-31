@@ -20,6 +20,8 @@ STOPPED = "usage-limits.stopped"
 #: The accounts a stop left full, outliving the stop's own entry, which the actor takes back once it answers.
 _HELD = "usage-limits.held"
 _REPORTED = "usage-limits.reported"
+#: Each task a paused board kept waiting, to the session it waits to carry on, until a resume of it goes through.
+_PAUSED = "usage-limits.paused"
 
 
 def keep_usage(state: Bucket, meter: str, windows: Mapping[str, Mapping[str, float]]) -> None:
@@ -55,14 +57,34 @@ def hold(state: Bucket, harness: str, account: str, until: float) -> None:
     kept.swap_entry(state, _HELD, f"{harness}/{account}", lambda held_to: max(until, held_to or 0))
 
 
-def held(state: Bucket, harness: str) -> set[str]:
-    """The names of `harness`'s accounts a usage-limit stop still holds as full."""
+def held_until(state: Bucket, harness: str) -> dict[str, float]:
+    """Each account of `harness` a usage-limit stop still holds as full, to the epoch it is held to."""
     now, prefix = time.time(), f"{harness}/"
     return {
-        entry.removeprefix(prefix)
+        entry.removeprefix(prefix): until
         for entry, until in kept.load_map(state, _HELD).items()
         if entry.startswith(prefix) and until > now
     }
+
+
+def held(state: Bucket, harness: str) -> set[str]:
+    """The names of `harness`'s accounts a usage-limit stop still holds as full."""
+    return set(held_until(state, harness))
+
+
+def keep_paused(state: Bucket, task: str, session: str) -> None:
+    """Keep that `task` waits, on a paused board, to carry `session` on."""
+    kept.keep_entry(state, _PAUSED, task, session)
+
+
+def paused_session(state: Bucket, task: str) -> str | None:
+    """The session `task` waited to carry on, None when it has not waited since its last resume."""
+    return kept.load(state, kept.key(_PAUSED, task))
+
+
+def forget_paused(state: Bucket, task: str) -> None:
+    """Drop `task`'s wait: a resume of it went through."""
+    kept.keep_entry(state, _PAUSED, task, None)
 
 
 def follow(heard: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
