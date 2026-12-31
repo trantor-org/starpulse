@@ -71,8 +71,8 @@ from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import helpers, reopened
 from starpulse.event_log.sessions import lines as session_lines
-from starpulse.event_log.sessions import reopened
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep, load
@@ -833,6 +833,8 @@ def end_watcher(
                 log=log,
             )
         telemetry_log(ledger).close(ran_on, session)
+        if state is not None:  # a killed Cursor session posts no `sessionEnd`
+            helpers.cleared(state, session)
 
     listed = partial(harness.processes, True)
     closed_to_reopen = partial(reopened.since, state) if state is not None else lambda _session, _began: False

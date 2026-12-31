@@ -30,8 +30,8 @@ from starpulse.event_log.database.location import project_folder
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.readers.until_events import follow_until_events
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.sessions import helpers, reopened, switched
 from starpulse.event_log.sessions import lines as session_lines
-from starpulse.event_log.sessions import reopened, switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.dispatched import started
 from starpulse.event_log.state.bucket import Bucket
@@ -422,8 +422,11 @@ def _resumer(
             return False
 
     def turn_ended_if_inboxless(row: session_tasks.Listed) -> bool | None:
-        """Whether `row`'s last turn has ended, for a session told only by reopening it; None for any other."""
-        return config.session_harnesses()[row.harness].turn_over(row.runs)
+        """Whether `row`'s last turn has ended and left no background helper running, for a session told only by
+        reopening it; None for any other."""
+        harnesses = config.session_harnesses()
+        ended = harnesses[row.harness].turn_over(row.runs)
+        return ended and not helpers.Helpers(buckets.state(config), harnesses).running(row.runs)
 
     def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
@@ -513,6 +516,9 @@ def _resumer(
             reopen = {}  # the starter gives the new session an `answer` it was handed
             if pause.asked and not answering and (answer := derivation.answer_key(agent)):
                 text = f"{answer}\n{text}" if text else answer
+        # a process that is gone took its helpers with it, whether or not its end was told
+        if routes and earlier and not closing and routes.running(log.engine, earlier.session) is False:
+            helpers.cleared(buckets.state(config), earlier.session)
         on = _task_harness(config, log, feed, selected, task, conversation or earlier or replaced)
         query = {"harness": on, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         before = str(agent.get("assignee") or "")
@@ -766,6 +772,9 @@ def start_delivery(
                 partial(switched.left, state),
             ),
             background_at=background_active_at(harness, feed, reaching_machine(config, log.engine)),
+            helpers_running=helpers.Helpers(
+                state, config.session_harnesses(), reaching_machine(config, log.engine, Harness.CURSOR)
+            ).running,
             live=live,
             main_green=_main_green(config, pins, reads_kept),
             owner_source=config.owner_source,

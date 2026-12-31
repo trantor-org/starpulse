@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.cli.setup.harness_setup import telemetry
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -48,12 +49,12 @@ def account_routes(config: Config) -> AccountRoutes:
     return routed(config.accounts, states, *_ways_back(config))
 
 
-def reaching_machine(config: Config, engine: Engine) -> Reach:
-    """What finds the account a Claude Code session runs on and its adapter, built at the first session asked."""
+def reaching_machine(config: Config, engine: Engine, harness: str = CLAUDE_CODE) -> Reach:
+    """What finds the account a session of `harness` runs on and its adapter, built at the first session asked."""
     if not opens_sessions(config):
         return NO_MACHINE
     routes = functools.cache(partial(account_routes, config))
-    return lambda session: routes().machine_of(engine, session, config.accounts)
+    return lambda session: routes().machine_of(engine, session, config.accounts, harness=harness)
 
 
 def gone_ender(config: Config, log: EventLog) -> Callable[[str, str], bool] | None:

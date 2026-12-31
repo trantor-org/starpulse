@@ -10,7 +10,7 @@ still being written: a turn with heavy tool use can run minutes between writes, 
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,10 @@ from starpulse.event_log.sessions.claude_sessions import tail
 __all__ = [
     "DEFAULT_TRANSCRIPTS",
     "LIVE_WINDOW_S",
+    "SESSION_ID",
+    "TAIL_BYTES",
+    "closed",
+    "helper_over",
     "last_turn_at",
     "live",
     "running",
@@ -107,7 +111,23 @@ def running(root: Path, *, now: float) -> set[str]:
 def turn_over(root: Path, session: str) -> bool:
     """Whether the last record of ``session``'s transcript closes a turn; a prompt or a step after it opens the next."""
     path = transcript_path(root, session)
-    for line in reversed(tail(path, TAIL_BYTES) if path else []):
+    return path is not None and closed(tail(path, TAIL_BYTES))
+
+
+def helper_over(root: Path, session: str, helper: str, since: float) -> bool:
+    """Whether ``helper``, which ``session`` launched in the background at ``since``, has ended: its own transcript,
+    under the session's, closed a turn since. A session with no transcript under ``root`` has no helper to read here, so
+    each reads ended."""
+    if (path := transcript_path(root, session)) is None or not SESSION_ID.fullmatch(helper):
+        return True
+    own = path.parent / "subagents" / f"{helper}.jsonl"
+    written = _written(own)
+    return written is not None and written >= since and closed(tail(own, TAIL_BYTES))
+
+
+def closed(lines: Sequence[str]) -> bool:
+    """Whether the last record among a transcript's ``lines`` closes a turn."""
+    for line in reversed(lines):
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:

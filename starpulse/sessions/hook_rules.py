@@ -128,6 +128,19 @@ def take_answer(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"hookSpecificOutput": {"hookEventName": event, "updatedInput": updated}}
 
 
+def background_helper(payload: Mapping[str, Any]) -> str | None:
+    """The id of the helper a Cursor `postToolUse` says its session left running in the background, else None."""
+    if payload.get("hook_event_name") != "postToolUse" or payload.get("tool_name") != "Task":
+        return None
+    try:
+        said = json.loads(str(payload.get("tool_output")))
+    except ValueError:
+        return None
+    if not isinstance(said, dict) or said.get("isBackground") is not True:
+        return None
+    return helper if isinstance(helper := said.get("agentId"), str) and helper else None
+
+
 def turn_end(payload: Mapping[str, Any]) -> str:
     """What a `Stop` reports: `active` while a job the session started still runs, else `settled`."""
     jobs = payload.get("background_tasks") or ()

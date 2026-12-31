@@ -1,18 +1,22 @@
 """The sessions whose harness takes no message while it runs (Cursor Agent): each is told between turns, by reopening
 its chat, and only one an account's adapter opened can be.
 
-A consumer whose session is mid-turn waits, and so does one just woken whose transcript is not written yet. One with no
-transcript to read here is sent nothing, so its consumer is left behind. One whose
+A consumer whose session is mid-turn, or runs a background helper that reopening it would end, waits, and so does one
+just woken whose transcript is not written yet. One with no transcript to read here is sent nothing, so its consumer is
+left behind. One whose
 events the task actor was handed keeps them until its start sends them, so a start that cannot be made leaves the
 consumer behind; a parked task's wait for its answer is the actor's to hold.
 """
 
+import logging
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from starpulse.event_log.asks import start_requests
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import helpers
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.sessions.adapters.outbound.cursor_agent.notify import RESUME_GRACE_S
@@ -22,6 +26,8 @@ from starpulse.sessions.ports.notify import Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
     from sqlalchemy import Engine
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -49,7 +55,15 @@ class Inboxless:
         return Registration(session, "", "", self.folder(task))
 
     def woke(self, session: str) -> None:
+        """Note that `session` was just sent its lines. It starts anew or ran no helper, so any still kept of it are an
+        ended process's."""
         self._woken[session] = self.clock()
+        if self.state is None:
+            return
+        try:  # one killed with no end told leaves its helpers behind
+            helpers.cleared(self.state, session)
+        except Unavailable:
+            logger.warning("the helpers of session %s were not forgotten", session, exc_info=True)
 
     def _starting(self, session: str) -> bool:
         woken = self._woken.get(session)
@@ -62,9 +76,14 @@ class Inboxless:
         """Whether `session` has no transcript here to say its turn ended, and none is awaited from a wake."""
         return self.harness.transcript_written(session) is None and not self._starting(session)
 
+    def _helping(self, session: str) -> bool:
+        if self.state is None:
+            return False
+        return helpers.Helpers(self.state, {self.harness.name: self.harness}).running(session)
+
     def _mid_turn(self, session: str) -> bool:
         return (
-            self.harness.turn_over(session) is False
+            (self.harness.turn_over(session) is False or self._helping(session))
             and self.harness.transcript_written(session) is not None
             and bool(self.routes.running(session))
         )

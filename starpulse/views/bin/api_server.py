@@ -30,11 +30,13 @@ from typing import Any
 
 from starpulse.board.model import declared_views
 from starpulse.board.model.feed.keep import Keep
+from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.sessions.activity import Activity
+from starpulse.event_log.sessions.helpers import Helpers
 from starpulse.event_log.sessions.planned_stops import PlannedStops
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
@@ -282,6 +284,11 @@ def serve_page(
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         note_activity=Activity(state).note,
+        helpers=Helpers(
+            state,
+            config.session_harnesses(),
+            lambda session: routes.machine_of(log.engine, session, config.accounts, harness=Harness.CURSOR),
+        ),
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         register_inbox=host.inbox_registration(
             config, base, log, routes, partial(inbox.record, path, config.bridge), report_session

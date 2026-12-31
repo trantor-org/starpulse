@@ -10,6 +10,7 @@ from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.event_log.machines.machine_store import MachineStore
+    from starpulse.event_log.sessions.helpers import Helpers
     from starpulse.event_log.state.display_settings import DisplaySettings
     from starpulse.event_log.store.policy_registry import PolicyRegistry
     from starpulse.harness.model.analytics import Analytics
@@ -51,6 +52,8 @@ class Services:
     """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     note_activity: Callable[[str, Iterable[Signal]], None] | None = None
     """Notes what a task's session did, for a harness that exports no record; raises `Unavailable` as `report_session` does."""
+    helpers: Helpers | None = None
+    """The background helpers of each session, for a harness whose turn end names none."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
     register_inbox: Callable[[Registration], None] | None = None

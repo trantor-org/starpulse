@@ -1,4 +1,5 @@
-"""A session's Claude Code transcript records, split by the task each belongs to.
+"""A session's Claude Code transcript records, split by the task each belongs to, and what else is read of a session's
+files on its account's machine, a Cursor helper's transcript among them.
 
 The signals StarPulse stores keep no tool arguments and no message text, so a consumer that needs a tool call's input
 and result reads the transcript: `<transcripts>/<project>/<session>.jsonl`, in `[board] transcripts`, or on the machine
@@ -20,7 +21,7 @@ from typing import Any
 
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, claimed
-from starpulse.event_log.sessions import claude_sessions
+from starpulse.event_log.sessions import claude_sessions, cursor_sessions
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
 from starpulse.harness.model.analytics import Analytics
 from starpulse.history.model.session_health import attributed
@@ -29,6 +30,7 @@ from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 __all__ = [
     "background_active_through",
+    "cursor_helper_through",
     "last_turn",
     "records_by_task",
     "session_records",
@@ -63,6 +65,23 @@ _MARKED = _NEWEST + '{ grep -a -E "$3" "$file"; tail -c "$4" "$file" | grep -a -
 #: When each file given, or the one it links to, was last written, a line each, empty for one that is gone; GNU `stat`,
 #: else BSD.
 _WRITTEN = 'for file; do stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null || echo; done'
+#: Of the Cursor session `$2` under the home `$1`, else that machine's own: how many seconds ago the transcript of its
+#: helper `$3` was written, an empty line for one not written, then that transcript's last `$4` bytes. Nothing for a
+#: session with no transcript there.
+_CURSOR_HELPER = """
+for parent in "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl; do
+    [ -f "$parent" ] || continue
+    file=${parent%/*}/subagents/$3.jsonl
+    at=$(stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null)
+    if [ -n "$at" ]; then
+        echo "$(($(date +%s) - at))"
+        tail -c "$4" "$file" | base64 | tr -d "\\n"
+    else
+        echo
+    fi
+    exit 0
+done
+"""
 #: Seconds one of these reads may take.
 _TIMEOUT_S = 30.0
 
@@ -178,6 +197,26 @@ def background_active_through(route: Multiplexer, env: Mapping[str, str], sessio
     written = _ran(route, _WRITTEN, *(output for _, output in running)).split("\n")
     times = zip(running, written, strict=False)
     return claude_sessions.last_active((launched, float(at) if at.isdigit() else None) for (launched, _), at in times)
+
+
+def cursor_helper_through(
+    route: Multiplexer, env: Mapping[str, str], session: str, helper: str
+) -> tuple[int | None, list[str]] | None:
+    """Of the transcript of the `helper` of the Cursor `session` on the machine `route` reaches, under the home the
+    account's `env` names, else that machine's own: the seconds since it was written, None for one not written, and the
+    lines of its end. None when `session` has no transcript there. Raises `MultiplexerError` when that machine cannot be
+    read."""
+    size = str(cursor_sessions.TAIL_BYTES)
+    output = _ran(route, _CURSOR_HELPER, env.get("HOME", ""), session, helper, size)
+    if not output:
+        return None
+    age, _, end = output.partition("\n")
+    if not age:
+        return None, []
+    try:
+        return int(age), base64.b64decode(end, validate=True).decode(errors="replace").split("\n")
+    except ValueError as error:  # standard error is in the output
+        raise MultiplexerError(f"the helper's transcript was not read: {output[:200].strip()}") from error
 
 
 def _ran(route: Multiplexer, script: str, *args: str, timeout: float = _TIMEOUT_S) -> str:

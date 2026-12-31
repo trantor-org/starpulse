@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import Engine
 
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer
@@ -51,8 +52,13 @@ class SessionRoutes(Protocol):
         ...
 
     def machine_of(
-        self, engine: Engine, session: str, accounts: Sequence[Account], config_dir: str | None = None
+        self,
+        engine: Engine,
+        session: str,
+        accounts: Sequence[Account],
+        config_dir: str | None = None,
+        harness: str = CLAUDE_CODE,
     ) -> tuple[Account, Multiplexer] | None:
-        """The account `session` runs on and its adapter, told as `reaching` tells them, however the session was opened;
-        None when it tells none."""
+        """The account of `harness` that `session` runs on and its adapter, told as `reaching` tells them, however the
+        session was opened; None when it tells none."""
         ...

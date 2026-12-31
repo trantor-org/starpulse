@@ -196,6 +196,9 @@ class ClaudeCodeSessions:
         since = self.started(assignee)
         return None if since is None else claude_sessions.background_active_at(self.transcripts, assignee, since=since)
 
+    def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
+        return True  # its `Stop` input lists what still runs, so no helper of it is kept
+
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
