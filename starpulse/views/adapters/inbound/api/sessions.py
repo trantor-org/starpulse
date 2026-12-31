@@ -2,6 +2,7 @@
 itself calls: `:report` and `:collect`, what its harness's hooks post to `/api/v1/sessions:hook` and what its status
 line posts to `/api/v1/accounts/{name}:reportUsage`."""
 
+import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -37,6 +38,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.ports.services import Services
 
 _BOOL = TypeAdapter(bool)
+logger = logging.getLogger(__name__)
 
 
 def streams_asked(value: str) -> bool:
@@ -140,6 +142,12 @@ def hook(request: Request) -> SessionHookAnswerV1:
         # its task moved to another session: Claude Code's prompt is refused, and no turn of it says anything of the task
         refused = {"decision": "block", "reason": switched.refusal(mark)}
         return SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {})
+    if event == "beforeSubmitPrompt" and isinstance(prompt := payload.get("prompt"), str) and api.services.note_prompt:
+        # before the row check: a person may type in a session before it takes a task
+        try:
+            api.services.note_prompt(session, prompt, datetime.now(UTC).timestamp())
+        except OSError as error:  # the session's report below is still published
+            logger.warning("cannot keep a prompt of session %s: %s", session, error)
     if helpers := api.services.helpers:
         _follow_helpers(helpers, harness, session, payload)
         if reported == SessionReport.SETTLED and _or_refused(helpers.running, session):

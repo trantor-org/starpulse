@@ -15,6 +15,7 @@ __all__ = [
     "ASK",
     "AUTOMATED_NOTICE",
     "chat_line",
+    "is_automated",
     "OperatorAnswer",
     "OperatorAsk",
     "Lift",
@@ -90,13 +91,18 @@ RESTART_CHECKPOINT = "Restart checkpoint "
 _AUTOMATED = re.compile(rf"(?:(?:Start|Resume) \S+\s+)?{re.escape(AUTOMATED_NOTICE)}")
 
 
+def is_automated(words: str) -> bool:
+    """Whether `words` opens with the board's notice, a start line before it or not."""
+    return _AUTOMATED.match(words) is not None
+
+
 def automated(lines: str) -> str:
     """`lines`, the board's own, as the prompt of a session that reads one as its user's turn."""
     return lines if lines.startswith(AUTOMATED_NOTICE) else f"{AUTOMATED_NOTICE} {lines}".rstrip()
 
 
 def _typed(words: str) -> str:
-    if _AUTOMATED.match(words):
+    if is_automated(words):
         raise PydanticCustomError("automated_message", "is an automated message, not the operator's words")
     return words
 

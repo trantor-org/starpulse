@@ -190,6 +190,11 @@ class SessionHarness(Protocol):
         submitted as its user's own, and `agent` is as `launch` takes it. None where the harness reopens none."""
         ...
 
+    def command_prompt(self, command: Sequence[str]) -> str:
+        """The prompt that `command`, one of `launch` or `reopen`, submits, which its session's hook reports as any
+        other; empty where the transcript says who typed a prompt."""
+        ...
+
     def last_message(
         self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
     ) -> dict[str, str]:

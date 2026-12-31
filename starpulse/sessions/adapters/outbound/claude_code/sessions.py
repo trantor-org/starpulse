@@ -144,6 +144,9 @@ class ClaudeCodeSessions:
         start = {"SessionStart": [{"matcher": source, "hooks": [inbox]}]}
         return hook_rules.claude_code_flags(server, start, {}, [inbox])
 
+    def command_prompt(self, command: Sequence[str]) -> str:
+        return ""  # its transcript says who typed each prompt
+
     def last_message(
         self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
     ) -> dict[str, str]:

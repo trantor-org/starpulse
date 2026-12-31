@@ -25,6 +25,7 @@ from starpulse.event_log.log import events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions import typed_prompts
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses
@@ -385,6 +386,7 @@ def account_starter(
                 name = f"{name}-{session[-8:]}"
             hold = partial(held_lines.hold, lines, chosen.name, account.name, session)
             launch = chosen.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
+            typed_prompts.sent(lines, session, chosen.command_prompt(launch))
             if closing:
                 closing()
             try:

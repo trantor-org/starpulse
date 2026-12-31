@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions import typed_prompts
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name, told
@@ -95,6 +96,7 @@ def account_reopen(
                 raise MultiplexerError(f"{name} is already running")
             if not prompted:
                 held_lines.hold(lines, harness.name, account.name, session, line)
+            typed_prompts.sent(lines, session, harness.command_prompt(command))
             issued = hook_rules.issued(session, command, routes.env(account))
             try:
                 route.start(name, issued, PurePosixPath(registration.cwd))

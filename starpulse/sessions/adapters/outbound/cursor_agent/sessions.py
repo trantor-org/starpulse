@@ -137,6 +137,9 @@ class CursorAgentSessions:
         model = cursor_agent_notify.model_flags(agent)
         return ["cursor-agent", "--resume", session, *model, "--force", *([prompt] if prompt else [])]
 
+    def command_prompt(self, command: Sequence[str]) -> str:
+        return command[-1] if command[-2] == "--force" else ""  # where `launch` and `reopen` put it
+
     def last_message(
         self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
     ) -> dict[str, str]:
@@ -180,7 +183,7 @@ class CursorAgentSessions:
         return None
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
-        return None  # its transcript does not say who wrote a prompt
+        return None  # its transcript does not say who wrote a prompt: `typed_prompts` does
 
     def user_wrote_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float

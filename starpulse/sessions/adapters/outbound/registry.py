@@ -24,6 +24,10 @@ class Registry:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
 
+    @property
+    def directory(self) -> Path:
+        return self._directory
+
     def put(self, key: str, registration: Registration) -> None:
         """Replace the registration of `key` (a session's consumer name) atomically, readable by its owner only."""
         self._directory.mkdir(mode=0o700, parents=True, exist_ok=True)
