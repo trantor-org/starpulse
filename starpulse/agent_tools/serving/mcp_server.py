@@ -24,9 +24,11 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Hashable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, NoReturn, cast
@@ -47,6 +49,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
 from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+from starpulse.contracts.sessions.harness import ANSWER_WITHIN_S, Harness
 from starpulse.sessions import hook_rules
 from starpulse.sessions.ports.harness import Account
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
@@ -105,10 +108,15 @@ _USES = {
         '"tried": "nothing", "files": "test_map.py fails on the bug"}}'
     )
 }
-# Claude Code aborts a tool call that sends nothing for 300 s, so a step that may be called again is answered first
-ANSWER_WITHIN_S = 240.0
 #: How long `board_ask` waits for the project's `ask-search` step before it answers without it.
 ASK_SEARCH_SECONDS = 30.0
+#: When the tool call being answered reached the server; unset for a call made with no server.
+_CALLED_AT: ContextVar[float] = ContextVar("called_at")
+
+
+def answer_within(harness: str) -> float:
+    """Seconds a caller of `harness` is left waiting on a step that may be called again, counted from the call."""
+    return ANSWER_WITHIN_S.get(harness, ANSWER_WITHIN_S[Harness.CLAUDE_CODE])
 
 
 class LocalTool(NamedTuple):
@@ -530,6 +538,15 @@ class _Entered(Middleware):
         return await self._told(await call_next(context))
 
 
+class _Timed(Middleware):
+    """Notes when a tool call reached the server: its caller's limit counts from then, the building of its tools
+    included."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next: CallNext) -> Any:
+        _CALLED_AT.set(time.monotonic())  # each request runs in its own context, which its worker thread copies
+        return await call_next(context)
+
+
 class _NoExtensions(Middleware):
     """FastMCP advertises its MCP Apps UI extension on every server; neither handshake of this one carries it."""
 
@@ -552,6 +569,7 @@ def _server(provider: _LaneProvider, instructions: str | None) -> FastMCP:
     for method in ("prompts/list", "resources/list", "logging/setLevel"):
         server._mcp_server._request_handlers.pop(method, None)  # an advertised capability follows its handler
     server.add_middleware(_NoExtensions())
+    server.add_middleware(_Timed())
     return server
 
 
@@ -620,6 +638,7 @@ def command_tools(
     task: str | None,
     reach: Reach,
     refused: Callable[[], str] = lambda: "",
+    harness: Callable[[], str] = lambda: "claude-code",
 ) -> dict[str, LocalTool]:
     """`command_run`, `command_show` and `deliver` for `root`, the session's folder, and its repository when it is in one;
     `task` fills `{task}` when a call names none. `root` and each `cwd` are folders of the machine `reach` answers, where
@@ -669,6 +688,7 @@ def command_tools(
             return False
 
     def run(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        started = _CALLED_AT.get(None)
         return answered(
             arguments,
             lambda directory, route, environ: command_steps.run(
@@ -678,7 +698,8 @@ def command_tools(
                 values={k: v if isinstance(v, str) else json.dumps(v) for k, v in arguments.get("args", {}).items()},
                 extra=arguments.get("extra", []),
                 env={**environ, "WORKSPACE": str(directory)},
-                answer_within=ANSWER_WITHIN_S,
+                answer_within=answer_within(harness()),
+                started=started,
                 route=route,
             ),
         )
@@ -909,7 +930,7 @@ def session_tools(
             step_env = {name: value for name, value in step_env.items() if name not in route.exports}
         return route, step_env
 
-    local = {**command_tools(folder, task, reach, partial(refused_of, caller)), **board}
+    local = {**command_tools(folder, task, reach, partial(refused_of, caller), harness), **board}
 
     def read_document() -> Mapping[str, Any]:
         api = document()

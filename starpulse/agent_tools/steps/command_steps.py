@@ -2,6 +2,7 @@
 
 A step runs, and its files are read, on the machine a `route` reaches, never on StarPulse's own."""
 
+import contextlib
 import json
 import shlex
 import string
@@ -13,7 +14,7 @@ from concurrent.futures import Future
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
 from starpulse.agent_tools.client.api_client import CliError
 from starpulse.agent_tools.steps.project import Project, parse_project
@@ -45,6 +46,26 @@ _FIRST_FILE = 'cd "$1" 2>/dev/null || exit 0; shift; for f; do [ -f "$f" ] && { 
 _CACHE_LOCK = threading.Lock()
 # where a command that names its own paths runs
 _ANYWHERE = PurePosixPath("/")
+# prints the machine, the commit, a line that is empty when nothing is changed or untracked, and the sum of each
+# argument after `$1` that names a file
+_CHECKOUT = (
+    'cd "$1" 2>/dev/null || exit 1; shift; head=$(git rev-parse HEAD 2>/dev/null) || exit 1; '
+    "changes=$(git --no-optional-locks status --porcelain) || exit 1; "
+    'printf "%s\\n" "$(uname -n)" "$head" "${changes:+changed}"; for a; do if [ -f "$a" ]; then cksum "$a"; fi; done'
+)
+type _Read = tuple[str, ...] | None  # `_CHECKOUT`'s lines, None for a folder that is no git checkout
+
+
+class _Run(NamedTuple):
+    ended: threading.Event  # the step's process is over
+    # its outcome, and the checkout as it left it when that outcome may answer a later call
+    done: Future[tuple[Completed, _Read]]
+
+
+# the latest run of each step that may be called again whose outcome no caller has read, by folder, argv and env
+_UNREAD: dict[tuple[str, tuple[str, ...], tuple[tuple[str, str], ...]], _Run] = {}
+_UNREAD_LOCK = threading.Lock()
+_UNREAD_KEPT = 256  # the oldest is dropped past this
 
 
 class _Values(dict[str, str]):
@@ -151,18 +172,21 @@ def _ran(
     *,
     route: Multiplexer,
     bounded: bool = False,
+    started: float | None = None,
 ) -> dict[str, Any]:
     """Run `argv` in `directory` as `name` and report its exit, with the end of what it wrote. A step with a `pending`
-    exit that is still running after `answer_within` seconds, or any step with `bounded`, is reported with no exit and
-    left running."""
-    started = time.monotonic()
-    waited = answer_within if bounded or pending is not None else None
-    code, output = _there(route, argv, directory, env, waited)
+    exit that is still running `answer_within` seconds after `started` (now, when not given), or any step with
+    `bounded`, is reported with no exit and left running."""
+    began = time.monotonic()
+    deadline = None
+    if answer_within is not None and (bounded or pending is not None):
+        deadline = (began if started is None else started) + answer_within
+    code, output = _there(route, argv, directory, env, deadline, again=pending is not None)
     report = {
         "name": name,
         "argv": argv,
         "exit": code,
-        "seconds": round(time.monotonic() - started, 3),
+        "seconds": round(time.monotonic() - began, 3),
         "ok": code == 0,
         "pending": code is None or code == pending,
     }
@@ -171,26 +195,78 @@ def _ran(
     return {**report, "output": output}
 
 
-def _there(
-    route: Multiplexer, argv: list[str], directory: Path, env: Mapping[str, str], waited: float | None
-) -> tuple[int | None, str]:
-    """`argv`'s exit and output on `route`'s machine; one still running after `waited` seconds has neither, and is left
-    running there."""
-    ran: Future[Completed] = Future()
-    command = ["env", *(f"{key}={value}" for key, value in env.items()), *argv]
+def _checkout(route: Multiplexer, directory: Path, argv: list[str]) -> _Read:
+    done = _script(route, _CHECKOUT, str(directory), *argv)
+    return None if done.exit_code else tuple(done.output.splitlines())
+
+
+def _started(route: Multiplexer, argv: list[str], directory: Path, command: list[str], before: _Read) -> _Run:
+    """`command` started on `route`'s machine. Its outcome may answer a later call only when `before` was read and the
+    run left the checkout with nothing changed or untracked and the files `argv` names as it found them: an edit it did
+    not take, made before it ended, then shows."""
+    run = _Run(threading.Event(), Future())
 
     def wait() -> None:
         try:
-            ran.set_result(asked(route, command, PurePosixPath(directory)))
+            done = asked(route, command, PurePosixPath(directory))
+            run.ended.set()
+            left = None
+            if before is not None:
+                with contextlib.suppress(CliError):  # unread, it answers no later call
+                    after = _checkout(route, directory, argv)
+                    if after is not None and not after[2] and after[3:] == before[3:]:
+                        left = after
+            run.done.set_result((done, left))
         except BaseException as exc:  # the caller is told, or it would wait for good
-            ran.set_exception(exc)
+            run.done.set_exception(exc)
+            run.ended.set()
 
     threading.Thread(target=wait, daemon=True).start()
+    return run
+
+
+def _there(
+    route: Multiplexer,
+    argv: list[str],
+    directory: Path,
+    env: Mapping[str, str],
+    deadline: float | None,
+    *,
+    again: bool,
+) -> tuple[int | None, str]:
+    """`argv`'s exit and output on `route`'s machine; one still running at `deadline` has neither, and is left running
+    there. A step that may be called `again` joins a run still going by itself, so it is started anew; one that ended
+    with no caller waiting answers this call instead, when the checkout is still as that run left it."""
+    command = ["env", *(f"{key}={value}" for key, value in env.items()), *argv]
+    key = (str(directory), tuple(argv), tuple(sorted(env.items())))
+    now = _checkout(route, directory, argv) if again else None
+    with _UNREAD_LOCK:
+        run = _UNREAD.get(key) if again else None
+    if run is None or not (
+        now is not None and run.ended.is_set() and run.done.exception() is None and run.done.result()[1] == now
+    ):
+        run = _started(route, argv, directory, command, now)
+        if again:
+            with _UNREAD_LOCK:
+                _UNREAD.pop(key, None)
+                while len(_UNREAD) >= _UNREAD_KEPT:
+                    del _UNREAD[next(iter(_UNREAD))]
+                _UNREAD[key] = run
     try:
-        done = ran.result(waited)
+        done, _ = run.done.result(None if deadline is None else max(0.0, deadline - time.monotonic()))
     except TimeoutError:
         return None, ""
+    except BaseException:
+        _read(key, run)
+        raise
+    _read(key, run)
     return done.exit_code, done.output[-_OUTPUT_TAIL:]
+
+
+def _read(key: tuple[str, tuple[str, ...], tuple[tuple[str, str], ...]], run: _Run) -> None:
+    with _UNREAD_LOCK:
+        if _UNREAD.get(key) is run:
+            del _UNREAD[key]
 
 
 def run(
@@ -203,14 +279,16 @@ def run(
     extra: Sequence[str] = (),
     env: Mapping[str, str] = MappingProxyType({}),
     answer_within: float | None = None,
+    started: float | None = None,
 ) -> dict[str, Any]:
     """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs
-    behind the project's `prefix`, with `env` added to the environment of `route`'s machine. `answer_within` bounds the wait on a step that may be called again."""
+    behind the project's `prefix`, with `env` added to the environment of `route`'s machine. `answer_within` bounds the
+    wait on a step that may be called again, counted from `started` when that is given."""
     project = _tool_project(directory, name, route)
     named = {"worktree": str(directory), **({"task": task} if task else {}), **(values or {})}
     filled = _Values(named, lambda key: "task" if key == "task" else f"args.{key}")
     argv = [*project.prefix, *_argv(project.commands[name], filled, extra)]
-    return _ran(name, argv, directory, env, project.pending.get(name), answer_within, route=route)
+    return _ran(name, argv, directory, env, project.pending.get(name), answer_within, route=route, started=started)
 
 
 def ask_search(directory: Path, question: str, env: Mapping[str, str], within: float, route: Multiplexer) -> str:
