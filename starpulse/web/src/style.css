@@ -717,6 +717,8 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
   #kbm .tvrail { border-left: 0; border-bottom: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
   /* A new task has no live state to keep on top: its properties follow the sections, as the page orders them. */
   #kbm .newtaskform .tvrail { border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
+  /* At this width a swipe that ends the summary or a rail list continues on the task body. */
+  #kbm .tv .md.desc, #kbm .tvrail .box { overscroll-behavior: auto; }
 }
 
 /* Drag and moves, from the approved mockup: a press that travels lifts the card, legal columns light and the rest dim,

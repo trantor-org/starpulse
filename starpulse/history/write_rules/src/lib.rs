@@ -159,11 +159,14 @@ pub fn record(
     keep(store, &row)
 }
 
-/// Put the edge the event took on the moves stream, with the event's `data` for a rule to test.
+/// Put the edge the event took on the moves stream, with the event's `data` and `actor` for a rule to test.
 fn moved(store: &impl Store, row: &Row, from: &str, to: &str) -> Result<(), Stop> {
     let mut entry = json!({"machine": row.machine, "event": row.event, "from": from, "to": to});
     if let Some(data) = row.data {
         entry["data"] = data.clone();
+    }
+    if let Some(actor) = row.actor {
+        entry["actor"] = json!(actor);
     }
     if let Some(task) = row.task {
         entry["task"] = json!(task);
