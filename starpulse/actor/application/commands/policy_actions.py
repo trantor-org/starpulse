@@ -497,7 +497,7 @@ class PolicyActions:
         if fields["machine"] == BOARD:  # a lane move is raised from the task's Event
             return None
         hook = transition(fields["machine"], fields["event"], fields["from"], fields["to"])
-        moved = [{**hook, "data": fields.get("data") or {}}]
+        moved = [{**hook, "data": {**(fields.get("data") or {}), "actor": fields.get("actor")}}]
         if fields["machine"] in TASKLESS:  # its run stands in for the task, which a policy write refused to read
             return {"id": fields["run"]}, moved, None
         pull = _pull_of_run(fields)

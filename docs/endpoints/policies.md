@@ -49,7 +49,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    condition reads `pull_request` runs when the condition holds over all of them, and merges only those
                    it also holds for when judged as the only one, pinned to the head judged. The `event` subject is the
                    event that fired the binding, and its fields are those the server stored of the event's `data`,
-                   such as `verdict` and `reason`: `{subject: "event", field: "verdict", op: "is", value: "red"}`.
+                   such as `verdict` and `reason`: `{subject: "event", field: "verdict", op: "is", value: "red"}`, and
+                   `actor`, who recorded the event.
                    Only a `transition` hook point of a machine other than `board` takes it. In a `send_message` text
                    `{task}` is the task's key and `{reason}` that event's reason (for a `failed_action`, the failed
                    action's), empty when it gave none. A `post_event` that moves a task out of Review tells its
