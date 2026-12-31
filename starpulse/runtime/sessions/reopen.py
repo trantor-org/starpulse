@@ -1,8 +1,12 @@
 """What the config says opens a session: each account's multiplexer adapter."""
 
+import functools
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+
+from sqlalchemy import Engine
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.cli.setup.harness_setup import telemetry
@@ -17,7 +21,7 @@ from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, A
 from starpulse.sessions.adapters.outbound.account_routes import account_routes as routed
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_reopen, account_reopens
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Reach, SessionHarness
 from starpulse.sessions.ports.notify import Registration
 
 
@@ -42,6 +46,14 @@ def account_routes(config: Config) -> AccountRoutes:
     """Each account's multiplexer adapter, as `config` names it."""
     states = AccountStates(buckets.state(config))
     return routed(config.accounts, states, *_ways_back(config))
+
+
+def reaching_machine(config: Config, engine: Engine) -> Reach:
+    """What finds the account a Claude Code session runs on and its adapter, built at the first session asked."""
+    if not opens_sessions(config):
+        return NO_MACHINE
+    routes = functools.cache(partial(account_routes, config))
+    return lambda session: routes().machine_of(engine, session, config.accounts)
 
 
 def gone_ender(config: Config, log: EventLog) -> Callable[[str, str], bool] | None:

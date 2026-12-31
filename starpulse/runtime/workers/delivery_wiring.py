@@ -65,6 +65,7 @@ from starpulse.runtime.sessions.long_pause import outlived
 from starpulse.runtime.sessions.reopen import (
     account_routes,
     opens_sessions,
+    reaching_machine,
     reopener,
     restarts,
     served,
@@ -88,7 +89,9 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.log.event_log import EventLog
     from starpulse.pulls.adapters.outbound.pulls import PullStore
-    from starpulse.sessions.ports.harness import SessionHarness, Windows
+    from starpulse.sessions.ports.harness import Reach, SessionHarness, Windows
+lazy from sqlalchemy.exc import SQLAlchemyError
+
 lazy from starpulse.bridge.following import inbox
 lazy from starpulse.event_log.store.policy_registry import follow_written
 lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
@@ -97,6 +100,8 @@ lazy from starpulse.github.application.commands.ci_trail import CiTrail
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.runtime.sessions.reports import halts
 lazy from starpulse.sessions import identity
+lazy from starpulse.sessions.ports.harness import NO_MACHINE
+lazy from starpulse.sessions.ports.multiplexer import MultiplexerError
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
 lazy from starpulse.views.application.commands.switches import answer_switch
@@ -200,12 +205,14 @@ def takes_typed(harnesses: Mapping[str, SessionHarness], log: EventLog) -> Calla
     return typed
 
 
-def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], float | None]:
+def background_active_at(
+    harness: SessionHarness, feed: BoardFeed, reach: Reach = NO_MACHINE
+) -> Callable[[str], float | None]:
     """When the background command the session holding a task, given its id, runs last wrote its output."""
 
     def active_at(name: str) -> float | None:
         session = _holder_session_id(harness, feed, name)
-        return harness.background_active_at(session) if session else None
+        return harness.background_active_at(session, reach) if session else None
 
     return active_at
 
@@ -389,7 +396,14 @@ def _resumer(
     start = _starter(config, harness, base, feed, log, rules)
     # a config that opens no session has none of its own to look for
     routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
-    halted = halts(config)
+    halted = halts(config, log.engine)
+
+    def halted_for_good(row: session_tasks.Listed) -> bool:
+        try:
+            return bool(halted(row.harness, row.runs))
+        except (MultiplexerError, SQLAlchemyError) as error:  # no process is closed over a halt that no one could read
+            logger.warning("cannot tell whether session %s halted: %s", row.runs, error)
+            return False
 
     def turn_ended_if_inboxless(row: session_tasks.Listed) -> bool | None:
         """Whether `row`'s last turn has ended, for a session told only by reopening it; None for any other."""
@@ -471,7 +485,7 @@ def _resumer(
                 if last := ended_last(task):
                     if not identity.current().live(last.runs):
                         earlier = last  # a wake reopens its conversation, unless that runs elsewhere
-                    elif halted(last.harness, last.runs) and routes.running(log.engine, last.session) is not False:
+                    elif halted_for_good(last) and routes.running(log.engine, last.session) is not False:
                         # it takes no turn again, though its process is still up
                         replaced, closing = last, {"closing": partial(close, routes, last)}
             elif capped(task, bound):
@@ -745,7 +759,7 @@ def start_delivery(
                 partial(routes.running, log.engine),
                 partial(switched.left, state),
             ),
-            background_at=background_active_at(harness, feed),
+            background_at=background_active_at(harness, feed, reaching_machine(config, log.engine)),
             live=live,
             main_green=_main_green(config, pins, reads_kept),
             owner_source=config.owner_source,

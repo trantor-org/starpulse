@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import Engine, Table
 
 from starpulse.bridge.following.intake import Intake, subject
+from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.contracts.values.store_values import SessionReport
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
@@ -27,12 +28,15 @@ from starpulse.intake.declaration import Kept
 from starpulse.intake.receiving import envelope
 from starpulse.intake.receiving.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 
-__all__ = ["NAME", "SessionAdapter", "publisher"]
+__all__ = ["HALT_CHECK", "NAME", "SessionAdapter", "publisher"]
 
 logger = logging.getLogger(__name__)
 
 NAME = "session"
 REPORT = "report"
+#: The report of a Claude Code turn end whose halt the receiver could not read. It settles nothing, and only the receiver
+#: publishes it: no API or command takes it.
+HALT_CHECK = "halt_check"
 #: A locked store is retried every 30 s for an hour before a report is dead-lettered.
 RETRY = RetryPolicy(attempts=120, delay_s=30.0)
 #: The harness event each report is, and what it says beside its session. An active session's turn may be over while a job
@@ -59,7 +63,7 @@ class SessionAdapter:
     keeps: Mapping[str, Kept] = {
         REPORT: {
             "session": "the session the event is of",
-            "event": "the harness event the report is",
+            "event": "the harness event the report is, or halt_check",
             "at": "the event's time",
             "blocked": "whether a hook kept the turn a settle ends going",
         }
@@ -78,10 +82,13 @@ class SessionAdapter:
         return Refusal(404, "no_route")
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
-        """Append the harness event the report is, keyed by the session's task, else by the session. A log that refuses
-        it raises, so the report is delivered again; a repeat of one already placed moves nothing."""
+        """Append the harness event the report is, keyed by the session's task, else by the session, and end a session
+        whose settle, or `HALT_CHECK`, finds it halted. A log that refuses an event, or a halt that cannot be read,
+        raises, so the report is delivered again; a repeat of one already placed moves nothing."""
         try:
-            session, (name, extra) = event.data["session"], _EVENTS[event.data["event"]]
+            session, said = event.data["session"], event.data["event"]
+            halt_check = said == HALT_CHECK  # a settle that appends nothing, and only looks for the halt
+            name, extra = ("SESSION_SETTLED", {}) if halt_check else _EVENTS[said]
             # a time ahead of this clock would outrank the session's next events until the clock reached it
             at = min(float(event.data["at"]), time.time())
             if name == "SESSION_SETTLED":
@@ -89,6 +96,8 @@ class SessionAdapter:
         except (KeyError, TypeError, ValueError) as exc:
             raise PermanentError(f"unreadable report: {type(exc).__name__}: {exc}") from exc
         harness, task = self._bound(session)
+        if halt_check:  # the Claude Code receiver's, so of its harness even where no task is bound to the session
+            harness = CLAUDE_CODE
 
         def append(name: str, event_id: str, data: Mapping[str, Any]) -> None:
             if (
@@ -109,7 +118,8 @@ class SessionAdapter:
 
         # the receipt `docs/cli.md` documents: a reader joins it to a hook's lost line by session and time
         logger.info("session report: session=%s at=%s event=%s", session, event.data["at"], event.data["event"])
-        append(name, event.id, extra)
+        if not halt_check:
+            append(name, event.id, extra)
         if name != "SESSION_SETTLED" or (halt := self._halted(harness, session)) is None or halt > at:
             return  # a settle older than the halt is another turn's
         append("SESSION_ENDED", ended_id(session, f"halt-{halt}"), {})

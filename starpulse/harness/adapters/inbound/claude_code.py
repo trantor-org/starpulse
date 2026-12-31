@@ -36,7 +36,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from http.server import BaseHTTPRequestHandler
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine
@@ -47,7 +46,6 @@ from starpulse.contracts.tasks.keys import native_keys
 from starpulse.event_log.asks import usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
-from starpulse.event_log.sessions import claude_sessions
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.harness.adapters.inbound.otlp import (
@@ -243,15 +241,16 @@ def configured(
     end: Callable[[str], object],
     state: Bucket,
     turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    *,
+    halted: Callable[[str], tuple[float, str] | None],
 ) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
     """The routes of the `claude_code` adapter `config` enables: each event appended to `log`, each decoded logs export
     handed to `exports`, usage-limit reports kept in `state`, and each session a terminal halt ended to `end`, which
-    closes what its exports opened. `turn_end` answers each turn end."""
-    transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
+    closes what its exports opened. `turn_end` answers each turn end. `halted` finds a session's terminal halt."""
     named = config.session_harnesses()[CLAUDE_CODE].named
     adapter = ClaudeCodeAdapter(
         partial(_bound_task, log, named, woken=partial(session_tasks.woken, state, within=config.session.attach_s)),
-        halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
+        halted=halted,
     )
     publish = publisher(log)
 

@@ -2,8 +2,9 @@
 
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from sqlalchemy import Engine
@@ -21,7 +22,7 @@ from starpulse.event_log.sessions.claude_sessions import MISS_TTL_S
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.sessions.identity import conversation
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Account, Reach, SessionHarness
 
 __all__ = ["SessionChanges", "SessionStates", "holder_activity"]
 
@@ -35,43 +36,60 @@ def _asked(bound: Any, now: float) -> tuple[str, float]:
     return bound.runs, now - max((now - since) / 2, MISS_TTL_S)
 
 
+def _last_start(engine: Engine, task: str, ids: Collection[str | None]) -> str | None:
+    """When a session of `ids` last started a turn, by the harness trail of `task`."""
+    trail = (ReadModel(engine).machine_task(HARNESS.name, task) or {}).get("trail") or ()
+    starts = [  # the task's trail also holds other sessions' starts
+        step["at"]
+        for step in trail
+        if step["event"] == "SESSION_STARTED" and (step.get("data") or {}).get("session") in ids
+    ]
+    return iso(max(starts)) if starts else None
+
+
 def holder_activity(
-    engine: Engine, harnesses: Mapping[str, SessionHarness], holder: str, continuation: str, now: float
+    engine: Engine,
+    harnesses: Mapping[str, SessionHarness],
+    holder: str,
+    continuation: str,
+    now: float,
+    reach: Reach = NO_MACHINE,
+    redraw: Callable[[str], object] = lambda task: None,
 ) -> dict[str, Any]:
     """What the conversation holding a task is doing, as its hooks last told and its row keeps: at work since its newest
-    start, or idle since its settle; `unknown` for one that ended or has no row. Its last message is its transcript's."""
+    start, or idle since its settle; `unknown` for one that ended or has no row. Its last message is its transcript's.
+    Where `reach` finds its machine that one is read without waiting, and `redraw` is told the task once it is new."""
     rows = (session_tasks.session_row(engine, session) for session in conversation(holder, continuation))
     found = next((named for named in rows if named and session_tasks.is_open(named[1])), None)
     if found is None:
         return {"state": Activity.UNKNOWN}
     harness, row = found
     session = row.harness_ids[-1] if row.harness_ids else row.session
-    said = {"session": session, **harnesses[harness].last_message(session)}
+    turn = f"{row.state} {row.settled_on}"
+    message = harnesses[harness].last_message(session, reach, turn, partial(redraw, row.task))
+    said = {"session": session, **message}
     if row.state == SessionState.SETTLED:
         idle_s = max(0, int(now - row.settled_on.timestamp()))
         return {"state": Activity.IDLE, "last_turn_at": iso(row.settled_on), "idle_s": idle_s, **said}
-    trail = (ReadModel(engine).machine_task(HARNESS.name, row.task) or {}).get("trail") or ()
-    ids = {row.session, *(row.harness_ids or ()), None}  # the task's trail also holds other sessions' starts
-    starts = [
-        step["at"]
-        for step in trail
-        if step["event"] == "SESSION_STARTED" and (step.get("data") or {}).get("session") in ids
-    ]
-    return {"state": Activity.WORKING, **({"last_turn_at": iso(max(starts))} if starts else {}), **said}
+    started = _last_start(engine, row.task, {row.session, *(row.harness_ids or ()), None})
+    return {"state": Activity.WORKING, **({"last_turn_at": started} if started else {}), **said}
 
 
 class SessionStates:
     """`rows`: `{session, harness, task, state, lastTurnAt, abilities}` of each session, `state` its row's: `working`,
     `settled`, `stopped` (ended, and its task kept it) or `ended`; `abilities` what its harness can do. A settled
-    one also has `stopsOn`, when `planned` says its task's session is stopped."""
+    one also has `stopsOn`, when `planned` says its task's session is stopped. A session on one of `accounts` that
+    names an adapter runs on a machine this disk says nothing of: its last turn is its hooks'."""
 
     def __init__(
         self,
         engine: Engine,
         harnesses: Mapping[str, SessionHarness],
         planned: Callable[[], Mapping[str, float]] = lambda: {},
+        accounts: Sequence[Account] = (),
     ) -> None:
         self._engine, self._harnesses, self._planned = engine, harnesses, planned
+        self._reached = frozenset((account.harness, account.name) for account in accounts if account.adapter)
 
     def task_of(self, session: str) -> str | None:
         """The task `session` is bound to, by any harness."""
@@ -96,6 +114,12 @@ class SessionStates:
         return [self._row(bound, next(turns[bound.harness]), planned.get(bound.key)) for bound in listed]
 
     def _row(self, bound: Any, last_turn_at: str | None, stops_at: float | None) -> dict[str, Any]:
+        if (bound.harness, bound.account) in self._reached:  # a copy of its transcript on this disk may be stale
+            working = bound.state == SessionState.WORKING
+            started = _last_start(self._engine, bound.key, {bound.session, bound.runs, None}) if working else None
+            ended = bound.settled_on or bound.ended_on
+            # where the hooks told no start of a turn it works, their last end of one stands
+            last_turn_at = started or (ended and iso(ended))
         return {
             "session": bound.session,
             "runs": bound.runs,

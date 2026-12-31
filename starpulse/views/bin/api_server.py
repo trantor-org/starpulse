@@ -278,7 +278,7 @@ def serve_page(
         alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
         accounts=accounts,
-        sessions=SessionStates(log.engine, config.session_harnesses(), stops.all).rows,
+        sessions=SessionStates(log.engine, config.session_harnesses(), stops.all, config.accounts).rows,
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         note_activity=Activity(state).note,

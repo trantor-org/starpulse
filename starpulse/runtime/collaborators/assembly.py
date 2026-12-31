@@ -49,6 +49,7 @@ lazy from starpulse.github.adapters.outbound.pull.store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.receiving.consume import dead_letter_metrics
 lazy from starpulse.pulls.ports.stored_pulls import PULL_URL
+lazy from starpulse.runtime.sessions import reopen as session_reopen
 lazy from starpulse.sessions import states
 
 __all__ = ["declared", "documents", "follow_board", "history_store"]
@@ -56,11 +57,16 @@ __all__ = ["declared", "documents", "follow_board", "history_store"]
 logger = logging.getLogger(__name__)
 
 
-def _holder_activity(config: Config, engine: Engine) -> Callable[[str, str], dict[str, Any]]:
+def _holder_activity(
+    config: Config, engine: Engine, redraw: Callable[[str], object]
+) -> Callable[[str, str], dict[str, Any]]:
     harnesses = functools.cache(
         config.session_harnesses
     )  # built at the first card that asks, so a worker that draws none never imports them
-    return lambda holder, continuation: states.holder_activity(engine, harnesses(), holder, continuation, time.time())
+    reach = functools.cache(lambda: session_reopen.reaching_machine(config, engine))
+    return lambda holder, continuation: states.holder_activity(
+        engine, harnesses(), holder, continuation, time.time(), reach(), redraw
+    )
 
 
 @functools.cache
@@ -196,7 +202,7 @@ def assemble(
         standing=board.standing,
         readable=board.readable,
         alert_rules=config.alert_rules,
-        activity=_holder_activity(config, read_model.engine),
+        activity=_holder_activity(config, read_model.engine, lambda task: feed.redraw(task)),
         default_profiles=config.board.get("default_profiles", {}),
         time_budgets=cast("Budgets", config.board.get("time_budgets", {})),
         changes=GitHubAdapter(),

@@ -18,9 +18,11 @@ from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_a
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
 from starpulse.sessions.ports.harness import (
     FULL_AT,
+    NO_MACHINE,
     Ability,
     Account,
     AccountUsage,
+    Reach,
     RunningSession,
     Windows,
     unreset,
@@ -131,13 +133,15 @@ class CursorAgentSessions:
         model = cursor_agent_notify.model_flags(agent)
         return ["cursor-agent", "--resume", session, *model, "--force", *([prompt] if prompt else [])]
 
-    def last_message(self, session: str) -> dict[str, str]:
+    def last_message(
+        self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
+    ) -> dict[str, str]:
         return {}  # its transcript stamps no message
 
     def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
         return [cursor_sessions.last_turn_at(self.transcripts, session) for session, _ in asked]
 
-    def background_active_at(self, assignee: str) -> float | None:
+    def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
         return None  # Cursor's transcript records no background command's launch or exit
 
     def transcript_written(self, session: str) -> float | None:
