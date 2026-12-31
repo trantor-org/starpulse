@@ -7,7 +7,9 @@ which tiers take an effort. Callers that start a session resolve the two here; t
 
 import json
 import tomllib
+from calendar import monthrange
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +71,39 @@ class Harness:
     reason: str | None
     """Why it cannot, when `sessions` is false."""
     tiers: dict[str, Tier]
+    usage_period: str | None = None
+    """How its usage renews, a `UsagePeriod`; None declares no period."""
+    reset_day: int | None = None
+    """The day of the month a monthly period resets on; None for any other."""
+
+    def next_reset(self, now: float) -> float | None:
+        """When a monthly period next resets after the epoch `now`, at midnight UTC on `reset_day`, or on the last day of a
+        month too short for it; None for a period with no set day."""
+        if (day := self.reset_day) is None:
+            return None
+
+        def resets(year: int, month: int) -> datetime:
+            return datetime(year, month, min(day, monthrange(year, month)[1]), tzinfo=UTC)
+
+        today = datetime.fromtimestamp(now, UTC)
+        reset = resets(today.year, today.month)
+        if reset <= today:
+            reset = resets(today.year + today.month // 12, today.month % 12 + 1)
+        return reset.timestamp()
+
+    def as_json(self) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "name": self.name,
+            "label": self.label,
+            "sessions": self.sessions,
+            "reason": self.reason,
+            "tiers": {name: tier.as_json() for name, tier in self.tiers.items()},
+        }
+        if self.usage_period:
+            body["usage_period"] = self.usage_period
+        if self.reset_day:
+            body["reset_day"] = self.reset_day
+        return body
 
     def agents(self) -> dict[tuple[str, str | None], tuple[str, str | None]]:
         """Each `(tier, effort)` this harness offers and the `(model, effort)` it runs it on."""
@@ -99,6 +134,8 @@ class Harnesses:
                 row["sessions"],
                 row["reason"],
                 {name: Tier.of(spec) for name, spec in row["tiers"].items()},
+                row["usage_period"],
+                row["reset_day"],
             )
             for row in config["harnesses"]
         }
@@ -119,19 +156,7 @@ class Harnesses:
 
     def as_json(self) -> dict[str, Any]:
         """What the page reads: the tiers in order and each harness with its models and efforts."""
-        return {
-            "tiers": list(self.tiers),
-            "harnesses": [
-                {
-                    "name": h.name,
-                    "label": h.label,
-                    "sessions": h.sessions,
-                    "reason": h.reason,
-                    "tiers": {n: t.as_json() for n, t in h.tiers.items()},
-                }
-                for h in self.harnesses.values()
-            ],
-        }
+        return {"tiers": list(self.tiers), "harnesses": [h.as_json() for h in self.harnesses.values()]}
 
     def as_toml(self) -> dict[str, Any]:
         """The config as the harness file holds it, which `parse` reads back."""

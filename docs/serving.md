@@ -887,7 +887,7 @@ Control session.
 - `overlapping_rules` (`"refuse"` or `"report"`, default `"refuse"`): What a policy or board machine save does with two rules that could move one task at once. `refuse`: the save is refused, naming each pair. `report`: it is stored and the server logs each pair. Restart `serve` after changing it.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `GET /api/v1/alertOwnerTasks` then lists the open owners, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. `claude-code` and `cursor` ship.
-- `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
+- `harnesses_file` (text): A file, relative to this one, that declares the tiers, per-harness models and each harness's `usage_period`.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
@@ -929,7 +929,7 @@ Control session.
 - `ssh_user` (text, default `""`): The user to sign in as over SSH.
 - `ssh_port` (whole number, 1 or more): The machine's SSH port.
 - `ssh_key` (text, default `""`): The file holding the SSH private key, never the key; a relative path is from beside this file.
-- `usage_meter` (text, default `""`): The usage meter's name; accounts that are one login name the same one. An account's status line posts its usage to `POST /api/v1/accounts/{name}:reportUsage`, the JSON Claude Code hands it, whose `rate_limits` say each window's use and reset. An account at 99% of a window takes no session until it resets; with none posted it counts as one with room. Cursor reads none.
+- `usage_meter` (text, default `""`): The usage meter's name; accounts that are one login name the same one. An account's status line posts its usage to `POST /api/v1/accounts/{name}:reportUsage`, the JSON Claude Code hands it, whose `rate_limits` say each window's use and reset, and a reader of a harness's `pools` posts each pool's `usedPercentage` and `resetsOn` there too. An account at 99% of a window takes no session until it resets; with none posted it counts as one with room. A Cursor start reads the pool its model draws on (Account pick).
 - `session_limit` (whole number, 1 or more): The most sessions this account runs at once. The board's session limit stays the total. The built-in starter counts each Ready or In Progress task whose live session records the account, places a start past the number on another account, and with none refuses it naming the full account, `fullAccounts` or not; the start is tried again. A session whose row names no account counts for the board alone.
 - `starpulse_url` (text, default `""`): StarPulse's address as this account's machine reaches it.
 
@@ -1299,6 +1299,15 @@ is reached. Admin's `fullAccounts` lets one that is full by its posted usage tak
 target, else one only when no account has room. An account that is down takes none under any rule, whatever
 `fullAccounts` says. A `rule` that is none of the four, a mark out of range, a manual target that names no account or a
 `target` that names none is a 422 that changes nothing. A session already running keeps its account.
+
+A harness in `harnesses_file` or `PATCH /api/v1/harnesses` may declare its `usage_period` (`usagePeriod` in the API):
+`FIVE_HOUR_WEEKLY`, `WEEKLY` or `MONTHLY`, a monthly one with a `reset_day` (`resetDay` in the API) from 1 to 31, which a
+month too short for it resets on its last day. None is declared by default. A pool posted with no `resetsOn` resets at
+midnight UTC on that day, and is refused for a harness with no monthly period.
+
+A Cursor start also waits while the pool its model draws on is at 99%: `included` for a Grok or Composer model, `other`
+for any other, and either for a start that names no model. The refusal names the pool and its reset. `fullAccounts` does
+not lift it, as use past a pool can be billed.
 
 ### Capacity limits
 

@@ -45,6 +45,7 @@ from starpulse.contracts.values.store_values import (
     PullState,
     RunStatus,
     SessionState,
+    UsagePeriod,
 )
 from starpulse.event_log.schema.stamps import utc
 
@@ -277,6 +278,9 @@ harness_config = Table(
     Column("sessions", Boolean, nullable=False),
     Column("reason", String),
     Column("tiers", JSON, nullable=False),
+    Column("usage_period", String),
+    Column("reset_day", Integer),
+    one_of("harness_config", "usage_period", list(map(str, UsagePeriod))),
 )
 
 #: An adapter's settings, one row per adapter name: whether it runs and the settings its kind validates. A secret is

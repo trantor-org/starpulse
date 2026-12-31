@@ -16,10 +16,22 @@ from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
-from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
+from starpulse.sessions.ports.harness import (
+    FULL_AT,
+    Ability,
+    Account,
+    AccountUsage,
+    RunningSession,
+    Windows,
+    unreset,
+)
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
+
+#: The posted pool Cursor's own models draw on, and the one every other vendor's model and `auto` do.
+_OWN_POOL, _OTHER_POOL = "included", "other"
+_OWN_MODELS = ("composer-", "grok-")
 
 #: `status` knows only the stored sign-in and calls a machine that signs in by one of these variables signed out, so it
 #: is not asked there.
@@ -43,8 +55,20 @@ class CursorAgentSessions:
         self._written = cursor_sessions.transcript_written(self.transcripts)
         self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
 
-    def account_usage(self, account: Account, usage: Mapping[str, Windows]) -> AccountUsage:
-        return AccountUsage()  # reports no room
+    def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
+        """The fuller of the pools a session on `model` may draw on, by what was posted; a pool with no reading has room.
+        A start naming no model runs Cursor's own default, which may draw on either."""
+        if model is None:
+            drawn = (_OWN_POOL, _OTHER_POOL)
+        else:
+            drawn = (_OWN_POOL if model.startswith(_OWN_MODELS) else _OTHER_POOL,)
+        posted = unreset(usage.get(account.meter, {}), time.time())
+        pools = [(posted[name]["used_percentage"], posted[name]["resets_at"], name) for name in drawn if name in posted]
+        if not pools:
+            return AccountUsage()
+        used, resets, name = max(pools)
+        full = used >= FULL_AT
+        return AccountUsage(used, full, resets, name if full else "")
 
     def identity(self) -> CursorAgentIdentity:
         return CursorAgentIdentity(self.transcripts)

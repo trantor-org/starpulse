@@ -23,10 +23,19 @@ class RateLimits(BaseModel):
     seven_day: UsageWindow | None = None
 
 
+class UsagePool(BaseModel):
+    """One named pool of a harness's usage: the share used, and when it resets where that is known."""
+
+    usedPercentage: float
+    resetsOn: AwareDatetime | None = None
+
+
 class ReportedUsage(BaseModel):
-    """What is read of a status line's input; one without `rate_limits` says nothing of the usage."""
+    """What is read of a status line's input, or of a reader of a harness's pools; one with neither `rate_limits` nor
+    `pools` says nothing of the usage."""
 
     rate_limits: RateLimits | None = None
+    pools: dict[str, UsagePool] | None = None
 
 
 class SessionReportV1(_Request):

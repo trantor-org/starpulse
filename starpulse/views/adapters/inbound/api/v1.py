@@ -1279,8 +1279,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 request="application/json",
                 status=("202",),
                 description="An account's status line posts the usage the harness handed it. The body is the JSON a "
-                "harness hands its status line, as it wrote it; for Claude Code its `rate_limits` windows. Every "
-                "account that names the same usage meter shows this usage.",
+                "harness hands its status line, as it wrote it; for Claude Code its `rate_limits` windows. A reader of "
+                "a harness's pools posts them as `pools`, by name. Every account that names the same usage meter shows "
+                "this usage.",
             ),
         ),
         ReadRoute(

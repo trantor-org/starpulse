@@ -26,7 +26,7 @@ from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task.graph import SchedulerChange
 from starpulse.contracts.requests.refusals import ApiError
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.contracts.values.store_values import Ability, SessionState
+from starpulse.contracts.values.store_values import Ability, SessionState, UsagePeriod
 
 
 class MethodNotAllowed(ApiError):
@@ -224,6 +224,15 @@ class HarnessBodyV1(HarnessBody):
     """A harness and its tiers."""
 
     tiers: dict[str, HarnessTierV1] = Field(description="What each tier runs on this harness, by the tier's name.")
+    usage_period: UsagePeriod | None = Field(
+        None, alias="usagePeriod", description="How its usage renews; omitted when none is declared."
+    )
+    reset_day: int | None = Field(
+        None,
+        alias="resetDay",
+        description="The day of the month a monthly period resets on, the last day of a month too short for it; omitted "
+        "for any other period.",
+    )
 
 
 class HarnessesV1(Harnesses):
@@ -243,7 +252,10 @@ class HarnessTierRequestV1(HarnessTierRequest):
 class HarnessBodyRequestV1(HarnessBodyRequest):
     """A harness as a PATCH takes it, whole, as GET answers it."""
 
+    model_config = ConfigDict(extra="forbid", populate_by_name=False)
     tiers: dict[str, HarnessTierRequestV1]
+    usage_period: UsagePeriod | None = Field(None, alias="usagePeriod")
+    reset_day: int | None = Field(None, alias="resetDay")
 
 
 class HarnessesRequestV1(HarnessesRequest):

@@ -34,10 +34,9 @@ from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
-from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
-from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
+from starpulse.sessions.ports.harness import Account, SessionHarness, Windows, unreset
 from starpulse.sessions.ports.multiplexer import (
     Completed,
     Multiplexer,
@@ -502,8 +501,8 @@ class Accounts:
     def names(self) -> list[str]:
         return [account.name for account in self._accounts]
 
-    def meters(self, name: str) -> set[str]:
-        return {account.meter for account in self._accounts if account.name == name}
+    def meters(self, name: str) -> dict[str, str]:
+        return {account.meter: account.harness for account in self._accounts if account.name == name}
 
     def records(self) -> list[dict[str, Any]]:
         """Each account as `AccountV1` takes it, in the order settings list them."""
@@ -546,7 +545,7 @@ class Accounts:
             "sessionLimit": account.session_limit,
             "downReason": mark and mark["reason"],
             "downSince": mark and datetime.fromtimestamp(mark["since"], UTC),
-            "usage": claude_code_usage.unreset(posted, time.time()),
+            "usage": unreset(posted, time.time()),
             "abilities": list(self._abilities.get(account.harness, ())),
         }
         return record | {field: value for field, value in optional.items() if value}

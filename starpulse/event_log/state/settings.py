@@ -29,7 +29,7 @@ from starpulse.contracts.values.preference_values import (
     SavedBg,
     SavedPack,
 )
-from starpulse.contracts.values.store_values import Density, KeepMode
+from starpulse.contracts.values.store_values import Density, KeepMode, UsagePeriod
 
 _CLOCK = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 Percent = Annotated[StrictFloat | StrictInt, Field(gt=0, le=100)]
@@ -137,3 +137,5 @@ class HarnessConfig(_Row):
     sessions: StrictBool
     reason: str | None = Field(default=None, description="Why no session can start, when `sessions` is false.")
     tiers: dict[str, TierSpec]
+    usage_period: UsagePeriod | None = None
+    reset_day: Annotated[StrictInt, Field(ge=1, le=31)] | None = None
