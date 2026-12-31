@@ -46,6 +46,7 @@ __all__ = [
     "released",
     "started",
     "taken",
+    "unended_opened",
     "waking",
     "waking_session",
     "woken",
@@ -254,6 +255,20 @@ def opened_by(engine: Engine, session: str) -> tuple[str, str, str] | None:
             if (row := _row(db, harness, session)) and row.account and row.terminal:
                 return str(harness), row.account, row.terminal
     return None
+
+
+_UNENDED_OPENED = select(session_tasks.c.session).where(
+    session_tasks.c.harness == bindparam("harness"),
+    session_tasks.c.terminal != "",
+    session_tasks.c.ended_on.is_(None),
+)
+
+
+def unended_opened(engine: Engine, harness: str) -> list[str]:
+    """Each session of `harness` a launch opened through a terminal adapter whose row tells no end, whatever its task's
+    state: a finished task's session still runs until its terminal ends."""
+    with engine.connect() as db:
+        return list(db.execute(_UNENDED_OPENED, {"harness": harness}).scalars())
 
 
 _WHOLE = select(

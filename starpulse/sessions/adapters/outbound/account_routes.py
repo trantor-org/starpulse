@@ -16,7 +16,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cache, partial
 from pathlib import Path, PurePosixPath
@@ -27,7 +27,7 @@ from sqlalchemy import Engine
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.contracts.values.store_values import AccountState
 from starpulse.event_log.outbox.stream import Unavailable
-from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions import reopened, switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
@@ -237,9 +237,11 @@ class AccountRoutes:
             logger.warning("cannot tell whether session %s runs: %s", session, error)
             return True
 
-    def sessions(self, engine: Engine, harness: str, accounts: Sequence[Account], *, starts: bool) -> SessionReach:
+    def sessions(
+        self, engine: Engine, harness: str, accounts: Sequence[Account], *, starts: bool, state: Bucket | None = None
+    ) -> SessionReach:
         """What reaches each session of `harness` on its account's machine, as `reaching` tells it, which starts one on the
-        account its row records only where `starts`."""
+        account its row records only where `starts`. A reopen is held in `state`, for the watch of the session's end."""
         mine = [account for account in accounts if account.harness == harness]
         named = {account.name: account for account in mine}
 
@@ -263,7 +265,8 @@ class AccountRoutes:
             if found := starting(session):
                 found[1].close(session_name(engine, session))
 
-        return SessionReach(of, partial(self.running, engine), start, close)
+        reach = SessionReach(of, partial(self.running, engine), start, close)
+        return reach if state is None else replace(reach, reopening=partial(reopened.reopening, state))
 
     def holding(
         self, engine: Engine, accounts: Sequence[Account], session: str, config_dir_of: Callable[[str], str | None]

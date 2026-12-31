@@ -67,10 +67,12 @@ from starpulse.bridge.following.delivery import Event, Route, session_event
 from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subjects.subscriptions import EXPLICIT
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
+from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.sessions import reopened
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep, load
@@ -789,15 +791,20 @@ def end_watcher(
     ledger: SessionLedger,
     stop: StopEvent,
     elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False,
+    state: Bucket | None = None,
 ) -> tuple[Callable[[], None], Callable[[], bool]]:
-    """A sync that watches each registered session for its end (`SessionEnds`): when one is over, by a clean exit, kill or
+    """A sync that watches each registered session for its end (`SessionEnds`), and each Cursor one an adapter opened,
+    which registers no inbox: when one is over, by a clean exit, kill or
     crash alike, `SESSION_ENDED` lands on the harness machine, under the task `holds` says the session
-    holds (the one the actor pinned it to), and names the session so the actor ends its lease. The first sync also tells
+    holds (the one the actor pinned it to), and names the session so the actor ends its lease. One `state` holds as
+    closed to be reopened has not ended. The first sync also tells
     of each session registered now that ended while nothing watched it, unless it may run `elsewhere`.
     Beside it, whether a session registered since the last sync, which that sync could not watch."""
 
     def registered() -> list[str]:
-        return [found.session for key in registry.keys() if (found := registry.get(key))]
+        inboxed = [found.session for key in registry.keys() if (found := registry.get(key))]
+        chats = session_tasks.unended_opened(log.engine, Harness.CURSOR)
+        return inboxed + [chat for chat in chats if holding(chat)]
 
     def unended(session: str) -> tuple[str, ...]:
         ids, _ = session_tasks.end_of(log.engine, session) or ((), None)
@@ -811,22 +818,25 @@ def end_watcher(
     def ended(session: str, pid: int | None) -> None:
         task = holds(session)
         once = ended_id(session, str(pid)) if pid is not None else gone_id(log.engine, task, session) if task else None
+        row = session_tasks.session_row(log.engine, session)
+        ran_on = row[0] if row else CLAUDE_CODE
         # read after its id, so an end told meanwhile, as a halt or by the task actor's own start, is seen or has that id
         if not told(session):
             machine_events.publish(
                 "harness",
                 "SESSION_ENDED",
-                actor="claude-code",
+                actor=ran_on,
                 task=task,
                 run=None if task else session,
                 event_id=once,
                 data={"session": session},
                 log=log,
             )
-        telemetry_log(ledger).close(CLAUDE_CODE, session)
+        telemetry_log(ledger).close(ran_on, session)
 
     listed = partial(harness.processes, True)
-    ends = SessionEnds(ended, holding, listed, stop, unended, registered(), told, elsewhere)
+    closed_to_reopen = partial(reopened.since, state) if state is not None else lambda _session, _began: False
+    ends = SessionEnds(ended, holding, listed, stop, unended, registered(), told, elsewhere, closed_to_reopen)
     return lambda: ends.sync(registered()), lambda: ends.unwatched(registered())
 
 

@@ -8,6 +8,7 @@ account's route comes back. A session whose row tells its end is asked after no 
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 from starpulse.event_log.wakes.wake import StopEvent
@@ -22,7 +23,8 @@ class SessionEnds:
     `holding` answers a session an adapter opened. `listed` answers each process the harness runs here now, to its
     session, or None when it cannot tell. `unended` answers every id of a session that ran here, oldest first, while its
     row tells no end, and `before` is who was registered at the start. `told` says whether a session's row tells its end,
-    and `elsewhere` whether one of the ids may run where `listed` does not look."""
+    and `elsewhere` whether one of the ids may run where `listed` does not look. `reopened` says whether an adapter's
+    session was closed to be started again since a time, so that its end there is none."""
 
     def __init__(
         self,
@@ -34,9 +36,11 @@ class SessionEnds:
         before: Iterable[str] = (),
         told: Callable[[str], bool] = lambda _session: False,
         elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False,
+        reopened: Callable[[str, float], bool] = lambda _session, _began: False,
     ) -> None:
         self._ended, self._holding, self._listed, self._stop = ended, holding, listed, stop
         self._unended, self._told, self._elsewhere = unended, told, elsewhere
+        self._reopened = reopened
         self._before = set(before)
         self._awaited: set[tuple[int, str]] = set()
         self._seen: dict[int, str] = {}
@@ -75,7 +79,13 @@ class SessionEnds:
 
     def _await(self, key: tuple[int, str], session: str, held: Holding) -> None:
         try:
-            if self._over(held):
+            began = time.time()
+            if not self._over(held):
+                return
+            if self._reopened(session, began):  # closed to be started again: the next sync waits on that one
+                with self._lock:
+                    self._watched.discard(session)
+            else:
                 # a branch or resume may have renamed the conversation while it ran
                 now = self._holding(session)
                 self._tell(now.ids[-1] if now else session, None)

@@ -363,7 +363,7 @@ def default_starters(
         )
         task_of = bound_task(log.engine, harness)
         adapters = session_reopen.account_routes(config)
-        routes = adapters.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
+        routes = adapters.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions, state=state)
         notifier = harness.notifier(
             wakes,
             refresh,
@@ -373,7 +373,9 @@ def default_starters(
         )
         registry = inbox.registry_in(base, config.bridge.sessions_dir)
         cursor = config.session_harnesses()[Harness.CURSOR]
-        cursor_routes = adapters.sessions(log.engine, cursor.name, config.accounts, starts=config.start_sessions)
+        cursor_routes = adapters.sessions(
+            log.engine, cursor.name, config.accounts, starts=config.start_sessions, state=state
+        )
 
         def folder(task: str) -> str:
             built = shared.peek()
@@ -408,6 +410,7 @@ def default_starters(
             session_ledger(),
             own,
             elsewhere(config.accounts, os.environ),
+            state,
         )
         watch_ends = checked_on_events(own, check_ends, unwatched)
         if adapters.adapters:  # a wait an account's route dropped is opened again as that account comes back

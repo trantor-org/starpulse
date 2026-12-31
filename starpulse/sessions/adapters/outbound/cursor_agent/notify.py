@@ -7,6 +7,7 @@ session more than once.
 """
 
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from pathlib import PurePosixPath
 
 from starpulse.sessions.ports.multiplexer import SessionReach
@@ -33,12 +34,14 @@ def resume_through(
     def resume(registration: Registration, prompt: str) -> bool:
         session = registration.session
         routes.of(session, registration.config_dir)
-        if routes.running(session):
-            if not turn_over(session):
-                return False
-            routes.close(session)
+        up = routes.running(session)
+        if up and not turn_over(session):
+            return False
         command = ["cursor-agent", "--resume", session, *model_flags(agent(session)), "--force", prompt]
-        return routes.start(session, command, PurePosixPath(registration.cwd))
+        with routes.reopening(session) if up else nullcontext():
+            if up:
+                routes.close(session)
+            return routes.start(session, command, PurePosixPath(registration.cwd))
 
     return resume
 
