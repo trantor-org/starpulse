@@ -63,7 +63,7 @@ from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
 from starpulse.runtime.sessions.long_pause import outlived
-from starpulse.runtime.sessions.opening import bound_to, ended_last, stopped_on_limit
+from starpulse.runtime.sessions.opening import bound_to, ended_last, followed_harness, new_work, stopped_on_limit
 from starpulse.runtime.sessions.reopen import (
     account_routes,
     opens_sessions,
@@ -332,6 +332,20 @@ def _usage(config: Config) -> Callable[[], Mapping[str, Windows]]:
     return lambda: usage_limits.usage(buckets.state(config))
 
 
+def _task_harness(
+    config: Config,
+    log: EventLog,
+    feed: BoardFeed,
+    selected: Callable[[], str],
+    task: str,
+    row: session_tasks.Listed | None = None,
+) -> str:
+    """The harness a session of `task` opens on: the one it follows (`followed_harness`), else the selected one."""
+    if not opens_sessions(config):  # it opens none, so there is none to follow
+        return selected()
+    return followed_harness(config, log, buckets.state(config), feed, task, row) or selected()
+
+
 def _launcher(
     config: Config,
     harness: SessionHarness,
@@ -341,9 +355,9 @@ def _launcher(
     log: EventLog,
     rules: Rules | None = None,
 ) -> Callable[[str], Any]:
-    """Start a task's session on the selected harness."""
+    """Start a task's session on the harness of its last one, else the selected one (`_task_harness`)."""
     start = _starter(config, harness, base, feed, log, rules)
-    return lambda task: start(task, harness=selected())
+    return lambda task: start(task, harness=_task_harness(config, log, feed, selected, task))
 
 
 def _starter(
@@ -394,7 +408,7 @@ def _resumer(
     """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
     which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
     `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
-    `verb`."""
+    `verb`. A new session, or a reopened one, is on the harness of the session it follows (`_task_harness`)."""
     start = _starter(config, harness, base, feed, log, rules)
     # a config that opens no session has none of its own to look for
     routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
@@ -499,10 +513,8 @@ def _resumer(
             reopen = {}  # the starter gives the new session an `answer` it was handed
             if pause.asked and not answering and (answer := derivation.answer_key(agent)):
                 text = f"{answer}\n{text}" if text else answer
-        # a chat that takes no message is reopened by the harness that holds it, whichever one is selected
-        own = reopen and conversation and turn_ended_if_inboxless(conversation) is not None
-        harness_of = conversation.harness if own else selected()
-        query = {"harness": harness_of, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
+        on = _task_harness(config, log, feed, selected, task, conversation or earlier or replaced)
+        query = {"harness": on, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         before = str(agent.get("assignee") or "")
         with (  # a chat closed to be opened again has not ended
             reopened.reopening(buckets.state(config), earlier.session)
@@ -559,12 +571,13 @@ def _policy_session(
     rules: Rules | None = None,
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
-    replaces a dead holder."""
+    replaces a dead holder. A Ready task is new work, so it starts on the selected harness, as the scheduler admits it;
+    any other on its own (`_task_harness`)."""
     start = _starter(config, harness, base, feed, log, rules)
     dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
-        chosen = selected()
+        chosen = selected() if new_work(feed, task) else _task_harness(config, log, feed, selected, task)
         session = start(task, harness=chosen, verb=verb)
         if not dispatch(task, session, holder, False, chosen):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
