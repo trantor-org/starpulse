@@ -5,6 +5,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,7 +31,7 @@ from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.readers.until_events import follow_until_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import lines as session_lines
-from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions import reopened, switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.dispatched import started
 from starpulse.event_log.state.bucket import Bucket
@@ -518,7 +519,12 @@ def _resumer(
         harness_of = conversation.harness if own else selected()
         query = {"harness": harness_of, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         before = str(agent.get("assignee") or "")
-        session = start(task, **query, **closing)
+        with (  # a chat closed to be opened again has not ended
+            reopened.reopening(buckets.state(config), earlier.session)
+            if earlier and closing and reopen
+            else nullcontext()
+        ):
+            session = start(task, **query, **closing)
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
         if holder == session and undispatched(session):
@@ -585,7 +591,9 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, fe
     """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
     routes = account_routes(config)
-    reach = routes.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions)
+    reach = routes.sessions(
+        log.engine, harness.name, config.accounts, starts=config.start_sessions, state=buckets.state(config)
+    )
     return HarnessHost(
         harness,
         inbox.registry_in(base, bridge.sessions_dir),

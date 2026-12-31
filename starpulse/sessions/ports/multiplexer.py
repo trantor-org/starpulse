@@ -5,7 +5,7 @@ input to a command is an extra: an adapter declares it with `takes_input`, and o
 """
 
 from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -95,6 +95,10 @@ def _closing_none(session: str) -> None:
     return None
 
 
+def _reopening_none(session: str) -> AbstractContextManager[None]:
+    return nullcontext()
+
+
 @dataclass(frozen=True)
 class SessionReach:
     """What reaches each session on its account's machine; by default no session is reached."""
@@ -110,6 +114,8 @@ class SessionReach:
     #: Closes the command of a session `start` starts, for it to be started again under the same name; nothing where this
     #: server starts none.
     close: Callable[[str], None] = _closing_none
+    #: Held around a `close` and the `start` that reopens the session, so that close is not read as its end.
+    reopening: Callable[[str], AbstractContextManager[None]] = _reopening_none
 
     def reaches(self, session: str, config_dir: str | None) -> bool:
         """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""
