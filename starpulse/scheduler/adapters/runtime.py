@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.contracts.sessions.harness import ROOM_ALERTED
 from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.log.event_log import EventLog
@@ -85,10 +85,14 @@ class Runtime:
         self.push_status()
 
     def set_account_pick(
-        self, rule: AccountRule | None = None, high_water_percent: int | None = None, target: str | None = None
+        self,
+        rule: AccountRule | None = None,
+        high_water_percent: int | None = None,
+        target: str | None = None,
+        out_of_usage: OutOfUsage | None = None,
     ) -> None:
         """Keep which account takes the next session. The loop wakes, since a refused start may now have an account."""
-        self.account_pick.set(rule, high_water_percent, target)
+        self.account_pick.set(rule, high_water_percent, target, out_of_usage)
         if self.loop is not None:
             self.loop.wake()
         self.push_status()

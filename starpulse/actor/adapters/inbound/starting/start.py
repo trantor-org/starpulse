@@ -107,6 +107,8 @@ class StartMixin:
         working = self._woke(name)
         with self._lock:
             self._memory.keep(name, slot_wanted=None if working else True)
+        # queued: a release is judged under the lock, mid-derivation
+        self.queued(name, partial(self._tell_kept, name, verb))
         return False
 
     def _room_in(self: TaskActor, name: str, verb: str, lane: str | None) -> bool | None:
@@ -213,6 +215,8 @@ class StartMixin:
         self._capacity.restamp(name)
         if row["verb"] == _PICK and row["dimension"] != dimension:
             self._capacity.hold(name, dimension)
+        if dimension == "accounts":  # its account may have run out, or the board begun to pause, since it was refused
+            self.queued(name, partial(self._tell_kept, name, row["verb"]))
 
     def _resume_answered(self: TaskActor, name: str, row: dict[str, Any]) -> bool:
         """Whether a session since answered the resume waiting as `row`."""
@@ -560,6 +564,8 @@ class StartMixin:
         def say() -> None:
             if name not in usage_limits.stopped(state):
                 return  # a retry of a stop since settled has nothing to say
+            if self._say_kept(name, _LIMIT):
+                return  # a paused task waits for its own account, which no other account or harness changes
             with self._lock:  # a second stop while it waits says nothing new
                 said = self._memory.has(name, "limit_said")
                 self._memory.keep(name, limit_said=True)
@@ -580,6 +586,28 @@ class StartMixin:
         resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit", unsent=unsent)
         if resumed is not None:  # None: refused or unanswered, tried again once the start bound passes
             self._end_limit(name, state, row, resumed)
+
+    def _say_kept(self: TaskActor, name: str, verb: str) -> bool:
+        """Whether `name`'s `verb` start waits because the board pauses a task out of usage, commented once for each account
+        and reset it waits for."""
+        if not (waits := self._kept_waiting(name, verb)):
+            return False
+        with self._lock:
+            if self._memory.of(name).get("kept_said") == waits:
+                return True
+            self._memory.keep(name, kept_said=waits)
+        if self._apply(name, {}, f"{name} waits, idle: {waits}.", again=partial(self._tell_kept, name, verb)).transient:
+            with self._lock:  # not written: its retry says it
+                self._memory.keep(name, kept_said=None)
+        return True
+
+    def _tell_kept(self: TaskActor, name: str, verb: str) -> None:
+        self._say_kept(name, verb)
+
+    def _say_refused(self: TaskActor, name: str, refusal: str, verb: str) -> None:
+        """Say that `name` is paused when `refusal`, which its `verb` start was just given, is for want of an account."""
+        if re.search(start_requests.NO_ACCOUNT, refusal):  # queued: a store that raises here must not drop the retry
+            self.queued(name, partial(self._tell_kept, name, verb))
 
     def _limit_moves(self: TaskActor, agent: dict[str, Any]) -> bool:
         """Whether a usage-limit stop of `agent`'s holder cut work off: In Progress, in Review, or in Needs attention on
@@ -671,6 +699,7 @@ class StartMixin:
             if held(str(error)):
                 logger.warning("task actor: %s's session start is tried again: %s", name, error)
                 self._retry_later(name, again)
+                self._say_refused(name, str(error), (row or {}).get("verb", ""))
                 return False
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._state is not None:  # `touch_failed_starts` parks it with the reason

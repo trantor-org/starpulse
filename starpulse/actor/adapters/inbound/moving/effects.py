@@ -178,6 +178,7 @@ class EffectsMixin:
                     self._memory.keep(name, release_due=None)
                 raise
             logger.warning("task actor: the release of %s is unanswered, not failed: %s", name, error)
+            self._say_refused(name, str(error), "resume")
         with self._lock:
             owed = self._memory.has(name, "release_due")  # no SESSION_STARTED yet
         if owed:

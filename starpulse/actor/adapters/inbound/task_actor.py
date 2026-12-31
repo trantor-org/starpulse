@@ -209,6 +209,7 @@ class TaskActor(
         idle: Callable[[str, str], bool | None] | Literal["in-process"] | None = None,
         resume: Callable[..., None] | None = None,
         session_gone: Callable[[str], bool] = lambda _session: False,
+        kept_waiting: Callable[[str, str], str] = lambda _task, _verb: "",
         background_at: Callable[[str], float | None] = lambda _task: None,
         helpers_running: Callable[[str], bool] = lambda _session: False,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
@@ -332,6 +333,8 @@ class TaskActor(
         self._ask_start = ask_start  # the start `POST /api/v1/tasks/{id}:start` handed over: the actor launches it
         self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
+        #: Why a board that pauses a task out of usage keeps its `verb` start waiting, "" when it does not.
+        self._kept_waiting = kept_waiting
         self._adopt({lane: dict(facts) for lane, facts in waits.items()})
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
         #: derivation.

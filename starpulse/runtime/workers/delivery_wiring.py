@@ -29,6 +29,7 @@ from starpulse.event_log.asks.start_requests import follow_failed, follow_handed
 from starpulse.event_log.asks.usage_limits import follow as follow_limits
 from starpulse.event_log.database.location import project_folder
 from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.readers.until_events import follow_until_events
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import helpers, reopened, switched
@@ -64,7 +65,15 @@ from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
 from starpulse.runtime.sessions.long_pause import outlived
-from starpulse.runtime.sessions.opening import bound_to, ended_last, followed_harness, new_work, stopped_on_limit
+from starpulse.runtime.sessions.opening import (
+    bound_to,
+    ended_last,
+    followed_harness,
+    kept,
+    new_work,
+    opening,
+    stopped_on_limit,
+)
 from starpulse.runtime.sessions.reopen import (
     account_routes,
     opens_sessions,
@@ -392,7 +401,28 @@ def _starter(
         took=AccountPickSetting(log).took,
         others=config.session_harnesses(),
         shown=shown(lambda: feed),
+        keeps=lambda task: kept(config, log, buckets.state(config), feed, task),
     )
+
+
+def _kept_waiting(
+    config: Config, log: EventLog, feed: BoardFeed, selected: Callable[[], str]
+) -> Callable[[str, str], str]:
+    """Why a paused board keeps a task's `verb` start waiting, "" when it does not (`kept`), as for a start that opens on
+    another harness than the kept account's. A task it keeps waiting is remembered, so that its resume after the reset
+    carries its conversation on."""
+
+    def waiting(task: str, verb: str) -> str:
+        state = buckets.state(config)
+        found = kept(config, log, state, feed, task)
+        if not (found and found.waits):
+            return ""
+        if (opening(config, log, state, feed)(task, verb) or selected()) != found.harness:
+            return ""
+        usage_limits.keep_paused(state, task, found.session)
+        return found.waits
+
+    return waiting
 
 
 def _resumer(
@@ -483,6 +513,13 @@ def _resumer(
         return True
 
     def resume(task: str, text: str | None = None, **asked: str) -> None:
+        carry_on(task, text, **asked)
+        try:  # it went through, so a later long pause starts fresh again
+            usage_limits.forget_paused(buckets.state(config), task)
+        except Unavailable:  # the session started: a raise would report it unstarted
+            logger.warning("cannot forget that %s waited for its account", task, exc_info=True)
+
+    def carry_on(task: str, text: str | None = None, **asked: str) -> None:
         # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
         # its user's own prompt, which no inbox line is
         replaced: session_tasks.Listed | None = None
@@ -498,6 +535,8 @@ def _resumer(
                         replaced, closing = last, {"closing": partial(close, routes, last)}
             elif stopped_on_limit(buckets.state(config), task, bound):  # its resume moves the task off that account
                 replaced, closing = bound, {"closing": partial(close, routes, bound)}
+                if kept(config, log, buckets.state(config), feed, task, bound):  # a pause reopens it instead
+                    earlier = bound
             elif text and turn_ended_if_inboxless(bound) and routes.running(log.engine, bound.session):
                 # its process is up but idle: closed, and its chat reopened with `text` as the next turn
                 replaced, earlier, closing = bound, bound, {"closing": partial(close, routes, bound)}
@@ -516,8 +555,16 @@ def _resumer(
         agent = feed.task(task, lean=True) or {}
         limit = config.session.fresh_after_s
         carried = ""  # the operator's own answer, which the board's lines follow
-        if conversation and (
-            pause := outlived(log.engine, feed.roles, task, agent.get("state"), conversation, limit, stopped=answering)
+        state = buckets.state(config)
+        # a paused board carries the conversation it kept on, however long the task waited
+        if (
+            conversation
+            and not kept(config, log, state, feed, task, conversation)
+            and (
+                pause := outlived(
+                    log.engine, feed.roles, task, agent.get("state"), conversation, limit, stopped=answering
+                )
+            )
         ):
             reopen = {}  # the starter gives the new session an `answer` it was handed
             if pause.asked and not answering and (answer := derivation.answer_key(agent)):
@@ -728,6 +775,7 @@ def start_delivery(
             pins,
             config.board_repo,
             merge_label=config.merge_label,
+            kept_waiting=_kept_waiting(config, log, feed, HarnessSetting(log).get),
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),

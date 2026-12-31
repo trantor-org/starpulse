@@ -220,7 +220,9 @@ def account_pick(runtime: SchedulerControls | None) -> AccountPick:
     if runtime is None:
         raise NoScheduler().refused()
     kept = runtime.account_pick.get()
-    return AccountPick(rule=kept.rule, highWaterPercent=kept.high_water_percent, target=kept.target)
+    return AccountPick(
+        rule=kept.rule, highWaterPercent=kept.high_water_percent, target=kept.target, outOfUsage=kept.out_of_usage
+    )
 
 
 def put_account_pick(request: AccountPick, runtime: SchedulerControls | None, names: Collection[str]) -> AccountPick:
@@ -238,5 +240,6 @@ def put_account_pick(request: AccountPick, runtime: SchedulerControls | None, na
         rule=rule if "rule" in named else None,
         high_water_percent=request.highWaterPercent if "highWaterPercent" in named else None,
         target=target if "target" in named else None,
+        out_of_usage=request.outOfUsage if "outOfUsage" in named else None,
     )
     return account_pick(runtime)
