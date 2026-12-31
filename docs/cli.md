@@ -182,7 +182,8 @@ input schema is made from. A refusal of arguments is `InvalidArguments` as `stru
 refused an argument its tool does not name, and its refusal of arguments or of an unknown tool says its list may be from
 before a release and names `/mcp` to list the new set; a refusal of arguments also names those the refusing object takes
 now. Every request carries
-`X-StarPulse-Session` and `X-StarPulse-Harness` (`claude-code`) naming the calling session, one the session lacks left
+`X-StarPulse-Session` and `X-StarPulse-Harness` naming the calling session and the harness of its row, `claude-code`
+when the call names no session or the session has no row, one the session lacks left
 out. The server reads the writer from the body, so a write also fills the `session` and `harness`
 fields its operation declares (on each op of a batch) from the same two when the call leaves them out.
 `board_start`'s `harness` is the one to launch, so it is never filled, and its call waits 80 seconds for the session
