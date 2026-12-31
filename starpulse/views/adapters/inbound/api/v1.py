@@ -1249,7 +1249,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 "`X-Starpulse-Inbox` names, registers that inbox as the session's, with the "
                 "`CLAUDE_CODE_ENTRYPOINT` `X-Starpulse-Entrypoint` names, and records nothing else; "
                 "`X-Starpulse-Config-Dir`, the `CLAUDE_CONFIG_DIR` the session runs under and empty for none, names its account. Any other "
-                "post records opened, active or settled from the hook's event and session id. For a hook that "
+                "post records opened, active or settled from the hook's event and session id. A post of a Cursor tool "
+                "call (`preToolUse`, `postToolUse` or `postToolUseFailure`) reports nothing: it notes the call on the "
+                "task of the session, else of the one `X-Starpulse-Session` names, and nothing where neither holds one. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
                 "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
                 "does not know is counted and answered 404, and opens none.",

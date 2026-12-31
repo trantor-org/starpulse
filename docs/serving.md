@@ -1984,9 +1984,12 @@ naming it. To change an account, edit its table. Every run then prints, from wha
 - For a Claude Code account, the one line a session you open yourself takes: an alias of `claude` carrying the hooks,
   the tool server and the telemetry. `init` writes no Claude Code settings file.
 
-For a Cursor account that names a multiplexer, each run adds the `board_take` hook to `~/.cursor/hooks.json` and the
-`starpulse` tool server to `~/.cursor/mcp.json` on the account's machine, and prints the diff. A missing key is added, a
-list gains the entries it lacks, and neither file is written when one holds another value or is not JSON. On an SSH
+For a Cursor account that names a multiplexer, each run adds StarPulse's hooks to `~/.cursor/hooks.json` and the
+`starpulse` tool server to `~/.cursor/mcp.json` on the account's machine, and prints the diff. The hooks name the
+session on a `board_take` call, and post each prompt, each tool call as it starts and ends, and each turn end: Cursor
+exports no telemetry, so those posts are all StarPulse hears of a session at work, and one that posts none is taken as
+never started. A missing key is added, a list gains the entries it lacks, and neither file is written when one holds
+another value or is not JSON. On an SSH
 account with no `starpulse_url`, both files name the `STARPULSE_URL` of the session reading them: a session StarPulse
 starts there is given the address of the way back, and one you open yourself needs the variable set.
 

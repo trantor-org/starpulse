@@ -11,6 +11,7 @@ import json
 import shlex
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -105,13 +106,23 @@ def _cursor_files(server: str) -> dict[str, dict[str, Any]]:
     # with no address named, each names the one the session's environment gives it: Cursor fills `url`, a shell the hook
     tools_address, hook_address = (server, server) if server else ("${env:STARPULSE_URL}", "$STARPULSE_URL")
     headers = {name: f"${{env:{variable}}}" for name, variable in TOOL_HEADERS.items()}
+
     # Cursor runs a hook only as a command: one `curl` posting its input, printing the answer StarPulse gives
-    post = (
-        f'curl -sSf -m 45 -H "Content-Type: application/json" -H "{SESSION_HEADER}: ${TOOL_HEADERS[SESSION_HEADER]}" '
-        f'--data-binary @- "{hook_address}/api/v1/sessions:hook?harness=cursor"'
-    )
+    def post(limit_s: int) -> str:
+        return (
+            f'curl -sSf -m {limit_s} -H "Content-Type: application/json" '
+            f'-H "{SESSION_HEADER}: ${TOOL_HEADERS[SESSION_HEADER]}" '
+            f'--data-binary @- "{hook_address}/api/v1/sessions:hook?harness=cursor"'
+        )
+
+    # Cursor exports no telemetry: its prompt, tool calls and turn end are all StarPulse hears of a session at work.
+    # A report runs at every tool call, so a server that hangs must not hold the agent long.
+    report = {"command": post(5)}
+    reported = ("beforeSubmitPrompt", "postToolUse", "postToolUseFailure", "stop")
+    hooks = {"preToolUse": [{"matcher": "MCP:board_take", "command": post(45)}, report]}
+    hooks |= {event: [report] for event in reported}
     return {
-        ".cursor/hooks.json": {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP:board_take", "command": post}]}},
+        ".cursor/hooks.json": {"version": 1, "hooks": hooks},
         ".cursor/mcp.json": {"mcpServers": {"starpulse": {"url": f"{tools_address}/mcp", "headers": headers}}},
     }
 
@@ -132,6 +143,12 @@ def _merged(held: Any, added: Any, key: str, conflicts: list[str]) -> Any:
 def _far(route: Multiplexer, script: str, name: str, stdin: str | None = None) -> tuple[int, str]:
     done = route.run(["sh", "-c", script, "sh", name], PurePosixPath("/"), stdin)
     return done.exit_code, done.output
+
+
+def _cursor_text(document: Mapping[str, Any]) -> str:
+    """`document` as the text Cursor reads whole: it strips `//` and `/*...*/` comments even inside a string, then runs
+    none of a file's hooks, so every `/` is written escaped."""
+    return json.dumps(document, indent=2, ensure_ascii=False).replace("/", "\\/") + "\n"
 
 
 def write_cursor(route: Multiplexer, server: str) -> tuple[str, list[str]]:
@@ -156,7 +173,7 @@ def write_cursor(route: Multiplexer, server: str) -> tuple[str, list[str]]:
         merged = _merged(held, addition, "", clashes)
         conflicts += [f"~/{name}: {clash}" for clash in clashes]
         if merged != held:
-            texts[name] = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+            texts[name] = _cursor_text(merged)
             before = [] if code else old.splitlines()
             diff = difflib.unified_diff(before, texts[name].splitlines(), f"~/{name}", f"~/{name}", n=2, lineterm="")
             shown.append("\n".join(diff))

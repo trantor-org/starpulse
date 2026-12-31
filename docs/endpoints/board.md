@@ -54,8 +54,12 @@ POST /api/v1/sessions:hook?harness=<name>
                    A harness's hook input, as it wrote it. With `X-Starpulse-Inbox-Token`, the token of the inbox
                    socket `X-Starpulse-Inbox` names, it registers that inbox for the input's `session_id`, records
                    nothing else and answers `{}`. `X-Starpulse-Entrypoint` beside it gives the session's
-                   `CLAUDE_CODE_ENTRYPOINT`. A value of `sdk-cli` marks a Remote Control session, which may claim no task. Without `X-Starpulse-Inbox-Token`: `UserPromptSubmit` records `opened`; `Stop` records `active`
-                   while a background task of the session runs, else `settled`; other events record nothing. 404
+                   `CLAUDE_CODE_ENTRYPOINT`. A value of `sdk-cli` marks a Remote Control session, which may claim no
+                   task. Without `X-Starpulse-Inbox-Token`: `UserPromptSubmit` (Cursor's `beforeSubmitPrompt`) records
+                   `opened`; `Stop` (`stop`) records `active` while a background task of the session runs, else
+                   `settled`. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
+                   and its `duration`, on the task of the session, or of the launch `X-Starpulse-Session` names (a
+                   subagent posts an id of its own), and answer `{}`, on no task too. Other events record nothing. 404
                    `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.
                    503 `sessions_unavailable` for a report while the stream does not answer, with nothing recorded.
                    Before a `board_take` call (`PreToolUse`, Cursor's `preToolUse`) the answer is the tool's input with

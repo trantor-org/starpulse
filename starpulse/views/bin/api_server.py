@@ -34,6 +34,7 @@ from starpulse.event_log.asks import incident_requests, link_events, start_inten
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
 from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions.activity import Activity
 from starpulse.event_log.sessions.planned_stops import PlannedStops
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
@@ -280,6 +281,7 @@ def serve_page(
         sessions=SessionStates(log.engine, config.session_harnesses(), stops.all).rows,
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
+        note_activity=Activity(state).note,
         collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
         register_inbox=host.inbox_registration(
             config, base, log, routes, partial(inbox.record, path, config.bridge), report_session
