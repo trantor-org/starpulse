@@ -2,11 +2,12 @@
 
 A task's demand is its prior: its points times its tier's weight. A `BLOCKER` task goes first and holds the room
 it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
-the order of the task's `derived_tier` (a `regression` label, a bug, the rest, a `decide` task), then the heaviest Priority weight, the most open tasks it holds
-alone (those whose unfinished dependencies lead back to it and no other task), the deepest critical path and the id;
-nothing but that tier ranks a task, and no count lifts it across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other task and is priced against the
-headroom less the demand of every other task admitted, so it takes only the room the others leave. Its session frames the
-choice and parks for the operator.
+the order of the task's `derived_tier` (a `regression` label, a bug, the rest, a `decide` task), except that a task high
+on both Impact and Urgency goes directly after the regressions. Then come the heaviest Priority weight, the most open
+tasks it holds alone (those whose unfinished dependencies lead back to it and no other task), the deepest critical path
+and the id; no count lifts a task across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other
+task and is priced against the headroom less the demand of every other task admitted, so it takes only the room the
+others leave. Its session frames the choice and parks for the operator.
 
 The rule is pure over the sampler's readings, the policy and the board's tasks; the loop that acts on it
 is not here. It reads the headroom it is given, so a caller that starts a task passes the readings
@@ -21,7 +22,7 @@ from typing import Any
 
 from starpulse.contracts.tasks.tiers import LEFTOVER_TIERS, TIERS, Tier, derived_tier
 from starpulse.contracts.values.store_values import Dimension
-from starpulse.contracts.values.task_values import ModelClass
+from starpulse.contracts.values.task_values import ModelClass, Rating, TierName
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, dependency_closure, holds
 from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.inputs import points
@@ -126,6 +127,11 @@ def _blocker(task: Mapping[str, Any]) -> bool:
     return BLOCKER in task["labels"]
 
 
+def _high_on_both(task: Mapping[str, Any]) -> bool:
+    """Whether `task`'s Impact and Urgency are both high, which places it ahead of the bug and standard tiers."""
+    return task.get("impact") == task.get("urgency") == Rating.HIGH
+
+
 def _held_alone(tasks: Collection[Mapping[str, Any]]) -> Counter[str]:
     """How many open tasks each root (no open dependency) holds alone: those whose walk up reaches it and no other."""
     reached: dict[str, set[str]] = {task["id"]: set() for task in tasks}
@@ -147,10 +153,13 @@ def _held_alone(tasks: Collection[Mapping[str, Any]]) -> Counter[str]:
 
 
 def _enforced_key(task: Mapping[str, Any], held_alone: int, weight: float, depth: int) -> tuple[Any, ...]:
-    """Where `task` goes in the enforced order: a blocker first; a leftover tier last, else its tier's position in `TIERS`, then the heaviest weight, the tasks it holds alone, depth and id."""
+    """Where `task` goes in the enforced order, a lower key first: a blocker, then a leftover tier last. Of the others,
+    a regression, then a task high on both Impact and Urgency; then tier, weight, tasks held alone, depth and id."""
     return (
         not _blocker(task),
         _leftover(task),
+        _rank(task) != TierName.REGRESSION,
+        not _high_on_both(task),
         TIERS.index(_rank(task)),
         -weight,
         -held_alone,

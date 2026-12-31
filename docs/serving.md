@@ -1362,10 +1362,12 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   fits against the headroom less the demand of every other admitted task, so it never takes room a
   mitigation, bug or story task needs.
 - **Order.** The admitted tasks go first by tier: `regression` (the `regression` label), then `bug` (type `bug`), then
-  `standard`, then `decide` (kind `decide`); a `blocker` task goes before every tier. Within a tier they go by the
-  heaviest Priority weight, then the most open tasks they hold alone (those whose unfinished dependencies lead back to
-  that task and no other), then the deepest critical path (the task itself plus the longest chain of open tasks waiting
-  on it), the lowest id breaking a tie. The weight is the
+  `standard`, then `decide` (kind `decide`); a `blocker` task goes before every tier. A task whose Impact and Urgency
+  are both `high` goes directly after the `regression` tier, ahead of every other `bug` and `standard` task; a `decide`
+  task stays last whatever its rating. The tasks rated high on both go among themselves by tier. Within a tier, tasks
+  then go by the heaviest Priority weight, then the most open tasks they hold alone (those whose unfinished
+  dependencies lead back to that task and no other), then the deepest critical path (the task itself plus the longest
+  chain of open tasks waiting on it), the lowest id breaking a tie. The weight is the
   Priority matrix cell of the task's `<impact>/<urgency>` (`high/low`), 1 to 9 as the product
   of the two levels' places (low 1, medium 2, high 3); a task missing either field ranks under `default`, 4.
 - **Log.** Each decision logs one line:
