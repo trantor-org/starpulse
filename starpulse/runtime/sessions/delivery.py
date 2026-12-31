@@ -114,6 +114,8 @@ _SEEN_MAX = 512
 #: The key of the `state` bucket keeping what each session heard, so a restarted process does not send it again, and how many
 #: sessions it keeps, the least recently delivered to forgotten first.
 _HEARD_STATE = "bridge.delivery.heard"
+#: What a session was given in the answer to its own hook, which the server writes and only the bridge's route reads.
+_TOLD_STATE = "bridge.delivery.told"
 _SESSIONS_MAX = 256
 #: Suffixes of a holder's wake that mean nothing once its task left In Progress.
 _HOLDER_WAKES = ("holder_resume", "review_refused")
@@ -355,6 +357,93 @@ def _new(events: list[Event], received: Collection[tuple[str, str]]) -> Iterator
             if _incident(event) is not None or not event.named or _failure_keys(event):
                 heard.update(_seen_keys(event))
             yield event
+
+
+def told_to(state: Bucket, consumer: str) -> set[tuple[str, str]]:
+    """What `consumer`'s session has heard, by either way of telling it."""
+    return {
+        (subject, event_id)
+        for key in (_HEARD_STATE, _TOLD_STATE)
+        for subject, event_id in (load(state, key) or {}).get(consumer, {}).get("seen", [])
+    }
+
+
+def keep_told(state: Bucket, consumer: str, events: Sequence[Event]) -> None:
+    """Record that the session was given `events` in the answer to its hook, losing no write made beside it."""
+
+    def add(raw: bytes | None) -> bytes:
+        kept = json.loads(raw) if raw else {}
+        seen = dict.fromkeys((subject, event_id) for subject, event_id in kept.pop(consumer, {}).get("seen", []))
+        seen.update(dict.fromkeys(key for event in events for key in _seen_keys(event)))
+        kept[consumer] = {"seen": list(seen)[-_SEEN_MAX:]}
+        return json.dumps(dict(list(kept.items())[-_SESSIONS_MAX:])).encode()
+
+    state.swap(_TOLD_STATE, add)
+
+
+@dataclasses.dataclass(frozen=True)
+class TaskReads:
+    """What the filters read of a task; with no board built yet, what drops no event."""
+
+    board: Callable[[], BoardFeed | None]
+
+    def lane_of(self, task: str) -> str | None:
+        if (board := self.board()) is None:
+            return "unknown"
+        row = board.task(task, lean=True)
+        return str(row.get("state") or "") if row else None
+
+    def closed(self, task: str) -> bool:
+        board = self.board()
+        return board is not None and (board.is_done(task) or board.is_archived(task))
+
+    def open_pull(self, task: str) -> bool:
+        board = self.board()
+        return board is None or any(pull.get("state") == "OPEN" for pull in board.stored_prs([task]).get(task, []))
+
+    def parked(self, task: str) -> bool:
+        board = self.board()
+        return board is not None and self.lane_of(task) == board.roles.attention
+
+    def frozen(self, task: str) -> bool:
+        board = self.board()
+        row = board.task(task, lean=True) if board else None
+        return bool(row and row.get("frozen"))
+
+
+def worth_telling(
+    events: Sequence[Event],
+    heard: Collection[tuple[str, str]],
+    own: str,
+    harness: SessionHarness,
+    roles: StateRoles,
+    *,
+    quiet: Mapping[str, Collection[str]],
+    quiet_checks: Collection[str],
+    head: Callable[[str, int], str | None] | None,
+    lane_of: Callable[[str], str | None] | None,
+    open_pull: Callable[[str], bool] | None,
+    closed: Callable[[str], bool] | None,
+    waiting: Callable[[], bool] | None = None,
+) -> list[Event]:
+    """Those of `events` that say something to the session `own`, which `heard` what it did: no incident while it is
+    `waiting`, asked only when one is among them."""
+    # a stale incident and a quiet verdict go first, or each records the key a later one to send is known by
+    fresh = [event for event in events if not _stale(event) and not _scripted(event, quiet_checks)]
+    said = [
+        event
+        for event in _new(fresh, heard)
+        if not _unasked(event)
+        and not _closed(event, closed)
+        and not _passed(event, head)
+        and not _parked(event, lane_of, roles)
+        and not _idle_conflict(event, lane_of, roles.working)
+        and not _unblocking(event, lane_of, roles.working, open_pull)
+        and not _quieted(event, quiet, own, harness, roles)
+    ]
+    if waiting and any(event.subject.startswith(INCIDENT) for event in said) and waiting():
+        return [event for event in said if not event.subject.startswith(INCIDENT)]
+    return said
 
 
 def _woke_by(subject: str) -> str:
@@ -636,22 +725,20 @@ def route(
 
             stated = roles()
             received = seen[key] = seen.pop(key, {})
-            sent = [
-                event
-                # a stale incident and a quiet verdict go first, or each records the key a later one to send is known by
-                for event in _new(
-                    [event for event in events if not _stale(event) and not _scripted(event, quiet_checks)], received
-                )
-                if not _unasked(event)
-                and not _closed(event, closed)
-                and not _passed(event, head)
-                and not _parked(event, lane_of, stated)
-                and not _idle_conflict(event, lane_of, stated.working)
-                and not _unblocking(event, lane_of, stated.working, open_pull)
-                and not _quieted(event, quiet or {}, own, harness, stated)
-            ]
-            if waiting and any(event.subject.startswith(INCIDENT) for event in sent) and waiting(session):
-                sent = [event for event in sent if not event.subject.startswith(INCIDENT)]
+            sent = worth_telling(
+                events,
+                received.keys() | (told_to(state, key) if mute and state is not None else set()),
+                own,
+                harness,
+                stated,
+                quiet=quiet or {},
+                quiet_checks=quiet_checks,
+                head=head,
+                lane_of=lane_of,
+                open_pull=open_pull,
+                closed=closed,
+                waiting=None if waiting is None else partial(waiting, session),
+            )
             held = [event for event in sent if held_back(event, frozen)]
             sent = [event for event in sent if event not in held]
             lines = [dataclasses.replace(line_for(event), asked=_subscribed(event)) for event in sent]

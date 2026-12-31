@@ -1,4 +1,5 @@
-"""Cursor Agent's notify capability: no inbox socket exists, so every event resumes the session, on its account's machine.
+"""Cursor Agent's notify capability: no inbox socket exists, so an idle session is resumed with its events, on its
+account's machine.
 
 Cursor Agent opens no messaging socket a notifier could post to (unlike Claude Code), so this adapter's only path is
 the one Claude Code's own notifier falls back to: resume the session with the event text as its next turn. The grace

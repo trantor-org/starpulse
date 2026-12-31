@@ -141,9 +141,21 @@ built-in starter opens, watches and closes that account's sessions through it.
 
 A message for a session on an account that names an adapter is written into the session's inbox by a command the adapter
 runs on that machine, and is never typed into the session. The token goes on the command's input. That machine needs
-`python3`, or an `nc` with `-N` and `-U`; with neither, or with the route down, the message fails with that reason. A
-Cursor session takes no message: its events wait while its turn runs, then its chat is closed and resumed there with
-them as the prompt. Its transcript says when a turn ended, so StarPulse must be able to read it. The first line of a launched or reopened Claude Code session is held until the session
+`python3`, or an `nc` with `-N` and `-U`; with neither, or with the route down, the message fails with that reason.
+Cursor has no inbox. While its turn runs, its [hooks](cli.md) are answered with what waits for it: the next tool call's
+`postToolUse` with `additional_context`, and the turn's `stop` with a `followup_message`, which starts another turn in
+the same process. A `stop` that was aborted or failed, or that follows five follow-up turns, is given nothing, since
+Cursor would drop it. What a hook gave up on before its answer was sent waits for the next one. Once the session is
+idle, its chat is closed and resumed there with what waits as the prompt. Its transcript says when a turn ended, so
+StarPulse must be able to read it.
+
+Cursor keeps only the last `followup_message` its `stop` hooks answer, and StarPulse counts a message as delivered once
+it has answered with it. So where a `stop` hook of your own answers a `followup_message` too, register one command for
+both in place of StarPulse's: it posts the input to StarPulse as StarPulse's command does, runs yours, and answers one
+`followup_message` holding both. A later `starpulse init` that adds StarPulse's hooks adds its `stop` one back, so
+remove that again.
+
+The first line of a launched or reopened Claude Code session is held until the session
 posts its inbox, then written the same way; one the route cannot write then is queued for the session like any other
 message and tried again until its inbox takes it. When the event log refuses to queue it, the line is kept only for the
 next time the session posts its inbox.

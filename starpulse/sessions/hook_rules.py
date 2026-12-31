@@ -141,6 +141,17 @@ def background_helper(payload: Mapping[str, Any]) -> str | None:
     return helper if isinstance(helper := said.get("agentId"), str) and helper else None
 
 
+#: How many follow-up turns in a row a Cursor `stop` hook may start; a later `followup_message` is dropped.
+_FOLLOW_UPS = 5
+
+
+def takes_follow_up(payload: Mapping[str, Any]) -> bool:
+    """Whether a Cursor `stop` answered with a `followup_message` starts another turn: not on one the operator stopped or
+    that failed, nor past Cursor's limit."""
+    ran = payload.get("loop_count")
+    return payload.get("status") == "completed" and (not isinstance(ran, int) or ran < _FOLLOW_UPS)
+
+
 def turn_end(payload: Mapping[str, Any]) -> str:
     """What a `Stop` reports: `active` while a job the session started still runs, else `settled`."""
     jobs = payload.get("background_tasks") or ()
