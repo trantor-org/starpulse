@@ -26,7 +26,11 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    sessions once none is working, keeping the workspace; `wake` reuses or resumes the kept session of a task
                    in the working or review lane, after that stop. Each run waits until it has acted, a restart
                    included, and with no running policy that binds `wake`, a released task wakes and starts no session. The
-                   `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state. `make_workspace` makes the workspace `[workspace]` describes, once until
+                   `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state. The
+                   `task_change` of `over_norm` (`true`) is raised when new spend takes a running task, one whose
+                   holder's session has not ended, past three times its norm (`above_norm` of its spend); a task not
+                   running is weighed again when it next spends. A rule's action runs once for a task, and never for a
+                   task with no norm or with `overcounted` spend. `make_workspace` makes the workspace `[workspace]` describes, once until
                    it is removed, and does nothing for kind `none`; `remove_workspace` removes it, and fails on a task
                    that has not ended or has a session working. `stop` ends the process of each of the task's sessions
                    that has not ended. The `task_change` of `teardown` is raised once for each end of a task, when it

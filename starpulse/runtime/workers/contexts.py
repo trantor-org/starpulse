@@ -273,7 +273,7 @@ def default_starters(
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
         # a settle is weighed once, so none before the start's pass has brought the stored norms to this release's weights
         counted = threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True)
-        norm = SpendNorm(log, stays, state, feed.phase_machine, on_first_pass=counted.start)
+        norm = SpendNorm(log, stays, state, feed.phase_machine, on_first_pass=counted.start, folds=folds)
         threading.Thread(target=norm.follow, args=(own,), name="spend-norm", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 

@@ -66,21 +66,19 @@ _MARKED = _NEWEST + '{ grep -a -E "$3" "$file"; tail -c "$4" "$file" | grep -a -
 #: else BSD.
 _WRITTEN = 'for file; do stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null || echo; done'
 #: Of the Cursor session `$2` under the home `$1`, else that machine's own: how many seconds ago the transcript of its
-#: helper `$3` was written, an empty line for one not written, then that transcript's last `$4` bytes. Nothing for a
-#: session with no transcript there.
+#: helper `$3` was written, an empty line for one not written, then that transcript's last `$4` bytes. Of two copies of
+#: the session's transcript, its helper is the one beside the copy written last. Nothing for a session with none there.
 _CURSOR_HELPER = """
-for parent in "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl; do
-    [ -f "$parent" ] || continue
-    file=${parent%/*}/subagents/$3.jsonl
-    at=$(stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null)
-    if [ -n "$at" ]; then
-        echo "$(($(date +%s) - at))"
-        tail -c "$4" "$file" | base64 | tr -d "\\n"
-    else
-        echo
-    fi
-    exit 0
-done
+parent=$(ls -tL "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl 2>/dev/null | head -n 1)
+[ -n "$parent" ] || exit 0
+file=${parent%/*}/subagents/$3.jsonl
+at=$(stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null)
+if [ -n "$at" ]; then
+    echo "$(($(date +%s) - at))"
+    tail -c "$4" "$file" | base64 | tr -d "\\n"
+else
+    echo
+fi
 """
 #: Seconds one of these reads may take.
 _TIMEOUT_S = 30.0

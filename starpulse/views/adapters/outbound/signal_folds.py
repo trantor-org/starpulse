@@ -20,6 +20,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.readers import moments
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.tables import machine_events
 from starpulse.event_log.schema.tables import spend_records as spend_records_table
@@ -74,7 +75,8 @@ def counting(titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]]) -> C
 
 class SpendNorm:
     """Stores each finished task's weights per phase and the medians of its cell, as it finishes or spends more.
-    `on_first_pass` is called once, when the first pass to succeed has stored them."""
+    `on_first_pass` is called once, when the first pass to succeed has stored them. With `folds`, it also raises
+    `over_norm` for each running task whose new spend is past its norm's flag ratio."""
 
     def __init__(
         self,
@@ -83,8 +85,11 @@ class SpendNorm:
         state: Bucket,
         phase_machine: str | None,
         on_first_pass: Callable[[], object] = lambda: None,
+        folds: SignalFolds | None = None,
     ) -> None:
         self._on_first_pass = on_first_pass
+        self._folds = folds
+        self._said: set[str] = set()  # the UUIDs `over_norm` was raised for, so each is weighed no more
         self._events = events
         self._stays = stays
         self._state = state
@@ -117,16 +122,29 @@ class SpendNorm:
                 named = spend_norms.to_start_from(engine, time.time())
             else:
                 named = spend_norms.appended(engine, self._seq)
-            named |= {task for task, at in spent.items() if self._spent.get(task) != at}  # at first, every one
+            spending = {task for task, at in spent.items() if self._spent.get(task) != at}  # at first, every one
+            named |= spending
             weighed, lacking = sorted(named), sorted(spend_norms.unrecorded(engine))
             # in batches: the first pass over a large store has more to write than the writer takes at once
             for first in range(0, max(len(weighed), len(lacking), 1), _BATCH):
                 batch = slice(first, first + _BATCH)
                 self._keep(set(weighed[batch]), lacking[batch])
+            self._say_over_norm(spending)  # against the norms just stored
             first = self._seq is None
             self._seq, self._spent = newest, spent
             if first:
                 self._on_first_pass()
+
+    def _say_over_norm(self, spending: Collection[str]) -> None:
+        if self._folds is None or not spending:
+            return
+        # a task runs while its holder's session does; one that does not is left unsaid, to be weighed when it next spends
+        held = session_tasks.unended(self._events.engine, claimed=True)
+        running = {key: row.uuid for key, row in held.items() if key in spending and row.uuid not in self._said}
+        since = time.time() - spend.PEER_HOURS * 3600
+        for key in self._folds.over_norm(running, since) if running else ():
+            if moments.raise_over_norm(self._events, running[key]):
+                self._said.add(running[key])
 
     def _keep(self, named: set[str], lacking: Sequence[str]) -> None:
         """Weigh each of `named` that is finished, and where its rows differ from those stored, store them with the
@@ -243,6 +261,15 @@ class SignalFolds:
                 ),
             )
         return weights
+
+    def over_norm(self, tasks: Collection[str], since: float) -> list[str]:
+        """Which of `tasks` have spent over `spend.FLAG_RATIO` times their norm, leaving out spend that reads high."""
+        found = []
+        for task, (rows, norms, labels) in self.tasks_spend(tasks, since).items():
+            weighed = spend.task_spend(rows, labels, norms)
+            if weighed and weighed[0]["above_norm"] and not any(row["overcounted"] for row in weighed):
+                found.append(task)
+        return found
 
     def spend_reply(self, task: str, since: float, named: Mapping[str, Any]) -> str:
         """`task`'s spend as `GET /api/v1/tasks/{id}/spend` answers it: its record (`spend_records`) and its phase rows,

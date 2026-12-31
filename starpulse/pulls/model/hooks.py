@@ -21,7 +21,7 @@ __all__ = [
 
 BOARD = "board"
 #: The Task changes raised with no field of that name: `task_hooks` raises each from its Event, `TEARDOWN` aside.
-_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments", "teardown", "waiting")
+_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments", "teardown", "waiting", "over_norm")
 #: Raised once for each end of a task, when it has ended and no session of it is working, whichever comes second.
 TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
 #: The events of each edge of a machine, by (from, to).
@@ -122,6 +122,8 @@ def task_hooks(
             return [_task_change("failed_action", payload["kind"])]
         case "CommentAdded":
             return [_task_change("comments", payload["text"])]
+        case "OverNorm":  # no task Event: the spend of a running task first passed its norm's flag ratio
+            return [_task_change("over_norm", True)]
     return []
 
 

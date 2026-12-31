@@ -563,7 +563,8 @@ class StartIntent(Contract):
 
 
 class TaskMoment(Contract):
-    """A task Event raised for the policies bound to it; the `task:moments` entry's fields."""
+    """A task Event raised for the policies bound to it, or `OverNorm`, which no Event made; the `task:moments` entry's
+    fields."""
 
     task: str = Field(
         min_length=1,
