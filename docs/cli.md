@@ -161,7 +161,12 @@ settings file, pull request template and checkouts are read there, and `cwd` is 
 that machine's environment plus `WORKSPACE`, `STARPULSE_URL`, `STARPULSE_HARNESS` and the caller's session and task,
 and none of the server's. When the account is not known, names no adapter or its route is down, nothing runs and the
 step is refused with the reason. A step with a `pending` exit that is still running is answered with no `exit` and no output, and runs on;
-call it again to join it, which the step itself has to support. `ask-search` past its time limit is reported failed and
+call it again to join it, which the step itself has to support: each call starts the step again. That answer comes
+before the caller's MCP idle limit, counted from the call reaching the server: 240 s for Claude Code, 45 s for Cursor
+(cursor-agent 2026.12.29 drops a call at 60 s). A run that ends between two calls answers the next one, and starts
+nothing, only when the folder is a git checkout that the run left with nothing changed or untracked, on the same commit
+since, with the files the step's argv names unchanged; otherwise the step runs again. A step with no `pending` exit is
+waited for to its end, however long the caller's harness waits. `ask-search` past its time limit is reported failed and
 is not killed there.
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
