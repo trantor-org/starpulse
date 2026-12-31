@@ -902,7 +902,7 @@ Control session.
 - `project` (table): The project's own command line for each step a shipped skill names.
 - `sequences` (table of list of text): The phases a task goes through, in order, keyed by task type (`story`, `bug`), with `default` for a type it does not name. A lifecycle machine link that lists `routes` sends a task to the route its sequence names next.
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
-- `account_room_alert` (text): The name of the alert that fires while no account has room to start a session. The scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
+- `account_room_alert` (text): The name of the alert that fires while no Claude Code account has room to start a session. While Claude Code is the selected harness, the scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart that opens on Claude Code waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `board_fault_deploy` (text): The deploy component whose `applied` event releases a task whose session start failed on a board fault (the start failed in StarPulse, not for the task): the task actor parks it in Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it keeps the failure as a failed run, which a policy's rule reacts to.
 - `session` (`[session]` table): The times and counts the task actor holds a session to (see Task actor).
 - `workspace` (`[workspace]` table): The workspace a task gets: the folder its sessions work in (see [workspace]).
@@ -1232,7 +1232,8 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
   `[]` when none is launching.
 - `pauses` lists each harness whose admission is paused until `until` after a usage or credit-limit
   start, with `reason` `usage limit`, or an hour after a start halted on a missing binary, with `reason` `start halted: <the
-  refusal, which names the path>`. The key is absent when none are paused.
+  refusal, which names the path>`. The key is absent when none are paused. A pause holds the loop's picks and every start
+  that opens on that harness (see Session capacity); an asked start that fails this way pauses the harness it named.
 - `needsOperator` lists the `kind-decide` tasks in the eligible lane, each with its task and title. Admission starts one
   last (see Fit and Order); its session frames the choice and parks for the operator's answer. It is `[]` when there
   are none.
@@ -1361,24 +1362,30 @@ store and the Page API relays it, so a restart starts the series from zero.
 
 ### Session capacity
 
-The `sessions` context owns whether a new session process may start: the `sessions` cap and the `cpu` and `memory`
-limits, with the Admin overrides read at each ask. It is asked only where a process would start: a Ready pick, a restart,
+The `sessions` context owns whether a new session process may start: the `sessions` cap, pause and account room of the harness
+it opens on, and the `cpu` and `memory` limits, with the Admin overrides read at each ask. That harness is the one the
+Start button names, else that of the chat a resume reopens (a harness whose sessions take no message, as Cursor's),
+else the selected one. A live session counts against its own harness's cap, and a waiting start against the cap of the
+harness it will open on. Admission is asked only where a process would start: a Ready pick, a restart,
 a resume or revive of a task with no live session and the launch for an unheld task the operator moved to
 `in_progress`. A nudge, a resume into a live session and a lane move ask nothing, so they need no running scheduler.
 A task already `in_progress` waits for no slot, `cpu` or `memory`: its resume, revive, restart, launch, policy or
-usage-limit start is held only while every account is out of usage (`account_room_alert`, lifted by `fullAccounts`),
-in place, and sent once one has usage again. A Ready pick and a release from `waiting` wait for a slot.
+usage-limit start is held only while every account is out of usage (`account_room_alert`, which speaks for Claude Code's
+accounts alone, lifted by `fullAccounts`) or its harness is paused (`pauses`, below, which `fullAccounts` does not
+lift), in place, and sent once that ends. A Ready pick and a release from `waiting` wait for a slot, and every start for a
+paused harness waits for the pause, an alert owner's included.
 `cpu` and `memory` refuse at or over their limit; the built-in CPU reading averages the last minute and, after a minute
 with no reading, samples one second afresh. A refused start is kept in the `state` bucket's `starts.waiting` entry,
-holding no slot; the task actor sends it when a run or a setting changes, and tries one refused for headroom again after
-the start bound. A freed slot goes first to the held starts other than the scheduler's picks, the one refused first
+holding no slot; the task actor sends it when a run, a setting or a harness pause changes, and tries one refused for
+headroom or a pause again after the start bound. A freed slot goes first to the held starts other than the scheduler's picks, the one refused first
 first, then to the picks in the scheduler's admission order; a start already being sent keeps its slot.
 The operator-move launch stays there until the starter accepts or refuses it, so a restart sends it again. The scheduler leaves a task with a waiting start out of Ready work.
 
 A Ready pick never queues for a slot: the task actor withdraws one the open slots do not reach, and its task is Ready
-work again, ranked afresh with the rest once its start cooldown ends. A pick refused for headroom or an account keeps
+work again, ranked afresh with the rest once its start cooldown ends. A pick refused for headroom, an account or a pause keeps
 waiting. The scheduler's admission, unlike Sessions, counts a slot as taken for each waiting start that needs one and for
-each live session on an eligible-lane task, so a sent pick's session holds its slot before its task is `in_progress`. The
+each live session on an eligible-lane task, both on the selected harness, so a sent pick's session holds its slot before
+its task is `in_progress`. The
 `scheduler` status's `blockedBy` and `sessions` dimension count those slots; `sessionsByHarness` does not.
 
 ### Dispatch

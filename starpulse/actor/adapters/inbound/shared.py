@@ -112,7 +112,7 @@ _LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the a
 _SILENT = "silent:"
 #: The prefix of the deadline key that carries out the stops the operator's message held.
 _WINDOW = "window:"
-_ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
+_ROOM = "room:"  # the deadline that tries again the starts refused for CPU, memory or a harness pause
 #: The prefix of the deadline key that runs one call again: a write a locked board refused, a delivery run's end, a
 #: pull request read to retry.
 _OWED = "owed:"

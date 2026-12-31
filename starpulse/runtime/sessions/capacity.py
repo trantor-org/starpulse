@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.sessions.harness import ROOM_ALERTED
 from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.asks import usage_limits
 from starpulse.event_log.log.event_log import EventLog
@@ -19,50 +20,62 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
+from starpulse.runtime.sessions.opening import opening
 from starpulse.runtime.sessions.reopen import account_routes
 from starpulse.scheduler.model.admission import places
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
-from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.inputs import slot_holders
 from starpulse.scheduler.model.session_caps import SessionCapSetting
 from starpulse.scheduler.model.settings import WAKE
-from starpulse.scheduler.model.state import INFLIGHT_KEY, SchedulerState
+from starpulse.scheduler.model.state import HARNESS_HOLDS_KEY, INFLIGHT_KEY, SchedulerState
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, Accounts, AccountStates
 from starpulse.sessions.adapters.outbound.probe import LocalProbe
 from starpulse.sessions.adapters.outbound.registry import directory
 from starpulse.sessions.capacity import Capacity
-from starpulse.sessions.harness import ROOM_ALERTED
 from starpulse.sessions.ports.notify import Registration
 
 
 def session_capacity(
-    config: Scheduler, log: EventLog, state: Bucket, feed: BoardFeed, accounts: Callable[[], bool] = lambda: True
+    config: Config, log: EventLog, state: Bucket, feed: BoardFeed, accounts: Callable[[], bool] = lambda: True
 ) -> Capacity:
-    """The selected harness's capacity under `config`, with the Admin overrides and the harness read at each ask.
-    `accounts` is whether the account-room alert leaves room: it binds its harness's starts unless Admin's
-    `fullAccounts` is on."""
-    policy = config.with_overrides(SessionCapSetting(log).get, CapacityLimitSetting(log).get)
+    """Each harness's capacity under `config`, judged for the one a start opens on (`opening`), with the Admin overrides
+    and the selected harness read at each ask. `accounts` is whether the account-room alert leaves room: it binds its
+    harness's starts unless Admin's `fullAccounts` is on."""
+    policy = config.scheduler.with_overrides(SessionCapSetting(log).get, CapacityLimitSetting(log).get)
     harness = HarnessSetting(log)
     scheduler = SchedulerState(state)
     full_accounts = FullAccountsSetting(log)
 
-    def limits() -> dict[str, float]:
-        return {**policy.effective_limits(), Dimension.SESSIONS: policy.session_limit(harness.get())}
+    def limits(on: str) -> dict[str, float]:
+        return {**policy.effective_limits(), Dimension.SESSIONS: policy.session_limit(on)}
 
-    def holders() -> set[str]:
+    def holders(on: str) -> set[str]:
         ended = feed.ended_in(HARNESS.name, feed.roles.working)
-        return slot_holders(feed.scheduled_tasks(), feed.roles.working, scheduler.inflight(), harness.get(), ended)
+        live = {task: row.harness for task, row in session_tasks.unended(log.engine).items()}
+        tasks, runs = feed.scheduled_tasks(), scheduler.inflight()
+        return slot_holders(tasks, feed.roles.working, runs, harness.get(), ended, live, on)
 
-    def room() -> bool:
-        return harness.get() != ROOM_ALERTED or full_accounts.get() or accounts()
+    def room(on: str) -> bool:
+        return on != ROOM_ALERTED or full_accounts.get() or accounts()
 
     def order() -> dict[str, tuple[Any, ...]]:
         return places(feed.scheduled_tasks(), policy)
 
-    return Capacity(state, limits, LocalProbe(config.cpu_excluded_groups), holders, room, order, log.holding)
+    return Capacity(
+        state,
+        limits,
+        LocalProbe(config.scheduler.cpu_excluded_groups),
+        holders,
+        room,
+        order,
+        log.holding,
+        opening(config, log, state, feed),
+        harness.get,
+        scheduler.harness_holds,
+    )
 
 
 def account_sessions(log: EventLog, feed: BoardFeed) -> Callable[[str], dict[str, str]]:
@@ -72,10 +85,10 @@ def account_sessions(log: EventLog, feed: BoardFeed) -> Callable[[str], dict[str
 
     def running(harness: str) -> dict[str, str]:
         slots = {t["id"] for t in feed.scheduled_tasks() if t["state"] in (feed.roles.ready, feed.roles.working)}
-        # oldest first, so the last unended row of a task wins; a claim can end a row bound after the one it reopens
-        live = {row.key: row for row in session_tasks.listed(log.engine, None) if row.ended_on is None}
         return {
-            task: row.account for task, row in live.items() if task in slots and row.harness == harness and row.account
+            task: row.account
+            for task, row in session_tasks.unended(log.engine).items()
+            if task in slots and row.harness == harness and row.account
         }
 
     return running
@@ -113,6 +126,7 @@ def inbox_registration(
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
     """Call `changed` for each write that can make room, and once now for each: an Admin setting, or a change to the
-    scheduler's runs."""
+    scheduler's runs or harness pauses."""
     kept.follow(state, WAKE, changed, stop)
+    kept.follow(state, HARNESS_HOLDS_KEY, changed, stop)
     kept.follow(state, INFLIGHT_KEY, changed, stop)

@@ -449,10 +449,10 @@ def _stamp(stored: str | None) -> datetime | None:
     return None if stored is None else datetime.fromisoformat(stored).replace(tzinfo=UTC)
 
 
-def listed(engine: Engine, task: str | None) -> list[Listed]:
+def listed(engine: Engine, task: str | None, *where: ColumnElement[bool]) -> list[Listed]:
     """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
     `ended_on`, `account`, `terminal` and `bound_on` of each session bound to `task`, or with none to any open task, oldest binding
-    first. The database answers them as one row: each row stepped gives up the interpreter lock and waits for it
+    first; `where` narrows them. The database answers them as one row: each row stepped gives up the interpreter lock and waits for it
     again."""
     c = session_tasks.c
     bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
@@ -469,10 +469,17 @@ def listed(engine: Engine, task: str | None) -> list[Listed]:
         c.terminal,
         c.at,
     )
-    packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(bound_to)
+    packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(bound_to, *where)
     with engine.connect() as db:
         rows = json.loads(db.execute(packed).scalar_one())
     return [Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:10], _stamp(row[10])]) for row in rows]
+
+
+def unended(engine: Engine) -> dict[str, Listed]:
+    """Each open task's session that has not ended, by the task's key."""
+    c = session_tasks.c
+    # both: a row ended with no recorded end has no `ended_on`
+    return {row.key: row for row in listed(engine, None, c.state != SessionState.ENDED, c.ended_on.is_(None))}
 
 
 def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:

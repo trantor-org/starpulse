@@ -39,6 +39,7 @@ from starpulse.contracts.values.store_values import BlockName, Dimension, Verdic
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import activity as session_activity
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.kept import keep, load
 from starpulse.event_log.store.machine_registry import TASK_MACHINE
@@ -62,7 +63,7 @@ from starpulse.scheduler.model.inputs import STALE_S, points
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
 from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
-from starpulse.scheduler.model.state import START_COOLDOWN, SchedulerState
+from starpulse.scheduler.model.state import HARNESS_HOLDS_KEY, START_COOLDOWN, SchedulerState, holds_of
 from starpulse.scheduler.model.toggle import Toggle
 from starpulse.scheduler.model.usage_limit import until as usage_until
 
@@ -71,7 +72,6 @@ logger = logging.getLogger(__name__)
 SESSION_ENDED = "session-ended"
 SESSION_GONE = "session-gone"
 HELD_KEY = "scheduler.held"
-PAUSES_KEY = "scheduler.harness_pauses"
 START_BACKOFF = 30.0
 #: Seconds the loop waits for an event when it cannot read its deadlines, before it ticks and reads them again.
 DEADLINE_RETRY = 30.0
@@ -209,9 +209,8 @@ class Loop:
         self._full: tuple[int, float] = (0, 0.0)  # refusals while the session limit is full, and when to try again
         self._full_counts: tuple[int, int] = (0, 0)  # the live count and limit the last refusal named
         self._noted: dict[str, str] = {}  # the failed starts `note_failed` has kept, by reason
-        self._unlearned: queue.SimpleQueue[str] = (
-            queue.SimpleQueue()
-        )  # the reasons of failed starts the next tick learns
+        #: The reason and named harness of each failed start the next tick learns.
+        self._unlearned: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
         self._slots_logged = False  # this run of ticks already logged skipping admission for a full session limit
         self._events: queue.Queue | None = None
         self.first_pass = threading.Event()  # set once `run_forever` has ticked once
@@ -244,19 +243,21 @@ class Loop:
 
     def _sessions_used(self) -> dict[str, float]:
         """Sessions per harness: the loop's runs that are at work, and each task held In Progress outside them, counted on
-        the harness its stopped run started under, else on the default harness: the harness machine does not say which
-        harness opened a task the loop never ran."""
+        the harness of its live session, else of its run, else on the default harness."""
         # A task awaiting its own PR's CI checks still holds its slot: see the ADR
         # "A Task Holds Its Session Slot Until Its Pull Request CI Finishes".
         use: dict[str, float] = {}
         now = self._clock()
         agents = self._open_agents()
         waiting = self._waiting()
+        live = self._session_harnesses()
         for task, run in list(self._running.items()):
             if self._at_work(task, run, agents, now, waiting):
-                use[run.harness] = use.get(run.harness, 0.0) + 1
+                harness = live.get(task, run.harness)
+                use[harness] = use.get(harness, 0.0) + 1
         for task in self._held_outside(waiting):
-            harness = parked.harness if (parked := self._parked.get(task)) else DEFAULT_HARNESS
+            parked = self._parked.get(task)
+            harness = live.get(task) or (parked.harness if parked else DEFAULT_HARNESS)
             use[harness] = use.get(harness, 0.0) + 1
         return use
 
@@ -320,12 +321,23 @@ class Loop:
         """The starts Sessions keeps waiting for room, by task; the task actor sends each."""
         return self._once("waiting", lambda: start_requests.waiting(self._bucket))
 
-    def _spoken_for(self) -> int:
-        """The slots no new pick may take, beside the sessions at work: one for each start waiting for a slot, which goes
-        first, and one for each live session on an eligible-lane task that no run holds, as a park wake leaves."""
+    def _spoken_for(self, harness: str) -> int:
+        """The slots of `harness` no new pick may take, beside the sessions at work: one for each start on it waiting for a
+        slot, which goes first, and one for each of its live sessions on an eligible-lane task that no run holds, as a
+        park wake leaves. A start or session that names no harness is counted on `harness`."""
         waiting = self._waiting()
+        live = self._session_harnesses()
         starting = self._resident() - waiting.keys() - set(self._running)
-        return sum(row["slot"] for row in waiting.values()) + len(starting)
+        queued = sum(row["slot"] for row in waiting.values() if row.get("harness", harness) == harness)
+        return queued + sum(live.get(task, harness) == harness for task in starting)
+
+    def _session_harnesses(self) -> dict[str, str]:
+        """The harness of each task's session that has not ended."""
+
+        def read() -> dict[str, str]:
+            return {task: row.harness for task, row in session_tasks.unended(self._log.engine).items()}
+
+        return self._once("session-harnesses", read)
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
@@ -453,19 +465,20 @@ class Loop:
         """Keep each start the task actor newly failed for the next tick, from the thread that follows the failures: the
         actor forgives a failure once it parked the task, so a tick that read them later could miss one."""
         failed = start_requests.failed(self._bucket)
+        named = start_requests.failed_harnesses(self._bucket)
         for task, reason in failed.items():
             if self._noted.get(task) != reason:
-                self._unlearned.put(reason)
+                self._unlearned.put((reason, named.get(task, "")))
         self._noted = failed
         self.wake()
 
     def _learn_failed(self, now: float) -> None:
         """A start the task actor could not make teaches the loop what a refused start did: a usage limit or a failure only a
-        host change cures pauses the selected harness."""
+        host change cures pauses the harness that start named, else the selected one."""
         while not self._unlearned.empty():
-            reason = self._unlearned.get_nowait()
-            self._note_limit(reason, now, self.selected_harness())
-            self._note_halt(reason, now, self.selected_harness())
+            reason, named = self._unlearned.get_nowait()
+            self._note_limit(reason, now, named or self.selected_harness())
+            self._note_halt(reason, now, named or self.selected_harness())
 
     def _refused_start(self, task: str, exc: StartFailedError, now: float, harness: str) -> bool:
         """Log and note a refused start; whether the refusal says the machine's sessions are full."""
@@ -750,7 +763,7 @@ class Loop:
                         continue  # sessions is the selected harness's own count, below
                     taken[name] = taken.get(name, 0.0) + need
         harness = self.selected_harness()
-        sessions_use = self._sessions_used().get(harness, 0.0) + self._spoken_for()
+        sessions_use = self._sessions_used().get(harness, 0.0) + self._spoken_for(harness)
         sessions_limit = self._policy.session_limit(harness)
         out: list[Reading] = []
         for reading in readings:
@@ -1080,20 +1093,13 @@ class Loop:
         return {item for item in raw if isinstance(item, str)}
 
     def _load_pauses(self) -> dict[str, dict[str, Any]]:
-        raw = self._kept_state(PAUSES_KEY)
-        if not isinstance(raw, dict):
-            return {}
-        loaded: dict[str, dict[str, Any]] = {}
-        for name, row in raw.items():
-            if isinstance(name, str) and isinstance(row, dict) and isinstance(row.get("until"), (int, float)):
-                loaded[name] = {"until": float(row["until"]), "reason": str(row.get("reason") or "usage limit")}
-        return loaded
+        return holds_of(self._kept_state(HARNESS_HOLDS_KEY))
 
     def _save_held(self) -> None:
         self._keep_state(HELD_KEY, sorted(self._held))
 
     def _save_pauses(self) -> None:
-        self._keep_state(PAUSES_KEY, self._paused)
+        self._keep_state(HARNESS_HOLDS_KEY, self._paused)
 
     def _kept_state(self, key: str) -> Any:
         """The state the loop keeps under `key`: it alone writes these, so the store is read once and the last write kept."""

@@ -21,8 +21,21 @@ logger = logging.getLogger(__name__)
 INFLIGHT_KEY = "scheduler.inflight"
 STARTS_KEY = start_requests.STARTS  # the task actor drops a withdrawn pick's time from it
 SAMPLE_KEY = "scheduler.sample"
+#: Each harness the loop holds admission for, to `{until, reason}`: Sessions' admission reads it too.
+HARNESS_HOLDS_KEY = "scheduler.harness_pauses"
 #: Seconds a start record blocks another admission when in-flight restore missed.
 START_COOLDOWN = 15 * 60
+
+
+def holds_of(raw: Any) -> dict[str, dict[str, Any]]:
+    """The harness holds that `raw`, the value kept under `HARNESS_HOLDS_KEY`, records."""
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        name: {"until": float(row["until"]), "reason": str(row.get("reason") or "usage limit")}
+        for name, row in raw.items()
+        if isinstance(name, str) and isinstance(row, dict) and isinstance(row.get("until"), (int, float))
+    }
 
 
 class SchedulerState:
@@ -49,6 +62,10 @@ class SchedulerState:
             self._written[key] = mark
         except Exception:
             logger.exception("scheduler state: cannot write %s", key)
+
+    def harness_holds(self) -> dict[str, dict[str, Any]]:
+        """Each harness hold kept, one that has run out included until the loop drops it."""
+        return holds_of(self.load(HARNESS_HOLDS_KEY))
 
     def inflight(self) -> dict[str, dict[str, Any]]:
         raw = self.load(INFLIGHT_KEY)

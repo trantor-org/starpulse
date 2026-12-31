@@ -9,9 +9,6 @@ from starpulse.sessions.ports.harness import SessionHarness
 #: The adapter a config that names none runs sessions in.
 DEFAULT = Harness.CLAUDE_CODE
 
-#: The adapter whose accounts `account_room_alert` speaks for: its firing holds only that harness's starts.
-ROOM_ALERTED = Harness.CLAUDE_CODE
-
 ADAPTER_MODULES = tuple(target.partition(":")[0] for target in ADAPTERS.values())
 
 

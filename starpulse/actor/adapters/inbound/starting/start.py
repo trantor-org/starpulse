@@ -123,8 +123,10 @@ class StartMixin:
             (blocked.add if on else blocked.discard)(name)
 
     def _await_headroom(self: TaskActor, dimension: str) -> None:
-        """No event says CPU or memory freed, so a start refused for either is tried again once the start bound passes."""
-        if dimension in HEADROOM and not self._room_armed:
+        """No event says CPU or memory freed, and a harness pause can run out with no write, so a start refused for either
+        is tried again once the start bound passes."""
+        paused = dimension == "accounts" and self._capacity is not None and self._capacity.pause_kept()
+        if (dimension in HEADROOM or paused) and not self._room_armed:
             self._room_armed = True
             self._deadlines.arm(_ROOM, self._wall() + self._limits.attach_s)
 
@@ -205,8 +207,11 @@ class StartMixin:
 
     def _hold_start(self: TaskActor, name: str, row: dict[str, Any], dimension: str) -> None:
         self._await_headroom(dimension)
-        # written only on a change: each write of a waiting start calls `capacity_changed` again
-        if self._capacity is not None and row["verb"] == _PICK and row["dimension"] != dimension:
+        if self._capacity is None:
+            return
+        # each written only on a change: a write of a waiting start calls `capacity_changed` again
+        self._capacity.restamp(name)
+        if row["verb"] == _PICK and row["dimension"] != dimension:
             self._capacity.hold(name, dimension)
 
     def _resume_answered(self: TaskActor, name: str, row: dict[str, Any]) -> bool:
@@ -558,7 +563,9 @@ class StartMixin:
             with self._lock:  # a second stop while it waits says nothing new
                 said = self._memory.has(name, "limit_said")
                 self._memory.keep(name, limit_said=True)
-            if not said and self._apply(name, {}, wait, again=say).transient:
+            paused = None if said or self._capacity is None else self._capacity.paused(name, _LIMIT)
+            text = f"{name} waits, idle: {paused}, or until the harness is switched." if paused else wait
+            if not said and self._apply(name, {}, text, again=say).transient:
                 with self._lock:  # not written: its retry says it
                     self._memory.keep(name, limit_said=None)
 
@@ -667,7 +674,8 @@ class StartMixin:
                 return False
             logger.warning("task actor: no session could be started for %s: %s", name, error)
             if self._state is not None:  # `touch_failed_starts` parks it with the reason
-                start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False))
+                named = (row or {}).get("start", {}).get("harness") or ""  # an asked start alone names one
+                start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False), named)
             # a running session holds the task: nothing failed
             self._policy_ran(name, None if start_requests.held_elsewhere(str(error)) else str(error))
             self._give_back(name)
