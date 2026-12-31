@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable, Mapping, Sequence
 
+from starpulse.event_log.sessions import typed_prompts
 from starpulse.event_log.tasks.incident_scope import token
 from starpulse.sessions.adapters.outbound.account_routes import Holding
 from starpulse.sessions.adapters.outbound.registry import Registry
@@ -55,6 +56,8 @@ class HarnessHost:
         return self._routes.runs(session, self._harness.identity().live)
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
+        if (at := typed_prompts.typed_at(self._registry.directory, session, since)) is not None:
+            return at
         if (machine := self._machine_of(session, self.config_dir(session))) is None:
             return self._harness.user_wrote_at(session, since)
         account, route = machine

@@ -34,7 +34,7 @@ from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
-from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions import switched, typed_prompts
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.activity import Activity
 from starpulse.event_log.sessions.helpers import Helpers
@@ -285,6 +285,7 @@ def serve_page(
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         note_activity=Activity(state).note,
+        note_prompt=partial(typed_prompts.submitted, registrations.directory),
         helpers=Helpers(
             state,
             config.session_harnesses(),

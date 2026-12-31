@@ -52,6 +52,8 @@ class Services:
     """Publishes what a session says of itself: `(session, event, at, blocked)`; raises `Unavailable` while the stream does not answer."""
     note_activity: Callable[[str, Iterable[Signal]], None] | None = None
     """Notes what a task's session did, for a harness that exports no record; raises `Unavailable` as `report_session` does."""
+    note_prompt: Callable[[str, str, float], None] | None = None
+    """Notes a prompt `(session, prompt, at)` a session's hook reports, for a harness whose transcript names no typist."""
     helpers: Helpers | None = None
     """The background helpers of each session, for a harness whose turn end names none."""
     collect_messages: Callable[[str], Collected] | None = None
