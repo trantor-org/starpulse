@@ -35,7 +35,7 @@ import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import { peekBootRead } from "../shared/bootRead";
 import { deriveTies, stepMachines } from "./ties";
-import { progressRead, starRead, wholeRows, type Rounds } from "./starReads";
+import { progressRead, starRead, wholeRows, type LensReads } from "./starReads";
 import { foldTaskChange } from "./taskChange";
 import { taskWrites } from "./taskWrites";
 import { streamedLinks } from "./streamedLinks";
@@ -892,12 +892,12 @@ export function openStream(
         busy = false;
       };
     };
-    // the Board's read holds no trail a level needs: each working Task in qa has its rows read for its round and lenses
-    const rounds: Rounds = new Map();
+    // the Board's read holds no trail a level needs: each working Task in qa has its rows read for its lenses
+    const lensReads: LensReads = new Map();
     const loadProgress = coalesced(async () => {
       rephase(held!);
       const { cards, roles, phaseMachine } = held!;
-      const model = await progressRead(own, machines, cards.values(), roles.working, phaseMachine, rounds).catch(
+      const model = await progressRead(own, machines, cards.values(), roles.working, phaseMachine, lensReads).catch(
         () => null,
       );
       if (over) return;
@@ -964,13 +964,13 @@ export function openStream(
           () => end(),
         );
       if (kanban && counted(c.id) !== before) void loadMilestones();
-      // a lens round's step or a Task's move between phases changes the rounds and lenses the In Progress level draws
+      // a lens round's step or a Task's move between phases changes the lenses the In Progress level draws
       if (
         progressAsked &&
         ((machines.record(c.event?.machine ?? "")?.starMap as { round?: string } | undefined)?.round ||
           held!.cards.get(c.id)?.stored?.phase !== phase)
       ) {
-        rounds.delete(c.id);
+        lensReads.delete(c.id);
         void loadProgress();
       }
     };

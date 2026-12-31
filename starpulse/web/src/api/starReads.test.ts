@@ -108,7 +108,13 @@ function fake(tasks: { open?: object[]; completedOn?: object[]; archivedOn?: obj
       ) as T;
     }
     if (path === "/api/v1/machines/qa/history") {
-      const trail = [step("ux", "ROUND_STARTED"), step("ux", "ROUND_STARTED")].map((s, at) => ({ ...s, at }));
+      // two round starts: the first found changes, the second passed
+      const trail = [
+        step("ux", "ROUND_STARTED"),
+        step("ux_dirty", "FOUND"),
+        step("ux", "ROUND_STARTED"),
+        step("done", "PASSED"),
+      ].map((s, at) => ({ ...s, at }));
       return v1History([{ machine: "qa", id: "PROJ-1", trail }], true, 4) as T;
     }
     const [, , , , name, part] = path!.split("/");
@@ -235,7 +241,7 @@ describe("the In Progress level", () => {
   const card = (id: string, phase: string | null, over: object = {}) =>
     ({ id, state: "in_progress", stored: { phase, substate: "triage" }, ...over }) as unknown as RawTask;
 
-  it("places each working Task in its phase, and counts the rounds and lenses of one in qa", async () => {
+  it("places each working Task in its phase, with the lens states of its latest round start for one in qa", async () => {
     const { ask, asked } = fake();
     const machines = kanbanReads(ask);
     await machines.every();
@@ -255,8 +261,8 @@ describe("the In Progress level", () => {
     expect(asked.filter((url) => url.endsWith("/drawing"))).toEqual(["/api/v1/machines/in-progress/drawing"]);
     expect(model.lenses).toEqual(["ux"]);
     expect(model.tasks).toEqual([
-      { id: "PROJ-1", phase: "qa", round: 2, lenses: { ux: "queued" } },
-      { id: "PROJ-2", phase: "build", round: null, lenses: null },
+      { id: "PROJ-1", phase: "qa", lenses: { ux: "PASS" } },
+      { id: "PROJ-2", phase: "build", lenses: null },
     ]);
     expect(asked.filter((url) => url.includes("filter=taskId"))).toEqual([
       "/api/v1/machines/qa/history?pageSize=500&filter=taskId%3DPROJ-1",

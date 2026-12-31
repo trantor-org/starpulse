@@ -762,7 +762,7 @@ export function renderer(
       case "task": {
         const o = h.o,
           at = subjectOf(h)!,
-          kind = `task · ${stateName(o.state)}${o.round ? ` · qa round ${o.round}` : ""}${o.today ? " today" : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click to pin its path`;
+          kind = `task · ${stateName(o.state)}${o.today ? " today" : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click to pin its path`;
         return traceCard(
           { kind, id: o.id, title: o.title, goal: goalOf(sky.board.machine) },
           runFor(at),

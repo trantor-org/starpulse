@@ -280,9 +280,7 @@ export type ProgressTask = {
   id: string;
   /** The phase machine's state the Task is in; a Task in none it draws is in its first. */
   phase: string;
-  /** In qa, the count of the `ROUND_STARTED` events recorded for the Task, at least one; none out of qa. */
-  round: number | null;
-  /** In qa, each lens's state in the last round, by lens; none out of qa. */
+  /** In qa, each lens's state since the last `ROUND_STARTED` recorded for the Task, by lens; none out of qa. */
   lenses: {
     [key: string]: "queued" | "running" | "PASS" | "CHANGES" | "TIMED_OUT" | "skipped";
   } | null;

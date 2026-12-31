@@ -6,6 +6,7 @@ import { fitLevel } from "./zoom";
 import { countOn, merge, Moves } from "./sky";
 import { machine, laidOut } from "../tests/sceneFixtures";
 import type { ProgressLayout, Snapshot } from "../api";
+import { lensStates } from "../api/starReads";
 
 const at = (x: number, y: number) => ({ x, y });
 const place = (id: string, name: string, x: number, y: number) => ({
@@ -212,31 +213,40 @@ describe("the In Progress level", () => {
 
   describe("the qa sun", () => {
     const LENSES = ["ux", "ui", "code", "simplify", "contract", "skill"];
-    const qa = (id: string, round: number) => ({
+    // one, two and three round starts
+    const trail = (starts: number) => Array.from({ length: starts }, () => ({ state: "ux", event: "ROUND_STARTED" }));
+    const qa = (id: string, starts: number) => ({
       id,
       phase: "qa",
-      branch: null,
-      station: null,
-      round,
-      lenses: Object.fromEntries(LENSES.map((l) => [l, "queued"])),
+      lenses: lensStates(trail(starts), LENSES, { round: "ROUND_STARTED", starts: {}, labels: {} }),
     });
-    const model = { layout: [layout], lenses: LENSES, tasks: [qa("PROJ-3", 1), qa("PROJ-6", 2), qa("PROJ-7", 5)] };
+    const model = { layout: [layout], lenses: LENSES, tasks: [qa("PROJ-3", 1), qa("PROJ-6", 2), qa("PROJ-7", 3)] };
     const lensed = build(
       sky([task("PROJ-3", "qa"), task("PROJ-6", "qa"), task("PROJ-7", "qa"), task("PROJ-1", "build")], model as never),
       { kind: "state", id: "in_progress" },
     );
+    /** How far out of its sun's rim a task orbits. */
+    const out = (id: string) => {
+      const t = lensed.tasks.find((k) => k.id === id)!;
+      return t.R - (t.host as unknown as { r: number }).r;
+    };
 
-    it("circles the lenses of the qa machine round it and names three round lanes", () => {
+    it("puts every qa task on one ring, as far out as Build's first, inside the lenses of the qa machine", () => {
+      expect(["PROJ-3", "PROJ-6", "PROJ-7"].map(out)).toEqual(Array(3).fill(out("PROJ-1")));
+      const { R } = lensed.tasks.find((t) => t.id === "PROJ-7")!;
+      expect(lensed.galaxies.qa.rings).toEqual([R]);
       expect(lensed.lens).toMatchObject({ names: LENSES, host: lensed.galaxies.qa });
-      expect(lensed.lens!.lanes).toHaveLength(3);
-      expect(lensed.galaxies.qa.rings).toEqual(lensed.lens!.lanes);
-      expect(lensed.lens!.R).toBeGreaterThan(lensed.lens!.lanes[2]);
+      expect(lensed.lens!.R).toBeGreaterThan(R);
+      expect(lensed.tasks.find((t) => t.id === "PROJ-7")).toMatchObject({ lensStates: { ux: "queued" } });
     });
 
-    it("sits each qa task on the lane of its round, round 3 and beyond on the last", () => {
-      const lane = (id: string) => lensed.lens!.lanes.indexOf(lensed.tasks.find((t) => t.id === id)!.R);
-      expect(["PROJ-3", "PROJ-6", "PROJ-7"].map(lane)).toEqual([0, 1, 2]);
-      expect(lensed.tasks.find((t) => t.id === "PROJ-7")).toMatchObject({ round: 5, lensStates: { ux: "queued" } });
+    it("has no ring and still circles every lens with no task in qa", () => {
+      const none = build(sky([task("PROJ-1", "build")], { ...model, tasks: [] } as never), {
+        kind: "state",
+        id: "in_progress",
+      });
+      expect(none.galaxies.qa.rings ?? []).toEqual([]);
+      expect(none.lens).toMatchObject({ names: LENSES, host: none.galaxies.qa });
     });
 
     it("leaves every other phase's tasks as they were and draws no lenses without a qa machine", () => {

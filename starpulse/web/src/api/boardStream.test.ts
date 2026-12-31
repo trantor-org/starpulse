@@ -94,10 +94,9 @@ const LEVEL = {
     {
       id: "TASK-1",
       phase: said("qa"),
-      round: 1,
       lenses: { [said("ux")]: "queued", [said("code")]: "queued", [said("done")]: "queued" },
     },
-    { id: "TASK-2", phase: said("build"), round: null, lenses: null },
+    { id: "TASK-2", phase: said("build"), lenses: null },
   ],
 };
 const JOBS = { position: 3, jobs: [], nextPageToken: "", totalSize: 0, error: null, domains: [], cues: [], pools: [] };
@@ -1541,7 +1540,7 @@ describe("openStream", () => {
       expect([reads(), s.seen.filter((q) => q === traceOf("qa", "TASK-2")).length]).toEqual([2, 1]);
       expect(last().progress).toEqual({
         ...LEVEL,
-        tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: said("qa"), round: 1, lenses: LEVEL.tasks[0]!.lenses }],
+        tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: said("qa"), lenses: LEVEL.tasks[0]!.lenses }],
       });
       stream.close();
     });

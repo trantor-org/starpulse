@@ -4,8 +4,10 @@ The notifier reports each line it posted. A line counts by its event and the lan
 it moved to, since the board's read side lags a move by a moment (`none` for a subject
 no task names, `unknown` when the board's read side is not up yet). A move the session holds only through
 `board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
-(its text without the event id) this session already received, except a checks verdict it has since heard another verdict
-of that pull request after: checks that fail and pass again on one commit are news. Session and task ids are in the log line, never a label.
+(its text without the event id) this session already received, but a `session_settled` or `deliver_finished` line is
+compared with its event id, so only the same event delivered again repeats. Nor is a checks verdict a repeat once the
+session has heard another verdict of that pull request: checks that fail and pass again on one commit are news. Session
+and task ids are in the log line, never a label.
 The counters are prometheus_client's, served by the process that counts them (`event_log.metrics.series`). What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
 line sent again after a restart still counts as a repeat.
 """
@@ -51,7 +53,7 @@ class Wakes:
         )
         self._repeats = Counter(
             "starpulse_wake_repeats",
-            "Lines whose subject and payload the session already received",
+            "Lines the session already received: same subject and payload, a settle or delivery finish the same event",
             labels,
             registry=self._registry,
         )
@@ -79,7 +81,9 @@ class Wakes:
         lane = moved[1] if moved else (self._lane_of(task) or "closed") if task else "none"
         if moved and line.asked:  # wanted in any lane, so no holder's wake
             event = "moved_subscribed"
-        digest = hashlib.sha256((line.payload or line.text).encode()).hexdigest()[:12]
+        # a later settle or delivery finish is a new event: its id is in the text, not the payload
+        heard = line.text if event in ("session_settled", "deliver_finished") else (line.payload or line.text)
+        digest = hashlib.sha256(heard.encode()).hexdigest()[:12]
         key = _digest(session, line.subject, digest)
         stem, _, verdict = line.subject.rpartition(".")
         if stem.endswith(".checks"):  # a verdict's key leads with its pull request's, so another verdict can forget it

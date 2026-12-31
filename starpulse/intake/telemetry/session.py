@@ -20,9 +20,10 @@ from sqlalchemy import Engine, Table
 
 from starpulse.bridge.following.intake import Intake, subject
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.contracts.values.store_values import SessionReport
+from starpulse.contracts.values.store_values import SessionReport, SessionState
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.harness.model.harness import HARNESS, ended_id
 from starpulse.intake.declaration import Kept
 from starpulse.intake.receiving import envelope
@@ -39,6 +40,9 @@ REPORT = "report"
 HALT_CHECK = "halt_check"
 #: A locked store is retried every 30 s for an hour before a report is dead-lettered.
 RETRY = RetryPolicy(attempts=120, delay_s=30.0)
+#: Two unblocked settle reports this close, with nothing reported between, are one turn end: Cursor posts some twice,
+#: 0.9 to 2 s apart, and turn ends it reports no prompt for are 6 s apart or more.
+SAME_TURN_END_S = 5.0
 #: The harness event each report is, and what it says beside its session. An active session's turn may be over while a job
 #: it started runs on, which the machine says as a settle that waits on that job.
 _EVENTS: Mapping[str, tuple[str, Mapping[str, Any]]] = {
@@ -118,12 +122,21 @@ class SessionAdapter:
 
         # the receipt `docs/cli.md` documents: a reader joins it to a hook's lost line by session and time
         logger.info("session report: session=%s at=%s event=%s", session, event.data["at"], event.data["event"])
-        if not halt_check:
+        # a repeat appends nothing and still looks for the halt: the report may be a retry that failed after its append
+        repeat = said == SessionReport.SETTLED and not extra["blocked"] and _just_settled(store, session, at)
+        if not (halt_check or repeat):
             append(name, event.id, extra)
         if name != "SESSION_SETTLED" or (halt := self._halted(harness, session)) is None or halt > at:
             return  # a settle older than the halt is another turn's
         append("SESSION_ENDED", ended_id(session, f"halt-{halt}"), {})
         self._closed(harness, session)
+
+
+def _just_settled(store: Engine, session: str, at: float) -> bool:
+    if (found := session_tasks.session_row(store, session)) is None:
+        return False
+    _, row = found
+    return row.state == SessionState.SETTLED and abs(at - row.settled_on.timestamp()) < SAME_TURN_END_S
 
 
 def publisher(url: str) -> Callable[[str, str, datetime, bool], None]:
