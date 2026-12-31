@@ -58,6 +58,8 @@ class Services:
     """The background helpers of each session, for a harness whose turn end names none."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
+    turn_messages: Callable[[str], tuple[str, Callable[[], None]]] | None = None
+    """The one text of what waits for a session in its turn, empty for nothing, and the call that marks it delivered."""
     register_inbox: Callable[[Registration], None] | None = None
     """Keeps the inbox a session's hook posted."""
     ask_start: Callable[..., None] | None = None

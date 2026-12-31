@@ -117,8 +117,8 @@ class Host:
     discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
     forge_machines: Mapping[str, dict[str, Any]]  # the forge adapter's described machines, by name
     milestone_machines: Mapping[str, dict[str, Any]]  # the milestone's described machine, by name
-    #: collects a session's waiting messages, told which tasks are frozen (`runtime.sessions.mail`)
-    collector: Callable[[Any, Callable[[str], bool]], Callable[[str], Collected]]
+    #: collects a session's waiting messages, and the text of what waits for one in its turn (`runtime.sessions.mail`)
+    collectors: Callable[..., tuple[Callable[[str], Collected], Callable[[str], tuple[str, Callable[[], None]]]]]
     #: the adapters of the contexts the page draws, each built here over the log once it is open
     stored_pulls: Callable[[Any], CitedPulls]
     restater: Callable[..., Callable[[list[str]], object]]  # restates the pull requests a task's row holds
@@ -269,6 +269,9 @@ def serve_page(
     accounts, routes = host.account_seams(config, log, feed)
     registrations = inbox.registry_of(path, config.bridge.sessions_dir)
     report_session = session.publisher(f"nats://127.0.0.1:{config.bridge.port}")
+    collect_messages, turn_messages = host.collectors(
+        config, log.engine, feed, state, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))
+    )
     services = Services(
         machines=MachineStore(log.engine),
         shipped_machines={**host.forge_machines, **host.milestone_machines},
@@ -291,7 +294,8 @@ def serve_page(
             config.session_harnesses(),
             lambda session: routes.machine_of(log.engine, session, config.accounts, harness=Harness.CURSOR),
         ),
-        collect_messages=host.collector(config, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))),
+        collect_messages=collect_messages,
+        turn_messages=turn_messages,
         register_inbox=host.inbox_registration(
             config, base, log, routes, partial(inbox.record, path, config.bridge), report_session
         ),

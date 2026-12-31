@@ -47,9 +47,10 @@ POST /api/v1/sessions/{id}:report
                    503 `sessions_unavailable`, with nothing recorded, while the stream does not answer
 POST /api/v1/sessions/{id}:collect
                    `{messages}`, each `{id, text, sentOn}`: up to 100 waiting for the session, oldest first, marked
-                   delivered once the answer is sent. None for a session no subscription covers. A call sent again with
-                   its `requestId` answers the same messages, for a client whose first answer was lost. It takes no
-                   body, but like every write it must be sent as `Content-Type: application/json`
+                   delivered once the answer is sent; a client that closed the connection before then leaves them
+                   waiting. None for a session no subscription covers. A call sent again with its `requestId` answers
+                   the same messages, for a client whose first answer was lost. It takes no body, but like every write it
+                   must be sent as `Content-Type: application/json`
 POST /api/v1/sessions:hook?harness=<name>
                    A harness's hook input, as it wrote it. With `X-Starpulse-Inbox-Token`, the token of the inbox
                    socket `X-Starpulse-Inbox` names, it registers that inbox for the input's `session_id`, records
@@ -60,7 +61,11 @@ POST /api/v1/sessions:hook?harness=<name>
                    that StarPulse put on no command of the session is kept as the operator's, a row or none; `Stop` (`stop`) records `active` while a background task of the session runs, else
                    `settled`; Cursor's `sessionEnd` records `ended`. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
                    and its `duration`, on the task of the session, or of the launch `X-Starpulse-Session` names (a
-                   subagent posts an id of its own), and answer `{}`, on no task too. Other events record nothing. 404
+                   subagent posts an id of its own), and answer `{}`, on no task too. Cursor's `postToolUse` answers
+                   `{additional_context}` when messages wait for the session, and its `stop` `{followup_message}`,
+                   recorded as `active`, unless its `status` is not `completed` or its `loop_count` is 5 or more; they
+                   are marked delivered once the answer is sent, and wait for a later call when the hook closed the
+                   connection before then. Other events record nothing. 404
                    `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.
                    503 `sessions_unavailable` for a report while the stream does not answer, with nothing recorded.
                    Before a `board_take` call (`PreToolUse`, Cursor's `preToolUse`) the answer is the tool's input with

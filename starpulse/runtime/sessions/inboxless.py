@@ -1,5 +1,6 @@
-"""The sessions whose harness takes no message while it runs (Cursor Agent): each is told between turns, by reopening
-its chat, and only one an account's adapter opened can be.
+"""The sessions whose harness has no inbox (Cursor Agent). While a turn runs, its hooks' answers carry its messages
+(`runtime.sessions.mail`); between turns it is told by reopening its chat, and only one an account's adapter opened can
+be.
 
 A consumer whose session is mid-turn, or runs a background helper that reopening it would end, waits, and so does one
 just woken whose transcript is not written yet. One with no transcript to read here is sent nothing, so its consumer is
@@ -28,6 +29,11 @@ if TYPE_CHECKING:  # annotation only
     from sqlalchemy import Engine
 
 logger = logging.getLogger(__name__)
+
+
+def unsent(state: Bucket, session: str, parked: Callable[[str], bool]) -> bool:
+    """Whether the task actor holds lines for `session` that it has not sent, for a task not parked."""
+    return any(row["session"] == session and not parked(task) for task, row in start_requests.handed(state).items())
 
 
 @dataclass
@@ -93,9 +99,4 @@ class Inboxless:
         return {name for name in names if self._opened(name) and (self._starting(name) or self._mid_turn(name))}
 
     def unsent(self, session: str) -> bool:
-        if self.state is None:
-            return False
-        return any(
-            row["session"] == session and not self.parked(task)
-            for task, row in start_requests.handed(self.state).items()
-        )
+        return self.state is not None and unsent(self.state, session, self.parked)

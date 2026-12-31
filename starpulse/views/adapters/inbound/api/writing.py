@@ -8,6 +8,7 @@ import re
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import Any
 
 from anyio import from_thread
@@ -117,6 +118,12 @@ class _Body:
                 self._held += chunk
         except ClientDisconnect:
             self._left = True  # raised to the worker, whose write is then timed as any other
+
+    async def drain(self) -> None:
+        """Read past what is left of the body: the server says a client left only after the body's end."""
+        with suppress(ClientDisconnect):  # which the request then remembers
+            async for _ in self._chunks:
+                pass
 
     def __call__(self, size: int) -> bytes:
         if size <= 0:
@@ -268,11 +275,12 @@ def recorded(work: Callable[[Request], None]) -> Callable[[Request], Awaitable[R
 
 
 def returned_then(
-    kind: str, work: Callable[[Request], tuple[object, Callable[[], None]]]
+    kind: str, work: Callable[[Request], tuple[object, Callable[[], None]]], *, keyed: bool = True
 ) -> Callable[[Request], Awaitable[Response]]:
-    """`returned` for a `work` that also hands back what to call once the answer is sent, and only then: an answer the
-    server fails to send leaves it uncalled. A repeat under the same `requestId` answers the same and calls it again."""
-    once = _once(work)
+    """`returned` for a `work` that also hands back what to call once the answer is sent, and only then: a client that
+    closed before its answer, or an answer the server fails to send, leaves it uncalled. A repeat under the same
+    `requestId` answers the same and calls it again."""
+    once = _once(work) if keyed else work
 
     def handle(request: Request) -> Response:
         made, then = once(request)
@@ -280,7 +288,19 @@ def returned_then(
         response.background = BackgroundTask(then)
         return response
 
-    return writing(handle)
+    answered = writing(handle)
+
+    @functools.wraps(answered)
+    async def endpoint(request: Request) -> Response:
+        response = await answered(request)
+        # asked before the send: the server drops a send to a closed connection without a word, and after any send every
+        # request reads disconnected
+        await request.scope[_BODY].drain()
+        if await request.is_disconnected():
+            response.background = None
+        return response
+
+    return endpoint
 
 
 def encoded(

@@ -41,7 +41,7 @@ lazy from starpulse.runs.application.queries import stored_jobs
 lazy from starpulse.runtime.collaborators import buckets, event_stream
 lazy from starpulse.runtime.serving import events as serve_events
 lazy from starpulse.runtime.serving.readiness import readiness
-lazy from starpulse.runtime.sessions.mail import collector
+lazy from starpulse.runtime.sessions.mail import collectors
 lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.workers import metrics_listen
 lazy from starpulse.runtime.workers.contexts import contexts_of
@@ -165,7 +165,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             state_bucket=buckets.state,
             account_seams=capacity.account_seams,
             inbox_registration=capacity.inbox_registration,
-            collector=collector,
+            collectors=collectors,
             stored_pulls=StoredPulls,
             restater=restater,
             run_events=CloudEventsIngest,

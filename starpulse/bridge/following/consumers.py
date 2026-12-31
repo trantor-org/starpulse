@@ -55,13 +55,18 @@ class Consumers:
         self._link, self._stream = link, stream
 
     def get(self, session: str) -> Subscription:
+        return subscription_of(self.info(session))
+
+    def info(self, session: str) -> ConsumerInfo | None:
+        """The session's consumer, with what waits on it; None for no consumer."""
+
         async def read(js):  # noqa: ANN001, ANN202
             try:
                 return await js.consumer_info(self._stream, session)
             except NotFoundError:
                 return None
 
-        return subscription_of(self._link.run(read))
+        return self._link.run(read)
 
     def put(self, session: str, subscription: Subscription) -> None:
         """Make the consumer's filter the subscription's subjects; the consumer is gone when there are none."""

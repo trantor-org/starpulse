@@ -1230,7 +1230,7 @@ def routes(api: Api) -> list[ApiRoute]:
         WriteRoute(
             "/v1/sessions:hook",
             ("POST",),
-            returned("v1_harness_hook", sessions.hook, keyed=False),
+            returned_then("v1_harness_hook", sessions.hook, keyed=False),
             op=Op(
                 "Hook session",
                 BODIES["v1_harness_hook"],
@@ -1251,7 +1251,9 @@ def routes(api: Api) -> list[ApiRoute]:
                 "`X-Starpulse-Config-Dir`, the `CLAUDE_CONFIG_DIR` the session runs under and empty for none, names its account. Any other "
                 "post records opened, active or settled from the hook's event and session id. A post of a Cursor tool "
                 "call (`preToolUse`, `postToolUse` or `postToolUseFailure`) reports nothing: it notes the call on the "
-                "task of the session, else of the one `X-Starpulse-Session` names, and nothing where neither holds one. For a hook that "
+                "task of the session, else of the one `X-Starpulse-Session` names, and nothing where neither holds one. The answer to "
+                "a Cursor `postToolUse` or `stop` carries the messages waiting for the session, as `additional_context` or "
+                "`followup_message`, which are marked delivered once it is sent. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
                 "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
                 "does not know is counted and answered 404, and opens none.",

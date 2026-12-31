@@ -37,8 +37,9 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
     from starpulse.views.ports.services import Services
 
-_BOOL = TypeAdapter(bool)
 logger = logging.getLogger(__name__)
+
+_BOOL = TypeAdapter(bool)
 
 
 def streams_asked(value: str) -> bool:
@@ -102,11 +103,13 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
     return SessionMessagesV1.model_validate({"messages": messages}), delivered
 
 
-def hook(request: Request) -> SessionHookAnswerV1:
+def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
     """Do what a harness's hook input asks: keep the inbox its headers post, name the calling session on a take about to
     run, note a Cursor tool call, as it starts and as it ends, as its task's activity, else report its turn or, for
-    Cursor, its end. A take of a session its launch already named, by the header, keeps its input. A body that cannot be
-    read is counted and answered empty, so a hook never fails the harness's turn."""
+    Cursor, its end. A Cursor tool call that ended is answered with the messages waiting for its session, and so is the
+    end of its turn, which starts the next; they are marked delivered once that answer is sent. A take of a session its
+    launch already named, by the header, keeps its input. A body that cannot be read is counted and answered empty, so a
+    hook never fails the harness's turn."""
     if not (harness := query(request).get("harness", [""])[-1]):
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
@@ -114,15 +117,15 @@ def hook(request: Request) -> SessionHookAnswerV1:
     except ValueError:
         payload = None
     if not isinstance(payload, dict) or not isinstance(event := payload.get("hook_event_name"), str):
-        return _unreadable()
+        return _plain(_unreadable())
     if secret := request.headers.get(hook_rules.INBOX_TOKEN_HEADER):
-        return _registered(request, payload, secret)  # this post records no turn: the harness's HTTP hook does
+        return _plain(_registered(request, payload, secret))  # this post records no turn: the harness's HTTP hook does
     if event in hook_rules.BEFORE_TOOL:
         # a take is answered and not noted: two hooks post it, and its one finish would leave a call open
         answer = hook_rules.take_answer(payload)
         if answer is not None or event != "preToolUse":  # Claude Code's own export records its calls
             launched = request.headers.get(hook_rules.SESSION_HEADER)
-            return SessionHookAnswerV1((None if launched else answer) or {})
+            return _plain(SessionHookAnswerV1((None if launched else answer) or {}))
     match event:
         case "Stop" | "stop":
             reported = hook_rules.turn_end(payload)
@@ -133,15 +136,15 @@ def hook(request: Request) -> SessionHookAnswerV1:
         case "preToolUse" | "postToolUse" | "postToolUseFailure":  # Cursor's, which exports no record of the call
             reported = None
         case _:
-            return SessionHookAnswerV1({})
+            return _plain()
     if not isinstance(session := payload.get("session_id"), str) or not session:
-        return _unreadable()
+        return _plain(_unreadable())
     api = seams(request)
     ids = (request.headers.get(hook_rules.SESSION_HEADER) or "", session)
     if mark := next(filter(None, (_or_refused(api.services.switched, each) for each in ids)), None):
         # its task moved to another session: Claude Code's prompt is refused, and no turn of it says anything of the task
         refused = {"decision": "block", "reason": switched.refusal(mark)}
-        return SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {})
+        return _plain(SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {}))
     if event == "beforeSubmitPrompt" and isinstance(prompt := payload.get("prompt"), str) and api.services.note_prompt:
         # before the row check: a person may type in a session before it takes a task
         try:
@@ -158,13 +161,38 @@ def hook(request: Request) -> SessionHookAnswerV1:
             filter(None, (session_tasks.task_of(api.feed.engine, each) for each in ids[::-1] if each)), None
         ):
             _or_refused(api.services.note_activity, task, [_call(harness, session, event, payload)])
-        return SessionHookAnswerV1({})
+        if (harness, event) != ("cursor", "postToolUse"):
+            return _plain()
+        return _told(api.services, session, "additional_context")
     if session_tasks.harness_bound(api.feed.engine, session) != harness:
         hook_posts.unrecorded("unknown_session")
         raise UnknownSession(session=session).refused()
     blocked = payload.get("stop_hook_active") is True
+    told = _plain()
+    if (harness, event) == ("cursor", "stop") and hook_rules.takes_follow_up(payload):
+        told = _told(api.services, session, "followup_message")
+        if told[0].root:  # the next turn starts, so this one's end settles nothing
+            reported = SessionReport.ACTIVE
     _or_refused(api.services.report_session, session, reported, datetime.now(UTC), blocked)
-    return SessionHookAnswerV1({})
+    return told
+
+
+def _plain(answer: SessionHookAnswerV1 | None = None) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
+    """A hook's answer, empty by default, that carries no message, so sending it marks nothing."""
+    return answer or SessionHookAnswerV1({}), lambda: None
+
+
+def _told(services: Services, session: str, key: str) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
+    """The answer giving `session` what waits for it under `key`, the field its harness reads there. With the event
+    stream away it is empty: the call was recorded, and what waits is asked for again at the next."""
+    if services.turn_messages is None:
+        return _plain()
+    try:
+        text, delivered = services.turn_messages(session)
+    except Unavailable as exc:
+        logger.warning("session %s was told nothing: %s", session, exc)
+        return _plain()
+    return (SessionHookAnswerV1({key: text}), delivered) if text else _plain()
 
 
 def _follow_helpers(helpers: Helpers, harness: str, session: str, payload: dict[str, Any]) -> None:

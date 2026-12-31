@@ -308,6 +308,7 @@ def default_starters(
         from starpulse.event_log.sessions import tasks as session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime.sessions.delivery import (
+            TaskReads,
             bound_task,
             checked_on_events,
             continuation_of,
@@ -324,27 +325,8 @@ def default_starters(
         from starpulse.sessions.adapters.outbound.account_routes import AccountStates
         from starpulse.sessions.adapters.outbound.wake_metrics import Wakes
 
-        def lane_of(task: str) -> str | None:
-            built = shared.peek()
-            if built is None:
-                return "unknown"
-            row = built[1].task(task, lean=True)
-            return str(row.get("state") or "") if row else None
-
-        def closed(task: str) -> bool:
-            built = shared.peek()
-            return built is not None and (built[1].is_done(task) or built[1].is_archived(task))
-
-        def open_pull(task: str) -> bool:
-            built = shared.peek()
-            return built is None or any(
-                pull.get("state") == "OPEN" for pull in built[1].stored_prs([task]).get(task, [])
-            )
-
-        def frozen(task: str) -> bool:
-            built = shared.peek()
-            row = built[1].task(task, lean=True) if built else None
-            return bool(row and row.get("frozen"))
+        reads = TaskReads(lambda: built[1] if (built := shared.peek()) else None)
+        lane_of = reads.lane_of
 
         def held_by(session: str) -> str | None:
             built = shared.peek()
@@ -383,10 +365,6 @@ def default_starters(
             made = WorkspaceRecords(log.engine).read(uuid) if uuid else None
             return made["folder"] if made and made["removedOn"] is None else str(project_folder(base))
 
-        def parked(task: str) -> bool:
-            built = shared.peek()
-            return built is not None and lane_of(task) == built[1].roles.attention
-
         inboxless = Inboxless(
             log.engine,
             cursor,
@@ -399,7 +377,7 @@ def default_starters(
             ),
             held_by,
             folder,
-            parked,
+            reads.parked,
         )
         check_ends, unwatched = end_watcher(
             log,
@@ -443,10 +421,10 @@ def default_starters(
                 config.bridge.quiet_moves,
                 lambda repo, number: stored_head(log.engine, repo, number),
                 lane_of,
-                open_pull,
+                reads.open_pull,
                 lambda: shared()[1].roles,
-                closed,
-                frozen=frozen,
+                reads.closed,
+                frozen=reads.frozen,
                 state=state,
                 waking=partial(session_tasks.waking_session, log.engine, state, harness.name),
                 waiting=only_waiting(lambda: built[1] if (built := shared.peek()) else None),
