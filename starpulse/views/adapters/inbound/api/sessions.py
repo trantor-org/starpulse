@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.v1.sessions import (
     SessionMessagesV1,
     SessionReportV1,
 )
+from starpulse.contracts.sessions.signals import Signal
 from starpulse.contracts.values.store_values import SessionReport
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import switched
@@ -77,8 +78,9 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
 
 def hook(request: Request) -> SessionHookAnswerV1:
     """Do what a harness's hook input asks: keep the inbox its headers post, name the calling session on a take about to
-    run, else report its turn. A take of a session its launch already named, by the header, keeps its input. A body that
-    cannot be read is counted and answered empty, so a hook never fails the harness's turn."""
+    run, note a Cursor tool call, as it starts and as it ends, as its task's activity, else report its turn. A take of a
+    session its launch already named, by the header, keeps its input. A body that cannot be read is counted and answered
+    empty, so a hook never fails the harness's turn."""
     if not (harness := query(request).get("harness", [""])[-1]):
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
@@ -90,13 +92,18 @@ def hook(request: Request) -> SessionHookAnswerV1:
     if secret := request.headers.get(hook_rules.INBOX_TOKEN_HEADER):
         return _registered(request, payload, secret)  # this post records no turn: the harness's HTTP hook does
     if event in hook_rules.BEFORE_TOOL:
-        launched = request.headers.get(hook_rules.SESSION_HEADER)
-        return SessionHookAnswerV1((None if launched else hook_rules.take_answer(payload)) or {})
+        # a take is answered and not noted: two hooks post it, and its one finish would leave a call open
+        answer = hook_rules.take_answer(payload)
+        if answer is not None or event != "preToolUse":  # Claude Code's own export records its calls
+            launched = request.headers.get(hook_rules.SESSION_HEADER)
+            return SessionHookAnswerV1((None if launched else answer) or {})
     match event:
-        case "Stop":
+        case "Stop" | "stop":
             reported = hook_rules.turn_end(payload)
-        case "UserPromptSubmit":
+        case "UserPromptSubmit" | "beforeSubmitPrompt":
             reported = SessionReport.OPENED
+        case "preToolUse" | "postToolUse" | "postToolUseFailure":  # Cursor's, which exports no record of the call
+            reported = None
         case _:
             return SessionHookAnswerV1({})
     if not isinstance(session := payload.get("session_id"), str) or not session:
@@ -104,15 +111,29 @@ def hook(request: Request) -> SessionHookAnswerV1:
     api = seams(request)
     ids = (request.headers.get(hook_rules.SESSION_HEADER) or "", session)
     if mark := next(filter(None, (_or_refused(api.services.switched, each) for each in ids)), None):
-        # its task moved to another session: it takes no prompt, and its turns say nothing of the task
+        # its task moved to another session: Claude Code's prompt is refused, and no turn of it says anything of the task
         refused = {"decision": "block", "reason": switched.refusal(mark)}
         return SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {})
+    if reported is None:
+        # a subagent posts under an id of its own, so its launch's names the task; a session on no task posts too
+        if task := next(
+            filter(None, (session_tasks.task_of(api.feed.engine, each) for each in ids[::-1] if each)), None
+        ):
+            _or_refused(api.services.note_activity, task, [_call(harness, session, event, payload)])
+        return SessionHookAnswerV1({})
     if session_tasks.harness_bound(api.feed.engine, session) != harness:
         hook_posts.unrecorded("unknown_session")
         raise UnknownSession(session=session).refused()
     blocked = payload.get("stop_hook_active") is True
     _or_refused(api.services.report_session, session, reported, datetime.now(UTC), blocked)
     return SessionHookAnswerV1({})
+
+
+def _call(harness: str, session: str, event: str, payload: dict[str, Any]) -> Signal:
+    ran_ms = payload.get("duration")  # on a finished call only: its run time is no silence
+    seconds = max(ran_ms, 0) / 1000 if isinstance(ran_ms, int | float) else 0.0
+    kind = "decision" if event == "preToolUse" else "tool"
+    return Signal(harness, session, kind, datetime.now(UTC).timestamp(), "", seconds=seconds)
 
 
 def _registered(request: Request, payload: dict[str, Any], secret: str) -> SessionHookAnswerV1:

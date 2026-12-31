@@ -1,9 +1,10 @@
-"""When each task's session last sent an OTel record, the tool calls it has open and the silences it left, kept in the
-`state` bucket.
+"""When each task's session was last heard, the tool calls it has open and the silences it left, kept in the `state`
+bucket.
 
 The session ledger's fold sees every record an export carries (`api_request` and a tool decision as much as a tool
 result), so it notes the last record time of the task its session is bound to here: one entry per task, `{"at", "calls",
-"since", "quiet"}`. `quiet` holds each silence over `QUIET_S` as `[from, to]`: the time no record's work covers (a
+"since", "quiet"}`. A Cursor session exports none, so the API process notes each call its hooks post, as a decision and
+then a result. `quiet` holds each silence over `QUIET_S` as `[from, to]`: the time no record's work covers (a
 record ran for its `seconds` up to its time), from 0 before the first record. It is None for a task noted before
 silences were kept. `calls` counts the tool decisions accepted and not yet answered by a result, and `since` is when the oldest of them
 began. A reader of a session's liveness asks `at` (a gauge, the scheduler's dead-session rule, a nudge) with one read of the
@@ -12,6 +13,7 @@ changed or the session began or ended a tool call.
 """
 
 import math
+import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
@@ -68,21 +70,30 @@ def _heard(silences: list[list[float]], last: float, start: float, end: float) -
 
 
 class Activity:
-    """Notes the signals each fold brings under the task they belong to."""
+    """Notes the signals each fold or hook post brings under the task they belong to. One task can be heard by two
+    processes' instances, as its session changes harness."""
 
     def __init__(self, state: Bucket, clock: Callable[[], float] = time.time) -> None:
         self._state, self._clock = state, clock
         self._held: dict[str, dict[str, Any]] = {}  # each task's entry as of the newest record
-        self._written: dict[str, dict[str, Any]] = {}  # what this process last wrote, per task
+        self._written: dict[str, dict[str, Any]] = {}  # what this process last wrote or read, per task
         self._pruned = 0.0
+        self._noting = threading.Lock()  # a session's parallel calls post at once
 
     def note(self, task: str, found: Iterable[Signal]) -> None:
         """Move `task`'s entry to the latest of `found`, the tool calls it opens and closes and the silences it leaves."""
         found = sorted(found, key=lambda signal: signal.time)
         if not found:
             return
-        held = self._held.get(task) or entry(self._state, task)
-        written = self._written.setdefault(task, held)
+        with self._noting:
+            self._note(task, found)
+
+    def _note(self, task: str, found: list[Signal]) -> None:
+        stored = entry(self._state, task)
+        held = self._held.get(task)
+        if held is None or stored != self._written[task]:  # another process wrote it since: its entry is the newer
+            held = self._written[task] = stored
+        written = self._written[task]
         calls, since = int(held["calls"]), held["since"]
         at, silences = held["at"], held.get("quiet", None if held["at"] else [])
         for signal in found:
