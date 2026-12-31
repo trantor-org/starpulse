@@ -49,8 +49,16 @@ class Account:
         return f"meter/{self.usage_meter}" if self.usage_meter else f"account/{self.harness}/{self.name}"
 
 
-#: A meter's posted usage: each window's `used_percentage` and `resets_at` epoch.
+#: A meter's posted usage: each window's or pool's `used_percentage` and `resets_at` epoch.
 Windows = Mapping[str, Mapping[str, float]]
+
+#: The used percentage of a window or pool at which it takes no session until it resets.
+FULL_AT = 99.0
+
+
+def unreset(windows: Windows, now: float) -> Windows:
+    """The windows of a meter's posted usage that have not yet reset."""
+    return {name: each for name, each in windows.items() if each["resets_at"] > now}
 
 
 @dataclass(frozen=True)
@@ -61,8 +69,10 @@ class AccountUsage:
     used: float = 0.0
     #: Whether the account takes no session until a window resets.
     full: bool = False
-    #: When its weekly window resets, as an epoch.
+    #: When its weekly window resets, or the pool a start draws on, as an epoch.
     resets: float = math.inf
+    #: The full pool the start's model draws on, "" for none: unlike a full window, no setting lets it take a session.
+    pool: str = ""
 
 
 @dataclass(frozen=True)
@@ -115,9 +125,9 @@ class SessionHarness(Protocol):
     skills_dir: str
     """Where the harness discovers skills, relative to a project or the home directory."""
 
-    def account_usage(self, account: Account, usage: Mapping[str, Windows]) -> AccountUsage:
-        """`account`'s usage by `usage`, each meter's posted windows; a harness that reports no room reads each as
-        unused."""
+    def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
+        """`account`'s usage by `usage`, each meter's posted windows, for a session on `model`, None where none is named;
+        a harness that reports no room reads each as unused."""
         ...
 
     def identity(self) -> SessionIdentity:

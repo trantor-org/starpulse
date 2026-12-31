@@ -10,6 +10,7 @@ import subprocess
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
@@ -68,6 +69,7 @@ def _next_account(
     choice: Callable[[], AccountChoice],
     took: Callable[[str], None],
     any_other: bool,
+    model: str | None,
     sessions: Mapping[str, int],
 ) -> Account:
     named = [account for account in accounts if account.harness == adapter.name]
@@ -82,13 +84,18 @@ def _next_account(
     }
     stopped = held(adapter.name)
     chosen = choice()
-    account_usage = partial(adapter.account_usage, usage=usage())
-    free = pick_account(mine, {*stopped, *capped, *unreached}, account_usage, chosen, allow_full())
+    account_usage = partial(adapter.account_usage, usage=usage(), model=model)
+    spent = {
+        a.name: f"has its {each.pool} pool full until {datetime.fromtimestamp(each.resets, UTC):%Y-%m-%d %H:%M} UTC"
+        for a in mine
+        if (each := account_usage(a)).pool
+    }
+    free = pick_account(mine, {*stopped, *capped, *unreached, *spent}, account_usage, chosen, allow_full())
     if free is None:
         # a switch to any other account, with one reached but full, says so in the route's own words
         if any_other and chosen.rule is not AccountRule.MANUAL_TARGET and {a.name for a in mine} - unreached.keys():
             raise StartFailedError("no other account has room")
-        raise StartFailedError(_refusal(adapter.name, named, mine, capped, unreached, sessions, chosen))
+        raise StartFailedError(_refusal(adapter.name, named, mine, capped, spent, unreached, sessions, chosen))
     if chosen.rule is AccountRule.ROUND_ROBIN:
         took(free.name)
     return free
@@ -112,12 +119,14 @@ def _refusal(
     named: Sequence[Account],
     mine: Sequence[Account],
     capped: Mapping[str, int],
+    spent: Mapping[str, str],
     unreached: Mapping[str, str],
     sessions: Mapping[str, int],
     choice: AccountChoice,
 ) -> str:
     """Why no account takes a start. `no <harness> account has room` marks a start that waits for room."""
     why = {name: f"is full, {sessions[name]} of its {limit} sessions are live" for name, limit in capped.items()}
+    why |= spent
     why |= {a.name: f"is down: {unreached[a.name]}" for a in mine if a.name in unreached}
     if choice.rule is AccountRule.MANUAL_TARGET:
         if all(account.name != choice.target for account in named):
@@ -181,7 +190,8 @@ def account_starter(
     meter's `usage`, never one `held` names, and its row names it, else `StartFailedError`; round robin's pick is kept by
     `took`. An account `down` names, as its route does not answer, takes no start at all. An account with a
     `session_limit` takes no start while `running` of its harness, each task holding a session slot to its account, names it that many
-    times, whatever `allow_full` says.
+    times, whatever `allow_full` says. An account whose pool the start's model draws on is full takes none, whatever
+    `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A harness with no account that names an adapter, a session the harness cannot make, or an adapter that cannot start
     it, raises `StartFailedError` naming the cause, as does a `harness` with no adapter of its own.
@@ -298,7 +308,10 @@ def account_starter(
         any_other = leaving is not None and to is None
 
         def claim(among: Sequence[Account], by: Callable[[], AccountChoice]) -> Account:
-            pick = partial(_next_account, chosen, among, held, allow_full, routes, down, usage, by, took, any_other)
+            model_id = agent[0] if agent else None
+            pick = partial(
+                _next_account, chosen, among, held, allow_full, routes, down, usage, by, took, any_other, model_id
+            )
             return _claim_account(task, chosen.name, pick, counted)
 
         def open_on(account: Account, reopens: Reopen | None = None) -> str:

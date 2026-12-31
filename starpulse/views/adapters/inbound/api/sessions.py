@@ -2,6 +2,7 @@
 itself calls: `:report` and `:collect`, what its harness's hooks post to `/api/v1/sessions:hook` and what its status
 line posts to `/api/v1/accounts/{name}:reportUsage`."""
 
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -31,6 +32,7 @@ from starpulse.views.adapters.outbound import hook_posts
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
+    from starpulse.views.ports.services import Services
 
 _BOOL = TypeAdapter(bool)
 
@@ -58,16 +60,36 @@ def report(request: Request) -> None:
 
 
 def report_usage(request: Request) -> None:
-    """Keep the usage an account's status line posts as its meter's, which every account on that meter reads."""
-    said = model_body(request, ReportedUsage).rate_limits
+    """Keep the usage posted for an account as its meter's, which every account on that meter reads."""
+    said = model_body(request, ReportedUsage)
     services = seams(request).services
     name = request.path_params["name"]
-    if not (meters := services.accounts.meters(name) if services.accounts else set()):
+    if not (meters := services.accounts.meters(name) if services.accounts else {}):
         raise NotHere(noun="account", ref=name).refused()
-    if said is not None:
-        windows = said.model_dump(exclude_none=True)
-        for meter in meters:
-            _or_refused(services.keep_usage, meter, windows)
+    if said.rate_limits is None and said.pools is None:
+        return
+    # every meter's windows are judged before any is kept
+    posted = {meter: _windows(said, services, harness) for meter, harness in meters.items()}
+    for meter, windows in posted.items():
+        _or_refused(services.keep_usage, meter, windows)
+
+
+def _windows(said: ReportedUsage, services: Services, harness: str) -> dict[str, dict[str, float]]:
+    """The windows and pools `said` of an account of `harness`, each with when it resets: a pool that says none takes the
+    next reset of the harness's usage period, else is refused."""
+    windows = said.rate_limits.model_dump(exclude_none=True) if said.rate_limits else {}
+    for name, pool in (said.pools or {}).items():
+        if pool.resetsOn:
+            resets = pool.resetsOn.timestamp()
+        else:
+            config = services.harness_config()
+            declared = config.harnesses.get(harness) if config else None
+            if declared is None or (resets := declared.next_reset(time.time())) is None:
+                raise Unprocessable(
+                    error=f"pools.{name}.resetsOn is required, as {harness} has no monthly usage period"
+                ).refused()
+        windows[name] = {"used_percentage": pool.usedPercentage, "resets_at": resets}
+    return windows
 
 
 def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:

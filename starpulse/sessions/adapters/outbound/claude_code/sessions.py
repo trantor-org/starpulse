@@ -57,8 +57,8 @@ class ClaudeCodeSessions:
         self._launch = ClaudeHarness().launch
         self._written = claude_sessions.transcript_written(self.transcripts)
 
-    def account_usage(self, account: Account, usage: Mapping[str, Windows]) -> AccountUsage:
-        return claude_code_usage.account_usage(account, usage, time.time())
+    def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
+        return claude_code_usage.account_usage(account, usage, time.time())  # its windows cover every model
 
     def identity(self) -> ClaudeCodeListing:
         return self._listing

@@ -4,6 +4,7 @@ from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.values.store_values import UsagePeriod
 
 
 class HarnessTier(_Api):
@@ -27,6 +28,12 @@ class HarnessBody(_Api):
     sessions: bool = Field(description="Whether StarPulse can start a session on it.")
     reason: str | None = Field(description="Why it cannot start one; null when it can.")
     tiers: dict[str, HarnessTier] = Field(description="What each tier runs on this harness, by the tier's name.")
+    usage_period: UsagePeriod | None = Field(None, description="How its usage renews; omitted when none is declared.")
+    reset_day: int | None = Field(
+        None,
+        description="The day of the month a monthly period resets on, the last day of a month too short for it; omitted "
+        "for any other period.",
+    )
 
 
 class HarnessTierRequest(HarnessTier):

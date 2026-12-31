@@ -226,8 +226,9 @@ class AccountFile(_Table):
         description=(
             "The usage meter's name; accounts that are one login name the same one. An account's status line posts its "
             "usage to `POST /api/v1/accounts/{name}:reportUsage`, the JSON Claude Code hands it, whose `rate_limits` "
-            "say each window's use and reset. An account at 99% of a window takes no session until it resets; with none "
-            "posted it counts as one with room. Cursor reads none."
+            "say each window's use and reset, and a reader of a harness's `pools` posts each pool's `usedPercentage` "
+            "and `resetsOn` there too. An account at 99% of a window takes no session until it resets; with none posted "
+            "it counts as one with room. A Cursor start reads the pool its model draws on (Account pick)."
         ),
     )
     session_limit: int | None = Field(
@@ -733,7 +734,8 @@ class ConfigFile(_Table):
     )
     harnesses_file: str | None = Field(
         default=None,
-        description="A file, relative to this one, that declares the tiers and per-harness models.",
+        description="A file, relative to this one, that declares the tiers, per-harness models and each harness's "
+        "`usage_period`.",
     )
     pull_requests: bool = Field(
         default=True,

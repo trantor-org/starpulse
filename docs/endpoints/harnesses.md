@@ -11,7 +11,8 @@ POST /api/v1/accounts/{name}:reconnect
 
 GET /api/v1/harnesses
                    {tiers, harnesses} as the last PATCH set them, else from the config's `harnesses_file`, both empty with
-                   no file; each harness names its `runEfforts`, and `etag` covers the tiers and harnesses
+                   no file; each harness names its `runEfforts`, and its `usagePeriod` and `resetDay` where it declares
+                   them, and `etag` covers the tiers and harnesses
 PATCH /api/v1/harnesses
                    {tiers}, {selected} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in
                    the history store, which `POST /api/v1/tasks/{id}:start` checks too; 400 for a body that leaves a harness

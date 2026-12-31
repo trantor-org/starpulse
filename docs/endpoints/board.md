@@ -70,9 +70,11 @@ POST /api/v1/sessions:hook?harness=<name>
 POST /api/v1/accounts/{name}:reportUsage
                    The JSON a harness hands its status line, for the `[[accounts]]` row `name`: 202, and its
                    `rate_limits` windows (`five_hour`, `seven_day`, each `used_percentage` and `resets_at` epoch
-                   seconds) become the usage of the account's `usage_meter`, which every account naming it reads. A
-                   body without `rate_limits` changes nothing. 404 `not_here` for a `name` no row has. It takes no
-                   `requestId`
+                   seconds) become the usage of the account's `usage_meter`, which every account naming it reads, as do
+                   the named `pools` of a body, each `usedPercentage` and, where known, `resetsOn` (RFC 3339); a
+                   pool with none takes the next reset of a monthly `usagePeriod`, else is 422. A post replaces the
+                   meter's usage, and a body with neither `rate_limits` nor `pools` changes nothing. 404 `not_here` for
+                   a `name` no row has. It takes no `requestId`
 POST /api/v1/incidents
                    Ask the task actor to open an incident: 202
 ```

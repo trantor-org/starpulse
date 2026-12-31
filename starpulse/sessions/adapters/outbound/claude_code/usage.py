@@ -8,15 +8,7 @@ one with room.
 import math
 from collections.abc import Mapping
 
-from starpulse.sessions.ports.harness import Account, AccountUsage, Windows
-
-#: The used percentage of a window at which an account takes no session until that window resets.
-_FULL = 99.0
-
-
-def unreset(windows: Windows, now: float) -> Windows:
-    """The windows of a meter's posted usage that have not yet reset."""
-    return {name: each for name, each in windows.items() if each["resets_at"] > now}
+from starpulse.sessions.ports.harness import FULL_AT, Account, AccountUsage, Windows, unreset
 
 
 def account_usage(account: Account, usage: Mapping[str, Windows], now: float) -> AccountUsage:
@@ -24,4 +16,4 @@ def account_usage(account: Account, usage: Mapping[str, Windows], now: float) ->
     windows = unreset(usage.get(account.meter, {}), now)
     used = max((each["used_percentage"] for each in windows.values()), default=0.0)
     week = windows["seven_day"]["resets_at"] if "seven_day" in windows else math.inf
-    return AccountUsage(used, used >= _FULL, week)
+    return AccountUsage(used, used >= FULL_AT, week)

@@ -37,6 +37,49 @@ struct Row {
     reason: Option<String>,
     /// Each tier in order, as the column keeps it.
     tiers: Map<String, Value>,
+    usage_period: Option<String>,
+    reset_day: Option<i64>,
+}
+
+/// The ways a harness's usage renews, as `starpulse.contracts.values.store_values.UsagePeriod` lists them.
+const USAGE_PERIODS: [&str; 3] = ["FIVE_HOUR_WEEKLY", "WEEKLY", "MONTHLY"];
+
+/// The usage period a harness declares and, for a monthly one, the day of the month it resets on.
+fn usage_period(name: &str, raw: &Value) -> Result<(Option<String>, Option<i64>), String> {
+    let given = |key: &str| raw.get(key).filter(|value| !value.is_null());
+    let period = match given("usage_period") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .filter(|period| USAGE_PERIODS.contains(period))
+                .ok_or_else(|| {
+                    format!(
+                        "harness {name} usage_period must be one of {}",
+                        USAGE_PERIODS.join(", ")
+                    )
+                })?,
+        ),
+    };
+    let day = given("reset_day");
+    let day = match period {
+        Some("MONTHLY") => Some(
+            day.and_then(Value::as_i64)
+                .filter(|day| (1..=31).contains(day))
+                .ok_or_else(|| {
+                    format!(
+                        "harness {name} has a MONTHLY usage_period, so it needs a reset_day from 1 to 31"
+                    )
+                })?,
+        ),
+        _ if day.is_some() => {
+            return Err(format!(
+                "harness {name}: only a MONTHLY usage_period takes a reset_day"
+            ));
+        }
+        _ => None,
+    };
+    Ok((period.map(str::to_owned), day))
 }
 
 /// The names `value` lists, `None` when it is no list of non-empty strings.
@@ -130,7 +173,10 @@ fn row(name: &str, raw: &Value, tiers: &[&str]) -> Result<Row, String> {
             json!({"model": model, "efforts": efforts, "models": models, "run_efforts": run_efforts}),
         );
     }
+    let (usage_period, reset_day) = usage_period(name, raw)?;
     Ok(Row {
+        usage_period,
+        reset_day,
         harness: name.to_owned(),
         label: raw
             .get("label")
@@ -179,7 +225,8 @@ pub fn parse(raw: &Value) -> Result<Config, String> {
 /// The rows kept, in the harness file's shape; `None` while none is.
 fn stored(transaction: &Transaction) -> rusqlite::Result<Option<Value>> {
     let mut statement = transaction.prepare(
-        "SELECT harness, label, sessions, reason, tiers FROM harness_config ORDER BY rowid",
+        "SELECT harness, label, sessions, reason, tiers, usage_period, reset_day \
+         FROM harness_config ORDER BY rowid",
     )?;
     let mut rows = statement.query([])?;
     let mut tiers = None;
@@ -200,6 +247,8 @@ fn stored(transaction: &Transaction) -> rusqlite::Result<Option<Value>> {
                 "sessions": row.get::<_, bool>(2)?,
                 "reason": row.get::<_, Option<String>>(3)?,
                 "tiers": specs,
+                "usage_period": row.get::<_, Option<String>>(5)?,
+                "reset_day": row.get::<_, Option<i64>>(6)?,
             }),
         );
     }
@@ -270,7 +319,8 @@ pub fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop> {
     let held = ids(transaction)?;
     transaction.execute("DELETE FROM harness_config", [])?;
     let mut insert = transaction.prepare(
-        "INSERT INTO harness_config (id, harness, label, sessions, reason, tiers) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO harness_config (id, harness, label, sessions, reason, tiers, usage_period, reset_day) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )?;
     for row in &parsed.harnesses {
         let id = held.get(&row.harness).cloned();
@@ -281,6 +331,8 @@ pub fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop> {
             row.sessions,
             &row.reason,
             to_text(&row.tiers),
+            &row.usage_period,
+            row.reset_day,
         ))?;
     }
     Ok(())

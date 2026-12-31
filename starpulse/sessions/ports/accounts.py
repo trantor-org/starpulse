@@ -22,8 +22,8 @@ class AccountDirectory(Protocol):
         """Each account's name."""
         ...
 
-    def meters(self, name: str) -> set[str]:
-        """The usage meters of the accounts named `name`; empty for no such account."""
+    def meters(self, name: str) -> dict[str, str]:
+        """Each usage meter of the accounts named `name`, to its account's harness; empty for no such account."""
         ...
 
     def follow(self, changed: Callable[[], None], stop: StopEvent) -> None:

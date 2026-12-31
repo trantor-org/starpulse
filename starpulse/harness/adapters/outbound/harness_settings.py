@@ -45,6 +45,8 @@ class HarnessSettings:
                     "sessions": row.sessions,
                     "reason": row.reason,
                     "tiers": {name: tier.model_dump(exclude_none=True) for name, tier in row.tiers.items()},
+                    "usage_period": row.usage_period,
+                    "reset_day": row.reset_day,
                 }
                 for row in kept
             },

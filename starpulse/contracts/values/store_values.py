@@ -121,6 +121,14 @@ class LimitSource(_FieldSet):
     CONFIG = "starpulse.toml"
 
 
+class UsagePeriod(_FieldSet):
+    """How a harness's usage renews."""
+
+    FIVE_HOUR_WEEKLY = "FIVE_HOUR_WEEKLY"
+    WEEKLY = "WEEKLY"
+    MONTHLY = "MONTHLY"
+
+
 class Density(_FieldSet):
     """How close the page packs its rows."""
 
