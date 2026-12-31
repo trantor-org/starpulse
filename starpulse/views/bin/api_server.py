@@ -35,6 +35,7 @@ from starpulse.event_log.asks import incident_requests, link_events, start_inten
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
 from starpulse.event_log.sessions import switched
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.activity import Activity
 from starpulse.event_log.sessions.helpers import Helpers
 from starpulse.event_log.sessions.planned_stops import PlannedStops
@@ -362,6 +363,7 @@ def serve_page(
             log.engine, session, config.accounts, inbox.config_dir(registrations, session)
         ),
         refused_of=lambda caller: switched.refusal(switched.of(state, caller.session)),
+        harness_of=lambda session: session_tasks.harness_bound(log.engine, session),
     )
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it

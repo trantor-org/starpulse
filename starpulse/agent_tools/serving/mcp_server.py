@@ -473,6 +473,32 @@ _CALLER_HEADERS = ("x-starpulse-task", "x-starpulse-worktree", "x-starpulse-sess
 _CALLERS = 256
 
 
+class _CallerEnviron(Mapping[str, str]):
+    """One caller's writer environment: `STARPULSE_HARNESS` is the session row's name on each read, so a tool set kept
+    from before the row existed still writes as that session."""
+
+    def __init__(self, held: Mapping[str, str], harness: Callable[[], str]) -> None:
+        self._held = dict(held)
+        self._harness = harness
+
+    def __getitem__(self, key: str) -> str:
+        if key == "STARPULSE_HARNESS":
+            return self._harness()
+        return self._held[key]
+
+    def __iter__(self):
+        return iter(self._named())
+
+    def __len__(self) -> int:
+        return len(self._named())
+
+    def items(self):
+        return self._named().items()
+
+    def _named(self) -> dict[str, str]:
+        return {**self._held, "STARPULSE_HARNESS": self._harness()}
+
+
 def caller_of(headers: Mapping[str, str]) -> Caller:
     """The caller `headers` name: the ones `.mcp.json` fills from the environment the board launched the session with.
     Cursor sends `${env:NAME}` as written when the variable is unset, which names nothing."""
@@ -778,11 +804,11 @@ def served_lanes(base: str) -> dict[str, Any]:
     return lanes_of(body)
 
 
-def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> dict[str, str]:
+def step_environment(caller: Caller, base: str, service: Mapping[str, str], harness: str) -> dict[str, str]:
     """The environment of a session's command step: the service's own, less what only the service's processes read,
     naming the caller's session as the writer of the step's board writes, as an agent shell does."""
     env = {k: v for k, v in service.items() if not k.startswith(_SERVICE_ONLY)}
-    env |= {"STARPULSE_URL": base, "STARPULSE_HARNESS": "claude-code"}
+    env |= {"STARPULSE_URL": base, "STARPULSE_HARNESS": harness}
     if caller.session:
         env |= {"STARPULSE_SESSION": caller.session, "CLAUDE_CODE_SESSION_ID": caller.session}
     if caller.task:
@@ -840,6 +866,7 @@ def session_tools(
     account_of: Callable[[Caller], tuple[Account, Multiplexer]] = _unreached,
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
     refused_of: Callable[[Caller], str] = lambda caller: "",
+    harness_of: Callable[[str], str | None] = lambda session: None,
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -851,9 +878,14 @@ def session_tools(
     server's own process. `account_of` answers the caller's account and its adapter, which its worktree is scoped and its
     command steps run through, or raises `MultiplexerError` saying why it has none; it is asked at each use, as a claim
     can give a session its account. `machine_of` is
-    `board_tools.records_of_session`'s."""
+    `board_tools.records_of_session`'s. `harness_of` answers the harness of the calling session's row; none, or a
+    caller that names no session, writes as `claude-code`."""
     reads = reads or Reads()
-    environ = step_environment(caller, base, service)
+
+    def harness() -> str:
+        return (harness_of(caller.session) if caller.session else None) or "claude-code"
+
+    environ = _CallerEnviron(step_environment(caller, base, service, harness()), harness)
     server = api_client.server_url(base, environ)
     folder = caller.worktree if caller.worktree and caller.worktree.is_absolute() else None
     task = caller.task
@@ -872,7 +904,7 @@ def session_tools(
     def reach() -> tuple[Multiplexer, Mapping[str, str]]:
         account, route = account_of(caller)
         # that machine has its own environment, so none of the service's goes with a step
-        step_env = step_environment(caller, account.starpulse_url or base, {})
+        step_env = _CallerEnviron(step_environment(caller, account.starpulse_url or base, {}, harness()), harness)
         if not account.starpulse_url:  # a step's variables beat the machine's, which name its way back
             step_env = {name: value for name, value in step_env.items() if name not in route.exports}
         return route, step_env
@@ -899,12 +931,10 @@ def session_tools(
     def lane_api(lane: str | None) -> list[ApiTool]:
         return built(lane is not None and lanes().get(lane, {}).get("worked", True), task is not None)
 
-    writer = writer_of(environ)
-
     def exited(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         if "event" in body:
             return api_client.post(server, "/api/v1/machines/board:transition", body, environ=environ)
-        return api_client.patch(server, f"/api/v1/tasks/{task}", {**body, "actor": "agent", **writer})
+        return api_client.patch(server, f"/api/v1/tasks/{task}", {**body, "actor": "agent", **writer_of(environ)})
 
     def scoped(allowed: list[str]) -> None:
         if folder:
@@ -954,12 +984,13 @@ def mcp_app(
     account_of: Callable[[Caller], tuple[Account, Multiplexer]] = _unreached,
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
     refused_of: Callable[[Caller], str] = lambda caller: "",
+    harness_of: Callable[[str], str | None] = lambda session: None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
     which its API tools are built from; `served` is told the fingerprint of the tools it serves, `retell` again when the
     listening sessions must list them again; `activation` moves at each activation of the Board machine; `search_url`
-    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `account_of`, `machine_of` and `refused_of` are `session_tools`'s."""
+    is the task search `board_search` asks; `lane_in` is the feed's own lane lookup; `account_of`, `machine_of`, `refused_of` and `harness_of` are `session_tools`'s."""
     reads = Reads(activation)
     make = partial(
         session_tools,
@@ -972,6 +1003,7 @@ def mcp_app(
         account_of=account_of,
         machine_of=machine_of,
         refused_of=refused_of,
+        harness_of=harness_of,
     )
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
