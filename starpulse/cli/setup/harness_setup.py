@@ -115,10 +115,10 @@ def _cursor_files(server: str) -> dict[str, dict[str, Any]]:
             f'--data-binary @- "{hook_address}/api/v1/sessions:hook?harness=cursor"'
         )
 
-    # Cursor exports no telemetry: its prompt, tool calls and turn end are all StarPulse hears of a session at work.
+    # Cursor exports no telemetry: its prompt, tool calls, turn end and exit are all StarPulse hears of a session.
     # A report runs at every tool call, so a server that hangs must not hold the agent long.
     report = {"command": post(5)}
-    reported = ("beforeSubmitPrompt", "postToolUse", "postToolUseFailure", "stop")
+    reported = ("beforeSubmitPrompt", "postToolUse", "postToolUseFailure", "stop", "sessionEnd")
     hooks = {"preToolUse": [{"matcher": "MCP:board_take", "command": post(45)}, report]}
     hooks |= {event: [report] for event in reported}
     return {
