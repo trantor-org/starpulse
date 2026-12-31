@@ -24,9 +24,18 @@ from starpulse.event_log.sessions import claude_sessions
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
 from starpulse.harness.model.analytics import Analytics
 from starpulse.history.model.session_health import attributed
+from starpulse.sessions.ports.harness import Reach
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
-__all__ = ["records_by_task", "session_records", "session_records_through", "user_wrote_through"]
+__all__ = [
+    "background_active_through",
+    "last_turn",
+    "records_by_task",
+    "session_records",
+    "session_records_through",
+    "tail_through",
+    "user_wrote_through",
+]
 
 _RECORD = "record"
 #: The bytes of a file one command reads: as base64, the 8 MiB of output that herdr, the least of the adapters, keeps.
@@ -42,6 +51,20 @@ done
 """
 #: `$3` bytes of the file `$1` from byte `$2`, counted from 1.
 _BYTES = 'tail -c "+$2" -- "$1" | head -c "$3" | base64 | tr -d "\\n"'
+#: Sets `file` to the newest copy of the transcript of session `$2` under the config directory `$1`, else ends.
+_NEWEST = """
+file=$(ls -tL "${1:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"/projects/*/"$2".jsonl 2>/dev/null | head -n 1)
+[ -n "$file" ] || exit 0
+"""
+#: The last `$3` bytes of it.
+_TAIL = _NEWEST + 'tail -c "$3" "$file" | base64 | tr -d "\\n"'
+#: Its lines that match `$3`, then those of its last `$4` bytes that match `$5`.
+_MARKED = _NEWEST + '{ grep -a -E "$3" "$file"; tail -c "$4" "$file" | grep -a -E "$5"; } | base64 | tr -d "\\n"'
+#: When each file given, or the one it links to, was last written, a line each, empty for one that is gone; GNU `stat`,
+#: else BSD.
+_WRITTEN = 'for file; do stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null || echo; done'
+#: Seconds one of these reads may take.
+_TIMEOUT_S = 30.0
 
 
 def session_records(root: Path, session: str) -> list[dict[str, Any]] | None:
@@ -95,12 +118,7 @@ def _copies_through(
 ) -> tuple[list[tuple[int, str]], Callable[[str, int, int], bytes]]:
     """The size and path of each copy of `session`'s transcript on `route`'s machine, in path order, and what reads a
     piece of one there."""
-
-    def ran(script: str, *args: str) -> str:
-        done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"), timeout=_READ_S)
-        if done.exit_code:
-            raise MultiplexerError(done.output.strip() or f"the command exited {done.exit_code}")
-        return done.output
+    ran = partial(_ran, route, timeout=_READ_S)
 
     def piece(path: str, start: int, length: int) -> bytes:
         output = ran(_BYTES, path, str(start + 1), str(length))
@@ -119,6 +137,63 @@ def _copies_through(
     if rest or not all(len(each) == 2 and each[0].isdigit() for each in found):
         raise MultiplexerError(f"the transcripts were not listed: {listing.replace(chr(0), ' ').strip()}")
     return [(int(size), path) for size, path in sorted(found, key=lambda each: each[1])], piece
+
+
+def tail_through(route: Multiplexer, env: Mapping[str, str], session: str, size: int) -> list[str]:
+    """The lines in the last `size` bytes of `session`'s transcript on the machine `route` reaches, the first maybe cut;
+    empty when it has none there. Raises `MultiplexerError` when that machine cannot be read."""
+    if not _names_a_file(session):
+        return []
+    return _lines(route, _TAIL, env.get("CLAUDE_CONFIG_DIR", ""), session, str(size))
+
+
+def last_turn(root: Path, session: str, *, reach: Reach) -> dict[str, Any] | None:
+    """`claude_sessions.last_turn`, read where `reach` finds `session`'s machine, else under `root`. Raises
+    `MultiplexerError` when that machine cannot be read."""
+    if machine := reach(session):
+        account, route = machine
+        return claude_sessions.turn_of(tail_through(route, account.env, session, claude_sessions.TAIL_BYTES))
+    return claude_sessions.last_turn(root, session)
+
+
+def background_active_through(route: Multiplexer, env: Mapping[str, str], session: str) -> float | None:
+    """`claude_sessions.background_active_at` on the machine `route` reaches, since the newest process its transcript
+    starts. Raises `MultiplexerError` when that machine cannot be read."""
+    if not _names_a_file(session):
+        return None
+    lines = _lines(
+        route,
+        _MARKED,
+        env.get("CLAUDE_CONFIG_DIR", ""),
+        session,
+        '"SessionStart:(startup|resume)"',
+        str(claude_sessions.BACKGROUND_TAIL_BYTES),
+        "|".join(claude_sessions.BACKGROUND_MARKS),
+    )
+    records = _parsed("\n".join(lines).encode())
+    since = claude_sessions.process_started(records)
+    running = list(claude_sessions.backgrounds(records, since=since).values())
+    if not running:
+        return None
+    written = _ran(route, _WRITTEN, *(output for _, output in running)).split("\n")
+    times = zip(running, written, strict=False)
+    return claude_sessions.last_active((launched, float(at) if at.isdigit() else None) for (launched, _), at in times)
+
+
+def _ran(route: Multiplexer, script: str, *args: str, timeout: float = _TIMEOUT_S) -> str:
+    done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"), timeout=timeout)
+    if done.exit_code:
+        raise MultiplexerError(done.output.strip() or f"the command exited {done.exit_code}")
+    return done.output
+
+
+def _lines(route: Multiplexer, script: str, *args: str) -> list[str]:
+    output = _ran(route, script, *args)
+    try:
+        read = base64.b64decode(output, validate=True)
+    except ValueError as error:  # standard error is in the output
+        raise MultiplexerError(f"the transcript was not read: {output[:200].strip()}") from error
+    return read.decode(errors="replace").split("\n")
 
 
 def _names_a_file(session: str) -> bool:

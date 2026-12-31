@@ -19,6 +19,7 @@ from starpulse.intake.telemetry import otel
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.collaborators.assembly import write_history_with_events
 from starpulse.runtime.config.loading import discover, load
+from starpulse.runtime.sessions.reports import receiver_halts
 
 __all__ = ["main"]
 
@@ -57,7 +58,7 @@ def main(argv: list[str] | None = None) -> None:
             log.engine,
             host=args.host,
             port=args.port,
-            routes=configured(config, log, export, end, state),
+            routes=configured(config, log, export, end, state, halted=receiver_halts(config, log.engine)),
             # the fold counts them in this process
             exposition=lambda: (step_seconds.exposition() + skill_cases.exposition()).decode(),
         )

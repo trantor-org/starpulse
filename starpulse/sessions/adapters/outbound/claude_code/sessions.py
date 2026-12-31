@@ -1,6 +1,9 @@
 """Claude Code as the configured harness: its listing of what runs, its transcripts, inboxes and launch command."""
 
 import json
+import logging
+import math
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -20,8 +23,21 @@ from starpulse.sessions.adapters.outbound.claude_code import notify as claude_co
 from starpulse.sessions.adapters.outbound.claude_code import trust as claude_code_trust
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
 from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of
-from starpulse.sessions.adapters.outbound.transcript_records import session_records_through, user_wrote_through
-from starpulse.sessions.ports.harness import Ability, Account, AccountUsage, RunningSession, Windows
+from starpulse.sessions.adapters.outbound.transcript_records import (
+    background_active_through,
+    session_records_through,
+    tail_through,
+    user_wrote_through,
+)
+from starpulse.sessions.ports.harness import (
+    NO_MACHINE,
+    Ability,
+    Account,
+    AccountUsage,
+    Reach,
+    RunningSession,
+    Windows,
+)
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
@@ -30,6 +46,9 @@ from starpulse.sessions.ports.session import SessionRefused
 _NAMED_FOR_S = 60.0
 #: Seconds a stopped session's process is given to exit.
 _STOP_TIMEOUT_S = 30.0
+#: Seconds a last message read through an account's adapter is kept within one turn.
+_KEPT_S = 30.0
+logger = logging.getLogger(__name__)
 #: Prints the folder the conversation `$1` began in, the only one Claude Code resumes it from; fails when its transcript
 #: or that folder is gone.
 _FOLDER_OF = """
@@ -53,6 +72,10 @@ class ClaudeCodeSessions:
         self._freezer = freezer or CgroupFreezer()
         self._listing = listing_of(environ)
         self._unlisted: set[str] = set()
+        #: Each far session's last message: the turn and time it was read at.
+        self._said: dict[str, tuple[str, float, dict[str, str]]] = {}
+        #: The sessions and turns a thread reads the message of now.
+        self._reading: set[tuple[str, str]] = set()
         self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._launch = ClaudeHarness().launch
         self._written = claude_sessions.transcript_written(self.transcripts)
@@ -121,13 +144,55 @@ class ClaudeCodeSessions:
         start = {"SessionStart": [{"matcher": source, "hooks": [inbox]}]}
         return hook_rules.claude_code_flags(server, start, {}, [inbox])
 
-    def last_message(self, session: str) -> dict[str, str]:
+    def last_message(
+        self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
+    ) -> dict[str, str]:
+        if machine := reach(session):
+            return dict(self._far_message(session, *machine, turn, redraw))
         return claude_sessions.last_message(self.transcripts, session)
+
+    def _far_message(
+        self, session: str, account: Account, route: Multiplexer, turn: str, redraw: Callable[[], object]
+    ) -> dict[str, str]:
+        """The message last read of `session`, none before its first read. A card is drawn often and never waits on a
+        machine: one read for another `turn`, or `_KEPT_S` ago, is read again on a thread."""
+        read_for, read_at, said = self._said.get(session) or ("", -math.inf, {})
+        stale = read_for != turn or time.monotonic() - read_at >= _KEPT_S
+        if stale and (session, turn) not in self._reading:
+            self._reading.add((session, turn))
+            args = (session, account, route, turn, redraw)
+            threading.Thread(target=self._read_message, args=args, name="last-message", daemon=True).start()
+        return said
+
+    def _read_message(
+        self, session: str, account: Account, route: Multiplexer, turn: str, redraw: Callable[[], object]
+    ) -> None:
+        """Keep the message `route` reads, none where the machine cannot be read, and `redraw` when it differs."""
+        try:
+            try:
+                lines = tail_through(route, account.env, session, claude_sessions.TAIL_BYTES)
+                said = claude_sessions.report_of(lines)
+            except MultiplexerError as error:
+                logger.warning("cannot read the last message of session %s: %s", session, error)
+                said = {}
+            _, _, before = self._said.get(session) or ("", 0.0, {})
+            self._said[session] = (turn, time.monotonic(), said)
+        finally:
+            self._reading.discard((session, turn))
+        if said != before:
+            redraw()
 
     def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
         return claude_sessions.listed_turns(self.transcripts, [(session, now - since) for session, since in asked])
 
-    def background_active_at(self, assignee: str) -> float | None:
+    def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
+        if machine := reach(assignee):
+            account, route = machine
+            try:
+                return background_active_through(route, account.env, assignee)
+            except MultiplexerError as error:
+                logger.warning("cannot read the background commands of session %s: %s", assignee, error)
+                return None
         since = self.started(assignee)
         return None if since is None else claude_sessions.background_active_at(self.transcripts, assignee, since=since)
 

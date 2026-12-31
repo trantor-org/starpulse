@@ -49,6 +49,15 @@ class Account:
         return f"meter/{self.usage_meter}" if self.usage_meter else f"account/{self.harness}/{self.name}"
 
 
+#: The account a session runs on and its adapter; None where the account names none.
+type Reach = Callable[[str], tuple[Account, Multiplexer] | None]
+
+
+def NO_MACHINE(session: str) -> None:
+    """The `Reach` of a config whose accounts name no adapter."""
+    return None
+
+
 #: A meter's posted usage: each window's or pool's `used_percentage` and `resets_at` epoch.
 Windows = Mapping[str, Mapping[str, float]]
 
@@ -181,12 +190,18 @@ class SessionHarness(Protocol):
         submitted as its user's own, and `agent` is as `launch` takes it. None where the harness reopens none."""
         ...
 
-    def last_message(self, session: str) -> dict[str, str]:
-        """`{"last_message", "last_message_at"}` of the newest message `session`'s transcript holds; empty for none."""
+    def last_message(
+        self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
+    ) -> dict[str, str]:
+        """`{"last_message", "last_message_at"}` of the newest message `session`'s transcript holds; empty for none.
+        Where `reach` finds the session's machine, the transcript is read there without the caller waiting: the answer
+        is the message last read, once for each `turn` and again after a while, and `redraw` is called when a read
+        finds another."""
         ...
 
-    def background_active_at(self, assignee: str) -> float | None:
-        """When the background command the session holding a task runs last wrote its output; None when it runs none."""
+    def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
+        """When the background command the session holding a task runs last wrote its output; None when it runs none.
+        The transcript is read where `reach` finds the session's machine, else on this disk."""
         ...
 
     def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:

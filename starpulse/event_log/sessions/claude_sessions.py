@@ -158,9 +158,12 @@ def last_turn(root: Path, session: str, *, size: int = TAIL_BYTES, ends: bool = 
     """The newest timestamped turn of `session`'s transcript under `root`, or with `ends` the `system` entry that closes
     one; None when it has no transcript or none of its last `size` bytes is one (a transcript reaches 100 MB)."""
     path = transcript_path(root, session)
-    if path is None:
-        return None
-    for line in reversed(tail(path, size)):
+    return None if path is None else turn_of(tail(path, size), ends=ends)
+
+
+def turn_of(lines: Sequence[str], *, ends: bool = False) -> dict[str, Any] | None:
+    """`last_turn` of a transcript's last `lines`."""
+    for line in reversed(lines):
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
@@ -311,7 +314,12 @@ def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str
     """`{"last_message", "last_message_at"}` of the newest assistant entry of `session`'s transcript that holds text,
     the text cut to `MESSAGE_CHARS`; empty when none of its last `size` bytes holds one."""
     path = transcript_path(root, session)
-    for line in reversed(tail(path, size) if path is not None else []):
+    return report_of(tail(path, size) if path is not None else [])
+
+
+def report_of(lines: Sequence[str]) -> dict[str, str]:
+    """`last_report` of a transcript's last `lines`."""
+    for line in reversed(lines):
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
@@ -355,6 +363,8 @@ def last_message(root: Path, session: str) -> dict[str, str]:
 
 #: The start hooks of a process; a `/clear` or a compaction runs one in the same process.
 _PROCESS_STARTS = frozenset({"SessionStart:startup", "SessionStart:resume"})
+#: What a line about a background command or subagent holds.
+BACKGROUND_MARKS = ('"backgroundTaskId"', '"async_launched"', '"resumedAgentId"', "<task-id>", '"task_id"')
 
 
 def background_active_at(root: Path, session: str, *, since: float) -> float | None:
@@ -363,13 +373,21 @@ def background_active_at(root: Path, session: str, *, since: float) -> float | N
     process started, and it has not ended: its transcript holds the launch and no completion notice or stop of it after.
     A launch of an earlier process died with that process. A command a subagent launches is recorded in the subagent's
     own transcript, and a launch more than `BACKGROUND_TAIL_BYTES` back is past the read: both read as none running."""
-    times = []
-    for launched, output in _backgrounds(root, session, since=since).values():
-        try:
-            times.append(max(launched, Path(output).stat().st_mtime) if output else launched)
-        except OSError:
-            times.append(launched)
-    return max(times, default=None)
+    running = _backgrounds(root, session, since=since).values()
+    return last_active((launched, _modified(output)) for launched, output in running)
+
+
+def last_active(running: Iterable[tuple[float, float | None]]) -> float | None:
+    """When the newest of background work was last active, from each one's launch and its output file's last write: the
+    later of the two, the launch when the file is gone and the write None. None when nothing runs."""
+    return max((max(launched, written or launched) for launched, written in running), default=None)
+
+
+def _modified(output: str) -> float | None:
+    try:
+        return Path(output).stat().st_mtime if output else None
+    except OSError:
+        return None
 
 
 def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[float, str]]:
@@ -378,10 +396,7 @@ def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[f
 
     def entries() -> Iterator[dict[str, Any]]:
         for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
-            if any(
-                mark in line
-                for mark in ('"backgroundTaskId"', '"async_launched"', '"resumedAgentId"', "<task-id>", '"task_id"')
-            ):
+            if any(mark in line for mark in BACKGROUND_MARKS):
                 try:
                     yield json.loads(line)
                 except json.JSONDecodeError:

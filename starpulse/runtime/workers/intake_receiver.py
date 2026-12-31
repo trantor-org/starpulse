@@ -52,6 +52,7 @@ from starpulse.runs.adapters.inbound.producer_intake import (
 )
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.serving.listen import bound_to
+from starpulse.runtime.sessions import reports
 from starpulse.runtime.workers.pull_labels import pull_labeller
 from starpulse.views.adapters.outbound.process_metrics import process_gauges
 
@@ -200,7 +201,8 @@ def _serve(
     routes = None
     if config.claude_code:
         export, end = publisher(url, config.analytics.eval_attribute)
-        routes = claude_code.configured(config, events, export, end, buckets.state(config), turn_end)
+        halted = reports.receiver_halts(config, events.engine)
+        routes = claude_code.configured(config, events, export, end, buckets.state(config), turn_end, halted=halted)
     adapters: list[Adapter] = [*_producers(config, events, machines or {})]
     bucket = None
     if config.github:

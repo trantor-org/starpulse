@@ -75,6 +75,22 @@ result among them, grouped by the task each belongs to. The files are read when 
 - Any other session is read from `[board] transcripts` on StarPulse's machine.
 - The tool's `transcripts` argument reads the directory it names on StarPulse's machine.
 
+## See a session whose files are on another machine
+
+A Claude Code session's terminal halt, last message and background commands come from its transcript. For a session on
+an account that names a multiplexer adapter, StarPulse reads it on that account's machine, through the adapter, never
+from its own disk; any other session is read from `[board] transcripts`. That machine needs `sh`, `ls`, `tail`, `grep`,
+`stat`, `base64` and `tr`.
+
+- A halt is read once as each turn settles. While the machine cannot be read, it is read again later, for a report over
+  the API and a `Stop` export alike.
+- A card never waits for its last message: it shows the one last read, none before the first, and is sent again when a
+  read finds another. One is read as a turn starts or ends, else at most every 30 seconds, and none is shown once a read
+  fails.
+- Background commands are read when the task actor asks whether a silent holder still works.
+- In the session list, the last turn of a session on an account that names an adapter is what its hooks said: the newest
+  start of a working one, else the last end.
+
 ## Fold what each session did
 
 The same receiver also reads each Claude Code export for what a session did, and the server folds each batch into
