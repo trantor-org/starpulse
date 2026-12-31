@@ -45,4 +45,7 @@ class OwnerStartMixin:
             self._stop_waiting(name)
             return False
         refused = None if self._capacity is None else self._capacity.refused(name, slot=False)
-        return refused is None or refused[0] != "accounts"  # `capacity_changed` sends it once an account has room
+        if refused is None or refused[0] != "accounts":
+            return True
+        self._await_headroom(refused[0])
+        return False  # `capacity_changed` sends it once an account has room

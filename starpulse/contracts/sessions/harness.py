@@ -10,6 +10,7 @@ from starpulse.contracts.values.store_values import Harness
 __all__ = [
     "ADAPTERS",
     "Harness",
+    "ROOM_ALERTED",
     "HarnessName",
     "HolderId",
     "SessionId",
@@ -24,6 +25,9 @@ ADAPTERS: dict[str, str] = {
     Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code.sessions:ClaudeCodeSessions",
     Harness.CURSOR: "starpulse.sessions.adapters.outbound.cursor_agent.sessions:CursorAgentSessions",
 }
+
+#: The adapter whose accounts `account_room_alert` speaks for: its firing holds only that harness's starts.
+ROOM_ALERTED = Harness.CLAUDE_CODE
 
 
 def _adapted(name: str) -> str:

@@ -14,6 +14,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.sessions.account_pick import AccountRule
+from starpulse.contracts.sessions.harness import ROOM_ALERTED
 from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.state.bucket import Bucket
@@ -275,7 +276,8 @@ def build(
             harness=harness,
             transcript=transcript,
             end=end,
-            room=lambda: full_accounts.get() or room(),
+            # a pick opens on the selected harness, which the account-room alert may not speak for
+            room=lambda: harness.get() != ROOM_ALERTED or full_accounts.get() or room(),
         )
     return Runtime(
         toggle,

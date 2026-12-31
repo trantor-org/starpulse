@@ -212,6 +212,18 @@ def mark_held(state: Bucket, task: str, dimension: str) -> None:
     )
 
 
+def mark_harness(state: Bucket, task: str, verb: str, harness: str) -> None:
+    """Keep on `task`'s waiting `verb` start the harness it is pinned to now, "" for one that follows the selected one."""
+
+    def mark(row: Any) -> Any:
+        if not isinstance(row, dict) or row.get("verb") != verb:
+            return row
+        rest = {key: value for key, value in row.items() if key != "harness"}
+        return {**rest, "harness": harness} if harness else rest
+
+    kept.swap_entry(state, WAITING, task, mark)
+
+
 def forget_start(state: Bucket, task: str) -> None:
     """Drop `task`'s start time: its pick was withdrawn with no session launched, so it leaves no cooldown. The
     scheduler reads this before it writes the times again."""
@@ -257,10 +269,16 @@ def board_faults(state: Bucket) -> frozenset[str]:
     return frozenset(task for task, row in _rows(state).items() if row.get("board_fault"))
 
 
-def fail(state: Bucket, task: str, reason: str, board_fault: bool = False) -> None:
+def failed_harnesses(state: Bucket) -> dict[str, str]:
+    """The harness each start of `failed` named, for those that named one."""
+    return {task: row["harness"] for task, row in _rows(state).items() if row.get("harness")}
+
+
+def fail(state: Bucket, task: str, reason: str, board_fault: bool = False, harness: str = "") -> None:
     """Hand the task actor a start that failed with `reason`: for a `board_fault` it parks the task in Waiting on the next
     deploy, else it keeps the failure as a run a policy's rule reacts to."""
-    kept.keep_entry(state, FAILED, task, {"reason": reason, "board_fault": board_fault})
+    named = {"harness": harness} if harness else {}
+    kept.keep_entry(state, FAILED, task, {"reason": reason, "board_fault": board_fault, **named})
 
 
 def unkept(state: Bucket) -> dict[str, dict[str, Any]]:

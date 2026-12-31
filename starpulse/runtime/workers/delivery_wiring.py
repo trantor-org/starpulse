@@ -63,6 +63,7 @@ from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
 from starpulse.runtime.sessions.long_pause import outlived
+from starpulse.runtime.sessions.opening import bound_to, ended_last, stopped_on_limit
 from starpulse.runtime.sessions.reopen import (
     account_routes,
     opens_sessions,
@@ -419,25 +420,9 @@ def _resumer(
         row = session_tasks.session_row(log.engine, session)
         return row is not None and row[1].dispatched_on is None
 
-    def bound_to(task: str) -> session_tasks.Listed | None:
-        """The session last bound to `task` whose row is still open."""
-        open_rows = [each for each in session_tasks.listed(log.engine, task) if each.state != SessionState.ENDED]
-        return open_rows[-1] if open_rows else None
-
     def moved_off(row: session_tasks.Listed) -> bool:
         """Whether the task of `row` was moved off its session, whose conversation is then never reopened."""
         return left(row.session) or left(row.runs)
-
-    def ended_last(task: str) -> session_tasks.Listed | None:
-        """The session of `task` that ended last; None when its task was moved off it."""
-        rows = [each for each in session_tasks.listed(log.engine, task) if each.ended_on]
-        last = max(rows, key=lambda each: str(each.ended_on), default=None)
-        return None if last is None or moved_off(last) else last
-
-    def capped(task: str, bound: session_tasks.Listed) -> bool:
-        """Whether `bound` stopped on its account's usage limit: its resume moves the task to another account."""
-        stop = usage_limits.stopped(buckets.state(config)).get(task) or {}
-        return stop.get("session") in (bound.session, bound.runs)
 
     def close(routes: AccountRoutes, bound: session_tasks.Listed) -> None:
         """Close `bound`, which can take no turn, for the session that replaces it to take its name."""
@@ -482,14 +467,14 @@ def _resumer(
         earlier: session_tasks.Listed | None = None
         closing: dict[str, Any] = {}
         if routes is not None and "answer" not in asked:
-            if not (bound := bound_to(task)):
-                if last := ended_last(task):
+            if not (bound := bound_to(log, task)):
+                if (last := ended_last(log, task)) and not moved_off(last):
                     if not identity.current().live(last.runs):
                         earlier = last  # a wake reopens its conversation, unless that runs elsewhere
                     elif halted_for_good(last) and routes.running(log.engine, last.session) is not False:
                         # it takes no turn again, though its process is still up
                         replaced, closing = last, {"closing": partial(close, routes, last)}
-            elif capped(task, bound):
+            elif stopped_on_limit(buckets.state(config), task, bound):  # its resume moves the task off that account
                 replaced, closing = bound, {"closing": partial(close, routes, bound)}
             elif text and turn_ended_if_inboxless(bound) and routes.running(log.engine, bound.session):
                 # its process is up but idle: closed, and its chat reopened with `text` as the next turn
@@ -815,7 +800,7 @@ def start_delivery(
             create=owner_creator(board, ACTOR),
             remember=board.remember,
             capacity=session_capacity(
-                config.scheduler,
+                config,
                 log,
                 state,
                 feed,

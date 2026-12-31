@@ -45,11 +45,19 @@ def slot_holders(
     runs: Mapping[str, Mapping[str, Any]],
     selected: str,
     ended: Collection[str],
+    live: Mapping[str, str],
+    harness: str,
 ) -> set[str]:
-    """The tasks that hold one of the `selected` harness's session slots as Sessions counts them: each in the `working`
-    lane whose session record does not show it `ended`, and each with a run not stopped. A task with no run counts under
-    `selected`.
+    """The tasks that hold one of `harness`'s session slots as Sessions counts them: each in the `working` lane whose
+    session record does not show it `ended`, and each with a run not stopped. A task counts under the harness of its
+    `live` session, else of its run, else, with neither, under `selected`.
     """
     held = {task["id"] for task in tasks if task["state"] == working and task["id"] not in ended}
     held |= {task for task, run in runs.items() if not run.get("stopped")}
-    return {task for task in held if (selected if task not in runs else runs[task].get("harness", DEFAULT)) == selected}
+
+    def on(task: str) -> str:
+        if task in live:
+            return live[task]
+        return runs[task].get("harness", DEFAULT) if task in runs else selected
+
+    return {task for task in held if on(task) == harness}
