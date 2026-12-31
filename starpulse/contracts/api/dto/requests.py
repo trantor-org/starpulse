@@ -110,8 +110,8 @@ class _Writer(_Request):
 
 
 class TaskStartRequest(_Request):
-    """`POST /api/v1/tasks/{id}:start`: start a session for the task on `model` at `effort`; `harness` defaults to
-    `claude-code`."""
+    """`POST /api/v1/tasks/{id}:start`: start a session for the task on `model` at `effort`; with no `harness`, on that of
+    the task's last session, else the selected one."""
 
     model: Model
     effort: Effort | None = None

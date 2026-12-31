@@ -31,7 +31,6 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
-from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.store_values import START_MODES
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
@@ -210,7 +209,7 @@ def start_task(
 
     A changed model or effort is saved through the guarded writer first, and the start names both too, since the actor
     reads the task from a board feed that can still show the old ones. `harness` selects which configured harness opens
-    the session; `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
+    the session; an unnamed one reaches the actor unnamed, whose resume takes the task's own. `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
 
     A task In Progress starts only when no live session holds it: its assignee is empty, or the harness confirms its
@@ -218,18 +217,18 @@ def start_task(
     request waits on and leaves the task in Review.
     """
     model, effort = request.model, request.effort
-    harness = Harness.CLAUDE_CODE if request.harness is None else request.harness
+    harness = request.harness
     mode = "interactive" if request.mode is None else request.mode
     # The page names neither, so the pin is the operator's; a caller naming itself saves it as itself.
     actor = request.actor or (AGENT if request.session else None)
     named = {} if actor is None else {"actor": actor.strip()}
-    if not harness:
+    if harness == "":
         raise NoHarness().refused()
     if mode not in START_MODES:
         raise UnknownStartMode().refused()
     if launch is None:
         raise NoSessionStart().refused()
-    if harnesses is not None and harnesses.harnesses:
+    if harness is not None and harnesses is not None and harnesses.harnesses:
         if (chosen := harnesses.harnesses.get(harness)) is None:
             raise UnknownHarness(harness=harness).refused()
         if not chosen.sessions:
@@ -242,5 +241,6 @@ def start_task(
     if (model, effort or "") != (task_row["model"], task_row["effort"]):
         taken(assign(task, model, effort, **named))
     verb = "Resume" if task_row["state"] == feed.roles.meant(REVIEW) else "Start"
-    launch(task, harness=harness, mode=mode, model=model, effort=effort, verb=verb)
+    on = {} if harness is None else {"harness": harness}
+    launch(task, **on, mode=mode, model=model, effort=effort, verb=verb)
     return Started(task=task, at=at)

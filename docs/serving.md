@@ -1364,9 +1364,8 @@ store and the Page API relays it, so a restart starts the series from zero.
 
 The `sessions` context owns whether a new session process may start: the `sessions` cap, pause and account room of the harness
 it opens on, and the `cpu` and `memory` limits, with the Admin overrides read at each ask. That harness is the one the
-Start button names, else that of the chat a resume reopens (a harness whose sessions take no message, as Cursor's),
-else the selected one. A live session counts against its own harness's cap, and a waiting start against the cap of the
-harness it will open on. Admission is asked only where a process would start: a Ready pick, a restart,
+start will open on (Dispatch, below). A live session counts against its own harness's cap,
+and a waiting start against the cap of the harness it will open on. Admission is asked only where a process would start: a Ready pick, a restart,
 a resume or revive of a task with no live session and the launch for an unheld task the operator moved to
 `in_progress`. A nudge, a resume into a live session and a lane move ask nothing, so they need no running scheduler.
 A task already `in_progress` waits for no slot, `cpu` or `memory`: its resume, revive, restart, launch, policy or
@@ -1428,11 +1427,19 @@ server asks of the starter is refused, saying so. A shell in the pane sets `STAR
 Code's through its inbox, which the `SessionStart` hook in `--settings` registers: StarPulse writes the line there
 through the account's adapter and records the session `opened`; Cursor's on the launch command, its opening recorded by the starter.
 
+A task that has had a session stays on that session's harness, whichever one Autopilot is set to: its resume, its start
+when moved to In Progress and a policy's start of it all take it, as does a `POST /api/v1/tasks/{id}:start` that names no
+harness. A Ready task is new work, so a policy's or the scheduler's start of it takes the selected harness, as does a task
+with no earlier session. A start that names a harness, as the Start button does, keeps it. So that a harness switch still
+moves it, a task also takes the selected one when its session stopped on a usage limit, or when its harness has no
+account with usage left: each is stopped on a limit, has the pool the task's model draws on spent, or is full while Admin
+takes no full account, or the config names none. An account at its session limit or down only makes the start wait.
+
 A resume of a task whose Claude Code session ended reopens that conversation (`claude --resume <id>`) on the account it
 ran on, and hands it `Resume <task>` and any held lines the same way. It starts a new session instead, on
 the account the account rule picks, when that account is down or has no room, when the transcript or the folder it began
 in is gone, when the terminal does not reopen it, when the task was switched off that session,
-when the resume starts another harness than the one it ran in, and for Cursor. A session stopped on its account's
+and when the resume starts another harness than the one it ran in. A session stopped on its account's
 usage limit still moves to another account in a new session, and a start from the Start button is always a new one.
 
 With `[session] fresh_after_s` set, a task woken longer than that after it paused starts a new session too, when the
