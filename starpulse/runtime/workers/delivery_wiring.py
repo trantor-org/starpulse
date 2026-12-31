@@ -20,6 +20,7 @@ from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.harness import Harness
+from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import Ability, SessionState
 from starpulse.event_log.asks import link_events, start_intents, usage_limits
@@ -428,6 +429,10 @@ def _resumer(
         ended = harnesses[row.harness].turn_over(row.runs)
         return ended and not helpers.Helpers(buckets.state(config), harnesses).running(row.runs)
 
+    def takes_no_message(on: str, session: str) -> bool:
+        """Whether harness `on` has no inbox, so a session on it reads the start's prompt as its user's turn."""
+        return config.session_harnesses()[on].turn_over(session) is not None
+
     def pin(task: str, session: str, holder: str, state: str | None, on: str) -> None:
         if not dispatch(task, session, holder, feed.roles.rebinds(state), on):
             raise StartFailedError(f"{task} is running at {session} but was not pinned: the log did not answer")
@@ -510,16 +515,21 @@ def _resumer(
             conversation = next((row for row in rows if reopen["reopen"] in (row.session, row.runs)), None)
         agent = feed.task(task, lean=True) or {}
         limit = config.session.fresh_after_s
+        carried = ""  # the operator's own answer, which the board's lines follow
         if conversation and (
             pause := outlived(log.engine, feed.roles, task, agent.get("state"), conversation, limit, stopped=answering)
         ):
             reopen = {}  # the starter gives the new session an `answer` it was handed
             if pause.asked and not answering and (answer := derivation.answer_key(agent)):
-                text = f"{answer}\n{text}" if text else answer
+                carried = answer
         # a process that is gone took its helpers with it, whether or not its end was told
         if routes and earlier and not closing and routes.running(log.engine, earlier.session) is False:
             helpers.cleared(buckets.state(config), earlier.session)
         on = _task_harness(config, log, feed, selected, task, conversation or earlier or replaced)
+        if carried:
+            text = f"{carried}\n{text}" if text else carried
+        elif "verb" not in asked and takes_no_message(on, conversation.runs if conversation else ""):
+            text = automated(text or "")  # its start line alone is a prompt too
         query = {"harness": on, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         before = str(agent.get("assignee") or "")
         with (  # a chat closed to be opened again has not ended
