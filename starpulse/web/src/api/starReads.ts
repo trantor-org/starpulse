@@ -133,13 +133,13 @@ export function lensStates(trail: readonly Step[], lenses: readonly string[], qa
   return states;
 }
 
-/** The round and lens states of each Task in qa, by its id, as its rows read brought them. */
-export type Rounds = Map<string, Promise<{ round: number; lenses: Record<string, string> }>>;
+/** The lens states of each Task in qa, by its id, as its rows read brought them. */
+export type LensReads = Map<string, Promise<Record<string, string>>>;
 
 /**
  * The In Progress level of the Board: the levels of the drawing of `phase`, the machine the Board's read names, and each
- * working Task of `cards` with its phase and, in qa, its round and lens states, counted from its own rows read, one a Task
- * `rounds` does not hold. Empty when the Board declares no phase
+ * working Task of `cards` with its phase and, in qa, its lens states, taken from its own rows read, one a Task
+ * `reads` does not hold. Empty when the Board declares no phase
  * machine, or names itself, whose drawing holds the Board's own levels.
  */
 export async function progressRead(
@@ -148,7 +148,7 @@ export async function progressRead(
   cards: Iterable<RawTask>,
   working: string | null | undefined,
   phase: string | null | undefined,
-  rounds: Rounds = new Map(),
+  reads: LensReads = new Map(),
 ): Promise<ProgressModel> {
   const none: ProgressModel = { layout: [], lenses: [], tasks: [] };
   const record = working && phase && phase !== "board" && machines.record(phase);
@@ -177,26 +177,17 @@ export async function progressRead(
         const stored = card.stored?.phase as string | null | undefined;
         // an unknown phase orbits the entry, as on the Board
         const at = stored && ids.has(stored) ? stored : first;
-        const held = {
-          id: card.id,
-          phase: at,
-          round: null as number | null,
-          lenses: null as Record<string, string> | null,
-        };
+        const held = { id: card.id, phase: at, lenses: null as Record<string, string> | null };
         if (!qa || at !== qa.phase) return held;
-        let counted = rounds.get(card.id);
-        if (!counted)
-          rounds.set(
+        let read = reads.get(card.id);
+        if (!read)
+          reads.set(
             card.id,
-            (counted = trailRows(ask, card.id, qa.machine, machines.machines()).then((rows) => {
-              const trail = rows.find((r) => r.machine === qa.machine)?.trail ?? [];
-              return {
-                round: Math.max(trail.filter((s) => s.event === qa.round).length, 1),
-                lenses: lensStates(trail, lenses, qa),
-              };
-            })),
+            (read = trailRows(ask, card.id, qa.machine, machines.machines()).then((rows) =>
+              lensStates(rows.find((r) => r.machine === qa.machine)?.trail ?? [], lenses, qa),
+            )),
           );
-        return { ...held, ...(await counted) };
+        return { ...held, lenses: await read };
       }),
   );
   const [{ levels }, tasks] = await Promise.all([machines.drawing(phase), placed]);

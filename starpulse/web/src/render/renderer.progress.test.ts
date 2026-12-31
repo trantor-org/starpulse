@@ -110,6 +110,8 @@ const frames = { n: 0 };
 const drawn: { call: string; args: number[]; stroke: string }[] = [],
   path: number[][] = [];
 let recording = false;
+/** The text written on the canvas while `recording`. */
+const written = new Set<string>();
 
 /** Canvas 2D that accepts every call the Board's layout and frames make. */
 function stubContext(cv: HTMLCanvasElement) {
@@ -120,6 +122,7 @@ function stubContext(cv: HTMLCanvasElement) {
       if (p === "canvas") return cv;
       if (p === "createRadialGradient" || p === "createLinearGradient") return () => ({ addColorStop() {} });
       if (p === "clearRect") return () => void frames.n++;
+      if (p === "fillText") return (s: string) => void (recording && written.add(String(s)));
       if (p === "beginPath") return () => void (path.length = 0);
       if (p === "arc") return (...args: number[]) => void path.push(args);
       if (p === "stroke")
@@ -408,12 +411,7 @@ describe("the In Progress level", () => {
 
   describe("the qa sun's lenses", () => {
     const LENSES = ["ux", "ui", "code", "simplify", "contract", "skill"];
-    const qa = (id: string, round: number, lenses: Record<string, string>) => ({
-      id,
-      phase: "qa",
-      round,
-      lenses,
-    });
+    const qa = (id: string, lenses: Record<string, string>) => ({ id, phase: "qa", lenses });
     const board = () =>
       ({
         ...snap("in_progress:qa", "in_progress:qa"),
@@ -421,7 +419,7 @@ describe("the In Progress level", () => {
           ...PROGRESS,
           lenses: LENSES,
           tasks: [
-            qa("TASK-1", 2, {
+            qa("TASK-1", {
               ux: "PASS",
               ui: "running",
               code: "CHANGES",
@@ -429,7 +427,7 @@ describe("the In Progress level", () => {
               contract: "skipped",
               skill: "skipped",
             }),
-            qa("TASK-2", 1, {
+            qa("TASK-2", {
               ux: "running",
               ui: "queued",
               code: "queued",
@@ -503,6 +501,30 @@ describe("the In Progress level", () => {
       expect(lines(lit.drawn) / lit.frames).toBe(lines(rest.drawn) / rest.frames);
       const { TRACE, rgba } = await import("./draw");
       expect(lit.drawn.filter((a) => a.stroke === rgba(TRACE, 0.9))).toEqual([]); // no ring round the dot
+      r.stop();
+    });
+
+    it("writes no ring name round the sun and no round on a hovered task's card", async () => {
+      const { r } = await open(board());
+      r.go(IN_PROGRESS);
+      await vi.advanceTimersByTimeAsync(700);
+      written.clear();
+      await record(200);
+      expect(written).toContain("contract"); // the canvas text is being read
+      expect([...written].filter((s) => /^r\d\+?$/.test(s))).toEqual([]);
+      const cv = document.getElementById("c") as HTMLCanvasElement,
+        dot = probe().targets.find((t) => t.name === "TASK-1")!;
+      cv.dispatchEvent(
+        new MouseEvent("mousemove", {
+          clientX: dot.x + cv.getBoundingClientRect().left,
+          clientY: dot.y,
+          bubbles: true,
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(200);
+      const card = document.getElementById("tip")!.textContent;
+      expect(card).toContain("TASK-1");
+      expect(card).not.toMatch(/round/i);
       r.stop();
     });
   });

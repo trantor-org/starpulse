@@ -136,8 +136,7 @@ export interface Body extends RawTask {
   bev: Move[];
   /** Its dot's opacity while it fades between suns no curve joins. */
   alpha?: number;
-  /** A task in qa: its round, and each lens's state in it. */
-  round?: number;
+  /** A task in qa: each lens's state. */
   lensStates?: Record<string, string>;
   /** The machine whose row it is, on that machine's level: its card and panel tell its steps there; none for a Board task. */
   machine?: string;
@@ -159,15 +158,14 @@ export interface Scene {
   sid?: string;
   /** A level of suns below the Board: the In Progress phases or a machine's states as `galaxies`, drawn as the Board draws its states. */
   suns?: boolean;
-  /** The In Progress level's qa sun: the lenses round it, and the round lanes its tasks sit on. */
+  /** The In Progress level's qa sun: the lenses round it. */
   lens?: LensRing;
 }
-/** The qa sun's lenses at even angles on a ring of radius `R` from its centre, and its round lanes' radii, r1 innermost. */
+/** The qa sun's lenses at even angles on a ring of radius `R` from its centre. */
 export interface LensRing {
   host: Host;
   R: number;
   names: string[];
-  lanes: number[];
 }
 export interface Ctx {
   S: Sky;
@@ -322,11 +320,9 @@ export function rings(n: number, r0: number, gap: number, ringGap: number) {
 
 /** A Board state's footprint in sky units, at the sun's own size (SUN_R): its tasks ring the sun from task0 to task1, busy or empty. */
 const FOOT = { task0: SUN_R + 14, task1: SUN_R + 38 };
-/** The phase whose sun the qa lenses circle, the lens ring's radius at the sun's own size, and the gap between round lanes. */
+/** The phase whose sun the qa lenses circle, and the lens ring's radius at the sun's own size. */
 const QA_PHASE = "qa",
-  LENS_R = 96,
-  LANE_GAP = 13,
-  LANES = 3;
+  LENS_R = 96;
 /** The least dot and ring gap a Board state's tasks pack to inside its band, in sky units: a fuller state adds rings, never a wider band. */
 const LEAST_GAP = 2.5;
 /**
@@ -606,16 +602,13 @@ export function build(ctx: Ctx, l: Level): Scene {
     scene.exits = paths.filter((p) => !p.reach!.into);
   }
   // A level of suns below the Board, on the server's layout nearest the canvas: each task round the sun `at` names, or the first one where the level
-  // draws none by that name, and the layout's lines between the suns. `seat` places a sun's tasks itself and gives their outermost ring. It returns
+  // draws none by that name, and the layout's lines between the suns. `dress` gives a sun's tasks what its level draws them with. It returns
   // the layout and how far it sits in from the sky's corner, or null, with nothing drawn, until the layout is read.
   function buildSuns<T extends BoardLevel>(
     layouts: T[],
     tasks: RawTask[],
     at: (a: RawTask) => string | null | undefined,
-    {
-      most,
-      seat,
-    }: { most?: (lv: T) => number; seat?: (g: Galaxy, here: RawTask[], d: number) => number | undefined } = {},
+    { most, dress }: { most?: (lv: T) => number; dress?: (g: Galaxy, here: RawTask[], d: number) => RawTask[] } = {},
   ): { level: T; ox: number; oy: number } | null {
     scene.suns = true;
     const fit = fitted(layouts, W, H, most);
@@ -672,9 +665,8 @@ export function build(ctx: Ctx, l: Level): Scene {
         loops: [],
       };
       const packed = pack(here.length, FOOT.task0 + d, outer, 11, 12),
-        ring =
-          seat?.(g, here, d) ??
-          (here.length ? attach(here, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r);
+        dressed = dress?.(g, here, d) ?? here,
+        ring = here.length ? attach(dressed, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r;
       g.edge = ease(`${q.id}.edge`, ring + 10);
       g.hangarR = ease(`${q.id}.hangarR`, outer + 16);
       scene.galaxies[q.id] = g;
@@ -705,42 +697,15 @@ export function build(ctx: Ctx, l: Level): Scene {
     scene.sid = sid;
     const qaTask = new Map((S.progress?.tasks ?? []).map((t) => [t.id, t])),
       lenses = S.progress?.lenses ?? [];
-    // qa: a task sits on the lane of its round (r1 innermost, r3 holding round 3 and beyond), the lenses at even angles round the sun
-    const seat = (g: Galaxy, here: RawTask[], d: number) => {
-      if (g.id !== QA_PHASE || !lenses.length) return undefined;
-      const lanes = Array.from({ length: LANES }, (_, i) => FOOT.task0 + d + i * LANE_GAP),
-        onLane = lanes.map(() => [] as RawTask[]);
-      for (const a of here) onLane[Math.min(LANES, Math.max(1, qaTask.get(a.id)?.round ?? 1)) - 1].push(a);
-      onLane.forEach((list, i) =>
-        list.forEach((a, j) => {
-          const t = qaTask.get(a.id);
-          scene.tasks.push({
-            ...a,
-            host: g,
-            R: lanes[i],
-            a0: (j / list.length) * TAU - Math.PI / 2 + i * 0.37,
-            w: (i % 2 ? -1 : 1) * (TAU / 240) * (lanes[0] / lanes[i]),
-            big: false,
-            x: g.x,
-            y: g.y,
-            ang: 0,
-            moving: false,
-            arrive: null,
-            gone: false,
-            via: null,
-            bev: [],
-            round: t?.round ?? 1,
-            lensStates: t?.lenses ?? undefined,
-          });
-        }),
-      );
-      g.rings = lanes;
-      scene.lens = { host: g, R: LENS_R + d, names: lenses, lanes };
-      return lanes[LANES - 1];
+    // qa: the lenses sit at even angles round the sun, and each of its tasks carries its state in each
+    const dress = (g: Galaxy, here: RawTask[], d: number) => {
+      if (g.id !== QA_PHASE || !lenses.length) return here;
+      scene.lens = { host: g, R: LENS_R + d, names: lenses };
+      return here.map((a) => ({ ...a, lensStates: qaTask.get(a.id)?.lenses ?? undefined }));
     };
     const laid = buildSuns(S.progress?.layout ?? [], working(S), (a) => phaseAt(S, a), {
       most: (lv) => namesFit(lv, W, ctx.scale ?? 100, ctx.measure ?? GUESS_WIDTH),
-      seat,
+      dress,
     });
     if (!laid) return;
     const { level, ox, oy } = laid;

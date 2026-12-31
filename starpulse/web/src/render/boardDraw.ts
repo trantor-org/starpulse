@@ -330,28 +330,14 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       );
     }
   }
-  /** The qa sun's lenses, each the DAG orbiter, even round the sun, and its round lanes named r1, r2, r3+. At rest a lens turns while any qa task's
-   *  lens is running there and is grey otherwise; the task in focus lights each lens in the state it holds, and no line is drawn to it. */
+  /** The qa sun's lenses, each the DAG orbiter, even round the sun. At rest a lens turns while any qa task's lens is running there and is grey
+   *  otherwise; the task in focus lights each lens in the state it holds, and no line is drawn to it. */
   function drawLenses() {
     const ring = io.scene!.lens;
     if (!ring) return;
-    const { host: g, R, names, lanes } = ring,
+    const { host: g, R, names } = ring,
       qa = io.scene!.tasks.filter((t) => t.lensStates && !t.gone),
       held = focused();
-    // each lane names itself on its own ring, a little further round than the lane inside it so the names stay clear of each other at any text size
-    lanes.forEach((lane, i) => {
-      const a = -2.65 + i * 0.3;
-      cx.letterSpacing = `${0.6 / dc.K}px`;
-      text(
-        i === lanes.length - 1 ? `r${i + 1}+` : `r${i + 1}`,
-        g.x + Math.cos(a) * lane,
-        g.y + Math.sin(a) * lane,
-        labPx(9),
-        rgba(MUTED, 0.85),
-        "center",
-        300,
-      );
-    });
     names.forEach((name, i) => {
       const a = -Math.PI / 2 + (i * TAU) / names.length,
         x = g.x + Math.cos(a) * R,
