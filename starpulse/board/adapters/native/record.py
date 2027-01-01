@@ -402,8 +402,8 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> st
 
 
 def _adding(frontmatter: Mapping[str, Any], body: str, changes: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`changes` with the criterion `ADD_CRITERION` names written after those the task holds, read in this write so none
-    written since its caller read the task is dropped."""
+    """`changes` with the criterion `ADD_CRITERION` names added to those the task holds, as `appended` does, read in this
+    write so none written since its caller read the task is dropped."""
     if ADD_CRITERION not in changes:
         return changes
     rest = {key: value for key, value in changes.items() if key != ADD_CRITERION}

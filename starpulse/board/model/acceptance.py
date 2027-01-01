@@ -108,13 +108,16 @@ def counts_merge(criterion: Mapping[str, Any]) -> bool:
 
 
 def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
-    """`held` with the criterion `new` after it, unchecked; None where one of its text and proof is held, struck or
-    not."""
+    """`held` with the criterion `new`: None where one of its text and proof is held, struck or not. An open word
+    criterion of its text takes its proof; else `new` goes after those held, unchecked."""
     text, proof = new["text"], proof_of(new)
     for item in held:
         written = str(item["text"]).strip()
         if proof_of(item) == proof and (written == text or written.startswith(f"{_STRIKE}{text}{_STRIKE}")):
             return None
+    for at, item in enumerate(held):
+        if worded(item) and not resolved(item) and str(item["text"]).strip() == text:
+            return [*held[:at], {**item, **proof}, *held[at + 1 :]]
     return [*held, {**proof, "text": text, "checked": False}]
 
 
