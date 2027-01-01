@@ -111,6 +111,8 @@ class _Fold(NamedTuple):
     tail: dict[str, Signal]
     profile: tuple[str, str | None] | None
     """The model and effort that did most of the session's main-thread work so far, None before any."""
+    task: str | None
+    """The task the session's spend counts on: the one it is bound to, else the one its export names to spend on."""
 
 
 class SessionLedger:
@@ -185,7 +187,7 @@ class SessionLedger:
         stays.add_spend(
             self._events.engine,
             fold.taken,
-            [(bound, at) for at in fold.compacted] if bound else [],
+            [(fold.task, at) for at in fold.compacted] if fold.task else [],
             ran,
             operation=operation,
         )
@@ -195,7 +197,7 @@ class SessionLedger:
                 self._activity.note(bound, batch)
             except Exception:
                 log.exception("the activity of %s session %s was not noted", harness, session)
-        compacted = {bound} if bound and fold.compacted else set()
+        compacted = {fold.task} if fold.task and fold.compacted else set()
         try:
             self._spent({step["task"] for step in fold.taken} | compacted)
         except Exception:  # noqa: BLE001 - the spend is written; delivering the export again would add nothing
@@ -237,4 +239,6 @@ class SessionLedger:
         }
         cut_short = [folded.cut_short] if folded.cut_short else []
         profile = profile_of_most(profile_totals(ledger.steps_of(folded.rows), folded.done.get("profiles")))
-        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail, profile)
+        return _Fold(
+            folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail, profile, folded.task
+        )

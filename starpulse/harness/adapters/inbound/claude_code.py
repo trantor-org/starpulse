@@ -10,6 +10,10 @@ moves the session through the port's `events` map:
 A launcher that appends `starpulse.session=<the id it gave the session>` to those attributes has each new session id of
 that launch linked to the issued id's task.
 
+A run that helps on a task without holding it, such as a scripted `claude -p`, names it with
+`starpulse.spend_task=<task key>`: its spend counts on that task, in the phase the task is in at each request, and it is
+never bound to it or listed under its holder, whatever `starpulse.session` it inherited.
+
     python -m starpulse.runtime.claude_code [--host ADDR] [--port 4318] [--config FILE]
 
 With `--redactor MODULE:FUNCTION`, each shell command's text is also kept on its tool signal, passed through that

@@ -84,6 +84,8 @@ _KINDS = {
 BRANCH = "vcs.ref.head.name"
 ENTRYPOINT = "claude_code.entrypoint"
 ISSUED = "starpulse.session"
+#: The task a run's spend counts on, which takes and joins nothing; a run that names one links no issued id.
+SPEND_TASK = "starpulse.spend_task"
 MAX_BODY = 8 * 1024 * 1024
 
 
@@ -130,8 +132,8 @@ def _attributes(record: dict[str, Any]) -> dict[str, Any]:
 
 def _records(
     payload: Mapping[str, Any], eval_attribute: str = ""
-) -> Iterator[tuple[str | None, str | None, str, str, dict[str, Any]]]:
-    """Each log record with the branch, eval purpose, entrypoint and issued id its resource names."""
+) -> Iterator[tuple[str | None, str | None, str, str, str, dict[str, Any]]]:
+    """Each log record with the branch, eval purpose, entrypoint, issued id and spend task its resource names."""
     resources = payload.get("resourceLogs")
     for resource in resources if isinstance(resources, list) else ():
         scopes = resource.get("scopeLogs") if isinstance(resource, dict) else None
@@ -140,13 +142,15 @@ def _records(
         branch = attributes.get(BRANCH)
         purpose = attributes.get(eval_attribute) if eval_attribute else None
         entrypoint = str(attributes.get(ENTRYPOINT) or "")
-        issued = str(attributes.get(ISSUED) or "")
+        spend_task = str(attributes.get(SPEND_TASK) or "")
+        # such a run inherits the id of the session that started it, and listing it there would hand it that session
+        issued = "" if spend_task else str(attributes.get(ISSUED) or "")
         for scope in scopes if isinstance(scopes, list) else ():
             records = scope.get("logRecords") if isinstance(scope, dict) else None
             for record in records if isinstance(records, list) else ():
                 if isinstance(record, dict):
                     named = (str(branch) if branch else None), (str(purpose) if purpose else None)
-                    yield *named, entrypoint, issued, record
+                    yield *named, entrypoint, issued, spend_task, record
 
 
 def _epoch(timestamp: Any) -> float | None:
@@ -173,7 +177,7 @@ def _kind(record: dict[str, Any], attributes: dict[str, Any]) -> str | None:
 def parse(payload: dict[str, Any]) -> list[LogEvent]:
     """The prompts, tool results, skill activations and replies in an OTLP logs payload, in the order it carries them."""
     events = []
-    for _branch, _purpose, _entrypoint, issued, record in _records(payload):
+    for _branch, _purpose, _entrypoint, issued, _spend_task, record in _records(payload):
         attributes = _attributes(record)
         kind = _kind(record, attributes)
         session = attributes.get("session.id")
@@ -202,7 +206,7 @@ def _issued_sessions(payload: dict[str, Any]) -> set[tuple[str, str]]:
     """Each `(session, issued id)` an export names, over every record: one of a kind `parse` drops names them too."""
     return {
         (str(session), issued)
-        for *_, issued, record in _records(payload)
+        for *_, issued, _spend_task, record in _records(payload)
         if issued and (session := _attributes(record).get("session.id"))
     }
 

@@ -25,6 +25,12 @@ A launcher of your own can append `starpulse.session=<the id it gave the session
 Code gives a session a new id on `/branch` or `/clear`; the receiver then links the new id to the task the given id is
 bound to.
 
+A run that helps on a task without holding it, such as a scripted `claude -p`, appends
+`starpulse.spend_task=<task key>`. Its spend counts on that task, in the phase the task is in at the time of each
+request, and no step of it is marked as building or as the session's opening step. The run does not become the holder and is not listed under the holder, whatever
+`starpulse.session` it inherited, so the holder resumes its own conversation. A session already bound to a task ignores
+the attribute and keeps billing its own task, but a new id it gets from `/branch` or `/clear` is not linked to that task, because a resource carrying the attribute has its `starpulse.session` dropped. A key the board does not hold counts nowhere, and unset (the default) changes nothing.
+
 An eval or judge run that is not work names itself by appending `<eval_attribute>=<purpose>` to `OTEL_RESOURCE_ATTRIBUTES`, the attribute the `[analytics]` table's `eval_attribute` names (with none, no run is an eval).
 StarPulse copies the purpose onto each signal and into the `eval` field of session and step rows, and the trace-cluster
 view leaves those sessions out.
@@ -240,7 +246,7 @@ its binary name or `shell_other`. An export that carries no command (`OTEL_LOG_T
 as its tool name. Claude Code caps each `tool_input` string over 512 characters, so a shell call reads its command from
 `tool_parameters.full_command`, which is whole, and falls back to `tool_input`. `uv run` is unwrapped through its flags,
 including the directory after `--project` or `--directory`. The path a file tool read or wrote is kept raw and cut at read time to an *area*, its first two
-components below an `[analytics]` root. A session the board never dispatched has steps with no task.
+components below an `[analytics]` root. A session the board never dispatched has steps with no task, unless its export names `starpulse.spend_task`.
 
 A session's fold counts them as each skill case ends, in `starpulse_skill_cases_total{skill,outcome}`,
 `starpulse_skill_case_seconds{skill}`, `starpulse_skill_case_activities{skill}` and

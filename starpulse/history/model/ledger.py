@@ -21,11 +21,15 @@ A session's task is the one the board's task actor bound it to when it dispatche
 board never dispatched): every step of the session bills to it from its first request, and a session with none bills to
 no task whatever it claims or checks out. A row settled before a binding landed keeps billing to no task.
 
+A session with no binding whose export names a task to spend on (`Signal.spend_task`) bills to that one, kept in the state
+for the exports and the end that name none. It helps on the task without building it, so no step of it is marked
+`building` or as its opening step, and all of it is the phase's the task is in.
+
 The carry is the skill in force, the last shell command a call ran (the repeat check) and whether a review round runs:
 from a subagent launch until the next edit. A main-thread step outside a round is marked `building`, and so is every step
 of a subagent that is no reviewer: `reviewers` holds the name patterns the project declares, and with none declared any
 subagent may be one, as may one the export names `custom`, its own name hidden. The spend's phases read the mark in the
-`qa` Stays. A bound session's compaction signals are given out once, as `Folded.compacted`, for the task's Trajectory
+`qa` Stays. The compaction signals of a session billed to a task are given out once, as `Folded.compacted`, for the task's Trajectory
 points to count; an unbound session's are not kept.
 """
 
@@ -55,10 +59,11 @@ _OUTCOMES = {"tool", "decision"}  # a call's decision arrives before it runs, it
 class Folded(NamedTuple):
     """`state`, what to store for the session; `rows`, the step rows this fold holds, settled then open, the first
     `settled` of them the settled ones; `carry`, the carry at the end of the open rows; `done`, the totals of the rows
-    ahead of `rows`, no longer kept; `compacted`, the times of the compactions the export brought to a bound session;
+    ahead of `rows`, no longer kept; `compacted`, the times of the compactions the export brought to a session billed to a task;
     `closed`, the cases this fold's settled rows ended, each reported by the one fold that ends it, and `cut_short`, the
     case a session that ended left open (it ends with the session, so a second end reports none); `tail`, the signals the
-    state keeps raw, by key, for the next fold to take as `built` instead of building each again from the stored fields."""
+    state keeps raw, by key, for the next fold to take as `built` instead of building each again from the stored fields;
+    `task`, the one the session bills to."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
@@ -69,6 +74,7 @@ class Folded(NamedTuple):
     closed: tuple[dict[str, Any], ...]
     cut_short: dict[str, Any] | None
     tail: dict[str, Signal]
+    task: str | None
 
 
 def _carry() -> dict[str, Any]:
@@ -107,10 +113,11 @@ def _fold(
     carry: dict[str, Any] | None,
     bound: str | None,
     reviewers: tuple[str, ...],
+    helping: bool,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The rows of `signals`, a stretch of one session, and the carry at its end, `carry` being the one its earlier
-    stretch ended on (None for the session's first). Every signal belongs to `bound`, the task the session was
-    dispatched on, or to none when it is None."""
+    stretch ended on (None for the session's first). Every signal belongs to `bound`, the task the session bills to
+    (the one it was dispatched on or names to spend on), or to none when it is None."""
     held = carry or _carry()
     owned = owned_of([(bound, s) for s in signals], held["skill"])
     kept = [o for o in owned if o.step["captured"] and o.step["origin"] != "auxiliary"]
@@ -126,7 +133,7 @@ def _fold(
             reviewing = False
         rows.append(
             {
-                "step": o.step | {"building": True} if _builds(o, reviewing, reviewers) else o.step,
+                "step": o.step | {"building": True} if not helping and _builds(o, reviewing, reviewers) else o.step,
                 "agent_s": o.seconds + sum(c.seconds for c in o.calls if c.kind == "tool"),
                 "wasted": any((c.kind in _OUTCOMES and not c.ok) or c.key in repeated for c in o.calls),
             }
@@ -171,6 +178,10 @@ def apply(
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
     dispatched it), a subagent whose name matches one of `reviewers` being a reviewer; see the module docstring."""
     held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "opening": ""}
+    incoming = list(incoming)
+    named = held.get("spend_task") or next((s.spend_task for s in incoming if s.spend_task), "")
+    helping = bool(named) and not bound
+    task = bound or named or None
     cut, tail, done = held["cut"], held["tail"], held.get("done")
     known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
     fresh = []
@@ -183,17 +194,19 @@ def apply(
     settled, carry = held["rows"], held["carry"]
     p = len(raw) if ended else _settle_point(raw)
     if p:
-        added, carry = _fold(raw[:p], carry, bound, reviewers)
+        added, carry = _fold(raw[:p], carry, task, reviewers, helping)
         settled, cut = [*settled, *added], raw[p - 1].time
-    open_rows, end = _fold(raw[p:], carry, bound, reviewers)
+    open_rows, end = _fold(raw[p:], carry, task, reviewers, helping)
     stored = {
         "rows": [],
         "tail": [known[s.key] or asdict(s) for s in raw[p:]],
         "cut": cut,
         "carry": carry,
     }
+    if named:
+        stored["spend_task"] = named
     # "" until the session's first main-thread step is seen; a ledger stored before the key was marks no step
-    if (opening := held.get("opening")) is not None:
+    if (opening := None if helping else held.get("opening")) is not None:
         seen = (r["step"]["key"] for r in [*settled, *open_rows] if _spent(r) and r["step"]["origin"] == "main")
         stored["opening"] = opening or next(seen, "")
     before = done or _nothing()
@@ -203,9 +216,11 @@ def apply(
     after = _done_with(before, settled, left) if settled or ended else done
     if after:
         stored["done"] = after
-    compacted = tuple(s.time for s in fresh if s.kind == "compaction") if bound else ()
+    compacted = tuple(s.time for s in fresh if s.kind == "compaction") if task else ()
     kept = {s.key: s for s in raw[p:]}
-    return Folded(stored, [*settled, *open_rows], end, len(settled), before, compacted, tuple(cases), cut_short, kept)
+    return Folded(
+        stored, [*settled, *open_rows], end, len(settled), before, compacted, tuple(cases), cut_short, kept, task
+    )
 
 
 def _done_with(held: dict[str, Any], rows: list[dict[str, Any]], case: dict[str, Any] | None) -> dict[str, Any]:
