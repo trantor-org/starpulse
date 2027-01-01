@@ -19,6 +19,7 @@ from starpulse.bridge.subjects.account_room import account_room
 from starpulse.bridge.subjects.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects.naming import headers_for, payload, subject_for
 from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.sessions.account_pick import Kept
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.contracts.values.state_values import Role
@@ -408,20 +409,20 @@ def _starter(
 
 def _kept_waiting(
     config: Config, log: EventLog, feed: BoardFeed, selected: Callable[[], str]
-) -> Callable[[str, str], str]:
-    """Why a paused board keeps a task's `verb` start waiting, "" when it does not (`kept`), as for a start that opens on
-    another harness than the kept account's. A task it keeps waiting is remembered, so that its resume after the reset
-    carries its conversation on."""
+) -> Callable[[str, str], Kept | None]:
+    """The account a paused board keeps a task's `verb` start waiting for (`kept`), None when it does not, as for a start
+    that opens on another harness than that account's. A task it keeps waiting is remembered, so that its resume after
+    the reset carries its conversation on."""
 
-    def waiting(task: str, verb: str) -> str:
+    def waiting(task: str, verb: str) -> Kept | None:
         state = buckets.state(config)
         found = kept(config, log, state, feed, task)
         if not (found and found.waits):
-            return ""
+            return None
         if (opening(config, log, state, feed)(task, verb) or selected()) != found.harness:
-            return ""
+            return None
         usage_limits.keep_paused(state, task, found.session)
-        return found.waits
+        return found
 
     return waiting
 

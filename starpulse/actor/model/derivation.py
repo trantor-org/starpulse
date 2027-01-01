@@ -1510,7 +1510,9 @@ def _phase_spent(facts: TaskFacts, agent: Agent, exempt: bool) -> StartFailure |
     if resumes < facts.phase_resume_limit:
         return None
     return StartFailure(
-        f"its holder was resumed {resumes} times in its {phase} phase with no phase-final event", "keeps ending"
+        f"its holder was resumed {resumes} times in its {phase} phase with no phase-final event",
+        "keeps ending",
+        lifted_by=NO_PROGRESS_LIFTS,
     )
 
 

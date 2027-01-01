@@ -12,6 +12,7 @@ from starpulse.actor.adapters.inbound.shared import (
     _LAUNCH,
     _LIMIT,
     _OWED,
+    _PAUSED,
     _RETRY,
     _ROOM,
     _STARTED,
@@ -24,6 +25,7 @@ from starpulse.actor.application.commands.policy_actions import SILENCE_RECORDED
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.model.writes import Raced, locked
+from starpulse.contracts.sessions.account_pick import Kept
 from starpulse.contracts.tasks import operator_ask
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import Dimension
@@ -161,6 +163,8 @@ class StartMixin:
                 start_requests.stop_waiting(self._state, name, seen)
             with self._lock:  # a memory write replaces the task's whole record
                 self._memory.keep(name, slot_wanted=None)
+            if self._memory.has(name, "paused") and not self._pending(name):
+                self._end_paused(name)
         except Exception as error:  # the next change of room finds the start no longer needed and takes it back
             logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
 
@@ -190,7 +194,10 @@ class StartMixin:
 
     def capacity_changed(self: TaskActor) -> None:
         """Room may have freed: try again each waiting start that now has room or is already answered, the one refused
-        first first. The rest are told apart here, so a change reads the waiting starts once, not once for each."""
+        first first. The rest are told apart here, so a change reads the waiting starts once, not once for each. Each
+        paused task is judged again, as the change may have ended its pause."""
+        for name in list(self._paused_tasks):
+            self.queued(name, partial(self._judge_paused_again, name))
         if self._capacity is None or self._state is None:
             return
         waiting = start_requests.waiting(self._state)
@@ -590,8 +597,9 @@ class StartMixin:
     def _say_kept(self: TaskActor, name: str, verb: str) -> bool:
         """Whether `name`'s `verb` start waits because the board pauses a task out of usage, commented once for each account
         and reset it waits for."""
-        if not (waits := self._kept_waiting(name, verb)):
+        if not (paused := self._judge_paused(name, verb)):
             return False
+        waits = paused.waits
         with self._lock:
             if self._memory.of(name).get("kept_said") == waits:
                 return True
@@ -600,6 +608,35 @@ class StartMixin:
             with self._lock:  # not written: its retry says it
                 self._memory.keep(name, kept_said=None)
         return True
+
+    def _judge_paused(self: TaskActor, name: str, verb: str) -> Kept | None:
+        # `paused` is only drawn on the card: nothing the actor does reads it as a wait
+        paused = self._kept_waiting(name, verb)
+        stopped = self._state is not None and name in usage_limits.stopped(self._state)
+        # a call queued before its start was withdrawn still says why, and marks no card
+        if not (paused and (stopped or self._memory.has(name, "release_due") or self._pending(name))):
+            self._end_paused(name)
+            return paused
+        with self._lock:
+            self._memory.keep(name, paused={"event": paused.chip}, paused_verb=verb)
+            self._paused_tasks.add(name)
+        # no event says an account reset; never sooner than a retry, should the account still read as out at its reset
+        self._deadlines.arm(_PAUSED + name, max(paused.resets, self._wall() + self._deadlines.retry))
+        return paused
+
+    def _judge_paused_again(self: TaskActor, name: str) -> None:
+        with self._lock:
+            verb = self._memory.of(name).get("paused_verb")
+        if verb is None:
+            self._paused_tasks.discard(name)
+        else:
+            self._judge_paused(name, verb)
+
+    def _end_paused(self: TaskActor, name: str) -> None:
+        with self._lock:
+            self._paused_tasks.discard(name)
+            self._memory.keep(name, paused=None, paused_verb=None)
+        self._deadlines.cancel(_PAUSED + name)
 
     def _tell_kept(self: TaskActor, name: str, verb: str) -> None:
         self._say_kept(name, verb)
@@ -622,6 +659,7 @@ class StartMixin:
     def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any], resumed: bool | None = None) -> None:
         """Settle `name`'s usage-limit stop, `resumed` being what its one resume answered, None when none is made."""
         self._stop_waiting(name, _LIMIT, started=bool(resumed))
+        self._end_paused(name)
         with self._lock:
             # given up while the stop still tells its session apart; a retry the resume owes finds no stop to answer
             if resumed is None and not self._asked_for(name):

@@ -23,7 +23,8 @@ class Awaiting(_Api):
     """The event the task actor awaits for a held working task, which the card draws in place of an idle session."""
 
     event: str = Field(
-        description="What ends the wait: `checks`, `pull request record`, `deliver machine` or `<machine> machine`."
+        description="What ends the wait: `checks`, `pull request record`, `deliver machine`, `<machine> machine`, or "
+        "`<account> reset · <when>` while the board pauses a task out of usage."
     )
     pr: int | None = Field(default=None, description="The pull request number the event is on; absent for a machine.")
 

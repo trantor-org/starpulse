@@ -195,7 +195,7 @@ describe("the Accounts card", () => {
   /** The pick the server keeps, the bodies written to it, and every other write's path. */
   let kept: AccountPickV1, patches: object[], posts: string[], refuse: string;
   /** What each read of the accounts and each write of the pick waits for before the server answers it. */
-  let reading: Promise<void>, writing: Promise<void>;
+  let reading: Promise<void>, writing: Promise<void>, picking: Promise<void>, unreadable: boolean;
   const gate = () => {
     let open = () => {};
     const shut = new Promise<void>((resolve) => (open = resolve));
@@ -220,13 +220,19 @@ describe("the Accounts card", () => {
     )!;
   const click = (name: string) => act(async () => button(name).click());
   const pressed = () => [...accounts().querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent);
+  /** The reason each of the card's two rows says its save was refused for, "" for a row with none. */
+  const refusals = () =>
+    [...accounts().querySelectorAll(".pickrow")].map(
+      (row) => row.querySelector(".refusal")?.lastChild?.textContent ?? "",
+    );
 
   beforeEach(() => {
-    kept = { rule: said("closestRefresh"), highWaterPercent: 95, target: "" } as AccountPickV1;
+    kept = { rule: said("closestRefresh"), highWaterPercent: 95, target: "", outOfUsage: "SWITCH" } as AccountPickV1;
     patches = [];
     posts = [];
     refuse = "";
-    reading = writing = Promise.resolve();
+    reading = writing = picking = Promise.resolve();
+    unreadable = false;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -240,13 +246,20 @@ describe("the Accounts card", () => {
         }
         if (url !== "/api/v1/accountPick") return new Response("{}", { status: 503 });
         if (init?.method === "PATCH") {
-          if (refuse) return new Response(JSON.stringify({ error: { message: refuse } }), { status: 422 });
+          if (refuse) {
+            const reason = refuse;
+            await writing;
+            return new Response(JSON.stringify({ error: { message: reason } }), { status: 422 });
+          }
           patches.push(JSON.parse(init.body as string));
           const givenUp = new Promise<void>((_, fail) =>
             init.signal?.addEventListener("abort", () => fail(init.signal!.reason)),
           );
           await Promise.race([writing, givenUp]);
           kept = { ...kept, ...JSON.parse(init.body as string) };
+        } else {
+          await picking;
+          if (unreadable) return new Response("{}", { status: 503 });
         }
         return new Response(JSON.stringify(kept));
       }),
@@ -290,11 +303,11 @@ describe("the Accounts card", () => {
 
   it("saves each rule and High water's mark, which a reload reads back", async () => {
     await reload();
-    expect(pressed()).toEqual(["Closest refresh"]);
+    expect(pressed()).toEqual(["Closest refresh", "Switch account"]);
 
     await click("Round robin");
     await reload();
-    expect(pressed()).toEqual(["Round robin"]);
+    expect(pressed()).toEqual(["Round robin", "Switch account"]);
     await click("Closest refresh");
     await click("High water");
     const mark = accounts().querySelector<HTMLInputElement>('[aria-label="High water mark"]')!;
@@ -307,7 +320,7 @@ describe("the Accounts card", () => {
     await click("Save");
     await reload();
 
-    expect(pressed()).toEqual(["High water"]);
+    expect(pressed()).toEqual(["High water", "Switch account"]);
     expect(accounts().querySelector("input")?.value).toBe("80");
     expect(patches).toEqual([
       { rule: "roundRobin" },
@@ -317,17 +330,36 @@ describe("the Accounts card", () => {
     ]);
   });
 
+  it("saves Switch account or Pause, which a reload reads back", async () => {
+    await reload();
+    expect(pressed()).toEqual(["Closest refresh", "Switch account"]);
+    expect(accounts().textContent).toContain("When an account runs out");
+    expect(accounts().textContent).toContain("A task at work moves to the next account with room");
+
+    await click("Pause");
+    await reload();
+    expect(pressed()).toEqual(["Closest refresh", "Pause"]);
+    expect(accounts().textContent).toContain(
+      "A task at work waits for its own account's usage to reset, even while another has room",
+    );
+
+    await click("Switch account");
+    await reload();
+    expect(pressed()).toEqual(["Closest refresh", "Switch account"]);
+    expect(patches).toEqual([{ outOfUsage: "PAUSE" }, { outOfUsage: "SWITCH" }]);
+  });
+
   it("starts Manual target with no account chosen, and saves it with the one picked", async () => {
     await reload();
 
     await click("Manual target");
-    expect(pressed()).toEqual(["Manual target"]);
+    expect(pressed()).toEqual(["Manual target", "Switch account"]);
     expect(accounts().textContent).toContain("Pick an account");
     expect(patches).toEqual([]);
     await click("spare");
     await reload();
 
-    expect(pressed()).toEqual(["Manual target", "spare"]);
+    expect(pressed()).toEqual(["Manual target", "spare", "Switch account"]);
     expect(patches).toEqual([{ rule: "manualTarget", target: "spare" }]);
   });
 
@@ -346,7 +378,7 @@ describe("the Accounts card", () => {
     expect(patches).toEqual([{ rule: "roundRobin" }, { rule: "highWater" }]);
     await second.open();
 
-    expect(pressed()).toEqual(["Manual target"]);
+    expect(pressed()).toEqual(["Manual target", "Switch account"]);
     expect(accounts().textContent).toContain("Pick an account");
 
     const third = gate();
@@ -372,7 +404,7 @@ describe("the Accounts card", () => {
     timeout.mockRestore();
 
     expect(patches).toEqual([{ rule: "roundRobin" }, { rule: "highWater" }]);
-    expect(pressed()).toEqual(["High water"]);
+    expect(pressed()).toEqual(["High water", "Switch account"]);
     expect(accounts().querySelector(".refusal")?.textContent).toContain("the server did not answer");
   });
 
@@ -381,9 +413,45 @@ describe("the Accounts card", () => {
     refuse = "no scheduler runs here";
 
     await click("Round robin");
+    expect(refusals()).toEqual(["no scheduler runs here", ""]);
+    await click("Pause");
 
-    expect(pressed()).toEqual(["Closest refresh"]);
-    expect(accounts().querySelector(".refusal")?.textContent).toContain("no scheduler runs here");
+    expect(pressed()).toEqual(["Closest refresh", "Switch account"]);
+    expect(refusals()).toEqual(["no scheduler runs here", "no scheduler runs here"]);
+    expect(accounts().textContent).toContain("Not saved.");
+  });
+
+  it.each([
+    ["Round robin", "Pause", 0],
+    ["Pause", "Round robin", 1],
+  ])("says the refusal of %s under its own row once %s is clicked before the answer", async (first, next, row) => {
+    await reload();
+    const held = gate();
+    writing = held.shut;
+    refuse = "no scheduler runs here";
+    await click(first);
+    refuse = "";
+
+    await click(next);
+    await held.open();
+
+    expect(refusals()).toEqual(row ? ["", "no scheduler runs here"] : ["no scheduler runs here", ""]);
+  });
+
+  it("marks no choice and explains none before the pick is read, nor when the read fails", async () => {
+    const held = gate();
+    picking = held.shut;
+    unreadable = true;
+
+    await reload();
+    const blank = () => {
+      expect(pressed()).toEqual([]);
+      expect([...accounts().querySelectorAll(".pickrow .hint")].map((hint) => hint.textContent)).toEqual(["", ""]);
+    };
+    blank();
+    await held.open();
+
+    blank();
   });
 
   it("offers a down account's Tasks a switch, asked first and made one Task at a time", async () => {

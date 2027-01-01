@@ -1,13 +1,13 @@
 """Tasks waiting on event subjects and commits: who waits, and which event releases them."""
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import start_criteria
 from starpulse.event_log.tasks.incident_scope import alert_subject, wait_key
-from starpulse.pulls.model.pins import Pins
+from starpulse.pulls.model.pins import Pins, Repo
 from starpulse.pulls.ports.stored_pulls import stored_pull
 
 if TYPE_CHECKING:  # annotation only
@@ -19,6 +19,7 @@ class UntilEventMixin:
         self,
         pins: Pins | None,
         board_repo: str | None,
+        repos: Sequence[Repo],
         latest: Callable[[str, float], bool] | None,
         latest_sha: Callable[[str], str | None] | None,
         bus_board: str,
@@ -30,6 +31,7 @@ class UntilEventMixin:
         self._board_repo = (
             board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
         )
+        self._children = tuple(repo.name for repo in repos)
 
     def _resolved_subject(self: TaskActor, alert: str) -> str:
         return alert_subject(self._bus_board, alert, "resolved")
@@ -217,6 +219,18 @@ class UntilEventMixin:
         return next((sha for record in latest if (sha := record["verdict"]["merge_commit"])), None)
 
     def _contains(self: TaskActor, sha: str | None, commit: str | None) -> bool:
-        return bool(
-            sha and commit and self._pins and self._board_repo and self._pins.reaches(self._board_repo, commit, sha)
+        if not (sha and commit and self._pins and self._board_repo):
+            return False
+        return any(self._pins.reaches(repo, commit, sha) for repo in self._commit_repos(self._board_repo))
+
+    def _commit_repos(self: TaskActor, board_repo: str) -> dict[str, None]:
+        """The repositories that may hold a waited commit, the board's first: then, under its owner, the `[[repos]]`
+        entries and those the pull store holds."""
+        owner = f"{board_repo.partition('/')[0]}/"
+        return dict.fromkeys(
+            [
+                board_repo,
+                *(f"{owner}{name}" for name in self._children),
+                *(repo for repo in self._store.repos() if repo.startswith(owner)),
+            ]
         )

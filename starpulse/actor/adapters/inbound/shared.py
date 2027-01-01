@@ -113,6 +113,7 @@ _SILENT = "silent:"
 #: The prefix of the deadline key that carries out the stops the operator's message held.
 _WINDOW = "window:"
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU, memory or a harness pause
+_PAUSED = "paused:"  # the deadline at which a paused task's account resets, so its card stops naming it
 #: The prefix of the deadline key that runs one call again: a write a locked board refused, a delivery run's end, a
 #: pull request read to retry.
 _OWED = "owed:"

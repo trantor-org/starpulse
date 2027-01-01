@@ -29,6 +29,12 @@ const CHOICES: readonly (readonly [string, string])[] = [
   ],
 ];
 const OPTIONS = CHOICES.map(([rule]) => [rule, RULES[upper(rule)]] as const);
+/** Each choice for a task whose account runs out, its button and what it does. */
+const OUT_OF_USAGE = [
+  ["SWITCH", "Switch account", "A task at work moves to the next account with room"],
+  ["PAUSE", "Pause", "A task at work waits for its own account's usage to reset, even while another has room"],
+] as const;
+const OUT_OPTIONS = OUT_OF_USAGE.map(([choice, label]) => [choice, label] as const);
 
 const WINDOWS = [
   ["five_hour", "5-hour"],
@@ -67,29 +73,39 @@ function Mark({ mark, saving, save }: { mark: number; saving: boolean; save: (pe
 }
 
 function NextAccount({ names, active }: { names: string[]; active: boolean }) {
-  const { rule, target, mark, outcome, saving, pick, aim, setMark } = useAccountPick(active);
+  const { rule, target, mark, outOfUsage, outcomes, saving, pick, aim, setMark, setOutOfUsage } =
+    useAccountPick(active);
   const chosen = CHOICES.find(([choice]) => upper(choice) === upper(rule));
+  const out = OUT_OF_USAGE.find(([choice]) => choice === upper(outOfUsage));
   return (
-    <div className="row pickrow">
-      <div className="lb">Next session goes to</div>
-      <div className="hint">{chosen?.[1]}</div>
-      <Seg
-        label="Next session goes to"
-        value={chosen?.[0] ?? ""}
-        options={OPTIONS}
-        onPick={(choice) => pick(choice, names)}
-      />
-      {upper(rule) === "HIGHWATER" && mark !== undefined && (
-        <Mark key={mark} mark={mark} saving={saving} save={setMark} />
-      )}
-      {upper(rule) === "MANUALTARGET" && (
-        <div className="hours">
-          <span className="lb2">{target ? "Account" : "Pick an account"}</span>
-          <Seg label="Account" value={target} options={names.map((name) => [name, name] as const)} onPick={aim} />
-        </div>
-      )}
-      <Outcome saved={outcome} />
-    </div>
+    <>
+      <div className="row pickrow">
+        <div className="lb">Next session goes to</div>
+        <div className="hint">{chosen?.[1]}</div>
+        <Seg
+          label="Next session goes to"
+          value={chosen?.[0] ?? ""}
+          options={OPTIONS}
+          onPick={(choice) => pick(choice, names)}
+        />
+        {upper(rule) === "HIGHWATER" && mark !== undefined && (
+          <Mark key={mark} mark={mark} saving={saving} save={setMark} />
+        )}
+        {upper(rule) === "MANUALTARGET" && (
+          <div className="hours">
+            <span className="lb2">{target ? "Account" : "Pick an account"}</span>
+            <Seg label="Account" value={target} options={names.map((name) => [name, name] as const)} onPick={aim} />
+          </div>
+        )}
+        <Outcome saved={outcomes.next} />
+      </div>
+      <div className="row pickrow">
+        <div className="lb">When an account runs out</div>
+        <div className="hint">{out?.[2]}</div>
+        <Seg label="When an account runs out" value={out?.[0] ?? ""} options={OUT_OPTIONS} onPick={setOutOfUsage} />
+        <Outcome saved={outcomes.usage} />
+      </div>
+    </>
   );
 }
 

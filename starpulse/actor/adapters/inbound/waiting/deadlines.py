@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound import shared
 from starpulse.actor.adapters.inbound.reading.pull_reader import AWAITS
 from starpulse.actor.adapters.inbound.shared import (
+    _PAUSED,
     _PHASE,
     _RESTARTED,
     _RETRY,
@@ -70,6 +71,9 @@ class DeadlinesMixin:
                 again = self._retries.owed.pop(task, None)
             if again is not None:
                 self._queue(task, again)
+            return
+        if name.startswith(_PAUSED):  # no event says an account reset: judge each pause and send its waiting start
+            self.capacity_changed()
             return
         if name == _ROOM:
             self._room_armed = False

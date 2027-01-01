@@ -220,6 +220,9 @@ class StartupMixin:
                 self._arm_silence(name, agent)
                 self._owner_ready(agent)
                 kept = self._memory.of(name, read_of_many)
+                if "paused" in kept:  # an earlier run's: its account may have reset, or the board switch, since
+                    self._paused_tasks.add(name)
+                    self.queued(name, partial(self._judge_paused_again, name))
                 if ended := kept.get("ending"):
                     try:
                         self._end_held(name, str(ended))

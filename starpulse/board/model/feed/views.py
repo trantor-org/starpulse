@@ -146,6 +146,11 @@ def _seconds(at: datetime | float) -> float:
     return at.timestamp() if isinstance(at, datetime) else at
 
 
+def _awaiting(memory: Mapping[str, Any]) -> dict[str, Any] | None:
+    awaited = memory.get("paused") or memory.get("awaited")  # a pause's account reset is drawn over any other wait
+    return awaited if isinstance(awaited, dict) else None
+
+
 def summary_task(
     summary: Mapping[str, Any],
     workable: bool = False,
@@ -192,7 +197,7 @@ def summary_task(
         "description": summary.get("description") or "",
         "criteria": [],
         "pause_reason": None,
-        "awaiting": awaited if isinstance(awaited := summary["actor_memory"].get("awaited"), dict) else None,
+        "awaiting": _awaiting(summary["actor_memory"]),
         "blocked_reason": summary["actor_memory"].get("refused"),
         "moves": dict(moves),
         "created": _seconds(summary["created_on"]),
