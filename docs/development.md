@@ -93,7 +93,7 @@ The one rule engine is the `starpulse/machine_engine/write_rules` crate. A conte
 A pull request's CI runs only the test files its changes can reach, chosen by the selector of the repository that holds
 this project from the import graph: changed test files, test files that directly import a changed Python file,
 every test whose pytest run loads a `conftest.py` whose parsed code changed (comments and formatting are no change),
-and test files that name a changed data file. A change to dependency files alone runs every unit test. CI leaves every file in an `integration` directory under `tests` to the nightly run, save one the pull request adds or edits and, when a migration changes, the importers of the migration runner. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
+and test files that name a changed data file. A change to dependency files alone runs every unit test. No pull request check runs an integration test: CI leaves every file in an `integration` directory under `tests`, every file whose tests are all marked `integration` and every marked test in another file to the nightly run, edited files and migrations included. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
 away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
 behind each such failure.
 A check about the whole app (every route, schema, machine or policy, or what a process loads) is a unit test the
