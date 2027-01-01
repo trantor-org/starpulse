@@ -39,8 +39,6 @@ rules:
   v1/records-named:
     severity: error
     kept:
-      - /api/v1/actionRuns
-      - /api/v1/alertOwnerTasks
       - /api/v1/taskSpend
       - /api/v1/tasks/{id}/moves
       - /api/v1/tasks/{id}/spend

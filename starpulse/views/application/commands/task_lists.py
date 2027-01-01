@@ -76,14 +76,14 @@ def read_kinds(registry: PolicyRegistry | None, budgets: Callable[[str], dict[st
     """The kind list, each kind with its `budgets`, and its version; 503 where the server keeps no store."""
     items, version = _held(registry).lists.kinds()
     kinds = [TaskKindV1(**item, timeBudgets=budgets(item["key"])) for item in items]
-    return TaskKindListV1(taskKinds=kinds, items=kinds, version=version)
+    return TaskKindListV1(taskKinds=kinds, version=version)
 
 
 def read_types(registry: PolicyRegistry | None) -> TaskTypeListV1:
     """The type list and its version; 503 where the server keeps no store."""
     stored, version = _held(registry).lists.types()
     types = [KeyedItemV1(**item) for item in stored]
-    return TaskTypeListV1(taskTypes=types, items=types, version=version)
+    return TaskTypeListV1(taskTypes=types, version=version)
 
 
 def _applied(put: Callable[[TaskLists], None], lists: TaskLists) -> None:

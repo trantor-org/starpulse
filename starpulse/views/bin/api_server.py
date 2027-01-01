@@ -284,7 +284,6 @@ def serve_page(
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,
         account_names=frozenset(account.name for account in config.accounts),
-        alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
         accounts=accounts,
         sessions=SessionStates(

@@ -328,36 +328,4 @@ BODIES: dict[str, Any] = {
         "nextPageToken": "",
         "totalSize": 1,
     },
-    "ActionRunListV1": {
-        "items": [
-            {
-                "id": "8412",
-                "taskId": s.TASK_ID,
-                "kind": "send_message",
-                "policy": s.POLICY,
-                "policyVersion": 3,
-                "rule": "tell-the-holder",
-                "outcome": ActionOutcome.DONE,
-                "reason": None,
-                "startedOn": s.ENTERED,
-                "endedOn": s.ENTERED,
-            }
-        ],
-        "nextPageToken": "",
-        "totalSize": 1,
-    },
-    "AlertOwnerTaskListV1": {
-        "items": [
-            {
-                "alert": "orders-latency",
-                "taskId": s.TASK_ID,
-                "key": s.TASK,
-                "title": s.TASK_TITLE,
-                "state": s.WORKING,
-                "createdOn": s.CREATED,
-            }
-        ],
-        "nextPageToken": "",
-        "totalSize": 1,
-    },
 }

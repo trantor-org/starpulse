@@ -35,15 +35,13 @@
 - `GET /api/v1/taskSpend` (`pageSize`, `pageToken`, `filter`): a page of the spend against the norm that completed tasks
   settled with in the last 30 days, a row per task with a norm, oldest completion first.
 - `GET /api/v1/tasks/{id}/workspace`: the task's workspace record; 404 for a task with none.
-- `GET /api/v1/actor/history` (`pageSize`, `pageToken`, `filter`): a page of what the task actor did, newest first;
-  `GET /api/v1/actionRuns` is its older path.
+- `GET /api/v1/actor/history` (`pageSize`, `pageToken`, `filter`): a page of what the task actor did, newest first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
   `:collect` answers the messages waiting for it and marks them delivered.
 - `POST /api/v1/sessions:hook?harness=` takes a harness's hook input as it wrote it (`sessions.hook`).
 - `POST /api/v1/accounts/{name}:reportUsage` takes the usage an account's status line posts.
-- `GET /api/v1/alertOwnerTasks` (`pageSize`, `pageToken`): the open tasks that answer an alert.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
 
@@ -73,10 +71,8 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.stream import StreamEventV1
 from starpulse.contracts.api.dto.task.record import TaskRecordV1
 from starpulse.contracts.api.dto.v1.accounts import AccountsV1, AccountV1
-from starpulse.contracts.api.dto.v1.action_runs import ActionRunListV1
 from starpulse.contracts.api.dto.v1.actor_history import ActorHistoryRequestV1, ActorHistoryV1
 from starpulse.contracts.api.dto.v1.judge import TaskJudgeRequestV1, TaskVerdictV1
-from starpulse.contracts.api.dto.v1.records import AlertOwnerTaskListRequestV1
 from starpulse.contracts.api.dto.v1.sessions import SessionReportV1
 from starpulse.contracts.api.dto.v1.shared import (
     BoardReadV1,
@@ -127,7 +123,6 @@ from starpulse.event_log.store.actor_history import ACTOR_FAULT, ActorHistory
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
-    alert_owners,
     board,
     page_stream,
     scheduler,
@@ -242,8 +237,6 @@ _ACTOR_HISTORY_FIELDS = {
     "outcome": Takes(COMPARISONS, "with this outcome", tuple(map(str, ActionOutcome))),
     "startedOn": Takes(_TIMED, "started then", datetime),
 }
-#: The same fields under the names the deprecated `actionRuns` takes.
-_ACTION_RUN_FIELDS = {"kind" if name == "action" else name: takes for name, takes in _ACTOR_HISTORY_FIELDS.items()}
 
 
 class _Wrote(NamedTuple):
@@ -427,22 +420,8 @@ def task_spend_list(request: Request) -> TaskSpendListV1:
 
 @answers("v1_actor_history")
 def actor_history_read(request: Request) -> ActorHistoryV1:
-    entries, paging = _actor_entries(request, _ACTOR_HISTORY_FIELDS, "action")
-    return ActorHistoryV1.model_validate({"history": entries} | paging)
-
-
-@answers("v1_action_runs")
-def action_run_list(request: Request) -> ActionRunListV1:
-    entries, paging = _actor_entries(request, _ACTION_RUN_FIELDS, "kind")
-    return ActionRunListV1.model_validate({"items": entries} | paging)
-
-
-def _actor_entries(
-    request: Request, takes: dict[str, Takes], action_field: str
-) -> tuple[list[dict[str, Any]], dict[str, str | int]]:
-    """The entries asked for, each naming what was done under `action_field`, with the next token and the total."""
     asked = checked_query(ActorHistoryRequestV1, query(request))
-    groups = _parsed(asked.filter, takes)
+    groups = _parsed(asked.filter, _ACTOR_HISTORY_FIELDS)
     after = page_place(asked.pageToken, asked.filter, NAMED)[0] if asked.pageToken else None
     size = min(asked.pageSize or PAGE_SIZE, _MAX_SIZE)
     history = ActorHistory(seams(request).history.engine)
@@ -452,7 +431,7 @@ def _actor_entries(
         {
             "id": row["id"],
             "taskId": row["task_id"],
-            action_field: row["kind"],
+            "action": row["kind"],
             "policy": row["policy"],
             "policyVersion": row["policy_version"],
             "rule": row["rule"],
@@ -463,7 +442,7 @@ def _actor_entries(
         }
         for row in rows[:size]
     ]
-    return entries, {"nextPageToken": token, "totalSize": total}
+    return ActorHistoryV1.model_validate({"history": entries, "nextPageToken": token, "totalSize": total})
 
 
 @answers("v1_board")
@@ -499,7 +478,7 @@ def ready(request: Request) -> ReadyReport:
 def accounts(request: Request) -> AccountsV1:
     kept = seams(request).services.accounts
     listed = kept.records() if kept else []
-    return AccountsV1.model_validate({"accounts": listed, "items": listed})
+    return AccountsV1.model_validate({"accounts": listed})
 
 
 def reconnect_account(request: Request) -> AccountV1:
@@ -1105,32 +1084,6 @@ def routes(api: Api) -> list[ApiRoute]:
                 takes=_ACTOR_HISTORY_FIELDS,
                 rule=f"`taskId` takes a key or an id. {_TEXT_RULE}",
                 most=_MAX_SIZE,
-            ),
-        ),
-        ReadRoute(
-            "/v1/actionRuns",
-            action_run_list,
-            frozenset(ActorHistoryRequestV1.model_fields),
-            op=Op(
-                "List action runs",
-                BODIES["v1_action_runs"],
-                deprecated=True,
-                description="A page of the runs of policy actions, newest first; `GET /api/v1/actor/history` replaces it",
-                takes=_ACTION_RUN_FIELDS,
-                rule=f"`taskId` takes a key or an id. {_TEXT_RULE}",
-                most=_MAX_SIZE,
-            ),
-        ),
-        ReadRoute(
-            "/v1/alertOwnerTasks",
-            alert_owners.listed,
-            frozenset(AlertOwnerTaskListRequestV1.model_fields),
-            op=Op(
-                "List alert owner tasks",
-                BODIES["v1_alert_owner_tasks"],
-                deprecated=True,
-                description="The open tasks that answer an alert, a row per alert and task",
-                most=alert_owners.MAX_SIZE,
             ),
         ),
         ReadRoute(

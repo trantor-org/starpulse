@@ -52,7 +52,6 @@ class ApiConfig(Protocol):
     webhook_token_env: str | None
     tls: tuple[Path, Path] | None
     writers: tuple[IPv4Network | IPv6Network, ...]
-    alert_owner_prefix: str | None
     faro_url: str | None
     task_search_url: str | None
     overlapping_rules: str

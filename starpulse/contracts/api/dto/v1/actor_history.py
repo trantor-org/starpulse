@@ -39,7 +39,7 @@ class ActorHistoryV1(_Api):
 
 
 class ActorHistoryRequestV1(_Request):
-    """The query of `GET /api/v1/actor/history`, and of `GET /api/v1/actionRuns`, its older path."""
+    """The query of `GET /api/v1/actor/history`."""
 
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""

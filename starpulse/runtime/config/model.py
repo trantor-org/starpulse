@@ -723,8 +723,7 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The label prefix marking a task as the owner of the alert the rest of the label names, such as "
-            "`alert-owner-`; `GET /api/v1/alertOwnerTasks` then lists the open owners, and the task actor starts a Ready "
-            "one itself, past the session cap. Unset: neither."
+            "`alert-owner-`; the task actor then starts a Ready one itself, past the session cap. Unset: it does not."
         ),
     )
     harness: str = Field(

@@ -68,11 +68,6 @@ _FILTERS = {
         ("launches", "Session launches", "action=launch"),
         ("startedSince", "Actions started since a time", f"startedOn>={_SINCE}"),
     ),
-    "/api/v1/actionRuns": (
-        ("failed", "Runs that failed", f"outcome={ActionOutcome.FAILED}"),
-        ("ofPolicy", "Runs of one policy", f"policy={samples.POLICY}"),
-        ("startedSince", "Runs started since a time", f"startedOn>={_SINCE}"),
-    ),
     "/api/v1/sessions": (
         ("working", "Sessions at work on one harness", "harness=claude-code AND state=working"),
         ("quietSince", "Sessions with no turn since a time", f"lastTurnOn<{_SINCE}"),

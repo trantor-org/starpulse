@@ -223,7 +223,7 @@ def read_roles(store: MachineStore | None) -> RoleListV1:
     """The owner's role list, which machine states name, and its version; 503 where the server keeps no store."""
     stored, version = _held(store).roles()
     roles = [KeyedItemV1(**role) for role in stored]
-    return RoleListV1(roles=roles, items=roles, version=version)
+    return RoleListV1(roles=roles, version=version)
 
 
 def apply_roles(request: RoleListWriteV1, store: MachineStore | None) -> RoleListV1:

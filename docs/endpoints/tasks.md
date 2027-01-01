@@ -183,11 +183,6 @@ GET /api/v1/taskSpend
                    30 days: `{items, nextPageToken, totalSize}`, a row per Task with a norm, oldest completion first. It
                    takes `pageSize` (default 50, at most 250), `pageToken` and a `filter` that compares `completedOn` and
                    `normRatio`; 501 on a server with no harness telemetry
-GET /api/v1/alertOwnerTasks
-                   Deprecated: read `/api/v1/tasks` with a `filter` of `ended=false AND labels:<label>` for one alert's
-                   label, or `ended=false AND q:<prefix>` for every alert's, keeping the tasks whose `labels` open with
-                   the prefix, since `q` also matches a key or title. The open tasks that answer an alert, a row per
-                   alert and task
 ```
 
 See [Switching accounts](../serving.md#switching-a-task-to-another-account).
