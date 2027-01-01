@@ -88,7 +88,7 @@ def claude_code_flags(
         **on_start,
         "UserPromptSubmit": [{"hooks": [post, *on_turn]}],
         "Stop": [{"hooks": [post, *on_turn]}],
-        "PreToolUse": [{"matcher": "mcp__starpulse__board_take", "hooks": [post]}],
+        "PreToolUse": [{"matcher": "mcp__starpulse__board_take|mcp__starpulse__board_task", "hooks": [post]}],
     }
     tools = {"mcpServers": {"starpulse": claude_code_tool_server(f"{server}/mcp")}}
     settings = {"env": dict(env), "hooks": hooks} if env else {"hooks": hooks}
@@ -136,6 +136,19 @@ def take_answer(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     if event == "preToolUse":
         return {"permission": "allow", "updated_input": updated}  # Cursor's answer must name a permission
     return {"hookSpecificOutput": {"hookEventName": event, "updatedInput": updated}}
+
+
+def read_answer(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What a hook before a Claude Code tool call answers a `board_task` call: its input naming the reader, the session
+    and, inside a helper agent, that agent, whose history is its own. Else nothing, as for Cursor, whose hook input
+    names no helper."""
+    session, asked = payload.get("session_id"), payload.get("tool_input")
+    if payload.get("hook_event_name") != "PreToolUse" or not session or not isinstance(asked, dict):
+        return None
+    if not str(payload.get("tool_name")).endswith("__board_task"):
+        return None
+    reader = f"{session}/{agent}" if (agent := payload.get("agent_id")) else session
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": {**asked, "reader": reader}}}
 
 
 def background_helper(payload: Mapping[str, Any]) -> str | None:
