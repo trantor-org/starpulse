@@ -58,6 +58,8 @@ class Entry(NamedTuple):
     updated_by: str = ""
     archived_on: datetime | None = None
     archive_reason: str | None = None
+    #: The row's UUID, which every doc has whatever its file type; read with the row and never written.
+    uuid: str = ""
 
 
 #: The highest number a `doc-N` key holds, read in SQL: a key with anything but digits after `doc-` is no number.
@@ -65,15 +67,15 @@ _HIGHEST = (
     'SELECT max(CAST(substr("key", 5) AS INTEGER)) FROM "documents" WHERE "key" LIKE \'doc-%\''
     " AND substr(\"key\", 5) != '' AND substr(\"key\", 5) NOT GLOB '*[^0-9]*'"
 )
-#: The key, title and type of the doc each id of `:docs` names, as `_best` ranks its rows: by path or id first, then
-#: by a former id, an open one first. The former ids are scanned only for an id no row holds as its own.
+#: The key, title, type and UUID of the doc each name of `:docs` names, as `_best` ranks its rows: by path, key or UUID
+#: first, then by a name its file holds, an open one first. Those names are scanned only for one no row has otherwise.
 _TITLED = (
-    'SELECT json_group_array(json_array(d."key", d."title", d."type") ORDER BY asked.key) '
+    'SELECT json_group_array(json_array(d."key", d."title", d."type", d."id") ORDER BY asked.key) '
     'FROM json_each(:docs) AS asked JOIN "documents" AS d ON d."id" = coalesce('
     # ranked in columns of a derived table: SQLite 3.46 finds no `asked` in a correlated subquery's ORDER BY
     '(SELECT "id" FROM (SELECT c."id", c."path", c."path" GLOB \'archive/docs/*\' AS archived, '
     "c.\"path\" NOT IN ('docs/' || asked.value, 'archive/docs/' || asked.value) AS by_key "
-    'FROM "documents" AS c WHERE c."key" = asked.value '
+    'FROM "documents" AS c WHERE c."key" = asked.value OR c."id" = asked.value '
     "OR c.\"path\" IN ('docs/' || asked.value, 'archive/docs/' || asked.value)) "
     'ORDER BY archived, by_key, "path" LIMIT 1), '
     "(SELECT c.\"id\" FROM \"documents\" AS c WHERE instr(' ' || c.\"names\" || ' ', ' ' || asked.value || ' ') "
@@ -100,9 +102,9 @@ class DocIndex:
             return [Entry._make(row) for row in db.execute(_query(clauses, ordered, offset, limit))]
 
     def holding(self, docs: Collection[str]) -> dict[str, list[Entry]]:
-        """The rows each of `docs` names, best first, on one connection: by path (the record's `path`) or id, an open one
-        before an archived one and a path before an id; then by UUID or former id. A `names` match scans every row, so
-        only a doc with no open row by path or id is looked for among them."""
+        """The rows each of `docs` names, best first, on one connection: by path (the record's `path`), id or UUID, an
+        open one before an archived one and a path before an id; then by a name its file holds. A `names` match scans
+        every row, so only a doc with no open row by the others is looked for among them."""
         asked = list(dict.fromkeys(docs))
         if self.engine is None:
             return {doc: [] for doc in asked}
@@ -111,7 +113,7 @@ class DocIndex:
             for start in range(0, len(asked), _MATCHED):
                 chunk = asked[start : start + _MATCHED]
                 paths = [prefix + doc for doc in chunk for prefix in ("docs/", ARCHIVE)]
-                named = or_(documents.c.path.in_(paths), documents.c.key.in_(chunk))
+                named = or_(documents.c.path.in_(paths), documents.c.key.in_(chunk), documents.c.id.in_(chunk))
                 rows += (Entry._make(row) for row in db.execute(_query((named,))))
             unopened = [doc for doc in asked if not any(_open_named(doc, row) for row in rows)]
             for start in range(0, len(unopened), _MATCHED):
@@ -121,13 +123,13 @@ class DocIndex:
         return {doc: _best(doc, rows) for doc in asked}
 
     def titled(self, docs: Sequence[str]) -> list[dict[str, str]]:
-        """The `id`, `title` and `type` of the doc each of `docs` names, as `holding` finds it, in that order, one
-        statement and no file read; none for an id naming no doc."""
+        """The `id`, `title`, `type` and `uuid` of the doc each of `docs` names, as `holding` finds it, in that order,
+        one statement and no file read; none for an id naming no doc."""
         if self.engine is None:
             return []
         with connected(self.engine) as db:
             found = db.exec_driver_sql(_TITLED, {"docs": json.dumps(list(docs))}).scalar_one()
-        return [{"id": key, "title": title, "type": kind} for key, title, kind in json.loads(found)]
+        return [{"id": key, "title": title, "type": kind, "uuid": uuid} for key, title, kind, uuid in json.loads(found)]
 
     def entries(self) -> list[Entry]:
         return self._rows()
@@ -241,7 +243,8 @@ def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: i
         documents.c.archived_on,
         documents.c.archive_reason,
     )
-    query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY, *stamps).where(*clauses)
+    read = (*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY, *stamps, documents.c.id)
+    query = select(*read).where(*clauses)
     if ordered:  # an open doc before an archived one, then by path
         query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
     if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
@@ -279,14 +282,14 @@ def _saved(
 
 
 def _open_named(doc: str, row: Entry) -> bool:
-    return not row.path.startswith(ARCHIVE) and (row.key == doc or row.path == "docs/" + doc)
+    return not row.path.startswith(ARCHIVE) and (doc in (row.key, row.uuid) or row.path == "docs/" + doc)
 
 
 def _best(doc: str, rows: list[Entry]) -> list[Entry]:
-    """The rows of `rows` that `doc` names, once each: those by path or id first, then those by UUID or former id."""
+    """The rows of `rows` that `doc` names, once each: those by path, id or UUID first, then by a name its file holds."""
     paths = ("docs/" + doc, ARCHIVE + doc)
     named = sorted(
-        (row for row in rows if row.key == doc or row.path in paths),
+        (row for row in rows if doc in (row.key, row.uuid) or row.path in paths),
         key=lambda row: (row.path.startswith(ARCHIVE), row.path not in paths, row.path),
     )
     former = sorted(

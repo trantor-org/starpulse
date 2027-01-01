@@ -91,8 +91,7 @@ class Accepted(_Api):
     accepted: bool = Field(description="Always true: a request that is not taken is answered with an error.")
     id: str | None = Field(
         None,
-        description="The UUID of the item a doc or milestone write took; the key until one is stamped. Null for any "
-        "other write.",
+        description="The UUID of the item a doc or milestone write took. Null for any other write.",
     )
     key: str | None = Field(None, description="The key that item is filed under; null for any other write.")
     deprecated: str | None = Field(None, description="Never filled: no answer holds it.")

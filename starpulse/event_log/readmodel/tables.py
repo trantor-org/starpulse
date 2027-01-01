@@ -206,6 +206,13 @@ machine_tasks = Table(
     Column("subject_kind", String, nullable=False),
     Column("task_id", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED")),
     Column("run", String),
+    #: When the task left this placement; null while the row is current.
+    Column("left_on", UtcDateTime),
+    #: When the task entered the state the row holds.
+    Column("entered_on", UtcDateTime),
+    #: The parent machine's state that opened a linked step machine's row, which picks its place on the task's path.
+    Column("parent_state_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
+    Index("ix_machine_tasks_current", "machine_id", "state_id", "task_id", sqlite_where=text("left_on IS NULL")),
     CheckConstraint(
         "(subject_kind = 'task' AND task_id IS NOT NULL AND run IS NULL)"
         " OR (subject_kind = 'run' AND run IS NOT NULL AND task_id IS NULL)",

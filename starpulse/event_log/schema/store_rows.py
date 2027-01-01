@@ -97,6 +97,9 @@ class MachineTaskRow(_Row):
     subject_kind: str
     task_id: str | None
     run: str | None
+    left_on: AwareDatetime | None
+    entered_on: AwareDatetime | None
+    parent_state_id: str | None
 
 
 class PolicyRow(_Row):

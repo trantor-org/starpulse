@@ -115,7 +115,8 @@ _TASKS = f'{_WHOLE}{_FROM}"key" {_LISTED}'
 _DOCS_OF = f'(SELECT json_group_array("key" ORDER BY "path") FROM "{documents.name}" WHERE'
 #: The Task's milestone as stored, with the keys of the docs it owns; null for none.
 _MILESTONE_OF = (
-    "(SELECT json_object('title', m.title, 'description', m.description, 'outcome', m.outcome, 'retro', m.retro,"
+    "(SELECT json_object('key', m.\"key\", 'uuid', m.id, 'title', m.title, 'description', m.description,"
+    " 'outcome', m.outcome, 'retro', m.retro,"
     f" 'adrs', json(m.adrs), 'specs', json({_DOCS_OF} \"milestone_id\" = m.id)))"
     f' FROM "{milestones.name}" AS m WHERE m.id = "{tasks.name}"."milestone_id")'
 )

@@ -272,8 +272,14 @@ BODIES: dict[str, Any] = {
         "task": _DETAIL,
         "rows": [_ROW],
         "moves": [_MOVE],
-        "milestone": {"title": s.MILESTONE_TITLE, "description": "Every orders read is paged.", "specs": [s.DOC]},
-        "docs": [{"key": s.DOC, "title": s.DOC_TITLE, "type": "specification"}],
+        "milestone": {
+            "id": s.MILESTONE_ID,
+            "key": s.MILESTONE,
+            "title": s.MILESTONE_TITLE,
+            "description": "Every orders read is paged.",
+            "specs": [s.DOC],
+        },
+        "docs": [{"id": s.DOC_ID, "key": s.DOC, "title": s.DOC_TITLE, "type": "specification"}],
         "faults": [],
     },
     "ActorHistoryV1": {

@@ -129,7 +129,7 @@ class TaskSkill(_Api):
 class Ref(_Api):
     """A reference to another board item: stored by `id`, its `key` filled in on read."""
 
-    id: str = Field(..., description="The item's UUID, its key for an item never stamped with one.")
+    id: str = Field(..., description="The item's UUID.")
     key: str
 
 

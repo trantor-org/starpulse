@@ -498,6 +498,21 @@ fn save(store: &dyn Store, machine: &str, task: &str, at: f64, agent: &Agent) ->
         declare_state(store, &machine, state)?;
     }
     let of_task = held(store, task)?;
+    // a step that keeps the state keeps when the row entered it, and every step the parent state that opened the row,
+    // which the store's triggers check against the parent's links and state
+    let before = store
+        .query_row(
+            &format!(
+                "SELECT CASE WHEN left_on IS NULL AND state_id = (SELECT id FROM machine_states \
+                 WHERE machine_id = ?2 AND key = ?3) THEN entered_on END, parent_state_id \
+                 FROM machine_tasks WHERE id IN ({})",
+                subject_rows()
+            ),
+            bound![task, machine, agent.state],
+            |row| Ok((row.get::<Option<String>>(0)?, row.get::<Option<String>>(1)?)),
+        )
+        .optional()?;
+    let (entered, opener) = before.unwrap_or_default();
     delete(store, &machine, task)?;
     let data: Vec<&Option<Value>> = agent.trail.iter().map(|step| &step.data).collect();
     let data = data
@@ -512,10 +527,10 @@ fn save(store: &dyn Store, machine: &str, task: &str, at: f64, agent: &Agent) ->
     store.execute(
         &format!(
             "INSERT INTO machine_tasks (id, machine_id, state_id, machine_version_id, steps, trail, step_data, \
-             active_on, subject_kind, {column}) VALUES (?2, ?3, \
+             active_on, entered_on, parent_state_id, subject_kind, {column}) VALUES (?2, ?3, \
              (SELECT id FROM machine_states WHERE machine_id = ?3 AND key = ?4), \
-             (SELECT machine_version_id FROM machine_active WHERE machine_id = ?3), ?5, ?6, ?7, ?8, '{kind}', \
-             {subject})"
+             (SELECT machine_version_id FROM machine_active WHERE machine_id = ?3), ?5, ?6, ?7, ?8, \
+             coalesce(?9, ?8), ?10, '{kind}', {subject})"
         ),
         bound![
             task,
@@ -526,6 +541,8 @@ fn save(store: &dyn Store, machine: &str, task: &str, at: f64, agent: &Agent) ->
             to_text(&agent.trail),
             data,
             time::stored(store, at)?,
+            entered,
+            opener,
         ],
     )?;
     Ok(())

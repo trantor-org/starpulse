@@ -61,10 +61,11 @@ def _detailed(stored: Mapping[str, Any], specs: Collection[str]) -> dict[str, An
 
 
 def opened(stored: Mapping[str, Any]) -> dict[str, Any]:
-    """The title, description and specs of the milestone whose `stored` details and doc keys (`specs`) a task's open
-    read, as its record gives them."""
+    """The key (`id`), UUID, title, description and specs of the milestone whose `stored` details and doc keys
+    (`specs`) a task's open read, as its record gives them."""
     fields = _detailed(stored, stored["specs"])
-    return {"title": fields["title"], "description": _description(fields), "specs": fields["specs"]}
+    named = {"id": stored["key"], "uuid": stored["uuid"], "title": fields["title"]}
+    return {**named, "description": _description(fields), "specs": fields["specs"]}
 
 
 def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[str, Any]:

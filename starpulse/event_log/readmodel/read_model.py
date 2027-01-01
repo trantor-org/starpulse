@@ -33,7 +33,7 @@ from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine.fold import agent_of, placed_agent
 from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
 from starpulse.event_log.schema import fixed_sql
-from starpulse.event_log.schema.tables import epoch, epoch_sql, from_stored, machine_events, stored
+from starpulse.event_log.schema.tables import BOARD_MACHINE, epoch, epoch_sql, from_stored, machine_events, stored
 from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import StoreCardPulls
@@ -92,6 +92,10 @@ def _of_subject(
     return or_(and_(on_machine, of_task), and_(on_machine, of_run))
 
 
+#: A Task's lane is read from its own row, so no read of machine rows lists its board row beside it.
+_OFF_BOARD = _mt.machine_id.is_distinct_from(machine_refs.id_of(BOARD_MACHINE))
+
+
 #: One task's row on every machine, and the lane it holds the task in, of the task named `task`, in the live window or placed at or after
 #: `since`: `ReadModel._placed` for the one task a Detail read asks, built once per done lane since building it per call cost more than running it.
 @cache
@@ -100,7 +104,7 @@ def _placed_of(done: str) -> CompoundSelect:
         task_uuid.of(bindparam("task")) == queries.UUID
     )
     statement = select(*_MACHINE_COLUMNS).where(
-        or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
+        or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task")), _OFF_BOARD
     )
     return _windowed(statement, live, bindparam("since", type_=_mt.active_on.type))
 
@@ -616,7 +620,7 @@ class ReadModel:
         only_task: str | None = None,
     ) -> Select | CompoundSelect:
         mt = machine_tasks.c
-        statement = select(*_MACHINE_COLUMNS)
+        statement = select(*_MACHINE_COLUMNS).where(_OFF_BOARD)
         on_machine = None if machine is None else mt.machine_id == machine_refs.id_of(machine)
         if only_task is not None:
             statement = statement.where(

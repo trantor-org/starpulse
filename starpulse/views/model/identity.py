@@ -5,8 +5,12 @@ from typing import Any
 
 
 def served(record: Mapping[str, Any]) -> dict[str, Any]:
-    """`record` with `id` the UUID (the key until one is stamped) and `key` the key the board files it under."""
-    return {**{field: value for field, value in record.items() if field != "uuid"}, "id": record["uuid"] or record["id"], "key": record["id"]}
+    """`record` with `id` the UUID and `key` the key the board files it under."""
+    return {
+        **{field: value for field, value in record.items() if field != "uuid"},
+        "id": record["uuid"],
+        "key": record["id"],
+    }
 
 
 def accepted(record: Mapping[str, Any]) -> dict[str, Any]:
