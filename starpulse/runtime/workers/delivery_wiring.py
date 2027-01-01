@@ -82,6 +82,7 @@ from starpulse.runtime.sessions.reopen import (
     restarts,
     served,
     session_model,
+    session_reach,
     shown,
 )
 from starpulse.runtime.workers.incident_owner import owner_creator
@@ -652,9 +653,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, fe
     """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
     routes = account_routes(config)
-    reach = routes.sessions(
-        log.engine, harness.name, config.accounts, starts=config.start_sessions, state=buckets.state(config)
-    )
+    reach = session_reach(config, routes, log, harness.name, lambda: feed)
     return HarnessHost(
         harness,
         inbox.registry_in(base, bridge.sessions_dir),

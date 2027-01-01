@@ -11,7 +11,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
-from functools import partial
+from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
@@ -30,7 +30,7 @@ from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions import hook_rules
-from starpulse.sessions.account_pick import pick_account
+from starpulse.sessions.account_pick import own_choice, pick_account, resume_takes_full
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.restarts import account_reopen
@@ -197,6 +197,8 @@ def account_starter(
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A harness with no account that names an adapter, a session the harness cannot make, or an adapter that cannot start
     it, raises `StartFailedError` naming the cause, as does a `harness` with no adapter of its own.
+    `allow_full` lets a task with no session take a full account; one that has had a session takes one only as `choice`'s
+    manual target.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
     name of its own, and its row's reason is `switch`.
     Any other start of a task `keeps` on an account of the same harness takes that account alone, and raises while it
@@ -204,7 +206,7 @@ def account_starter(
     `closing` closes the stopped session this one replaces, whose terminal holds the task's name: it is called once an
     account has room, just before the new one opens.
     `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
-    row records, and its row's id answered, while that account has room and the harness can still resume it; else a new
+    row records, and its row's id answered, while that account may be taken and the harness can still resume it; else a new
     session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
     `mode`, which `POST /api/v1/tasks/{id}:start` may name, is ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass
@@ -314,15 +316,20 @@ def account_starter(
             if held_to.waits:
                 raise StartFailedError(f"no {chosen.name} account has room: {held_to.waits}")
             # its own account alone, whatever the stored choice names
-            pool, by = [a for a in accounts if (a.harness, a.name) == (chosen.name, held_to.account)], AccountChoice
+            pool = [a for a in accounts if (a.harness, a.name) == (chosen.name, held_to.account)]
+            by = partial(own_choice, choice(), held_to.account)
         counted = running if any(a.session_limit for a in pool) else lambda harness: {}
         any_other = leaving is not None and to is None
+        # read only when an account is picked, so a start refused before that asks the history store for nothing
+        resumed = cache(lambda: reopen is not None or bool(log and session_tasks.listed(log.engine, task)))
 
         def claim(among: Sequence[Account], by: Callable[[], AccountChoice]) -> Account:
             model_id = agent[0] if agent else None
-            pick = partial(
-                _next_account, chosen, among, held, allow_full, routes, down, usage, by, took, any_other, model_id
-            )
+
+            def full() -> bool:
+                return resume_takes_full(by(), allow_full()) if resumed() else allow_full()
+
+            pick = partial(_next_account, chosen, among, held, full, routes, down, usage, by, took, any_other, model_id)
             return _claim_account(task, chosen.name, pick, counted)
 
         def open_on(account: Account, reopens: Reopen | None = None) -> str:
@@ -349,8 +356,8 @@ def account_starter(
             if reopen and (earlier := ended(chosen, task, reopen, agent)):
                 own, reopens = earlier
                 try:
-                    # not the stored choice, as this is no new pick: a manual target is not asked, round robin's turn stays
-                    account = claim(own, AccountChoice)
+                    # no new pick: round robin's turn stays, and a manual target naming another account is not asked
+                    account = claim(own, partial(own_choice, choice(), own[0].name))
                 except StartFailedError as refused:
                     logger.info("%s starts a new session, as its earlier one cannot be reopened: %s", task, refused)
                 else:

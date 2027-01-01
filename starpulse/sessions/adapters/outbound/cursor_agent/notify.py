@@ -37,7 +37,7 @@ def resume_through(
         session = registration.session
         routes.of(session, registration.config_dir)
         up = routes.running(session)
-        if up and not turn_over(session):
+        if (up and not turn_over(session)) or not routes.usable(session):  # refused before the close
             return False
         command = ["cursor-agent", "--resume", session, *model_flags(agent(session)), "--force", prompt]
         with routes.reopening(session) if up else nullcontext():

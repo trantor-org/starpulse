@@ -2,7 +2,7 @@
 
 import functools
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -10,19 +10,24 @@ from sqlalchemy import Engine
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.cli.setup.harness_setup import telemetry
+from starpulse.contracts.sessions.account_pick import AccountChoice
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.event_log.asks import start_requests
+from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.tasks.incident_scope import token
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
+from starpulse.scheduler.model.account_pick import AccountPickSetting
+from starpulse.scheduler.model.full_accounts import FullAccountsSetting
+from starpulse.sessions.account_pick import pick_account, resume_takes_full
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, AccountStates
 from starpulse.sessions.adapters.outbound.account_routes import account_routes as routed
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_reopen, account_reopens
-from starpulse.sessions.ports.harness import NO_MACHINE, Reach, SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Account, AccountUsage, Reach, SessionHarness
+from starpulse.sessions.ports.multiplexer import SessionReach
 from starpulse.sessions.ports.notify import Registration
 
 
@@ -91,6 +96,62 @@ def session_model(
     return of
 
 
+def usage_of(
+    config: Config, state: Bucket, feed: Callable[[], BoardFeed], harness: str, task: str
+) -> Callable[[Account], AccountUsage]:
+    """What an account of `harness` reports for the model `task` runs on."""
+    runs = config.harnesses.runs_on(harness, *shown(feed)(task)) if config.harnesses else None
+    return partial(
+        config.session_harnesses()[harness].account_usage,
+        usage=usage_limits.usage(state),
+        model=runs[0] if runs else None,
+    )
+
+
+def has_usage(
+    log: EventLog, state: Bucket, accounts: Sequence[Account], usage: Callable[[Account], AccountUsage]
+) -> bool:
+    """Whether a task that has had a session may take one of `accounts`, all one harness's: not stopped on a limit, its
+    pool not spent, and not full unless it is a manual target and Admin takes full accounts. An account at its session
+    limit or down only makes the start wait."""
+    if not accounts:
+        return False
+    spent = (account.name for account in accounts if usage(account).pool)
+    refusing = {*usage_limits.held(state, accounts[0].harness), *spent}
+    if pick_account(accounts, refusing, usage, AccountChoice(), False) is not None:
+        return True
+    stored = AccountPickSetting(log).get()
+    return (
+        resume_takes_full(stored, FullAccountsSetting(log).get())
+        and pick_account(accounts, refusing, usage, stored, True) is not None
+    )
+
+
+def usable_account(config: Config, log: EventLog, feed: Callable[[], BoardFeed]) -> Callable[[Account, str], bool]:
+    """Whether an account has usage left for a session to be resumed on it, on its task's model."""
+    state = buckets.state(config)
+
+    def usable(account: Account, session: str) -> bool:
+        task = session_tasks.task_of(log.engine, session) or ""
+        return has_usage(log, state, [account], usage_of(config, state, feed, account.harness, task))
+
+    return usable
+
+
+def session_reach(
+    config: Config, routes: AccountRoutes, log: EventLog, harness: str, feed: Callable[[], BoardFeed]
+) -> SessionReach:
+    """What reaches each session of `harness` on its account's machine, resuming none on an account out of usage."""
+    return routes.sessions(
+        log.engine,
+        harness,
+        config.accounts,
+        starts=config.start_sessions,
+        state=buckets.state(config),
+        usable=usable_account(config, log, feed),
+    )
+
+
 def reopener(
     config: Config, harness: SessionHarness, log: EventLog, base: Path, feed: Callable[[], BoardFeed]
 ) -> Callable[[Registration, str], bool] | None:
@@ -107,6 +168,7 @@ def reopener(
         lines,
         account_routes(config),
         agent=session_model(config, harness.name, log, feed),
+        usable=usable_account(config, log, feed),
     )
 
 
@@ -114,7 +176,7 @@ def restarts(
     config: Config, harness: SessionHarness, log: EventLog, base: Path, feed: Callable[[], BoardFeed]
 ) -> HarnessRestarts:
     """What restarts a session on its account, on its task's model and effort; it stops none its account's adapter
-    cannot reopen."""
+    cannot reopen, or whose account is out of usage."""
     routes = account_routes(config)
     registry = Registry(directory(base, config.bridge.sessions_dir))
 
@@ -125,7 +187,7 @@ def restarts(
         harness,
         reopener(config, harness, log, base, feed),
         opens_sessions(config),
-        account_reopens(harness, log.engine, config.accounts, routes),
+        account_reopens(harness, log.engine, config.accounts, routes, usable_account(config, log, feed)),
         log.engine,
         config.accounts,
         routes,

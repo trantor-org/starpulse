@@ -2,22 +2,19 @@
 harness's cap, pause and account room."""
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
-from functools import partial
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.sessions.account_pick import AccountChoice, Kept, OutOfUsage
+from starpulse.contracts.sessions.account_pick import Kept, OutOfUsage
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.runtime.config.loading import Config
-from starpulse.runtime.sessions.reopen import opens_sessions, shown
+from starpulse.runtime.sessions.reopen import has_usage, opens_sessions, usage_of
 from starpulse.scheduler.model.account_pick import AccountPickSetting
-from starpulse.scheduler.model.full_accounts import FullAccountsSetting
-from starpulse.sessions.account_pick import pick_account
 from starpulse.sessions.ports.harness import FULL_AT, Account, AccountUsage, unreset
 
 
@@ -43,30 +40,6 @@ def new_work(feed: BoardFeed, task: str) -> bool:
     """Whether `task` is Ready, so a policy's or the scheduler's start of it takes the selected harness."""
     card = feed.task(task, lean=True)
     return bool(card) and card["state"] == feed.roles.ready
-
-
-def _usage_of(
-    config: Config, state: Bucket, feed: BoardFeed, harness: str, task: str
-) -> Callable[[Account], AccountUsage]:
-    """What an account of `harness` reports for the model `task` runs on."""
-    runs = config.harnesses.runs_on(harness, *shown(lambda: feed)(task)) if config.harnesses else None
-    return partial(
-        config.session_harnesses()[harness].account_usage,
-        usage=usage_limits.usage(state),
-        model=runs[0] if runs else None,
-    )
-
-
-def _has_usage(
-    log: EventLog, state: Bucket, accounts: Sequence[Account], usage: Callable[[Account], AccountUsage]
-) -> bool:
-    """Whether one of `accounts`, all one harness's, has usage left: not stopped on a limit, its pool not spent, and not
-    full unless Admin takes full accounts. An account at its session limit or down only makes the start wait."""
-    if not accounts:
-        return False
-    spent = (account.name for account in accounts if usage(account).pool)
-    refusing = {*usage_limits.held(state, accounts[0].harness), *spent}
-    return pick_account(accounts, refusing, usage, AccountChoice(), FullAccountsSetting(log).get()) is not None
 
 
 def _resets(state: Bucket, account: Account, usage: AccountUsage) -> float:
@@ -96,8 +69,8 @@ def kept(
     account = next((each for each in config.accounts if each.adapter and (each.harness, each.name) == named), None)
     if row is None or account is None:
         return None
-    usage = _usage_of(config, state, feed, account.harness, task)
-    if not _has_usage(log, state, [account], usage):
+    usage = usage_of(config, state, lambda: feed, account.harness, task)
+    if not has_usage(log, state, [account], usage):
         at = datetime.fromtimestamp(_resets(state, account, usage(account))).astimezone()
         until = f"{at:%a} {at.day} {at:%b %H:%M %Z}"
         waits = f"account {account.name} is out of usage until {until}, and the board pauses such a task"
@@ -125,7 +98,8 @@ def followed_harness(
     if kept(config, log, state, feed, task, row):
         return row.harness
     own = [account for account in config.accounts if account.harness == row.harness and account.adapter]
-    return row.harness if _has_usage(log, state, own, _usage_of(config, state, feed, row.harness, task)) else ""
+    usage = usage_of(config, state, lambda: feed, row.harness, task)
+    return row.harness if has_usage(log, state, own, usage) else ""
 
 
 def opening(config: Config, log: EventLog, state: Bucket, feed: BoardFeed) -> Callable[[str, str], str]:

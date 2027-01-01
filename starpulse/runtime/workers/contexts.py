@@ -345,7 +345,7 @@ def default_starters(
         )
         task_of = bound_task(log.engine, harness)
         adapters = session_reopen.account_routes(config)
-        routes = adapters.sessions(log.engine, harness.name, config.accounts, starts=config.start_sessions, state=state)
+        routes = session_reopen.session_reach(config, adapters, log, harness.name, lambda: shared()[1])
         notifier = harness.notifier(
             wakes,
             refresh,
@@ -355,9 +355,7 @@ def default_starters(
         )
         registry = inbox.registry_in(base, config.bridge.sessions_dir)
         cursor = config.session_harnesses()[Harness.CURSOR]
-        cursor_routes = adapters.sessions(
-            log.engine, cursor.name, config.accounts, starts=config.start_sessions, state=state
-        )
+        cursor_routes = session_reopen.session_reach(config, adapters, log, cursor.name, lambda: shared()[1])
 
         def folder(task: str) -> str:
             built = shared.peek()
