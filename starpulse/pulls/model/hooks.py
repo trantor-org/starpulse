@@ -29,6 +29,7 @@ _RAISED = (
     "frozen",
     "failed_action",
     "comments",
+    "label_added",
     "teardown",
     "waiting",
     "over_norm",
@@ -125,7 +126,8 @@ def task_hooks(
             return [crossing(shelf, key(after["state"]), "archived", False)]
         case "FieldsEdited":
             changes = payload["changes"].items()
-            return [_task_change(names.get(field, field), value) for field, value in changes if field != "state"]
+            edited = [_task_change(names.get(field, field), value) for field, value in changes if field != "state"]
+            return edited + [_task_change("label_added", label) for label in payload.get("labelsAdded", ())]
         case "CriterionAdded":
             return [_task_change(_CRITERIA[payload["kind"]], payload["text"])]
         case "CriterionChecked":

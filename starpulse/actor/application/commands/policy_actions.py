@@ -107,6 +107,8 @@ Keeps = Callable[[str, Collection[str], Callable[[float], float | None], bool], 
 
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
+#: How a held `launch` run waiting on a held stop of its task is marked, before the prompt it is to start with.
+_AFTER_STOP = "after-stop:"
 
 
 def _held_by(entry: Entry) -> str:
@@ -465,11 +467,39 @@ class PolicyActions:
         if self._working(uuid) or self._kept(task["id"], uuid, keeps, stops="stop" in runs):
             return
         if stops := runs.get("stop"):
-            self._end(stops, self._session({"kind": "stop"}, task, starts))
+            failed = self._session({"kind": "stop"}, task, starts)
+            self._launch_stopped(task, starts, failed)  # before the stops end, so a crash between takes both again
+            self._end(stops, failed)
         if removals := runs.get("remove_workspace"):
             with called_for(task["id"], "remove_workspace"):
                 removed = self._workspace("remove_workspace", task)
             self._end(removals, removed)
+
+    def _launch_stopped(
+        self, task: Mapping[str, Any], starts: Callable[[str, str, str], None], unstopped: str | None
+    ) -> None:
+        """Carry out each `launch` of `task` that waited on its held stop, which failed with `unstopped` or else is done.
+        A task parked meanwhile starts nothing: its release goes on with it."""
+        for run in self._runs.waiting(task["uuid"], "launch").get("launch", ()):
+            if not (held := self._held_runs.get(run, "")).startswith(_AFTER_STOP):
+                continue
+            self._hold(run, None)
+            if unstopped is not None:
+                self._end([run], f"the session was not stopped: {unstopped}")
+                continue
+            if self._feed.roles.keyed(task["state"]) == self._feed.roles.waiting:
+                self._end([run], None, "the task is parked")
+                continue
+            handed: list[tuple[str, str, str]] = []
+
+            def start(*ask: str, handed: list = handed) -> None:
+                handed.append(ask)
+                starts(*ask)
+
+            with called_for(task["id"], "launch"):
+                refused = self._session({"kind": "launch", "prompt": held.removeprefix(_AFTER_STOP)}, task, start)
+            if refused is not None or not handed:  # else the start handed on ends it (`end_starts`)
+                self._end([run], refused)
 
     def wakes_release(self, task: Mapping[str, Any], source: str, target: str) -> bool:
         """Whether a rule wakes the session of `task`, released from `source` into `target`: a `wake` on its leaving the
@@ -722,6 +752,9 @@ class PolicyActions:
             uuid, stops = task.get("uuid"), action["kind"] == "stop"
             if action["kind"] in HELD_KINDS and uuid and self._kept(task["id"], uuid, keeps, stops=stops):
                 continue  # `_stop_held` carries it out
+            if action["kind"] == "launch" and uuid and self._runs.waiting(uuid, "stop"):
+                self._hold(run, _AFTER_STOP + action["prompt"])  # a session the held stop ends is told nothing
+                continue
             handed: list[tuple[str, str, str]] = []
 
             def start(*ask: str, handed: list = handed) -> None:
