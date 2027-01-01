@@ -49,7 +49,7 @@ from starpulse.github.adapters.outbound.local_merges import LocalMerges
 from starpulse.github.adapters.outbound.main_green import MainGreen
 from starpulse.github.adapters.outbound.pin_reader import GitHub
 from starpulse.github.adapters.outbound.pull.conflicts import Conflicts
-from starpulse.github.adapters.outbound.pull.reads import KeptReader, PullReads, settle_checks
+from starpulse.github.adapters.outbound.pull.reads import KeptReader, PullReads, base_tip, mark_refused, settle_checks
 from starpulse.github.adapters.outbound.pull.state import GitHubState
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
 from starpulse.github.model.checks import HeadRequired, no_head_checks
@@ -170,7 +170,7 @@ def task_links(log: EventLog) -> TaskLinks:
     return TaskLinks(log.engine)
 
 
-def _forge() -> GitHubForge | None:
+def _forge(pulls: PullStore) -> GitHubForge | None:
     """The forge the policies write to: GitHub as the token the install holds signs in, a merge as the App; none without
     a token."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -180,6 +180,8 @@ def _forge() -> GitHubForge | None:
     return GitHubForge(
         connect(token, caller="policy_forge"),
         lambda repo: connect(installation_token(as_app, repo), caller="policy_merge"),
+        partial(mark_refused, pulls),
+        partial(base_tip, pulls),
     )
 
 
@@ -754,7 +756,7 @@ def policy_actions(
         bucket=bucket,
         state=GitHubState(pulls, reads),
         cwd=project_folder(base),
-        forge=_forge(),
+        forge=_forge(pulls),
         sessions=host,
         create=board.create,
         milestone=board.read_milestone,

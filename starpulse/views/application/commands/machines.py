@@ -62,17 +62,14 @@ def machine_record(
 ) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under. A machine `feed`
     draws that the store holds none of (`ci`, the session table) is read from `documents`, with no `hash`; 404 for any
-    other name. When `feed` draws it, its `geometry` holds its steps as suns. The Board's and the phase
-    machine's also hold what is worked out from the machines `feed` draws: the Board's laid out for its open lanes with
-    its Review level, the phase machine's level and each phase's skills as suns. A list's record has no `geometry`."""
+    other name."""
     known = _stored(store)
     if name not in known:
         drawn_from_code = documents and name in feed.machines
         known = documents() if drawn_from_code else {}
         if name not in known:
             raise NotHere(noun="machine", ref=name).refused()
-    found = machine_records([name], {name: known}, store)[0]
-    return found.model_copy(update={"geometry": machine_drawing(name, feed)})
+    return machine_records([name], {name: known}, store)[0]
 
 
 def machine_records(

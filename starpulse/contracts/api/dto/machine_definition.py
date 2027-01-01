@@ -269,8 +269,7 @@ class MachineDrawing(_Api):
 class MachineRecord(_Request):
     """A machine in the structured shape `GET /api/v1/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
-    Board's `layout`. `skill`, `starMap`, `unstepped`, `stateOnly`, `hash` and `geometry` are read only, `base` is
-    written only."""
+    Board's `layout`. `skill`, `starMap`, `unstepped`, `stateOnly` and `hash` are read only, `base` is written only."""
 
     name: Annotated[str, Field(pattern=_NAME, description="The machine's name, which no other machine has.")]
     type: MachineType = Field(description=MACHINE_TYPE)
@@ -359,12 +358,3 @@ class MachineRecord(_Request):
             json_schema_extra={"writeOnly": True},
         ),
     ] = ""
-    geometry: Annotated[
-        MachineDrawing,
-        Field(
-            default_factory=MachineDrawing,
-            deprecated=True,
-            json_schema_extra={"readOnly": True},
-            description="What `GET /api/v1/machines/{name}/drawing` answers, which replaces it. Absent in a list.",
-        ),
-    ]
