@@ -1,12 +1,10 @@
 """Cursor Agent as the configured harness: its transcripts and launch command.
 
 Cursor Agent keeps no per-process registry (unlike Claude Code's ``<sessions>/<pid>.json``): it has no inbox socket,
-no entrypoint distinction and no bridge id of its own. Every method here that would need one answers honestly with
-``None`` or empty rather than reading a process's ``/proc/<pid>/environ`` to guess at it.
+no entrypoint distinction and no bridge id of its own, so `ResumedSessions` answers what would need one.
 """
 
 import json
-import logging
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -19,26 +17,19 @@ from starpulse.sessions.adapters.outbound import transcript_records
 from starpulse.sessions.adapters.outbound.cursor_agent import models as cursor_agent_models
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
-from starpulse.sessions.adapters.outbound.written_reads import WrittenReads
+from starpulse.sessions.adapters.outbound.resumed_sessions import ResumedSessions
 from starpulse.sessions.ports.harness import (
     FULL_AT,
-    NO_MACHINE,
-    Ability,
     Account,
     AccountUsage,
     DetectedModel,
     ModelsUnreadError,
-    Reach,
-    RunningSession,
     Windows,
     unreset,
     why_unlisted,
 )
-from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
-from starpulse.sessions.ports.notify import Line, Registration
-from starpulse.sessions.ports.session import SessionRefused
-
-logger = logging.getLogger(__name__)
+from starpulse.sessions.ports.multiplexer import Multiplexer, SessionReach
+from starpulse.sessions.ports.notify import Registration
 
 #: The posted pool Cursor's own models draw on, and the one every other vendor's model and `auto` do.
 _OWN_POOL, _OTHER_POOL = "included", "other"
@@ -56,22 +47,14 @@ _STATUS = (
 _CHAT = 'ls "$HOME"/.cursor/projects/*/agent-transcripts/"$1"/"$1".jsonl'
 
 
-class CursorAgentSessions:
+class CursorAgentSessions(ResumedSessions):
     name = "cursor"
-    #: This project's Cursor sessions load skills from the same tree Claude Code does.
-    skills_dir = ".claude/skills"
-    #: No `watch` or `freeze`: it keeps no process registry to find a session's process by. It pushes by resuming the
-    #: session, and stops as the account's adapter that opened it closes it.
-    abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.PUSH)
-    reports_open = False  # no hook rides its launch command
-    #: Its message is on its command, and tmux refuses a command over 16 KiB, which the rest of the command shares.
-    start_message_limit = 12_000
+    product = "Cursor Agent"
+    last_flag = "--force"
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
+        super().__init__(transcript_records.cursor_written_through)
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()
-        self._written = cursor_sessions.transcript_written(self.transcripts)
-        self._far_written = WrittenReads(transcript_records.cursor_written_through)
-        self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
 
     def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
         """The fuller of the pools a session on `model` may draw on, by what was posted; a pool with no reading has room.
@@ -122,12 +105,6 @@ class CursorAgentSessions:
         except ValueError, KeyError, TypeError:
             return ""
 
-    def worktree_remove(self, session: str) -> list[str]:
-        return []  # `cursor-agent` removes no worktree
-
-    def worktree_folder(self, folder: Path, worktree: str) -> Path | None:
-        return None  # under its machine's home folder: the launch command names it there
-
     def launch(
         self,
         task: str,
@@ -163,128 +140,30 @@ class CursorAgentSessions:
         command = ["cursor-agent", "--resume", session, *model, "--force", *([prompt] if prompt else [])]
         return cursor_agent_notify.naming_worktree(command)
 
-    def command_prompt(self, command: Sequence[str]) -> str:
-        return command[-1] if command[-2] == "--force" else ""  # where `launch` and `reopen` put it
+    def _written(self, session: str) -> float | None:
+        return cursor_sessions.transcript_written(self.transcripts)(session)
 
-    def last_message(
-        self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
-    ) -> dict[str, str]:
-        return {}  # its transcript stamps no message
+    def _holds(self, session: str) -> bool:
+        return cursor_sessions.transcript_path(self.transcripts, session) is not None
 
-    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
-        return [cursor_sessions.last_turn_at(self.transcripts, session) for session, _ in asked]
+    def _turn_over_here(self, session: str) -> bool:
+        return cursor_sessions.turn_over(self.transcripts, session)
 
-    def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
-        return None  # Cursor's transcript records no background command's launch or exit
+    def _turn_over_far(self, route: Multiplexer, env: Mapping[str, str], session: str) -> bool:
+        return cursor_sessions.closed(transcript_records.cursor_tail_through(route, env, session))
 
-    def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
-        if cursor_sessions.transcript_path(self.transcripts, session) or not (machine := reach(session)):
-            return cursor_sessions.helper_over(self.transcripts, session, helper, since)
-        if not all(map(cursor_sessions.SESSION_ID.fullmatch, (session, helper))):
-            return True
-        account, route = machine
-        try:
-            found = transcript_records.cursor_helper_through(route, account.env, session, helper)
-        except MultiplexerError as error:  # unread is not ended: the session's own end clears the helper
-            logger.warning("cannot tell whether a helper of session %s still runs: %s", session, error)
-            return False
-        if found is None:
-            return True
-        age, lines = found
-        # an age is counted on that machine's clock, in whole seconds, so the two clocks need not agree
-        return age is not None and time.time() - age >= since - 1 and cursor_sessions.closed(lines)
+    def _helper_over_here(self, session: str, helper: str, since: float) -> bool:
+        return cursor_sessions.helper_over(self.transcripts, session, helper, since)
 
-    def transcript_written(self, session: str, reach: Reach = NO_MACHINE, since: float | None = None) -> float | None:
-        return self._far_written(session, reach, since)
+    def _helper_far(
+        self, route: Multiplexer, env: Mapping[str, str], session: str, helper: str
+    ) -> tuple[int | None, list[str]] | None:
+        return transcript_records.cursor_helper_through(route, env, session, helper)
 
-    def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool:
-        if cursor_sessions.transcript_path(self.transcripts, session) or not (machine := reach(session)):
-            return cursor_sessions.turn_over(self.transcripts, session)
-        if not cursor_sessions.SESSION_ID.fullmatch(session):
-            return False
-        account, route = machine
-        try:
-            lines = transcript_records.cursor_tail_through(route, account.env, session)
-        except MultiplexerError as error:  # unread is not over: no session is cut off on a guess
-            logger.warning("cannot tell whether the turn of session %s is over: %s", session, error)
-            return False
-        return cursor_sessions.closed(lines)
+    def _last_turn_at(self, session: str) -> str | None:
+        return cursor_sessions.last_turn_at(self.transcripts, session)
 
-    def user_stopped_through(
-        self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
-    ) -> float | None:
-        return None
-
-    def user_wrote_at(self, session: str, since: float) -> float | None:
-        return None  # its transcript does not say who wrote a prompt: `typed_prompts` does
-
-    def user_wrote_through(
-        self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float
-    ) -> float | None:
-        return None
-
-    def owner(
-        self, session: str, accounts: Sequence[Account], route_of: Callable[[Account], Multiplexer | None]
-    ) -> Account | None:
-        return None  # Cursor's transcript names no account
-
-    def local_id(self, session: str) -> str:
-        made = self._created.get(session, -cursor_sessions.LIVE_WINDOW_S)
-        unwritten = time.time() - made < cursor_sessions.LIVE_WINDOW_S and self._written(session) is None
-        return session if unwritten or self.identity().live(session) else ""
-
-    def runs(self, session: str) -> bool:
-        return False  # Cursor Agent lists no running sessions; `identity` reads what it writes
-
-    def processes(self, fresh: bool = False) -> None:
-        return None
-
-    def listed_through(self, route: Multiplexer, env: Mapping[str, str]) -> None:
-        return None
-
-    def runs_through(self, session: str, route: Multiplexer, env: Mapping[str, str]) -> bool:
-        try:
-            age = transcript_records.cursor_written_through(route, env, session)
-        except MultiplexerError as error:  # unread is not ended
-            logger.warning("cannot tell whether session %s runs: %s", session, error)
-            return True
-        return age is not None and age <= cursor_sessions.LIVE_WINDOW_S
-
-    def named(self, session: str) -> str:
-        return ""
-
-    def running_session(self, holder: str) -> RunningSession | None:
-        return None  # nothing names the process to stop
-
-    def stop(self, running: RunningSession) -> None:
-        raise SessionRefused("Cursor Agent lists no running sessions, so no session of its is stopped")
-
-    def freeze_through(self, task: str, sessions: Sequence[str], route: Multiplexer) -> None:
-        raise SessionRefused("Cursor Agent sessions cannot be frozen")
-
-    def thaw_through(self, task: str, route: Multiplexer) -> None:
-        raise SessionRefused("Cursor Agent sessions cannot be thawed")
-
-    def notifier(
-        self,
-        delivered: Callable[[str, Sequence[Line]], None],
-        refresh: Callable[[Registration], bool] | None = None,
-        *,
-        reopen: Callable[[Registration, str], bool] | None = None,
-        routes: SessionReach = NO_REACH,
-        agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
-    ) -> cursor_agent_notify.CursorAgentNotifier:
-        return cursor_agent_notify.CursorAgentNotifier(
-            resume=cursor_agent_notify.resume_through(routes, agent, self.turn_over),
-            now=time.monotonic,
-            delivered=delivered,
-        )
-
-    def refresh_with(
-        self,
-        since: Callable[[], float | None],
-        task_of: Callable[[str], str | None],
-        restart: Callable[[str, str], bool] | None,
-        listening: Callable[[str], bool],
-    ) -> Callable[[Registration], bool] | None:
-        return None  # nothing says when a session's process started
+    def _resume(
+        self, routes: SessionReach, agent: Callable[[str], tuple[str, str | None] | None]
+    ) -> Callable[[Registration, str], bool]:
+        return cursor_agent_notify.resume_through(routes, agent, self.turn_over)
