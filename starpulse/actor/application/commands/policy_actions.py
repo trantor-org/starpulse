@@ -37,12 +37,14 @@ from starpulse.board.model.milestone_moves import TASKLESS
 from starpulse.board.model.task_fields import FIELD_NAMES
 from starpulse.board.model.writes import TASK_ACTOR, Raced, Written, chain_depth, chained, locked
 from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.policies.triggers import triggers_of
 from starpulse.contracts.pulls.pull_urls import pull_url
+from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.tasks.risk import risk_state
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.record import REASON_CAP
 from starpulse.contracts.values.state_values import LaunchState
-from starpulse.contracts.values.store_values import RESULT_FIELD, CheckVerdict, SessionState
+from starpulse.contracts.values.store_values import RESULT_FIELD, ActionOutcome, CheckVerdict, SessionState
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import changes, events
 from starpulse.event_log.log.event_log import Entry, EventLog
@@ -817,6 +819,57 @@ class PolicyActions:
             )
             if run is not None:
                 self._end([run], None)
+
+    def owes_start(self, name: str, after: float, released: float | None) -> bool:
+        """Whether a run of `name` that a binding `starts` is still to come. Of the moments from `after` on that such a
+        binding takes, a move of a machine or the task's release from waiting at `released`, the newest has no later step
+        of the machine it starts, and its command has not failed."""
+        running = self._policies_on()
+        bound = [
+            binding
+            for policy in running.policies
+            for binding in policy.document["bindings"]
+            if binding.get("action", {}).get("starts")
+        ]
+        if not bound:
+            return False
+        starting = [hook for binding in bound for hook in triggers_of(binding)]
+        machines = {hook["machine"] for hook in starting if hook["point"] == "transition"}
+        machines |= {binding["action"]["starts"] for binding in bound}
+        events = {machine: self._feed.task_events(name, machine).get(machine, []) for machine in machines}
+        moments: list[tuple[float, Mapping[str, Any], Mapping[str, Any] | None]] = []
+        if released is not None:
+            moments.append((released, {"point": "task_change", "field": "waiting", "value": False}, None))
+        for machine in {hook["machine"] for hook in starting if hook["point"] == "transition"}:
+            source = None
+            for event, state, when, _, actor in events.get(machine, ()):
+                if (at := when.timestamp()) >= after:
+                    moments.append((at, transition(machine, event, source, state or ""), {"actor": actor}))
+                source = state
+        task = self._row(self._stream(name))
+        owed: list[tuple[float, str, str]] = []
+        for at, hook, data in moments:
+            for _, binding, number in matching(running, hook):
+                if starts := binding["action"].get("starts"):
+                    reads = running.conditions.reads(number)
+                    if running.conditions.holds(number, told(self._facts(reads, task, None, data), reads)):
+                        owed.append((at, starts, binding["name"]))
+        newest = max((at for at, _, _ in owed), default=None)
+        return any(
+            at == newest
+            and not any(step[2].timestamp() > at for step in events.get(starts, ()))
+            and not self._failed_since(name, rule, at)
+            for at, starts, rule in owed
+        )
+
+    def _failed_since(self, name: str, rule: str, at: float) -> bool:
+        terms = (
+            Term("taskId", "=", self._stream(name)),
+            Term("rule", "=", rule),
+            Term("outcome", "=", ActionOutcome.FAILED),
+            Term("startedOn", ">", datetime.fromtimestamp(at, UTC)),
+        )
+        return bool(self._runs.page([(term,) for term in terms], None, 1)[1])
 
     def waiting_starts(self, task: str) -> list[str]:
         """The runs waiting on a start of `task`, but those only their own try or the moment that holds them ends."""

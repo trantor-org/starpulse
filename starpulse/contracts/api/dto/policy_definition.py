@@ -350,6 +350,12 @@ class RunCommandAction(_Request):
         description="The name of the check result the command prints on stdout, as one JSON object with `name`, `verdict` "
         "(`PASS` or `FAIL`), `headSha` and optional `details`; any other end records `ERROR`. Null records none.",
     )
+    starts: Text | None = Field(
+        None,
+        description="The machine whose run the command starts, for a binding on a move of a machine or a release from "
+        "waiting. From then until the machine's next step, at most the session start bound and unless the command fails, "
+        "the task's holder may end its turn. Null starts none.",
+    )
 
 
 class CreateTaskAction(_Request):

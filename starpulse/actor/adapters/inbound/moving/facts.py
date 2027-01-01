@@ -7,6 +7,7 @@ from datetime import tzinfo
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import _STARTED, note_unsettled
+from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import SessionEvent, StartFailure
 from starpulse.board.model.bindings import said_by
 from starpulse.board.model.writes import HELD, LaneRequest
@@ -255,6 +256,15 @@ class ActorFacts:
 
     def awaiting(self, agent: dict[str, Any], lenses: bool = True, bounded: bool = False) -> dict[str, Any] | None:
         return self._actor._awaits(agent, lenses=lenses, bounded=bounded)
+
+    def start_owed(self, agent: dict[str, Any]) -> bool:
+        actor = self._actor
+        if actor._policy is None:
+            return False
+        # a start later than a session's is overdue: it holds no stop, and the silence check finds the holder refused
+        overdue, entered = self.now() - actor._limits.attach_s, derivation.entered(agent)
+        released = entered > overdue and self.left_lane(agent["id"]) == self.roles.waiting
+        return actor._policy.owes_start(agent["id"], max(entered, overdue), entered if released else None)
 
     def hold_await(self, name: str, awaited: dict[str, Any]) -> None:
         self._actor._memory.keep(name, awaited=awaited, resume_held=None, unreachable=None, busy=None)
