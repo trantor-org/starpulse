@@ -1645,7 +1645,7 @@ describe("openStream", () => {
       await settle();
 
       const row = last().flows.find((f) => f.name === "build")!.agents[0]!;
-      expect([row.state, row.steps, row.trail!.length]).toEqual(["s7", 7, 7]);
+      expect([row.state, row.steps, row.trail!.length]).toEqual([said("s7"), 7, 7]);
       stream.close();
     });
 
