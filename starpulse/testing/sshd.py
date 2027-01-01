@@ -13,7 +13,7 @@ from pathlib import Path
 from starpulse.runtime.nats_server.server import listening
 from starpulse.ssh import SshRoute
 from starpulse.testing import until
-from starpulse.testing.server.serve_process import free_port
+from starpulse.testing.server.serve_process import free_port, stop
 
 
 @dataclass(frozen=True)
@@ -61,17 +61,20 @@ def own_sshd(settings: Mapping[str, str] | None = None) -> Generator[OwnSshd]:
         "UsePAM": "no",
         **(settings or {}),
     }
-    command = [program, "-D", "-f", "/dev/null", "-p", str(port), "-h", str(host_key), "-E", f"{root}/sshd.log"]
-    server = subprocess.Popen([*command, *(f"-o{name}={value}" for name, value in options.items())])
+    command = [program, "-D", "-e", "-f", "/dev/null", "-p", str(port), "-h", str(host_key)]
+    # every process of the server inherits this log: one opening it by path would create it again during the removal
+    with (root / "sshd.log").open("ab") as log:
+        server = subprocess.Popen(
+            [*command, *(f"-o{name}={value}" for name, value in options.items())], stderr=log, start_new_session=True
+        )
     try:
         assert until(lambda: listening(port)), (root / "sshd.log").read_text()
         user = pwd.getpwuid(os.getuid()).pw_name
         route = SshRoute("127.0.0.1", user=user, port=port, key=user_key, known_hosts=known_hosts)
         yield OwnSshd(route, root, home, server)
     finally:
+        stop(server)  # first, so no command of a connection starts another tmux server or writes in the folder
         # an inherited TMUX names the caller's server, which tmux prefers to the folder
         env = {name: value for name, value in os.environ.items() if name != "TMUX"} | {"TMUX_TMPDIR": str(root)}
         subprocess.run(["tmux", "kill-server"], env=env, capture_output=True)
-        server.terminate()
-        server.wait()
         shutil.rmtree(root)
