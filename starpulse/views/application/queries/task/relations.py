@@ -7,6 +7,7 @@ from pydantic_core import to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1.tasks import TaskRelationListRequestV1
+from starpulse.contracts.tasks.source import TaskSource
 from starpulse.views.application.queries.list_filter import list_filter
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import size_of
@@ -35,4 +36,5 @@ def task_relations(asked: TaskRelationListRequestV1, feed: BoardFeed, position: 
     for row in page:
         del row["n"]  # its place in the order, which the answer's rows state by their own
         row["done"] = None if row["done"] is None else bool(row["done"])
+        row["source"] = TaskSource.read(row["source"])
     return to_json({"taskRelations": page, "nextPageToken": following, "totalSize": total, "position": at})

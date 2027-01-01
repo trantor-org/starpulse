@@ -20,9 +20,19 @@ it reaches the sessions while the board is down; the task actor publishes every 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 
+def incident_source(subject: str) -> str:
+    """The `source` of the incident whose messages go to `subject` (`incident.<topic>.<key>`)."""
+    return f"incident:{subject.removeprefix('incident.')}".lower()
+
+
+def incident_name(source: str) -> str:
+    """The name a person reads of the incident `source`: its subject, `incident.<topic>.<key>`."""
+    return f"incident.{source.removeprefix('incident:')}"
+
+
 def topic_of(source: str) -> str:
-    """The topic of the incident `source` (`incident.<topic>.<key>`)."""
-    return source.split(".")[1]
+    """The topic of the incident `source` (`incident:<topic>.<key>`)."""
+    return source.removeprefix("incident:").split(".")[0]
 
 
 def finders(incident: Mapping[str, Any]) -> list[str]:

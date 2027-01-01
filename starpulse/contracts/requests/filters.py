@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 
 from starpulse.contracts.values.spelling import spelled
 
-_TERM = re.compile(r'\s*([A-Za-z]\w*)\s*(<=|>=|!=|=|<|>|:)\s*("(?:\\.|[^"\\])*"|[^\s"()=!<>]+)')
+_TERM = re.compile(r'\s*([A-Za-z]\w*(?:\.\w+)*)\s*(<=|>=|!=|=|<|>|:)\s*("(?:\\.|[^"\\])*"|[^\s"()=!<>]+)')
 _JOIN = re.compile(r"\s+(AND|OR)\s+")
 _OPS: dict[str, Callable[[Any, Any], bool]] = {"=": eq, "!=": ne, "<": lt, ">": gt, "<=": le, ">=": ge, ":": contains}
 

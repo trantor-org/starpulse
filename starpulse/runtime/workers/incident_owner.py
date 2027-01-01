@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.values.task_values import EffortLevel, ModelClass
+from starpulse.event_log.tasks.incident_scope import incident_name
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -15,9 +16,10 @@ logger = logging.getLogger(__name__)
 def owner_details(source: str, report: str = "") -> dict[str, Any]:
     """The create fields of the owner task of the incident `source`, its finder stating `report`."""
     failure = f"\n\n{report}" if report else ""
+    named = incident_name(source)
     description = f"""## Outcome
 
-What `{source}` broke is back to a working state.
+What `{named}` broke is back to a working state.
 
 ## Why
 
@@ -25,7 +27,7 @@ A session found a fault that blocks others; sessions it blocks wait on this task
 
 ## Current State
 
-The fault is open under `{source}`.{failure}
+The fault is open under `{named}`.{failure}
 
 ## Scope
 
@@ -55,9 +57,7 @@ reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
         "labels": ["incident"],
         "type": "bug",
         "source": source,
-        "acceptanceCriteria": [
-            f"The fix for `{source}` is shown on its branch: a test or replay of the failure passes"
-        ],
+        "acceptanceCriteria": [f"The fix for `{named}` is shown on its branch: a test or replay of the failure passes"],
     }
 
 

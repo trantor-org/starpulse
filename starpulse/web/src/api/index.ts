@@ -31,7 +31,8 @@ export type {
 /** The Kanban's derived values, which the page works out from the tasks it holds (`features/kanban/kanbanDerived`). */
 export type KanbanDerived = Pick<KanbanModel, "stacks" | "holds" | "holders" | "outline" | "options" | "cross">;
 /** The incident a task owns, as its view holds it: `parked` names each task it parked by key. */
-export type Incident = Pick<IncidentV1, "source" | "finders" | "topic" | "failingPull" | "fixPulls"> & {
+export type Incident = Pick<IncidentV1, "finders" | "topic" | "failingPull" | "fixPulls"> & {
+  source: string;
   openedAt?: IncidentV1["openedOn"];
   parked: { key: string }[];
 };

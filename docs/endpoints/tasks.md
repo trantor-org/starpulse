@@ -4,7 +4,8 @@
 GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks in key order, `archived=true` ones newest
                    archived first. The query is `view` (`BASIC`, the default, or `FULL`), `pageSize` (default 50; at most
                    250, or 5 in `FULL`), `pageToken` (of the same `filter`) and `filter`; any other parameter is 400.
-                   `filter` compares `state`, `assignee`, `source` and `milestoneId` (UUID or key) with `=` and `!=`, `id`
+                   `filter` compares `state`, `assignee`, `source.producer`, `source.key` and `milestoneId` (UUID or key)
+                   with `=` and `!=`, `id`
                    (UUID or key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with
                    `=`, `archived` and `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with
                    `<`, `<=`, `>` or `>=`. `id`, `archived` and the two times choose which Tasks are in reach, so each joins
@@ -59,7 +60,7 @@ GET /api/v1/taskRelations
                    added: `{type, taskId, taskKey, relatedTaskId, relatedTaskKey, criterion, source, done}`. The first
                    task `WAITS_ON` or `FOLLOWS` the related one;
                    "blocks" and "followed by" are the same rows read from the other end. `criterion` is the one a wait
-                   names, `source` the incident that parked it, and `done` whether the wait no longer holds the task back,
+                   names, `source` the source of the incident that parked it, and `done` whether the wait no longer holds the task back,
                    null for `FOLLOWS`. A row names its tasks and copies nothing of them, so read titles and lanes from
                    `GET /api/v1/tasks` by `id`; it has no `id` and no read of its own. `filter` compares `taskId` and
                    `relatedTaskId` (UUID or key) and `done` (`true` or `false`) with `=`; left out, every relation is
@@ -74,7 +75,12 @@ POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
                    are a 422 naming `POST /api/v1/machines/board:transition`. A create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. A task filed
                    Ready with an unfinished dependency adds `lane`, the Waiting lane the task actor moves it to, and
                    `waitsOn`, those dependencies; it is dispatched to no session while it is still Ready. `requestId` is
-                   the retry key: a send repeated under it answers the first send's answer
+                   the retry key: a send repeated under it answers the first send's answer. `source` is a deduplication key
+                   and nothing else, `{producer, key}` or null: `producer` is the program that files the task
+                   (`^[a-z][a-z0-9-]*$`), `key` what it files once (`^[a-z0-9][a-z0-9._-]*$`), and no two unfinished
+                   Tasks hold the same pair. Where a task came from goes in its description. `[store] source_rules` in
+                   the config converts the text sources an older release stored, once, as the store is upgraded
+                   ([settings reference](../serving.md#settings-reference))
 POST /api/v1/tasks:judge
                    What the board's rules say of a proposed write, writing nothing: `{allowed, reason, rule, skill,
                    warnings}`, the `reason`, `rule` and `skill` those the write itself is refused with. The body names

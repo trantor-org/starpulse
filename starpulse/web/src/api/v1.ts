@@ -44,12 +44,16 @@ export const listedRelations = (ask: Ask, filter: string) =>
 /** The `filter` that keeps the waits still holding a task back. */
 export const UNMET = "done=false";
 
+/** An incident's name, `incident.<topic>.<key>`, from the source of its owner task; null for none. */
+export const incidentName = (source: DependencyV1["source"] | undefined) =>
+  source ? `${source.producer}.${source.key}` : null;
+
 /** The wait a `WAITS_ON` relation names: an incident's when it has a source. */
 export const waitOf = ({ relatedTaskKey, criterion, source, done }: TaskRelationV1): Wait => ({
   kind: source ? "INCIDENT" : "TASK",
   taskKey: relatedTaskKey,
   criterion,
-  source,
+  source: incidentName(source),
   done: !!done,
 });
 
@@ -152,16 +156,17 @@ export const settledOfV1 = (
 });
 
 /** One link of a Task as its relation names it. */
-export type Wait = Pick<DependencyV1, "kind" | "taskKey" | "criterion" | "source" | "done">;
+export type Wait = Pick<DependencyV1, "kind" | "taskKey" | "criterion" | "done"> & { source?: string | null };
 
 /** A dependency of a listed Task, or one its relation names, which holds no title or lane. */
-type Waited = Wait & Partial<DependencyV1>;
+type Waited = Omit<Wait, "source"> &
+  Partial<Omit<DependencyV1, "source">> & { source?: DependencyV1["source"] | string };
 
 /** One dependency as the page holds it:the task waited on by key, with the title and lane v1 carries beside it. */
 export const dependencyOfV1 = ({ kind, source, criterion, taskKey, taskTitle, taskState, done }: Waited) => ({
   kind,
   ...(done && { done }),
-  source: source ?? null,
+  source: (typeof source === "string" ? source : incidentName(source)) ?? null,
   criterion: criterion ?? null,
   task: taskKey ? { key: taskKey } : null,
   title: taskTitle ?? null,

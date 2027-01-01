@@ -60,7 +60,7 @@ const linked = (done: boolean) => {
     taskKey: task.id,
     relatedTaskKey: "TASK-23026",
     criterion: null,
-    source: "incident.global.actor-restarts-archived-task-session",
+    source: { producer: "incident", key: "global.actor-restarts-archived-task-session" },
     done,
   };
   const free: KanbanTask = { ...task, dependencies: [] };

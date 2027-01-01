@@ -105,7 +105,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         done = settled(url) and _with_store(url, partial(laid_out, config, base))
         print(json.dumps({"store": shown, "settled": done, "renames_or_drops": _with_store(url, pending_marked)}))
         return 0 if done else 1
-    maintain(url, base=base)
+    maintain(url, base=base, source_rules=config.source_rules)
     _with_store(url, partial(lay_out, config, base), busy_timeout=_BUSY_TIMEOUT)
     print(json.dumps({"store": shown}))
     return 0
@@ -136,15 +136,16 @@ def settled(url: str) -> bool:
     return _with_store(url, at_head)
 
 
-def maintain(url: str, *, base: Path | None = None) -> None:
+def maintain(url: str, *, base: Path | None = None, source_rules: Sequence[tuple[str, str, str]] = ()) -> None:
     """The work `HistoryStore` used to do on every open: the schema.
 
-    With a `base` (the config's directory) it also imports the operator files found there.
+    With a `base` (the config's directory) it also imports the operator files found there. `source_rules` is the
+    config's `[store] source_rules`.
     It never rebuilds a row: a table's shape changes by a migration.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
-        migrate(engine)
+        migrate(engine, source_rules=source_rules)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
         if base is not None:
             import_files(log, base)

@@ -231,7 +231,9 @@ class RawTask(_Api):
     )
     source: str | None = Field(
         default=None,
-        description="The key the producer filed a Board task under (`task create --source`); empty or absent when none.",
+        description="A Board task's deduplication key, and nothing else, as the `producer:key` text the record stores "
+        "(a task read under `/api/v1` answers it as `{producer, key}`); empty or absent when none. Where a task came "
+        "from is written in its description.",
     )
     follows: str | None = Field(
         default=None, description="The id of the finished task a Board task follows up; empty or absent when none."

@@ -444,6 +444,10 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
             raise ValueError("title cannot be empty")
         if field == "tier":
             text = _tier(text)
+        if field == "source":
+            from starpulse.contracts.tasks.source import check_stored  # noqa: PLC0415 -- loading a board loads no pydantic
+
+            check_stored(text)
         frontmatter[key] = text
         if not text:
             del frontmatter[key]

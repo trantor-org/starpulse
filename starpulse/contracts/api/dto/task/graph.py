@@ -149,7 +149,7 @@ class Dependency(_Api):
     question: str | None = Field(None, description="The question asked, when `kind` is `OPERATOR`.")
     source: str | None = Field(
         None,
-        description="The `source` of the dependency's link row: the incident's, such as `incident.ci.wedged`, when `kind` "
+        description="The `source` of the dependency's link row: the incident's, such as `incident:ci.wedged`, when `kind` "
         "is `INCIDENT`, else null.",
     )
 
@@ -157,7 +157,7 @@ class Dependency(_Api):
 class Incident(_Api):
     """The incident a task owns, as the board stores it."""
 
-    source: str = Field(..., description="The incident's source, such as `incident.ci.wedged`.")
+    source: str = Field(..., description="The incident's source, such as `incident:ci.wedged`.")
     openedAt: AwareDatetime | None = Field(
         None, description="When it opened; null on a record kept before the time was."
     )

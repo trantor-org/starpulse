@@ -544,7 +544,7 @@ describe("the task view's right rail", () => {
     const held = [
       own("TASK-101", { type: "FOLLOWS", done: null }),
       own("TASK-1"),
-      own("TASK-103", { source: "incident.x" }),
+      own("TASK-103", { source: { producer: "incident", key: "x" } }),
       wait("TASK-101", { done: true }),
       wait("TASK-102", { criterion: 2 }),
       wait("TASK-103", { type: "FOLLOWS", done: null }),
@@ -620,8 +620,8 @@ describe("the task view's right rail", () => {
       relations = [
         own("TASK-501", { criterion: 2 }),
         own("TASK-502", { done: true }),
-        own("TASK-503", { source: "incident.y" }),
-        own("TASK-504", { source: "incident.z", done: true }),
+        own("TASK-503", { source: { producer: "incident", key: "y" } }),
+        own("TASK-504", { source: { producer: "incident", key: "z" }, done: true }),
       ];
       listed = [
         { key: "TASK-501", title: "Still open", state: "archived", labels: [] },

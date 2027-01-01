@@ -216,7 +216,7 @@ export const relationsPage = (tasks = boardTasks(), position = 1) => ({
       taskKey: t.id,
       relatedTaskKey: d.task!.id,
       criterion: null,
-      source: d.kind === "INCIDENT" ? "incident.x" : null,
+      source: d.kind === "INCIDENT" ? { producer: "incident", key: "x" } : null,
       done: false,
     })),
   ),
