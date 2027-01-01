@@ -30,15 +30,15 @@ export const orbiterLook = (status: string) => ({
 /** A qa lens's state as the DAG orbiter it is drawn as: queued still and grey, running turning in the phase indigo (not a DAG's amber), a verdict in the
  *  DAG run colour it matches, red with the dashed ring for CHANGES and a timeout. */
 const LENS_STATUS: Record<string, string> = {
-  QUEUED: "queued",
-  RUNNING: "running",
-  PASS: "succeeded",
-  CHANGES: "failed",
-  TIMED_OUT: "failed",
-  SKIPPED: "skipped",
+  QUEUED: "QUEUED",
+  RUNNING: "RUNNING",
+  PASS: "SUCCEEDED",
+  CHANGES: "FAILED",
+  TIMED_OUT: "FAILED",
+  SKIPPED: "SKIPPED",
 };
 export const lensLook = (state: string) => {
-  const look = orbiterLook(LENS_STATUS[upper(state)] ?? "queued");
+  const look = orbiterLook(LENS_STATUS[upper(state)] ?? "QUEUED");
   return upper(state) === "RUNNING" ? { ...look, color: PHASE } : look;
 };
 

@@ -8,7 +8,7 @@ import type { Dag, DagStep, Machine, RunStatus } from "../../api";
 import type { DagData } from "./dagsModel";
 import { spelled } from "../../tests/spelled";
 
-const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded", kind?: string): DagStep => ({
+const step = (name: string, depends: string[] = [], status: RunStatus = "SUCCEEDED", kind?: string): DagStep => ({
   name,
   depends,
   status,
@@ -26,7 +26,7 @@ const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => (
   schedule: [],
   rerun: null,
   startUrl: "",
-  steps: [step("scan"), step("fix", ["scan"], "succeeded", "agent")],
+  steps: [step("scan"), step("fix", ["scan"], "SUCCEEDED", "agent")],
   pool: "runs/main",
   ...over,
 });
@@ -42,25 +42,25 @@ const fan = Array.from({ length: 8 }, (_, i) => step(`check-${i}`, ["clone"]));
 const spec: JobsSpec = {
   now: 3600,
   dags: [
-    dag("runs/pr-watch", "succeeded", { startUrl: "http://runner.test/pr-watch" }),
-    dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")] }),
-    dag("runs/deploy", "succeeded", {
+    dag("runs/pr-watch", "SUCCEEDED", { startUrl: "http://runner.test/pr-watch" }),
+    dag("runs/triage", "FAILED", { steps: [step("scan"), step("fix", ["scan"], "FAILED")] }),
+    dag("runs/deploy", "SUCCEEDED", {
       runId: "",
       startUrl: "http://runner.test/deploy",
       active: [
         {
           runId: "r1",
           url: "http://runner.test/run/r1",
-          status: "running",
+          status: "RUNNING",
           startedOn: "1970-01-01T00:55:00Z",
           step: "fix",
           stepStartedOn: "",
-          steps: { scan: "succeeded", fix: "running" },
+          steps: { scan: "SUCCEEDED", fix: "RUNNING" },
         },
       ],
     }),
-    dag("runs/never", "not_started", { runId: "", startedOn: "", finishedOn: "", pool: "" }),
-    dag("runs/fanout", "succeeded", {
+    dag("runs/never", "NOT_STARTED", { runId: "", startedOn: "", finishedOn: "", pool: "" }),
+    dag("runs/fanout", "SUCCEEDED", {
       steps: [
         step("clone"),
         ...fan,
@@ -83,7 +83,7 @@ const spec: JobsSpec = {
       runs: [
         {
           key: "r1",
-          status: "running",
+          status: "RUNNING",
           line: "",
           url: "http://runner.test/run/r1",
           live: true,
@@ -293,7 +293,7 @@ describe("the modal's read of the job", () => {
     await act(async () =>
       root.render(
         <Dags
-          data={withDags(spec.dags.map((d) => (d.name === "runs/pr-watch" ? { ...d, status: "failed" as const } : d)))}
+          data={withDags(spec.dags.map((d) => (d.name === "runs/pr-watch" ? { ...d, status: "FAILED" as const } : d)))}
         />,
       ),
     );
@@ -356,8 +356,8 @@ describe("a DAG modal's step history and rerun safety", () => {
 
   it("draws one line per step, newest outcome last, with an empty slot for a run not yet made", async () => {
     const steps: DagStep[] = [
-      { ...step("scan"), last: ["failed", "succeeded", "succeeded"] },
-      { ...step("fix", ["scan"], "succeeded", "agent"), last: [] },
+      { ...step("scan"), last: ["FAILED", "SUCCEEDED", "SUCCEEDED"] },
+      { ...step("fix", ["scan"], "SUCCEEDED", "agent"), last: [] },
     ];
     await drawWith(withSteps("runs/pr-watch", steps), "pr-watch");
 
@@ -419,7 +419,7 @@ describe("a DAG modal's step history and rerun safety", () => {
   it("notes a repeating step, a precondition and a lock on the step's line", async () => {
     const steps = [
       { ...step("scan"), precondition: "$CI == 1", lock: "deploy" },
-      step("fix", ["scan"], "succeeded", "agent"),
+      step("fix", ["scan"], "SUCCEEDED", "agent"),
     ];
     await drawWith(
       withSteps("runs/pr-watch", steps, { rerun: { key: null, repeats: "pages again", step: "fix" } }),

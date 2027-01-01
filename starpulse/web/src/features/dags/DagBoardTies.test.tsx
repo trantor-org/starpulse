@@ -9,7 +9,7 @@ import type { Dag, Machine } from "../../api";
 
 const dag = (name: string): Dag => ({
   name,
-  status: "succeeded",
+  status: "SUCCEEDED",
   runId: "",
   startedOn: "1970-01-01T00:09:00Z",
   finishedOn: "1970-01-01T00:10:00Z",
@@ -17,7 +17,7 @@ const dag = (name: string): Dag => ({
   rerun: null,
   startUrl: "",
   pool: "runs/main",
-  steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }],
+  steps: [{ name: "scan", depends: [], status: "SUCCEEDED", kind: null, precondition: null, lock: null, last: [] }],
 });
 const state = (id: string, name: string) => ({ id, name, initial: false, final: false });
 const board: Machine = {

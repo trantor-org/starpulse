@@ -93,11 +93,11 @@ function Link({
 }
 
 const PHASE_STATUS: Record<Uppercase<Phase>, string> = {
-  RUNNING: "running",
-  QUEUED: "queued",
-  OK: "succeeded",
-  FAILED: "failed",
-  IDLE: "not_started",
+  RUNNING: "RUNNING",
+  QUEUED: "QUEUED",
+  OK: "SUCCEEDED",
+  FAILED: "FAILED",
+  IDLE: "NOT_STARTED",
 };
 const PHASE_TIP: Record<Uppercase<Phase>, string> = {
   RUNNING: "running",
@@ -220,7 +220,7 @@ export function Strip({
   const p = big ? bigPlace(st, w, h - 12, labelPx(), room) : place(st, w, h, 7, 3, 8, 34, Math.min(7, (h - 6) / 2));
   const rr = big ? 6 : st.length > 9 || p.wide > 1 ? 3 : 4,
     uid = useId().replace(/:/g, "");
-  const at = (n: string) => r.steps[n] ?? "not_started";
+  const at = (n: string) => r.steps[n] ?? "NOT_STARTED";
   return (
     <svg
       className={`dstrip${big ? " big" : ""}`}

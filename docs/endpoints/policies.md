@@ -135,7 +135,7 @@ GET /api/v1/actor/history
                    `{history, nextPageToken, totalSize}`: what the task actor did, newest first, each `{id, taskId,
                    action, policy, policyVersion, rule, outcome, reason, startedOn, endedOn}`; `policy`, `policyVersion`
                    and `rule` are null for an entry of no policy, such as an `actor_fault` or `start_fault` the task actor
-                   kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken`
+                   kept; `outcome` is `WAITING`, `DONE` or `FAILED`. `pageSize` (50 by default, 250 at most), `pageToken`
                    and `filter`, which compares `taskId` (a key or an id), `policy`, `rule`, `action`, `outcome` and
                    `startedOn`
 ```

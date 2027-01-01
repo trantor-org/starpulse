@@ -878,7 +878,7 @@ describe("openStream", () => {
   it("hands the Star Map the tied jobs the jobs list leaves out, beside the jobs it lists", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
+    const tied = [{ name: "temporal/weekly", status: "SUCCEEDED", finishedAt: "2026-10-01T00:00:00Z" }];
     const stream = openStream(
       { snapshot: (sky) => void skies.push(sky), live: () => {} },
       (url, init) =>
@@ -899,7 +899,7 @@ describe("openStream", () => {
   it("hands over the tied jobs of a jobs read asked for after the Board is drawn", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
+    const tied = [{ name: "temporal/weekly", status: "SUCCEEDED", finishedAt: "2026-10-01T00:00:00Z" }];
     const post = async (url: string, init?: RequestInit) =>
       url === JOBS_READ ? Response.json(spelled({ ...JOBS, tied })) : s.post(url, init);
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
@@ -2671,7 +2671,7 @@ describe("openStream", () => {
         runId: "r1",
         task: "TASK-1",
         startedAt: "2026-11-25T01:00:00Z",
-        status: "running",
+        status: "RUNNING",
         url: "http://t/r1",
         step: "a",
         stepStartedAt: "",
@@ -2679,7 +2679,7 @@ describe("openStream", () => {
       };
       const deliver = {
         name: "deliver",
-        status: "running",
+        status: "RUNNING",
         runId: "",
         startedAt: "",
         finishedAt: "",
@@ -2723,17 +2723,17 @@ describe("openStream", () => {
         pools: [],
         error: null,
       });
-      s.push("jobs", model("succeeded", []));
+      s.push("jobs", model("SUCCEEDED", []));
       await settle();
       const requests = s.seen.length;
-      expect(last().jobs?.rows.map((r) => [r.name, r.phase])).toEqual([["deliver", said("ok")]]);
+      expect(last().jobs?.rows.map((r) => [r.name, r.phase])).toEqual([["deliver", "OK"]]);
 
       s.push(
         "jobs",
-        model("running", [
+        model("RUNNING", [
           {
             runId: "r1",
-            status: "running",
+            status: "RUNNING",
             startedAt: "2026-11-25T01:00:00Z",
             step: "a",
             stepStartedAt: "",
@@ -2743,7 +2743,7 @@ describe("openStream", () => {
       );
       await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
 
-      expect(last().jobs?.rows.map((r) => [r.name, r.phase])).toEqual([["deliver", said("running")]]);
+      expect(last().jobs?.rows.map((r) => [r.name, r.phase])).toEqual([["deliver", "RUNNING"]]);
       expect(s.seen.length).toBe(requests);
       stream.close();
     });

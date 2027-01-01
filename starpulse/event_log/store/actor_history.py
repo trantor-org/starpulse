@@ -28,11 +28,11 @@ _FIELDS = {
     "startedOn": actor_history.c.started_on,
 }
 _COMPARED = {"=": eq, "<": lt, ">": gt, "<=": le, ">=": ge}
-#: The kind whose entry stays `waiting` after its action returned, until the start it asked for is made or fails.
+#: The kind whose entry stays `WAITING` after its action returned, until the start it asked for is made or fails.
 _START = "launch"
-#: The kinds a start is made of, whose entry stays `waiting` while the start is held up.
+#: The kinds a start is made of, whose entry stays `WAITING` while the start is held up.
 _STARTS = (_START, "make_workspace")
-#: The kinds whose entry stays `waiting` until a settle, which a restart does not lose.
+#: The kinds whose entry stays `WAITING` until a settle, which a restart does not lose.
 SETTLE_KINDS = ("sleep", "wake")
 #: The kinds whose entry waits while the operator's last message keeps a session, which a restart does not lose either.
 HELD_KINDS = ("stop", "remove_workspace")

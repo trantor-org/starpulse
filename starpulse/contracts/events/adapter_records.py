@@ -279,7 +279,7 @@ class Dag(Contract):
     """One DAG with its step graph and its latest run."""
 
     name: str = Field(description="The DAG's name, unique on its scheduler.")
-    status: RunStatus = Field(description="The latest run's status (`not_started` before any run).")
+    status: RunStatus = Field(description="The latest run's status (`NOT_STARTED` before any run).")
     raw: str | None = Field(
         default=None, description="The engine's own status for the run when it differs from `status`, else null."
     )
@@ -360,7 +360,7 @@ class ActiveRun(Contract):
 
     run_id: str = Field(alias="runId", description="The run's id.")
     url: str = Field(default="", description="A link to the run in the scheduler's own page; empty when it has none.")
-    status: RunStatus = Field(description="The run's status: `running` or `queued`.")
+    status: RunStatus = Field(description="The run's status: `RUNNING` or `QUEUED`.")
     raw: str | None = Field(
         default=None, description="The engine's own status for the run when it differs from `status`, else null."
     )

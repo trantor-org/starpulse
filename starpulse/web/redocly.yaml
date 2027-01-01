@@ -48,10 +48,6 @@ rules:
       - [StepStarted, StepFinished, WorkflowDeclared, WorkflowChanged]
       - [deploy]
       - ["1.0"]
-      # jobs and runs
-      - [not_started, queued, running, succeeded, failed, aborted, skipped]
-      - [running, queued, failed, idle, ok]
-      - [waiting, done, failed]
       # sessions, accounts and settings
       - [working, settled, stopped, ended]
       - [working, idle, unknown]

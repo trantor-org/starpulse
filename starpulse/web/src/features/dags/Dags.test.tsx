@@ -19,7 +19,7 @@ vi.mock("./DagParts", async (orig) => {
   return { ...m, Strip: (p: Parameters<typeof m.Strip>[0]) => (drawn.names.push(p.r.name), m.Strip(p)) };
 });
 
-const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({
+const step = (name: string, depends: string[] = [], status: RunStatus = "SUCCEEDED"): DagStep => ({
   name,
   depends,
   status,
@@ -52,22 +52,22 @@ const board: Machine = {
 const spec: JobsSpec = {
   now: 3600,
   dags: [
-    dag("runs/pr-watch", "succeeded", { startUrl: "http://runner.test/pr-watch" }),
-    dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")] }),
-    dag("runs/deploy", "succeeded", {
+    dag("runs/pr-watch", "SUCCEEDED", { startUrl: "http://runner.test/pr-watch" }),
+    dag("runs/triage", "FAILED", { steps: [step("scan"), step("fix", ["scan"], "FAILED")] }),
+    dag("runs/deploy", "SUCCEEDED", {
       startUrl: "http://runner.test/deploy",
       active: [
         {
           runId: "r1",
-          status: "running",
+          status: "RUNNING",
           startedOn: "1970-01-01T00:55:00Z",
           step: "fix",
           stepStartedOn: "",
-          steps: { scan: "succeeded", fix: "running" },
+          steps: { scan: "SUCCEEDED", fix: "RUNNING" },
         },
       ],
     }),
-    dag("runs/never", "not_started"),
+    dag("runs/never", "NOT_STARTED"),
   ],
   domains: [
     { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }] },
@@ -141,7 +141,7 @@ describe("the DAGs view's panes", () => {
   });
 
   it("puts a queued DAG last in Processing, below the one that began first", async () => {
-    const queued = dag("runs/waiting", "queued");
+    const queued = dag("runs/waiting", "QUEUED");
     await draw(
       withDags([...spec.dags, queued], {
         domains: [{ name: "Ops", dags: [...spec.domains![1].dags, { name: queued.name }] }, spec.domains![0]],
@@ -192,7 +192,7 @@ describe("the DAGs view's panes", () => {
           d.name === "runs/deploy"
             ? { ...d, active: [] }
             : d.name === "runs/never"
-              ? { ...d, status: "running" as const }
+              ? { ...d, status: "RUNNING" as const }
               : d,
         ),
       ),
@@ -442,12 +442,12 @@ describe("a row's last run cell for a run with no recorded time", () => {
     renderToStaticMarkup(<>{lastLine(withDags([d]).model.rows[0], 3600)}</>).replace(/<[^>]+>/g, "");
 
   it("names the step of a running DAG with no start time and no duration, rather than an age since the epoch", () => {
-    expect(cell(dag("runs/a", "running", { startedOn: "", finishedOn: "" }))).toBe("starting");
+    expect(cell(dag("runs/a", "RUNNING", { startedOn: "", finishedOn: "" }))).toBe("starting");
   });
 
   it("leaves out the age and duration of a healthy DAG that has no finish or start time", () => {
-    expect(cell(dag("runs/a", "succeeded", { startedOn: "", finishedOn: "" }))).toBe("ran");
-    expect(cell(dag("runs/a", "succeeded", { startedOn: "", finishedOn: "1970-01-01T00:55:00Z" }))).toBe("5m ago");
+    expect(cell(dag("runs/a", "SUCCEEDED", { startedOn: "", finishedOn: "" }))).toBe("ran");
+    expect(cell(dag("runs/a", "SUCCEEDED", { startedOn: "", finishedOn: "1970-01-01T00:55:00Z" }))).toBe("5m ago");
   });
 });
 
@@ -465,7 +465,7 @@ describe("a row's step strip for a wide fan", () => {
         ),
       ];
       await draw(
-        withDags([dag("runs/apply", "succeeded", { steps })], {
+        withDags([dag("runs/apply", "SUCCEEDED", { steps })], {
           domains: [{ name: "Ops", dags: [{ name: "runs/apply" }] }],
         }),
       );
@@ -488,7 +488,7 @@ describe("a jobs change", () => {
     // never starts after deploy did, so it joins the bottom of Processing and no other row changes slot
     const next = withDags(
       spec.dags.map((d) =>
-        d.name === "runs/never" ? { ...d, status: "running" as const, startedOn: "1970-01-01T00:58:00Z" } : d,
+        d.name === "runs/never" ? { ...d, status: "RUNNING" as const, startedOn: "1970-01-01T00:58:00Z" } : d,
       ),
     );
     const model = keep(data.model, wire(next.model));

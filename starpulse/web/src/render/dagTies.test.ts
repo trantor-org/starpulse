@@ -59,7 +59,7 @@ const CUES: Cue[] = [
 const LAUNCH_ONLY = ["temporal/nightly-audit", "temporal/weekly-code-audit"],
   UNTIED = ["temporal/orphan-report"];
 
-const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({
+const dag = (name: string, status: Dag["status"] = "SUCCEEDED"): Dag => ({
   name,
   status,
   runId: "r",
@@ -198,7 +198,7 @@ describe("the tied DAGs of the Board level", () => {
   });
 
   it("names each DAG's status in its orbiter's hover card and its hangar's", () => {
-    const busy = liveSky({ "temporal/main-follow": "running", "temporal/healthcheck": "failed" }),
+    const busy = liveSky({ "temporal/main-follow": "RUNNING", "temporal/healthcheck": "FAILED" }),
       says = { sky: busy.S, stateName: (id: string) => id };
     const { pivots } = boardTies(build(busy, { kind: "board" }), busy.S, unitOf(sc));
 
@@ -438,7 +438,7 @@ describe("each Board DAG's turn on the map", () => {
     expect(alpha(24)).toBe(0);
   });
   it("gives every idle hangar DAG a window and leaves an active one out, which shows out of turn", () => {
-    const ctx = liveSky({ "temporal/main-follow": "running", "temporal/healthcheck": "failed" }),
+    const ctx = liveSky({ "temporal/main-follow": "RUNNING", "temporal/healthcheck": "FAILED" }),
       sc = build(ctx, { kind: "board" }),
       ties = boardTies(sc, ctx.S, unitOf(sc));
     const list = turnDags(ties, (d) => activeDag(ctx.S.dagBy[d]?.status));

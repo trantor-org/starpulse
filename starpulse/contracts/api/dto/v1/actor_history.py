@@ -22,7 +22,7 @@ class ActorHistoryEntryV1(_Api):
         description="Which write of the policy it ran under, counting from 1; null for an action of no policy."
     )
     rule: str | None = Field(description="The policy's binding; null for an action of no policy.")
-    outcome: ActionOutcome = Field(description="`waiting` until it ends.")
+    outcome: ActionOutcome = Field(description="`WAITING` until it ends.")
     reason: str | None = Field(description="Why it failed, or why it ended with nothing to do; null for neither.")
     startedOn: datetime = Field(description="When the action began.")
     endedOn: datetime | None = Field(description="When the action ended; null while it waits.")

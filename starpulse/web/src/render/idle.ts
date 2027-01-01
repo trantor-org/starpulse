@@ -110,7 +110,7 @@ export interface Motion {
 /** A move travels, then pulses on arrival; one queued for later counts so it plays when due. */
 const MOVE_S = Math.max(TRAVEL + PULSE, FLARE);
 
-// a queued run also puts a job in the `running` phase and moves nothing, so its steps say whether one runs
+// a queued run also puts a job in the `RUNNING` phase and moves nothing, so its steps say whether one runs
 const running = (d: Motion["dags"][number]) =>
   upper(d.status) === "RUNNING" ||
   (upper(d.phase) === "RUNNING" && Object.values(d.stepStatus ?? {}).some((s) => upper(s) === "RUNNING"));

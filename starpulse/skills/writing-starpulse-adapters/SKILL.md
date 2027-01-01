@@ -39,14 +39,14 @@ Send a CloudEvent with the adapter's password as its bearer token: by command, `
 to the NATS JetStream ingest, or by HTTP, a post to an intake route (`/ingest/...`, described by `GET /api/openapi`)
 where one takes your event. A machine event carries `machine`, `type` (the event), `actor` and exactly one of `subject`
 (the task) or `run`. A run is a Step event: `type` `StepStarted` or `StepFinished`, `subject` the run's id, and `data`
-holding `workflow`, `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`), and
+holding `workflow`, `status` (`NOT_STARTED`, `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `ABORTED` or `SKIPPED`), and
 for a step's entry `step` with `depends` naming the steps it waits on. A workflow's own facts are `WorkflowDeclared` or
 `WorkflowChanged` events (docs/sources.md).
 
 ```sh
 docker compose -f <StarPulse's folder>/compose.yaml exec -e CI_BOT_TOKEN starpulse \\
   starpulse event emit --source ci-bot --type StepStarted --subject r1 --token-env CI_BOT_TOKEN \
-  --data workflow=nightly --data status=running
+  --data workflow=nightly --data status=RUNNING
 ```
 
 Exit 0 means the stream holds the event; a repeated `id` from one source is written once. The server logs and drops one it

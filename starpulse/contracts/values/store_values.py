@@ -157,9 +157,9 @@ class CheckStatus(_FieldSet):
 class ActionOutcome(_FieldSet):
     """How a run of a policy action stands."""
 
-    WAITING = "waiting"
-    DONE = "done"
-    FAILED = "failed"
+    WAITING = "WAITING"
+    DONE = "DONE"
+    FAILED = "FAILED"
 
 
 #: Before a result's name, the pull request field a condition reads its verdict from (`checkResult.lint`).
@@ -194,23 +194,23 @@ class RunStatus(_FieldSet):
     """Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own
     in `raw`."""
 
-    NOT_STARTED = "not_started"
-    QUEUED = "queued"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    ABORTED = "aborted"
-    SKIPPED = "skipped"
+    NOT_STARTED = "NOT_STARTED"
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    ABORTED = "ABORTED"
+    SKIPPED = "SKIPPED"
 
 
 class JobPhase(_FieldSet):
     """What a job's runs say of it now."""
 
-    RUNNING = "running"
-    QUEUED = "queued"
-    FAILED = "failed"
-    IDLE = "idle"
-    OK = "ok"
+    RUNNING = "RUNNING"
+    QUEUED = "QUEUED"
+    FAILED = "FAILED"
+    IDLE = "IDLE"
+    OK = "OK"
 
 
 #: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.

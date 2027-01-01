@@ -16,15 +16,15 @@
           "type": "string"
         },
         "status": {
-          "description": "The run's status: `running` or `queued`.",
+          "description": "The run's status: `RUNNING` or `QUEUED`.",
           "enum": [
-            "not_started",
-            "queued",
-            "running",
-            "succeeded",
-            "failed",
-            "aborted",
-            "skipped"
+            "NOT_STARTED",
+            "QUEUED",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED",
+            "ABORTED",
+            "SKIPPED"
           ],
           "title": "Status",
           "type": "string"
@@ -60,13 +60,13 @@
         "steps": {
           "additionalProperties": {
             "enum": [
-              "not_started",
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "aborted",
-              "skipped"
+              "NOT_STARTED",
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "ABORTED",
+              "SKIPPED"
             ],
             "type": "string"
           },
@@ -184,13 +184,13 @@
         "status": {
           "description": "The run's status.",
           "enum": [
-            "not_started",
-            "queued",
-            "running",
-            "succeeded",
-            "failed",
-            "aborted",
-            "skipped"
+            "NOT_STARTED",
+            "QUEUED",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED",
+            "ABORTED",
+            "SKIPPED"
           ],
           "title": "Status",
           "type": "string"
@@ -229,13 +229,13 @@
         "steps": {
           "additionalProperties": {
             "enum": [
-              "not_started",
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "aborted",
-              "skipped"
+              "NOT_STARTED",
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "ABORTED",
+              "SKIPPED"
             ],
             "type": "string"
           },
@@ -378,13 +378,13 @@
         "status": {
           "description": "The step's status in the latest run.",
           "enum": [
-            "not_started",
-            "queued",
-            "running",
-            "succeeded",
-            "failed",
-            "aborted",
-            "skipped"
+            "NOT_STARTED",
+            "QUEUED",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED",
+            "ABORTED",
+            "SKIPPED"
           ],
           "title": "Status",
           "type": "string"
@@ -442,13 +442,13 @@
           "description": "The step's outcomes in the runs that are over, newest first, at most five; empty when the scheduler keeps none or the step never ran.",
           "items": {
             "enum": [
-              "not_started",
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "aborted",
-              "skipped"
+              "NOT_STARTED",
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "ABORTED",
+              "SKIPPED"
             ],
             "type": "string"
           },
@@ -479,15 +479,15 @@
       "type": "string"
     },
     "status": {
-      "description": "The latest run's status (`not_started` before any run).",
+      "description": "The latest run's status (`NOT_STARTED` before any run).",
       "enum": [
-        "not_started",
-        "queued",
-        "running",
-        "succeeded",
-        "failed",
-        "aborted",
-        "skipped"
+        "NOT_STARTED",
+        "QUEUED",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED",
+        "ABORTED",
+        "SKIPPED"
       ],
       "title": "Status",
       "type": "string"

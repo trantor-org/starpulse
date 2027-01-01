@@ -36,7 +36,7 @@ const machine = {
 };
 const apply: Dag = {
   name: "ci/apply",
-  status: "succeeded",
+  status: "SUCCEEDED",
   runId: "",
   startedOn: "",
   finishedOn: "",

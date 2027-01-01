@@ -4,56 +4,56 @@
    "name": "woodpecker/b",
    "domain": "Ops",
    "group": "woodpecker",
-   "phase": "ok",
+   "phase": "OK",
    "startedOn": 0
   },
   {
    "name": "runs/Z",
    "domain": "Board",
    "group": "runs",
-   "phase": "ok",
+   "phase": "OK",
    "startedOn": 0
   },
   {
    "name": "woodpecker/a",
    "domain": "Ops",
    "group": "woodpecker",
-   "phase": "failed",
+   "phase": "FAILED",
    "startedOn": 0
   },
   {
    "name": "runs/a",
    "domain": "Board",
    "group": "runs",
-   "phase": "idle",
+   "phase": "IDLE",
    "startedOn": 0
   },
   {
    "name": "woodpecker/late",
    "domain": "Ops",
    "group": "woodpecker",
-   "phase": "running",
+   "phase": "RUNNING",
    "startedOn": 2000
   },
   {
    "name": "runs/early",
    "domain": "Board",
    "group": "runs",
-   "phase": "running",
+   "phase": "RUNNING",
    "startedOn": 1000
   },
   {
    "name": "runs/queued",
    "domain": "Board",
    "group": "runs",
-   "phase": "queued",
+   "phase": "QUEUED",
    "startedOn": 0
   },
   {
    "name": "runs/mid",
    "domain": "Other",
    "group": "runs",
-   "phase": "running",
+   "phase": "RUNNING",
    "startedOn": 1500
   }
  ],

@@ -9,25 +9,25 @@ import { Dags } from "./Dags";
 
 const running = {
   runId: "r1",
-  status: "running" as const,
+  status: "RUNNING" as const,
   startedOn: "1970-01-01T00:55:00Z",
   step: "fix",
   stepStartedOn: "",
-  steps: { fix: "running" as const },
+  steps: { fix: "RUNNING" as const },
 };
 const data: DagData = jobsData({
   now: 3600,
   dags: [
     {
       name: "runs/deploy",
-      status: "succeeded",
+      status: "SUCCEEDED",
       runId: "",
       startedOn: "",
       finishedOn: "",
       schedule: [],
       rerun: null,
       startUrl: "",
-      steps: [{ name: "fix", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }],
+      steps: [{ name: "fix", depends: [], status: "SUCCEEDED", kind: null, precondition: null, lock: null, last: [] }],
       pool: "",
       active: [running],
     },

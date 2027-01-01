@@ -18,11 +18,12 @@ what this page lists, and imports none of them.
   deprecated; before 1.0.0 a minor release may remove or replace an operation, field or value, deprecating nothing
   first. A write or list filter of `/api/v1` takes a value of a fixed
   set, and a lane, state, task type or task kind of the board, in any spelling: case is ignored and each character that
-  is not a letter or digit reads as `_`, so `sign-off` and `SIGN_OFF` are one value. An answer holds the declared
-  spelling. A [condition](#board-guards) compares a fixed-value field in any spelling too; every other lane, type or
-  kind a policy or machine document names is read as written. A run event's status, a machine file's values of a fixed
-  set and the config file's, with the lanes it names, are taken in any spelling too. A type or kind list naming two keys
-  that share one spelling is refused.
+  is not a letter or digit reads as `_`, so `sign-off` and `SIGN_OFF` are one value. A run or step status and an
+  action's `outcome` are the exception, in a run event and in a list filter: each is taken only as declared, such as
+  `SUCCEEDED` or `WAITING`. An answer holds the declared spelling. A [condition](#board-guards) compares a fixed-value
+  field in any spelling too; every other lane, type or kind a policy or machine document names is read as written. A
+  machine file's values of a fixed set and the config file's, with the lanes it names, are taken in any spelling too. A
+  type or kind list naming two keys that share one spelling is refused.
 - **Agent tools.** The MCP tools StarPulse serves to the sessions that work a board, their arguments and their answers
   ([Serving a lane's tools](cli.md#serving-a-lanes-tools-to-the-session-that-holds-it)).
 - **Events.** The events StarPulse publishes and the ones it takes in, with the JSON Schema file of each record
@@ -118,6 +119,11 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ve
 
 
 ### Changes in 0.y
+
+Release note: run and step statuses, a job's `phase` and an action's `outcome` are uppercase in answers and in the store,
+such as `SUCCEEDED`, `RUNNING` and `WAITING`. A run event with a lowercase `status` and a filter on a lowercase
+`outcome` are refused, so move senders and clients to uppercase. The release before this one does not serve a migrated
+store: before you go back to it, take the store back with this release's `starpulse migrate --downgrade REV`.
 
 Release note: `GET /api/v1/taskSpend`, `/api/v1/tasks/-/spend` and `/api/v1/tasks/{id}/spend` are removed, the last with
 its `items`. Read `GET /api/v1/spend`, with `filter=taskId=<key or id>` for one task and `view=FULL` for its `phases`.
