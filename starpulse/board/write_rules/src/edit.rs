@@ -326,6 +326,18 @@ fn rows_of(kind: &str, sent: &[Value], old: &[Value]) -> (Vec<Value>, Vec<i64>) 
     (new, given)
 }
 
+/// The labels `fields` writes that `record` does not hold.
+fn added_labels<'a>(record: &Map<String, Value>, fields: &'a Map<String, Value>) -> Vec<&'a Value> {
+    let held = record.get("labels").and_then(Value::as_array);
+    fields
+        .get("labels")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|label| !held.is_some_and(|held| held.contains(label)))
+        .collect()
+}
+
 /// The criteria `held` with each Definition of Done entry `done` after them as a new word criterion, but one they hold
 /// already, struck or not.
 fn with_done(held: &[Value], done: &[Value]) -> Result<Vec<Value>, String> {
@@ -784,7 +796,11 @@ impl EditTask {
         before: &Map<String, Value>,
         after: &Map<String, Value>,
     ) -> Result<Vec<String>, Stop> {
-        let (earlier, drawn) = Self::tasks(before, after);
+        let (earlier, mut drawn) = Self::tasks(before, after);
+        if self.noted {
+            // so a rule can require that a write leave a park note
+            drawn.front.insert("parkNote".to_owned(), Value::Bool(true));
+        }
         judged(
             db,
             cache,
@@ -877,7 +893,11 @@ impl EditTask {
             }
         }
         if !made.fields.is_empty() {
-            let changes = json!({ "changes": made.fields });
+            let mut changes = json!({ "changes": made.fields });
+            let added = added_labels(record, &made.fields);
+            if !added.is_empty() {
+                changes["labelsAdded"] = json!(added);
+            }
             made.events.push(("FieldsEdited".to_owned(), changes));
         }
         self.set_freeze(record, &mut made);

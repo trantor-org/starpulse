@@ -247,6 +247,7 @@ class TaskFields(TypedDict, total=False):
 class FieldsEdited(TypedDict, total=False):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     changes: TaskFields
+    labelsAdded: list[str]  # the labels the edit put on that the task did not hold
     meta: Meta
     imported: StrictBool
 

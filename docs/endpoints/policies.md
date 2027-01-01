@@ -37,6 +37,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    holds), `start_unheard` (a started session never reported in), `usage_limit` (a session stopped on its
                    account's usage limit) or `events` (events arrived for an ended session). With no `wake` binding on a
                    cause, nothing is started for it.
+                   The `task_change` of `label_added` is raised once for each label an edit puts on a task, its value that
+                   label, so a binding acts when a label arrives and not on a later edit of the labels.
                    The `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state.
                    The `task_change` of `over_norm` (`true`) is raised when new spend takes a running task, one whose
                    holder's session has not ended, past three times its norm (`above_norm` of its spend); a task not
@@ -47,7 +49,9 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    that has not ended, and of each StarPulse started that still runs although its row says it ended. The
                    `task_change` of `teardown` is raised once for each end of a task, when it has ended and no session of it is
                    working. A `sleep`, a `stop`, a `remove_workspace` and a `teardown` also wait until 30 minutes after the user
-                   last typed in a session of the task ([Task actor](../serving.md#task-actor)). An action's `condition` is built from the blocks
+                   last typed in a session of the task ([Task actor](../serving.md#task-actor)). A `launch` that a rule raises
+                   while a `stop` of the task is held waits for that stop, so the session being ended is told nothing; it
+                   starts nothing for a task parked meanwhile. An action's `condition` is built from the blocks
                    below, and an owner adds none. A group is one key over a list of blocks: `all` (each holds; an
                    empty list holds), `any` (one or more holds) or `none` (no one holds), `any` and `none` taking at
                    least one. The top block is a group. When an `any` holds, its move is carried out using only the
@@ -127,6 +131,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    or a kind of request there is none of, or a `task_change` `field` no task change raises (a lane move is a
                    `transition`, so `status` is none).
                    A `write` hook with no key judges every write.
+                   A write rule's `task` reads `parkNote` as set on a write that leaves a park note, so a rule can require
+                   one.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/v1/policies/{name}, POST /api/v1/policies/{name}:undelete
                    Archive a policy, keeping its versions (404 with none), and restore it under the same `id`. A `reason`
