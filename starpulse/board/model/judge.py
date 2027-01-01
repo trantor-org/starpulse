@@ -11,7 +11,7 @@ from typing import Any
 
 import _starpulse_board
 
-from starpulse.board.model.bindings import Policy, guards_of
+from starpulse.board.model.bindings import Policy, guards_of, write_hooks
 from starpulse.board.model.cells import Cells, Effect, render_approval_of
 from starpulse.board.model.writes import Written
 
@@ -52,7 +52,7 @@ def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rul
     cannot read."""
     bindings = [
         {
-            "hook": {"point": "write", **guard["on"]},
+            **write_hooks(guard["on"]),
             "condition": guard["condition"],
             "refuse": {key: guard[key] for key in ("reason", "skill", "unless_actor") if key in guard},
         }

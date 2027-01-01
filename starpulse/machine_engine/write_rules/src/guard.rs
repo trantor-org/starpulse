@@ -9,6 +9,8 @@ use crate::{Field, Group, Subjects, rules, strip};
 
 /// One compiled write rule.
 pub struct Rule {
+    /// Which binding it is a hook of: a write that meets several of one binding's hooks is refused by it once.
+    binding: usize,
     to: Vec<String>,
     origin: Vec<String>,
     /// The write is refused when this holds.
@@ -142,9 +144,14 @@ fn scope(hook: &Value, scoped: bool, place: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn rule<R>(binding: &Value, number: usize, blocks: &[(&str, R)]) -> Result<Rule, String> {
+fn rule<R>(
+    binding: &Value,
+    hook: &Value,
+    number: usize,
+    blocks: &[(&str, R)],
+) -> Result<Rule, String> {
     let place = format!("board: guards[{number}]");
-    let (hook, refuse) = (&binding["hook"], &binding["refuse"]);
+    let refuse = &binding["refuse"];
     let reason = refuse["reason"].as_str().map(strip).unwrap_or_default();
     if reason.is_empty() {
         return Err(format!(
@@ -165,6 +172,7 @@ fn rule<R>(binding: &Value, number: usize, blocks: &[(&str, R)]) -> Result<Rule,
     })?;
     let refused = rules::condition(blocks, &binding["condition"], &format!("{place}.condition"))?;
     Ok(Rule {
+        binding: number,
         to: states(hook, "to", &place)?,
         origin: states(hook, "from", &place)?,
         refused,
@@ -177,6 +185,12 @@ fn rule<R>(binding: &Value, number: usize, blocks: &[(&str, R)]) -> Result<Rule,
     })
 }
 
+/// The hooks `binding` names: its `hook` and each further one its `also` holds.
+pub fn hooks(binding: &Value) -> impl Iterator<Item = &Value> {
+    let also = binding["also"].as_array().into_iter().flatten();
+    std::iter::once(&binding["hook"]).chain(also)
+}
+
 /// A policy's write rules, grouped by the trigger that meets them.
 pub struct RuleSet {
     /// In binding order.
@@ -186,20 +200,23 @@ pub struct RuleSet {
 }
 
 impl RuleSet {
-    /// The write rules of `bindings`, each condition reading the subjects `blocks` registers.
+    /// The write rules of `bindings`, one for each write hook a refusing binding names, each condition reading the
+    /// subjects `blocks` registers.
     ///
     /// # Errors
     ///
     /// Why a binding is no write rule.
     pub fn from_bindings<R>(bindings: &[Value], blocks: &[(&str, R)]) -> Result<Self, String> {
-        let rules = bindings
-            .iter()
-            .filter(|binding| {
-                binding["hook"]["point"] == "write" && binding.get("refuse").is_some()
-            })
-            .enumerate()
-            .map(|(number, binding)| rule(binding, number, blocks))
-            .collect::<Result<Vec<_>, _>>()?;
+        let writes = |hook: &&Value| hook["point"] == "write";
+        let refusing = bindings.iter().filter(|binding| {
+            binding.get("refuse").is_some() && hooks(binding).any(|hook| writes(&hook))
+        });
+        let mut rules = Vec::new();
+        for (number, binding) in refusing.enumerate() {
+            for hook in hooks(binding).filter(writes) {
+                rules.push(rule(binding, hook, number, blocks)?);
+            }
+        }
         let triggered = [Trigger::Create, Trigger::Move, Trigger::Stay].map(|trigger| {
             let met = rules.iter().enumerate();
             met.filter(|(_, rule)| rule.triggered_by(trigger))
@@ -280,17 +297,22 @@ impl RuleSet {
 }
 
 /// The `broken` rules as `actor` meets them, the refusing then the warned: a warned actor is refused by the rules that
-/// hold on every write and warned by those of lane entry or exit.
+/// hold on every write and warned by those of lane entry or exit. Each binding is among them once, refusing if any of its
+/// rules does.
 #[must_use]
 pub fn refusing_and_warned<'a>(
     broken: Vec<&'a Rule>,
     warn_actors: &[String],
     actor: &str,
 ) -> (Vec<&'a Rule>, Vec<&'a Rule>) {
-    if warn_actors.iter().any(|warned| warned == actor) {
-        let (warned, refusing) = broken.into_iter().partition(|rule| rule.moves());
-        (refusing, warned)
-    } else {
-        (broken, Vec::new())
-    }
+    let (mut warned, mut refusing): (Vec<_>, Vec<_>) =
+        if warn_actors.iter().any(|warned| warned == actor) {
+            broken.into_iter().partition(|rule| rule.moves())
+        } else {
+            (Vec::new(), broken)
+        };
+    let mut seen = BTreeSet::new();
+    refusing.retain(|rule| seen.insert(rule.binding));
+    warned.retain(|rule| seen.insert(rule.binding));
+    (refusing, warned)
 }

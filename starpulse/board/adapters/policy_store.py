@@ -15,6 +15,7 @@ from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
+from starpulse.contracts.policies.triggers import triggers_of
 from starpulse.event_log.log.event_log import EventLog, store_engine
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, active_documents, holds_machine_rows
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
@@ -112,7 +113,7 @@ def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) ->
 def _bound(registry: PolicyRegistry) -> Policy | None:
     running = [each.document for each in registry.running_policies()]
     for document in running:
-        if any(binding["hook"]["point"] == "fact" for binding in document["bindings"]):
+        if any(hook["point"] == "fact" for binding in document["bindings"] for hook in triggers_of(binding)):
             logger.warning(
                 "policy %s: the `fact` hook point is named `condition`; its old watches are not loaded",
                 document["name"],
