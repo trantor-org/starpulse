@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import _starpulse_board
 
 from starpulse.contracts.values.store_values import ENTRY_WAITS
-from starpulse.contracts.values.task_values import CriteriaKind, Gate
+from starpulse.contracts.values.task_values import Choice, CriteriaKind, Gate
 
 if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
     from starpulse.contracts.tasks.operator_ask import OperatorAnswer, OperatorAsk
@@ -107,10 +107,11 @@ def meet_answer(held: _Entries, answer: OperatorAnswer) -> None:
 
 
 def answer_of(entries: _Entries, ask: OperatorAsk | None = None) -> dict[str, Any] | None:
-    """The met `operator_answer` criterion, the one that answered `ask` when it is given; None with none."""
+    """The met `operator_answer` criterion, the one that answered `ask` when it is given; None with none. A stored one
+    with no `choice` chose `other`."""
     return next(
         (
-            each
+            {"choice": Choice.OTHER} | each
             for each in entries
             if each["kind"] == OPERATOR_ANSWER and each.get("met") and ask in (None, each.get("ask"))
         ),
