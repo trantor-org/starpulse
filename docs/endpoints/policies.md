@@ -83,7 +83,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    `add_criterion` adds an unchecked acceptance criterion, `{text, proof?, machine?, event?}`:
                    `text` is one line, and `proof` is `word` (the default), `sign-off`, or `event` with a `machine` and
                    one of its `event`s.
-                   A task that holds a criterion of that text and proof, struck or not, gains none. To cover every new
+                   A task that holds a criterion of that text and proof, struck or not, gains none, and an open word
+                   criterion of that text takes the proof instead of gaining a second. To cover every new
                    task, bind it twice: on the `board` move `from` its initial state, raised where the board has that
                    edge, and on the `task_change` of `created`, raised where it has none. A condition on the task's
                    `type` and `kind` narrows it. The task actor adds it just after the create.
