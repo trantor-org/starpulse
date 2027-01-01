@@ -1,5 +1,5 @@
-"""The verb tools of a task's writes: one small tool each to check a criterion, comment, ask the operator or withdraw
-that ask, relay their answer and freeze or lift a freeze.
+"""The verb tools of a task's writes: one small tool each to check a criterion, record risks, comment, ask the operator
+or withdraw that ask, relay their answer and freeze or lift a freeze.
 
 Each tool's schema holds only its own fields and its call is one `PATCH /api/v1/tasks/{id}` whose body holds only what the
 tool writes, so none loads `board_edit`'s schema of every task field. A session holding a task names none: the call is
@@ -17,6 +17,7 @@ from starpulse.agent_tools.client import api_client
 from starpulse.agent_tools.serving.openapi_tools import ApiTool
 from starpulse.contracts.requests.tool_arguments import CHECKPOINT_FIELDS, AgentCheckpoint, Text, schema_of
 from starpulse.contracts.tasks.operator_ask import AnswerChoice, Approval, OperatorAsk
+from starpulse.contracts.tasks.risk import Risks
 
 __all__ = ["verb_tools"]
 
@@ -57,6 +58,10 @@ class _Check(_Verb):
     n: int = Field(ge=1, description="the criterion's number")
     evidence: Text = Field(description="the command run and its result")
     checked: bool = Field(True, description="false to uncheck (default: true)")
+
+
+class _Risks(_Verb):
+    risks: Risks = Field(description="the risks to add or change, each found by its name")
 
 
 #: `OperatorAsk`'s own required fields, so what the tool refuses and what the board stores are one rule.
@@ -130,6 +135,18 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     }
 
 
+def _risks(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
+    """The edit of the whole risk list over the `etag` the board holds now: a named risk takes the items given and keeps
+    the rest, and a new name goes last."""
+    task = arguments["task"]
+    if (found := api_client.get_task(base, task)) is None:
+        raise api_client.CliError("not_found", f"the board holds no task {task}")
+    merged = {risk["name"]: risk for risk in found.get("risks") or []}
+    for risk in arguments["risks"]:
+        merged[risk["name"]] = {**merged.get(risk["name"], {}), **risk}
+    return {"etag": found["etag"], "changes": {"risks": list(merged.values())}}
+
+
 def _ask(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     ask: OperatorAsk = {
         "happened": arguments["happened"],
@@ -181,6 +198,15 @@ def verb_tools(held: bool) -> list[ApiTool]:
             "criterion closes it Done at once, so the board refuses that check until the final summary is recorded.",
             _Check,
             _check,
+            held=held,
+        ),
+        _verb(
+            "board_risks",
+            "Record a task's risks: a name it already lists is changed, a new name is added, and every other risk stays. "
+            'A changed risk keeps each item left out, so send `""` to clear one. An empty list records that a task '
+            "whose risks were never written has none.",
+            _Risks,
+            _risks,
             held=held,
         ),
         _verb(

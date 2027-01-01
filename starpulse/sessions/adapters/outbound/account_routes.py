@@ -31,6 +31,7 @@ from starpulse.event_log.sessions import reopened, switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
@@ -62,6 +63,23 @@ def session_name(engine: Engine, session: str) -> str:
     if row := session_tasks.opened_by(engine, session):
         return row[2].partition(":")[2]
     return f"starpulse-{session_tasks.task_of(engine, session) or session[:8]}"
+
+
+def held_by(engine: Engine, session: str, cwd: PurePosixPath | str) -> dict[str, str]:
+    """`hook_rules.held` for reopening `session` in `cwd`: its row's task, and the task's made worktree, else `cwd`.
+    A harness's own worktree is made from the recorded folder, so a `cwd` that is that folder names none, set empty for
+    the harness's command to fill. Empty for a session no row names."""
+    if not (task := session_tasks.task_of(engine, session)):
+        return {}
+    made = WorkspaceRecords(engine).read(task)
+    if not made or made["removedOn"] is not None:
+        return hook_rules.held(task, str(cwd))
+    if made["kind"] != "harness":
+        return hook_rules.held(task, made["folder"])
+    if PurePosixPath(cwd) != PurePosixPath(made["folder"]):
+        return hook_rules.held(task, str(cwd))
+    # set, as one left out is inherited from the multiplexer's environment
+    return {**hook_rules.held(task, ""), hook_rules.TOOL_HEADERS[hook_rules.WORKTREE_HEADER]: ""}
 
 
 def signed_in(accounts: Sequence[Account], config_dir: str | None) -> Account:
@@ -270,7 +288,8 @@ class AccountRoutes:
             if not (found := starting(session)):
                 return False
             account, route = found
-            opening = hook_rules.issued(session, command, self.env(account))
+            env = {**self.env(account), **held_by(engine, session, cwd)}
+            opening = hook_rules.issued(session, command, env)
             route.start(session_name(engine, session), opening, cwd)
             return True
 

@@ -265,8 +265,10 @@ The launch command of a session the board starts exports the id the board issued
 leaves that one as it was. `STARPULSE_SESSION` and `STARPULSE_HARNESS` name the writer of a command run from a shell, and
 the launch command exports neither.
 
-The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field
-(`starpulse.agent_tools.serving.task_verbs`): `board_comment(text, quotesPerson)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question, signOff)`,
+The task writes an agent makes most are seven verb tools beside `board_edit`, whose schema carries every task field
+(`starpulse.agent_tools.serving.task_verbs`): `board_comment(text, quotesPerson)`, `board_check(n, evidence, checked)`,
+`board_risks(risks)` (each risk found by its `name`: a listed one takes the items given and keeps the rest, a new one is
+added, and no other is dropped), `board_ask(happened, blocker, options, question, signOff)`,
 `board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
 second `board_ask` there replaces the ask instead),
 `board_answer(citation, words, choice, approves)` and `board_freeze(reason)` or `board_freeze(lift: true)` (a freeze of the task the caller holds is refused, since it would halt the caller); a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own

@@ -6,7 +6,7 @@ description: Operates a StarPulse task board through the starpulse MCP tools, ne
 # Operating the StarPulse Board
 
 Read the board with `board_tasks` and `board_task` and write it with one narrow tool per action: `board_move` moves a task, `board_comment` adds a comment,
-`board_check` checks or unchecks a criterion with its evidence, `board_park` parks the task on a task or an event,
+`board_check` checks or unchecks a criterion with its evidence, `board_risks` records its risks, `board_park` parks the task on a task or an event,
 `board_answer` relays the operator's answer, `board_freeze` freezes a task you do not hold or lifts the freeze, `board_ask` asks the
 operator (again, on a Needs attention task you hold, to replace the ask; `board_park` and `board_ask` both take a
 `checkpoint`) and `board_withdraw_ask` withdraws that ask; `board_edit` is for any other field. Before the turn that asks ends, write the question in the chat, with what happened and the options. A refused tool call answers its cause and message. Never edit a task file to change its column: the board's guard decides which moves are legal,

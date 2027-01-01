@@ -21,10 +21,12 @@ ENTRYPOINT_HEADER = "X-Starpulse-Entrypoint"
 CONFIG_DIR_HEADER = "X-Starpulse-Config-Dir"
 #: The variable that names a Claude Code session's settings folder.
 CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+#: The request header naming the folder a session works in.
+WORKTREE_HEADER = "X-Starpulse-Worktree"
 #: The tool server's request headers and the session's variables that fill them.
 TOOL_HEADERS = {
     "X-Starpulse-Task": "STARPULSE_TASK",
-    "X-Starpulse-Worktree": "STARPULSE_WORKTREE",
+    WORKTREE_HEADER: "STARPULSE_WORKTREE",
     SESSION_HEADER: "STARPULSE_LAUNCH",
     CONFIG_DIR_HEADER: CONFIG_DIR_VARIABLE,
 }
@@ -100,6 +102,13 @@ _ISSUE_ID = (
     'OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES:+$OTEL_RESOURCE_ATTRIBUTES,}starpulse.session=$0"; '
     'exec "$@"'
 )
+
+
+def held(task: str, worktree: str) -> dict[str, str]:
+    """The launch variables that name a session's `task` and the folder it works in to its tool server, leaving out an
+    empty one."""
+    named = {"X-Starpulse-Task": task, WORKTREE_HEADER: worktree}
+    return {TOOL_HEADERS[header]: value for header, value in named.items() if value}
 
 
 def issued(session: str, command: Sequence[str], env: Mapping[str, str]) -> list[str]:

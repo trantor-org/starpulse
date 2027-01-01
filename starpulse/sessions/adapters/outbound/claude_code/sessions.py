@@ -103,6 +103,9 @@ class ClaudeCodeSessions:
         # pass the flags it offers to discard them
         return ["claude", "rm", session]
 
+    def worktree_folder(self, folder: Path, worktree: str) -> Path | None:
+        return folder / ".claude" / "worktrees" / worktree
+
     def launch(
         self,
         task: str,

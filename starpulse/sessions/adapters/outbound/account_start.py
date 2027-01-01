@@ -417,7 +417,9 @@ def account_starter(
                 refuse_finished(task)  # the new session's command can take seconds to make
                 if closing:
                     closing()
-                route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
+                works_in = chosen.worktree_folder(opens_in, worktree) if worktree else opens_in
+                env = {**routes.env(account), **hook_rules.held(task, str(works_in or ""))}
+                route.start(name, hook_rules.issued(session, launch, env), PurePosixPath(opens_in))
             except MultiplexerError, StartFailedError:
                 held_lines.drop(lines, session)
                 raise
