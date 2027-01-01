@@ -1461,7 +1461,7 @@ Admin takes no full account, or the config names none. So does a task stopped on
 account. An account at its session limit or down only makes the start wait.
 
 A resume of a task whose Claude Code session ended reopens that conversation (`claude --resume <id>`) on the account it
-ran on, and hands it `Resume <task>` and any held lines the same way. It starts a new session instead, on
+ran on, and hands it the `wake` rule's words and any held lines the same way. It starts a new session instead, on
 the account the account rule picks, when that account is down or has no room, when the transcript or the folder it began
 in is gone, when the terminal does not reopen it, when the task was switched off that session,
 and when the resume starts another harness than the one it ran in. A session stopped on its account's
@@ -1590,11 +1590,17 @@ with `[board] render_approval` when a person made it, or a bot on a task carryin
 and one whose merger no delivery named, leaves it open.
 
 A session step happens only where a rule tests its field: a condition hook on a lane, with a `post_event` action on
-`harness`. A new install's rules test `idle_settle` (`NUDGE`, which also has the end of a turn refused),
-`silent_session` (`NUDGE`, a session silent past the silence setting) and `lost_session` (`SESSION_RESUMED`); with no
-such rule the actor takes none of them, and no park for no progress follows one never taken. `ended_session`,
-`dispatch_held` and `open_session` are the other session fields a rule may test. Each step taken is an actor history entry naming its
-rule. Neither a lost session nor a policy's `launch` replaces a holder whose harness has no `watch` ability.
+`harness`. A new install's rules test `idle_settle` (`NUDGE`, which also has the end of a turn refused) and
+`silent_session` (`NUDGE`, a session silent past the silence setting); with no such rule the actor takes neither, and
+no park for no progress follows one never taken. `ended_session`, `dispatch_held` and `open_session` are the other
+session fields a rule may test. Each step taken is an actor history entry naming its rule. Neither a lost session nor
+a policy's `launch` replaces a holder whose harness has no `watch` ability.
+
+A restart the actor makes on its own happens only where a `wake` rule binds its cause on the `session_due` task change
+([Policies](endpoints/policies.md)): a lost session, a start that reported no session, a session stopped on its usage
+limit, and events for an ended session. A new install ships one rule for each, and the rule's `text` is what the session
+is told. The actor still holds such a restart back for room, after one with no progress, and for the other limits
+below. Resuming a session to read an operator's answer follows the lost-session rule when the holder is lost.
 
 The rules pick a task's lane, and each rule's own condition tests that no rule it gives way to holds, so the order they
 are listed in means nothing. A task moves only along a move the Board machine draws from its lane. The rules `init`
@@ -1848,8 +1854,8 @@ goes to Needs attention with the failure as its reason. The actor files no task 
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile. Neither does one refused because an earlier start is under way: its terminal's name is live, or the systemd
 unit that makes its workspace still runs. A resume of a task whose bound session runs opens no second one: the built-in
-starter sends that session the resume's lines, or the default line `Resume <task>` when there are none and its turn has
-ended. A quiet resume sends no default line. The starter refuses the resume while a different running session holds the
+starter sends that session the resume's lines, or the `wake` rule's words when there are none and its turn has
+ended. A quiet resume sends no words. The starter refuses the resume while a different running session holds the
 task. A bound session stopped on its account's usage limit is replaced: once
 another account has room, its terminal is closed and the new session opens under the task's name, or under `PAUSE` once
 its own account's usage resets, when its conversation is reopened. This covers a task in

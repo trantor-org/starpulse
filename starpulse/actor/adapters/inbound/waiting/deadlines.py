@@ -107,8 +107,10 @@ class DeadlinesMixin:
                 return
             session = (last.get("data") or {}).get("session", "")
             self._memory.keep(name, unstarted=session)  # its replay is not taken while the task is stuck on it
-            if self._idle is None or self._restarted(
-                name, agent, f"{derivation.unstarted_why(session, self._limits.attach_s)}; "
+            if (
+                self._idle is None
+                or not self._has_due(name, "start_unheard")
+                or self._restarted(name, agent, f"{derivation.unstarted_why(session, self._limits.attach_s)}; ")
             ):
                 self._fail_start(
                     name,

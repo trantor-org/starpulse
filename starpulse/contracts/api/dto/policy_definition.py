@@ -224,6 +224,11 @@ class SleepAction(_Request):
 
 class WakeAction(_Request):
     kind: Literal["wake"] = _kind("goes on with the task's kept session, resuming it if it stopped")
+    text: Text | None = Field(
+        None,
+        description="What a running session is told and a stopped one is resumed with, `{task}` and `{reason}` filled "
+        "as in a `send_message` text; null to reopen it with nothing to read.",
+    )
 
 
 class FreezeAction(_Request):

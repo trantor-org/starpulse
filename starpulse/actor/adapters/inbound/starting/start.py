@@ -434,10 +434,12 @@ class StartMixin:
         with self._lock:
             self._memory.keep(name, slept=holder or None)
 
-    def policy_wake(self: TaskActor, name: str, done: Callable[[], None]) -> None:
+    def policy_wake(self: TaskActor, name: str, done: Callable[[], None], words: str = "") -> None:
         """A policy's `wake` of `name`: in the working or review lane, its kept session is reused or resumed once. A task
         anywhere else has none to wake. `done` ends the wake: in the review lane only after the holder is told, as no
-        restart resends that release; a working one stays owed in the task's memory."""
+        restart resends that release; a working one stays owed in the task's memory. The session is told `words`."""
+        with self._lock:
+            self._memory.keep(name, words=words or None)
         roles = self._feed.roles
         with self._lock:
             agent = self._feed.task(name, lean=True)
@@ -563,7 +565,7 @@ class StartMixin:
             with self._lock:
                 self._memory.keep(name, limit_said=None)
             return
-        if now is None or not self._limit_moves(now):
+        if now is None or not self._limit_moves(now) or not self._has_due(name, "usage_limit"):
             self._end_limit(name, state, row)
             return
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
@@ -590,7 +592,8 @@ class StartMixin:
             if admitted is not None:  # a store that did not answer is no want of an account
                 say()
             return
-        resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit", unsent=unsent)
+        again = partial(self._send_limit, name)
+        resumed = self._resume(name, again, cause="usage_limit", due="usage_limit", unsent=unsent)
         if resumed is not None:  # None: refused or unanswered, tried again once the start bound passes
             self._end_limit(name, state, row, resumed)
 

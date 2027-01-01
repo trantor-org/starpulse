@@ -128,7 +128,9 @@ class HolderIdleMixin:
         elif restarting:
             self._retry_later(name, lambda: self._send_handed(name))
         else:
-            self._resume(name, lambda: self._send_handed(name), cause=row["reason"])
+            # a running session only takes its lines: that is a delivery, and no restart
+            due = None if self._port.alive(name) is True else "events"
+            self._resume(name, lambda: self._send_handed(name), cause=row["reason"], due=due)
 
     def _wake_answered(self: TaskActor, name: str) -> None:
         at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime(
@@ -577,13 +579,15 @@ class HolderIdleMixin:
             raise ValueError("nothing here starts a session")
         with self._lock:
             agent = self._feed.task(name, lean=True)
+            words = self._memory.of(name).get("words")
+        said = {"words": words} if words else {}
         if (
             agent is not None
             and agent["state"] == self._feed.roles.attention
             and not derivation.held_answer(agent)  # an answered holder has its answer to act on
         ):
             # reopened to be there for the operator's answer, not to work: its start gives it nothing to read
-            self._resumer(name, quiet="1")
+            self._resumer(name, quiet="1", **said)
             self.queued(name, partial(self._tell_question, name))
             return
         if self._send_answer(name, self._resumer):
@@ -601,7 +605,7 @@ class HolderIdleMixin:
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}
         text = " ".join([*([_refusal_step(refusal)] if refusal else []), *lines.values()])
-        self._resumer(name, **({"text": text} if text else {}))
+        self._resumer(name, **said, **({"text": text} if text else {}))
         if self._state is not None and lines:
             start_requests.handed_sent(self._state, name, lines)
 

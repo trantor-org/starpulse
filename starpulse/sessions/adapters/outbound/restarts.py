@@ -105,7 +105,7 @@ def account_reopen(
             name = session_name(engine, session)
             if route.running(name):  # refused before `hold`: the line held is for the one running, and is left to it
                 raise MultiplexerError(f"{name} is already running")
-            if not prompted:
+            if not prompted and line:  # an empty one would be read as a message with nothing in it
                 held_lines.hold(lines, harness.name, account.name, session, line)
             typed_prompts.sent(lines, session, harness.command_prompt(command))
             issued = hook_rules.issued(session, command, routes.env(account))

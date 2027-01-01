@@ -80,6 +80,12 @@ class ActorHistory:
         outcome = ActionOutcome.DONE if failed is None else ActionOutcome.FAILED
         return client.write(self._engine, CloseRuns(ids=list(ids), outcome=outcome, reason=failed or note))
 
+    def rules(self, ids: Sequence[str]) -> set[tuple[str, str]]:
+        """The policy and rule of each of the entries `ids`."""
+        query = select(actor_history.c.policy, actor_history.c.rule).where(actor_history.c.id.in_(ids))
+        with self._engine.connect() as db:
+            return {(row.policy, row.rule) for row in db.execute(query)}
+
     def drop(self, run: str) -> None:
         """Delete the entry `run` if it still waits, leaving no record of it."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic

@@ -20,8 +20,20 @@ __all__ = [
 ]
 
 BOARD = "board"
-#: The Task changes raised with no field of that name: `task_hooks` raises each from its Event, `TEARDOWN` aside.
-_RAISED = ("created", "archived", "assignee", "frozen", "failed_action", "comments", "teardown", "waiting", "over_norm")
+#: The Task changes raised with no field of that name: `task_hooks` raises each from its Event, `TEARDOWN` and
+#: `session_due`, which the task actor raises itself, aside.
+_RAISED = (
+    "created",
+    "archived",
+    "assignee",
+    "frozen",
+    "failed_action",
+    "comments",
+    "teardown",
+    "waiting",
+    "over_norm",
+    "session_due",
+)
 #: Raised once for each end of a task, when it has ended and no session of it is working, whichever comes second.
 TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
 #: The events of each edge of a machine, by (from, to).
