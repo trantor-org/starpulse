@@ -79,6 +79,7 @@ _RECORD_READS = {
 _RESOURCE_READS = {
     "vcs.ref.head.name": "the signal's branch",
     "claude_code.entrypoint": "the signal's entrypoint",
+    "starpulse.spend_task": "the task the spend of a session bound to none counts on",
 }
 
 

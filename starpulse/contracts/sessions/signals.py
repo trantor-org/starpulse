@@ -98,6 +98,7 @@ class Signal:
     entrypoint: str = ""
     agent_id: str = ""
     ran: str = ""
+    spend_task: str = ""  # the task the export names for its spend, which binds the session to nothing
 
 
 def signal_of(fields: dict[str, Any]) -> Signal:
