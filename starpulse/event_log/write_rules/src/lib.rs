@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use starpulse_engine::holder::end_after_sql;
 use starpulse_engine::values::session_state::{ENDED, SETTLED, STOPPED, WORKING};
 use starpulse_engine::{
     NAMED, Stop, Store, bound, declare_state, from_text, machine_id, seconds, time, to_text,
@@ -333,6 +334,11 @@ fn session_row(store: &dyn Store, entry: &Entry, at: f64) -> Result<(), Stop> {
         "SESSION_SETTLED" if waits(entry) => "SESSION_STARTED",
         event => event,
     };
+    // an event's own time can be another row's end too; the row's own does not count, so a repeat leaves it
+    let end = end_after_sql(
+        "?2",
+        "e.task_id = session_tasks.task_id AND e.id <> session_tasks.id",
+    );
     let (set, when) = match event {
         "SESSION_STARTED" | "SKILL_USED" => (
             format!("state = '{WORKING}', ended_on = NULL"),
@@ -348,11 +354,14 @@ fn session_row(store: &dyn Store, entry: &Entry, at: f64) -> Result<(), Stop> {
             format!(
                 "state = CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id = session_tasks.task_id \
                  AND coalesce(t.completed_on, t.archived_on) IS NOT NULL) THEN '{ENDED}' ELSE '{STOPPED}' END, \
-                 ended_on = ?2"
+                 ended_on = {end}"
             ),
             "1".to_owned(),
         ),
-        "SESSION_REPLACED" => (format!("state = '{ENDED}', ended_on = ?2"), "1".to_owned()),
+        "SESSION_REPLACED" => (
+            format!("state = '{ENDED}', ended_on = {end}"),
+            "1".to_owned(),
+        ),
         _ => return Ok(()),
     };
     store.execute(

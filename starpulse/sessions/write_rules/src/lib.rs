@@ -5,7 +5,7 @@
 pub use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
 pub use starpulse_engine::holder::SessionStore as Store;
-use starpulse_engine::holder::{hold, uuid_of};
+use starpulse_engine::holder::{NOW, end_sql, hold, uuid_of};
 use starpulse_engine::values::session_state::{ENDED, STOPPED, WORKING};
 use starpulse_engine::{time, to_text};
 use uuid::Uuid;
@@ -198,17 +198,34 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
             &others,
         )?,
     };
-    let (state, ended) = if outranked.is_some() {
-        (ENDED, since)
+    let (state, ended, dispatched) = if outranked.is_some() {
+        // a row bound ended keeps its own time, stepped past the ends the task's other rows have; its dispatch time
+        // steps with it, as an end at the dispatch time says the row was bound ended
+        let free = store.text(
+            "WITH RECURSIVE free(at) AS (SELECT ?2 UNION ALL \
+             SELECT strftime('%Y-%m-%d %H:%M:%f', free.at, '+0.001 seconds') || '000' FROM free \
+             WHERE EXISTS (SELECT 1 FROM session_tasks WHERE task_id = ?1 AND ended_on = free.at \
+             AND NOT (harness = ?3 AND session = ?4))) SELECT max(at) FROM free",
+            &[
+                Value::Text(task.clone()),
+                since.clone(),
+                harness.clone(),
+                session.clone(),
+            ],
+        )?;
+        let ended = free.map_or(since, Value::Text);
+        let dispatched = dispatched.map(|_| ended.clone());
+        (ENDED, ended, dispatched)
     } else {
         store.run(
             &format!(
-                "UPDATE session_tasks SET state = '{ENDED}', ended_on = ?4 \
-                 WHERE task_id = ?1 AND state <> '{ENDED}' AND NOT (harness = ?2 AND session = ?3)"
+                "UPDATE session_tasks SET state = '{ENDED}', ended_on = {end} \
+                 WHERE task_id = ?1 AND state <> '{ENDED}' AND NOT (harness = ?2 AND session = ?3)",
+                end = end_sql("?4")
             ),
             &[&others[..], &[since]].concat(),
         )?;
-        (WORKING, Value::Null)
+        (WORKING, Value::Null, dispatched.map(Value::Text))
     };
     store.run(
         "INSERT INTO session_tasks \
@@ -232,7 +249,7 @@ pub fn bind<S: Store>(store: &S, binding: &Binding) -> Result<(), S::Error> {
                 .and_then(|dispatch| dispatch.replaces.clone())
                 .into(),
             dispatch.map(|dispatch| dispatch.rebind).into(),
-            dispatched.into(),
+            dispatched.unwrap_or(Value::Null),
             binding.account.clone().into(),
             binding.terminal.clone().into(),
         ],
@@ -278,9 +295,10 @@ pub fn mark<S: Store>(store: &S, mark: &Mark) -> Result<(), S::Error> {
         // the others end first: a task has at most one live row. A session with no row leaves them as they are
         store.run(
             &format!(
-                "UPDATE session_tasks SET state = '{ENDED}', ended_on = strftime('%Y-%m-%d %H:%M:%f', 'now') || '000' \
+                "UPDATE session_tasks SET state = '{ENDED}', ended_on = {end} \
                  WHERE task_id = ?1 AND state <> '{ENDED}' AND session <> ?2 \
-                 AND EXISTS (SELECT 1 FROM session_tasks WHERE task_id = ?1 AND session = ?2)"
+                 AND EXISTS (SELECT 1 FROM session_tasks WHERE task_id = ?1 AND session = ?2)",
+                end = end_sql(NOW)
             ),
             &taken,
         )?;
@@ -295,9 +313,10 @@ pub fn mark<S: Store>(store: &S, mark: &Mark) -> Result<(), S::Error> {
         store.run(
             &format!(
                 "UPDATE session_tasks SET state = '{ENDED}', \
-                 ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
+                 ended_on = coalesce(ended_on, {end}) \
                  WHERE task_id = ?1 AND state <> '{ENDED}' AND (session = ?2 OR (harness_ids IS NOT NULL \
-                 AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2)))"
+                 AND EXISTS (SELECT 1 FROM json_each(harness_ids) WHERE value = ?2)))",
+                end = end_sql(NOW)
             ),
             &[task, text(session)],
         )?;
