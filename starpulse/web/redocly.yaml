@@ -32,7 +32,6 @@ rules:
       - /api/v1/taskKinds
       - /api/v1/taskTypes
       - /api/v1/admin/adapters
-      - /api/v1/tasks/{id}/moves
       - /api/v1/tasks/{id}/record
       - /api/v1/tasks/{id}/spend
   # `kept`: the lists that still answer `items`. A new list takes no entry; a list that gets its name removes its own.
@@ -40,7 +39,6 @@ rules:
     severity: error
     kept:
       - /api/v1/taskSpend
-      - /api/v1/tasks/{id}/moves
       - /api/v1/tasks/{id}/spend
   v1/no-put: error
   v1/refusal-shape: error

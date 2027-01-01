@@ -10,7 +10,6 @@ from starpulse.contracts.api.dto.machine_definition import (
     MachineLink,
     MachineType,
 )
-from starpulse.contracts.api.dto.task.graph import GraphMove
 
 
 class MachineRow(_Api):
@@ -25,11 +24,3 @@ class MachineRow(_Api):
         json_schema_extra={"readOnly": True},
     )
     archiveReason: str | None = Field(None, description=MACHINE_ARCHIVE_REASON, json_schema_extra={"readOnly": True})
-
-
-class TaskMoves(_Api):
-    """`GET /api/v1/tasks/{id}/moves`: the verdict on each column the task may move to, judged now."""
-
-    items: list[GraphMove] = Field(
-        description="One verdict for each column it may move to; empty when it may move to none."
-    )

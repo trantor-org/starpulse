@@ -479,6 +479,20 @@ def _refuse_unversioned(data: Any) -> Any:
     return data
 
 
+def _refuse_moves(data: Any) -> Any:
+    if isinstance(data, dict):
+        changes = data.get("changes")
+        sent = [name for name in ("moveTo", "reason") if data.get(name) is not None]
+        sent += ["changes.status"] if isinstance(changes, dict) and "status" in changes else []
+        if sent:
+            raise ValueError(
+                f"a task edit takes no {', '.join(sent)}: move the task with "
+                "POST /api/v1/machines/board:transition, its why as `comment`, or archive it with DELETE, its why as "
+                "`reason`"
+            )
+    return data
+
+
 class TaskPatchRequestV1(TaskPatchRequest):
     """`PATCH /api/v1/tasks/{id}`: the fields that change. An edit of a field sends back the `etag` it read and is
     refused 409 when a field a caller can edit changed since. A wait named alone with no `etag` parks the task on it.
@@ -493,15 +507,11 @@ class TaskPatchRequestV1(TaskPatchRequest):
         max_length=REQUEST_ID_MAX,
         description="The client's key for this send: an edit sent again with it answers the first send's answer.",
     )
-    move_to: str | None = Field(
-        None,
-        alias="moveTo",
-        description="The lane the task actor is asked to move the task to: `POST /api/v1/machines/board:transition` "
-        "replaces it.",
-        json_schema_extra={"deprecated": True},
-    )
+    move_to: SkipJsonSchema[None] = None
+    reason: SkipJsonSchema[None] = None
 
     unversioned = model_validator(mode="before")(_refuse_unversioned)
+    unmoved = model_validator(mode="before")(_refuse_moves)
 
 
 class CreateRequestV1(CreateRequest):
@@ -613,7 +623,7 @@ class RowFieldsV1(_Api):
 
 
 class TaskRowStepV1(_Api):
-    """One step of a task's trail on one machine, the Board's lanes included, and who made it."""
+    """One step of a task's trail on one machine, and who made it."""
 
     state: str = Field(..., description="The id of the state the step entered.")
     event: str = Field(..., description="The machine's event that made the step.")
@@ -625,19 +635,10 @@ class TaskRowStepV1(_Api):
 
 
 class TaskRowV1(RowFieldsV1):
-    """One task's row on one machine, the Board's lanes included."""
+    """One task's row on one machine."""
 
     trail: list[TaskRowStepV1] = Field(..., description="Every step it took on the machine, oldest first.")
-    finishedRounds: int = Field(0, description="The rounds of this machine the task finished; a lane is none.")
-
-
-class MachineTaskPageV1(_Api):
-    """One page of a Task's machine rows, the Board's first, and the stream position they were read at."""
-
-    position: int = Field(..., description="The stream position the rows were read at.")
-    rows: list[TaskRowV1] = Field(..., description="This page's rows, one for each machine the task has been on.")
-    nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int = Field(..., description="How many rows the filter keeps, over every page.")
+    finishedRounds: int = Field(0, description="The rounds of this machine the task finished.")
 
 
 class TaskRelationV1(_Api):
@@ -667,14 +668,6 @@ class TaskRelationsV1(_Api):
 
 class TaskRelationListRequestV1(_Request):
     """The query of `GET /api/v1/taskRelations`."""
-
-    pageSize: int | None = Field(None, ge=1)
-    pageToken: str = ""
-    filter: str = ""
-
-
-class MachineTaskListRequestV1(_Request):
-    """The query of `GET /api/v1/tasks/{id}/rows`."""
 
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""

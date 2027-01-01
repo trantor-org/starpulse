@@ -73,7 +73,7 @@ from starpulse.contracts.api.dto.results import (
     Reopened,
     Restored,
 )
-from starpulse.contracts.api.dto.task.fields import TaskEditsV1
+from starpulse.contracts.api.dto.task.fields import StateMove, TaskEditsV1
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer
@@ -271,7 +271,7 @@ def _lost_strike(board: NativeBoard, task: str, changes: Mapping[str, Any]) -> R
 def _not_editable(task: str, etag: str | None, fields: Mapping[str, Any]) -> Refusal | None:
     """The refusal of an edit of `fields` that names no field of a record, or no etag."""
     for field in fields:
-        if field not in TaskEditsV1.__annotations__:
+        if field not in {*TaskEditsV1.__annotations__, *StateMove.__annotations__}:
             return NotEditable(task=task, field=field).refused()
     if etag is None and fields:
         return NoEtag(field=next(iter(fields))).refused()

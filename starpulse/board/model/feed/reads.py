@@ -546,14 +546,6 @@ class ReadMethods:
         read model's query answers, archived Tasks included; `ids` limits them to those tasks."""
         return self._read_model.titled(ids)
 
-    def created(self, ids: Collection[str]) -> dict[str, float]:
-        """When each of the Board tasks `ids` names was made, by id, archived ones included; an id that names none is absent."""
-        return self._read_model.created(ids)
-
-    def machine_rows(self, flows: Collection[str], tasks: Collection[str]) -> dict[str, dict[str, dict]]:
-        """What a list of rows draws of each of `tasks` each of `flows`' machines places, by machine, then key."""
-        return self._read_model.listed_agents(flows, tasks)
-
     def open_keys(self) -> set[str]:
         """The keys of the open Tasks: unarchived, outside the done lane and in no end state."""
         return self._read_model.open_keys(self._roles.resting_end)

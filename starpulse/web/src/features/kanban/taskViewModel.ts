@@ -12,7 +12,7 @@ import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { waitedKey, type GqlRow } from "../../api/pageStream";
 import { streamedLinks } from "../../api/streamedLinks";
-import type { Incident, Roles, TaskSpend } from "../../api";
+import type { Incident, Roles, TaskRowV1, TaskSpend } from "../../api";
 import { newestRows } from "../../api/machineRows";
 import { KANBAN_READS, tasksUrl } from "../../api/kanbanReads";
 import { refusalOf } from "../../api/refusal";
@@ -27,7 +27,6 @@ import {
   rowOfV1,
   waitOf,
   type Ask,
-  type RowV1,
 } from "../../api/v1";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
@@ -889,7 +888,7 @@ const heldOf = (rows: GqlRow[]): KanbanTask["machines"] =>
     .filter((r) => r.machine !== "board")
     .map(({ active, ...row }) => ({ ...row, at: active, trail: row.trail ?? [] })) as KanbanTask["machines"];
 
-const machinesOf = (items: RowV1[]) => heldOf(items.map(rowOfV1) as GqlRow[]);
+const machinesOf = (items: TaskRowV1[]) => heldOf(items.map(rowOfV1) as GqlRow[]);
 
 /** The task's row on each machine but the board, by machine name, none with a trail, or null as `fetchDetail` is. */
 export async function fetchRows(
@@ -916,7 +915,7 @@ export interface TaskWhole {
 }
 
 /** `TaskWhole` as the server answers it. */
-type WholeV1 = Omit<TaskWhole, "task" | "rows"> & { task: TaskDetailV1; rows: RowV1[] };
+type WholeV1 = Omit<TaskWhole, "task" | "rows"> & { task: TaskDetailV1; rows: TaskRowV1[] };
 
 /** The task's spend, or null when the server cannot report it or lists none for `id`. */
 export async function fetchSpend(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskSpend | null> {

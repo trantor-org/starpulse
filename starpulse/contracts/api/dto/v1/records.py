@@ -51,7 +51,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     WriteHook,
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
-from starpulse.contracts.api.dto.v1.tasks import RowFieldsV1, View
+from starpulse.contracts.api.dto.v1.tasks import View
 from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.tasks.events import StartCriteria
 from starpulse.contracts.values.spelling import clash
@@ -581,37 +581,6 @@ class JobsChangeV1(_Api):
     error: str | None = Field(description=_ERROR)
 
 
-class MachineRowV1(RowFieldsV1):
-    """A machine row as the machine's rows list it: no trail, which is read from its task's rows."""
-
-
-class MachineRowsV1(_Api):
-    """One page of a machine's rows, none with a trail."""
-
-    position: int = Field(description="The stream position the rows were read at.")
-    rows: list[MachineRowV1] = Field(description="This page's rows; empty when the filter keeps none.")
-    nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int = Field(description="How many rows the filter keeps, over every page.")
-
-
-class MachineRowCountV1(_Api):
-    machine: str = Field(description="The machine's name.")
-    state: str = Field(description="The id of the machine's state the rows are in.")
-    count: int = Field(description="How many rows are in that state now.")
-    runs: int = Field(description="How many of `count` are runs of no Task.")
-
-
-class MachineRowCountsV1(_Api):
-    """How many rows sit in each state of each machine read."""
-
-    position: int = Field(description="The stream position the rows were counted at.")
-    counts: list[MachineRowCountV1] = Field(
-        description="This page's counts, one for each machine and state that holds a row; empty when none does."
-    )
-    nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int = Field(description="How many counts there are, over every page.")
-
-
 class MachineStateCountV1(_Api):
     machine: str = Field(description="The machine's name.")
     state: str = Field(description="The id of the machine's state.")
@@ -731,7 +700,7 @@ class TaskTypeListWriteV1(_Request):
 
 
 class RowCountsRequestV1(_Request):
-    """The query of `GET /api/v1/machines/{name}/rowCounts`."""
+    """The query of `GET /api/v1/machineStateCounts`."""
 
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""
@@ -756,14 +725,6 @@ class JobsStreamRequestV1(RecordsRequestV1):
     """The query of the event stream of `GET /api/v1/jobs`: it reads `from` and no page."""
 
     from_: int = Field(alias="from", ge=0)
-
-
-class RowsRequestV1(_Request):
-    """The query of `GET /api/v1/machines/{name}/rows`."""
-
-    pageSize: int | None = Field(None, ge=1)
-    pageToken: str = ""
-    filter: str = ""
 
 
 class HistoryRequestV1(_Request):

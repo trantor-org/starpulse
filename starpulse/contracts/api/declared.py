@@ -14,7 +14,6 @@ from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.contracts.api.dto.machine_definition import MachineDrawing, MachineRecord
 from starpulse.contracts.api.dto.pages import (
     MachineRow,
-    TaskMoves,
 )
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
@@ -39,8 +38,6 @@ from starpulse.contracts.api.dto.v1.records import (
     JobsChangeV1,
     JobsV1,
     MachineHistoryV1,
-    MachineRowCountsV1,
-    MachineRowsV1,
     MachineStateCountsV1,
     MachinesV1,
     MilestonesV1,
@@ -67,7 +64,6 @@ from starpulse.contracts.api.dto.v1.shared import (
 from starpulse.contracts.api.dto.v1.tasks import (
     CheckResultsV1,
     CommentsV1,
-    MachineTaskPageV1,
     TaskDetailV1,
     TaskLinkAnswerV1,
     TaskRelationsV1,
@@ -122,7 +118,6 @@ BODIES: dict[str, Any] = {
     "v1_tasks_written": TasksWrittenV1,
     "v1_task_verdict": TaskVerdictV1,
     "v1_task": TaskDetailV1 | TaskSummaryV1,
-    "v1_task_rows": MachineTaskPageV1,
     "v1_task_comments": CommentsV1,
     "v1_task_check_results": CheckResultsV1,
     "v1_task_spend": TaskSpendV1,
@@ -142,8 +137,6 @@ BODIES: dict[str, Any] = {
     "v1_machine_drawing": MachineDrawing,
     "v1_machine_history": MachineHistoryV1,
     "v1_machine_state_counts": MachineStateCountsV1,
-    "v1_machine_rows": MachineRowsV1,
-    "v1_machine_row_counts": MachineRowCountsV1,
     "v1_machine_transition": TransitionV1,
     "v1_machine_transitions": AllowedTransitionsV1,
     "v1_policies": PoliciesV1,
@@ -155,7 +148,6 @@ BODIES: dict[str, Any] = {
     "v1_job": JobBodyV1 | JobItemV1,
     "v1_jobs_change": JobsChangeV1,
     "health_change": Health,
-    "task_moves": TaskMoves | ApiError,
     "ingest": Accepted | ApiError,
 }
 
@@ -240,7 +232,6 @@ TAGS = {
     "Lifecycle": {
         "machines": ("Machines", "The declared lifecycle machines"),
         "machineStateCounts": ("Machine state counts", "How many things are in each state of each machine"),
-        "machineRowCounts": ("Machine row counts", "How many rows sit in each state of each machine"),
         "policies": ("Policies", "Policies, each a named, versioned list of bindings"),
         "roles": ("Roles", "The owner's role list, which machine states name"),
         "taskKinds": ("Task kinds", "The owner's task kinds, each with its path of phases and time budgets"),
@@ -312,8 +303,6 @@ def path_parameter(name: str, path: str) -> dict[str, Any]:
         parameter["description"] = _TASK_PARAM
     elif path == "/api/v1/machines/{name}/history":
         parameter["description"] = "A machine's name, or `-` for every machine, the Board included (AIP-159)."
-    elif path == "/api/v1/machines/{name}/rows":
-        parameter["description"] = "A machine's name, or `-` for every machine but the Board's (AIP-159)."
     return parameter
 
 

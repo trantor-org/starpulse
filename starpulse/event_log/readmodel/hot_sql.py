@@ -228,16 +228,16 @@ _UUID_OF_TASK = f"coalesce((SELECT {_column('uuid')} FROM {_T} WHERE {_column('i
 
 @cache
 def task_arrays(shape: Shape) -> str:
-    """The `machine_rows` of `shape` of the Task or run bound as `:task` on every machine, as `[machine, rows, count]`
-    arrays nested in one row, so no machine costs its own wait for the GIL."""
+    """The `machine_rows` of `shape` of the Task or run bound as `:task` on every machine, as `[machine, rows]` arrays
+    nested in one row, so no machine costs its own wait for the GIL."""
     key = f"(SELECT {_column('id')} FROM {_T} WHERE {_column('uuid')} = mt.task_id)"
     placed = (
         f"SELECT {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
         f"{_key_of('mt.state_id')} AS state, mt.steps AS steps, mt.active_on AS active_on, mt.trail AS trail "
         f'FROM "{machine_tasks.name}" AS mt WHERE mt.task_id = {_UUID_OF_TASK} OR mt.run = +:task'
     )
-    one = f"SELECT machine, {machine_rows(shape)} AS joined, count(*) AS n FROM ({placed}) GROUP BY machine"
-    return f"SELECT json_group_array(json_array(machine, joined, n)) FROM ({one})"
+    one = f"SELECT machine, {machine_rows(shape)} AS joined FROM ({placed}) GROUP BY machine"
+    return f"SELECT json_group_array(json_array(machine, joined)) FROM ({one})"
 
 
 #: The name `task_uuid.of` stores each asked-for task's rows under.
@@ -257,8 +257,7 @@ def _asked_rows(*columns: str) -> str:
     )
 
 
-#: What a list of named tasks' rows draws (`ReadModel.listed_agents`), and those rows whole (`ReadModel.machine_agents`).
-LISTED_ROWS = _asked_rows()
+#: The rows of a list of named tasks, whole (`ReadModel.machine_agents`).
 AGENT_ROWS = _asked_rows('json(mt."trail")', 'json(mt."step_data")')
 
 
@@ -275,32 +274,11 @@ TASK_EVENTS = (
 MACHINE_TASK_EVENTS = (
     f'{TASK_EVENTS} AND e.machine_id = (SELECT m."id" FROM "{machines.name}" AS m WHERE m."name" = :machine)'
 )
-#: A placed row's columns over `_JOINS`, its subject and the Task's UUID given. Names are joined: a subquery runs once a
-#: row.
-_PLACED = 'SELECT m."name" AS machine, {task} AS task, s."key" AS state, mt."steps" AS steps, mt."active_on" AS active_on, {uuid} AS uuid '
-_JOINS = f'JOIN "{machines.name}" AS m ON m."id" = mt."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = mt."state_id" '
-_DRAWN = 'm."name" IN (SELECT value FROM json_each(:drawn))'
-#: The rows on the machines bound as `:drawn` of the Tasks `{kept}` keeps, reached from those Tasks.
-_OF_TASKS = (
-    _PLACED.format(task=_column("id"), uuid=_column("uuid"))
-    + f'FROM {_T} CROSS JOIN "{machine_tasks.name}" AS mt ON mt."task_id" = {_column("uuid")} '
-    + _JOINS
-    + f"WHERE {{kept}} AND {_DRAWN} "
-)
-#: Every open Task's rows (`queries.open_task`).
-_OPEN_PLACED = _OF_TASKS.format(kept=f"{_OPEN} AND {_column('state_id')} IS NOT {_DONE}")
 #: `_LIVE` for a Board that has a done State: one without (`:done` empty) has no live window.
 _WINDOWED = f"(:done <> '' AND {_LIVE})"
-#: Every live Task's rows, then those of the rest, runs that are no Task among them, placed at or after `:since`.
-_WINDOW_PLACED = (
-    _OF_TASKS.format(kept=_WINDOWED)
-    + "UNION ALL "
-    + _PLACED.format(task=f'coalesce({_column("id")}, mt."run")', uuid=_column("uuid"))
-    + f'FROM "{machine_tasks.name}" AS mt {_JOINS}LEFT JOIN {_T} ON {_column("uuid")} = mt."task_id" '
-    + f'WHERE mt."active_on" >= :since AND {_DRAWN} AND ({_column("uuid")} IS NULL OR {_WINDOWED} IS NOT TRUE) '
-)
-#: The rows of `_WINDOW_PLACED` on every machine, by ids alone. The second arm reads
-#: `ix_machine_tasks_machine_state` and never the row, whose trail is stored before its `task_id`.
+#: Every live Task's rows and those of the rest, runs that are no Task among them, placed at or after `:since`, on every
+#: machine, by ids alone. The second arm reads `ix_machine_tasks_machine_state` and never the row, whose trail is stored
+#: before its `task_id`.
 _COUNTED = (
     f'SELECT mt."machine_id", mt."state_id", mt."task_id" FROM {_T} CROSS JOIN "{machine_tasks.name}" AS mt '
     f'ON mt."task_id" = {_column("uuid")} WHERE {_WINDOWED} '
@@ -309,7 +287,7 @@ _COUNTED = (
     'AND mt."state_id" = s."id" AND mt."active_on" >= :since '
     f'WHERE mt."task_id" IS NULL OR mt."task_id" NOT IN (SELECT {_column("uuid")} FROM {_T} WHERE {_WINDOWED})'
 )
-#: How many rows of `_WINDOW_PLACED` sit in each state of each machine bound as `:drawn`, as
+#: How many rows of `_COUNTED` sit in each state of each machine bound as `:drawn`, as
 #: `(machine, state, count, runs)`, `runs` those of no Task. It counts by ids and names only the groups; the `+` keeps
 #: SQLite from seeking each task's rows once a drawn machine.
 WINDOW_COUNTS = (
@@ -318,24 +296,6 @@ WINDOW_COUNTS = (
     'WHERE "name" IN (SELECT value FROM json_each(:drawn))) GROUP BY "machine_id", "state_id") AS c '
     f'JOIN "{machines.name}" AS m ON m."id" = c."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = c."state_id"'
 )
-#: A machine row as `/api/v1` sends it (`machine_rows.v1_rows`): its subject by `key`, its Task by id.
-_V1_MACHINE_ROW = "json_object({}, 'key', \"task\", 'taskId', uuid, 'activeOn', {})".format(
-    ", ".join(f"{_q(name)}, {_MACHINE_ROW[name]}" for name in ("machine", "state", "steps")),
-    _MACHINE_ROW["active"],
-)
-#: One row for a page of `{placed}` in (machine, id) order past `(:after_machine, :after_id)`: its `/api/v1` rows as
-#: the UTF-8 bytes of a JSON array, how many rows there are in all and past that place, and the place of the `:size`th of
-#: those. Binds `done_params` too.
-_ROWS_PAGE = (
-    "SELECT CAST(json_group_array("
-    f"{_V1_MACHINE_ROW} ORDER BY n) FILTER (WHERE n BETWEEN 1 AND :size) AS BLOB), count(*), max(n), "
-    "max(CASE WHEN n = :size THEN json_array(machine, task) END) FROM (SELECT *, "
-    "sum((machine, task) > (:after_machine, :after_id)) OVER (ORDER BY machine, task) AS n "
-    "FROM ({placed}))"
-)
-OPEN_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _OPEN_PLACED)
-#: Binds `:since`, the start of the live window.
-WINDOW_ROWS_PAGE = _ROWS_PAGE.replace("{placed}", _WINDOW_PLACED)
 
 
 def _keyed(shape: Shape, value: Callable[[str], str]) -> str:

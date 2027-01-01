@@ -133,10 +133,6 @@ def _held_ids(db: Connection, event_ids: list[str]) -> set[str]:
     return held
 
 
-def _creation(made: Mapping[str, Any] | None) -> dict | None:
-    return None if made is None else {"at": made["created_on"], "by": made["created_by"] or ""}
-
-
 def _lane_hops(rows: list[tuple[float, str | None, str, str | None]]) -> list[dict]:
     """`{at, from, to}` for each `(at, old, new, actor)` row that changed lane, with `by` where a write named its actor."""
     return [
@@ -486,11 +482,6 @@ class HistoryStore:
     def task_labels(self, task: str) -> Sequence[str]:
         """The task's labels; none for a task with no row."""
         return self._facts([task], "labels").get(task, {}).get("labels") or ()
-
-    def creation(self, task: str) -> dict | None:
-        """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""
-        with self.engine.connect() as db:
-            return _creation(rows.creation_facts(db, task))
 
     def sessions(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
         """Each task's `{session, pinned_at}` for each session a claim pinned to it, once, at its first pin, oldest first."""

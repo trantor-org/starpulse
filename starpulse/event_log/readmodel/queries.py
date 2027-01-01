@@ -531,11 +531,6 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 
-def created(ids: Collection[str]) -> Select[Any, Any]:
-    """When each of the Tasks `ids` names was made, archived ones included: one seek of the primary key each."""
-    return select(ID, tasks.c.created_on).where(tasks.c.id.in_(ids))
-
-
 def dependencies_of(ids: Collection[str]) -> Select[Any]:
     """The id and dependencies of each Task `ids` names in any case, archived ones included, each one an index seek."""
     return select(ID, DEPENDENCIES).where(func.lower(tasks.c.id).in_([task.lower() for task in ids]))

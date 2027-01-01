@@ -16,10 +16,11 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.machine import history as machine_history
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.list_filter import list_filter
-from starpulse.views.application.queries.machine_rows import EVERY
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import size_of
 
+#: The machine name that reads every machine at once (AIP-159).
+EVERY = "-"
 #: The most entries a page holds, and the most of one over everything on every machine: each is answered inside the
 #: 200 ms endpoint budget.
 MAX_ENTRIES, MAX_OF_EVERYTHING = 500, 100

@@ -208,7 +208,7 @@ def _moved_task(thing: _Thing, edge: _Edge, writer: str, comment: str, onto: Ont
     if session and asked_move(roles, thing.state, edge.to):
         if not comment:
             raise Unprocessable(error=f"a session's {edge.event} needs a `comment` saying why").refused()
-        return move_task_v1(writer, thing.key, onto, etag=etag, moveTo=edge.to, **said)
+        return move_task_v1(writer, thing.key, onto, etag=etag, move_to=edge.to, **said)
     closes = session and edge.to == roles.resting_end
     reopens = not session and thing.state == roles.resting_end and edge.to in (roles.meant(WORKING), roles.meant(READY))
     if comment and (closes or reopens):  # why a task closes or reopens is its `reason`
