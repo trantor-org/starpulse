@@ -11,6 +11,7 @@ from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.event_log.machines.machine_store import MachineStore
     from starpulse.event_log.sessions.helpers import Helpers
+    from starpulse.event_log.sessions.tool_calls import ToolCalls
     from starpulse.event_log.state.display_settings import DisplaySettings
     from starpulse.event_log.store.policy_registry import PolicyRegistry
     from starpulse.harness.model.analytics import Analytics
@@ -60,6 +61,8 @@ class Services:
     """Keeps when a Cursor turn started, by `generation_id`, for the spend record its `stop` writes."""
     helpers: Helpers | None = None
     """The background helpers of each session, for a harness whose turn end names none."""
+    tool_calls: ToolCalls | None = None
+    """The finished tool calls of each session, for a harness asked for a line of text every so many."""
     collect_messages: Callable[[str], Collected] | None = None
     """The messages waiting for a session; raises `Unavailable` as `report_session` does."""
     turn_messages: Callable[[str], tuple[str, Callable[[], None]]] | None = None

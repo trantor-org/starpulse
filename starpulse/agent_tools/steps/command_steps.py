@@ -11,10 +11,11 @@ import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
+from concurrent.futures import wait as settle
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from starpulse.agent_tools.client.api_client import CliError
 from starpulse.agent_tools.steps.project import Project, parse_project
@@ -46,24 +47,43 @@ _FIRST_FILE = 'cd "$1" 2>/dev/null || exit 0; shift; for f; do [ -f "$f" ] && { 
 _CACHE_LOCK = threading.Lock()
 # where a command that names its own paths runs
 _ANYWHERE = PurePosixPath("/")
-# prints the machine, the commit, a line that is empty when nothing is changed or untracked, and the sum of each
-# argument after `$1` that names a file
+# prints the machine, the commit, a line that is empty when nothing is changed or untracked and else sums what is (both
+# empty in a folder that is no git checkout), and the sum of each argument after `$1` that names a file
 _CHECKOUT = (
-    'cd "$1" 2>/dev/null || exit 1; shift; head=$(git rev-parse HEAD 2>/dev/null) || exit 1; '
-    "changes=$(git --no-optional-locks status --porcelain) || exit 1; "
-    'printf "%s\\n" "$(uname -n)" "$head" "${changes:+changed}"; for a; do if [ -f "$a" ]; then cksum "$a"; fi; done'
+    'cd "$1" 2>/dev/null || exit 1; shift; '
+    "if head=$(git rev-parse HEAD 2>/dev/null) && "
+    "changes=$(git --no-optional-locks status --porcelain && git --no-optional-locks diff --no-ext-diff HEAD); "
+    'then changes=${changes:+$(printf %s "$changes" | cksum)}; else head= changes=; fi; '
+    'printf "%s\\n" "$(uname -n)" "$head" "$changes"; '
+    'for a; do if [ -f "$a" ]; then cksum "$a"; fi; done'
 )
-type _Read = tuple[str, ...] | None  # `_CHECKOUT`'s lines, None for a folder that is no git checkout
+
+
+class _Read(NamedTuple):
+    """What `_CHECKOUT` prints."""
+
+    machine: str
+    commit: str  # empty for a folder that is no git checkout
+    changes: str
+    files: tuple[str, ...]  # the sums of the files the argv names
+
+
+# how a step is run: `again`, one with a `pending` exit, which joins its own run; `once`, one run at a time and joined
+# here; `each`, a run at every call
+type _Mode = Literal["again", "once", "each"]
 
 
 class _Run(NamedTuple):
     ended: threading.Event  # the step's process is over
-    # its outcome, and the checkout as it left it when that outcome may answer a later call
-    done: Future[tuple[Completed, _Read]]
+    before: _Read | None  # the checkout as it started, None when it could not be read
+    # its outcome, and the checkout as it left it: None when that answers no later call, or could not be read
+    done: Future[tuple[Completed, _Read | None]]
+    others: set[tuple[str, ...]]  # the argument files of calls made over other input while it ran
 
 
-# the latest run of each step that may be called again whose outcome no caller has read, by folder, argv and env
-_UNREAD: dict[tuple[str, tuple[str, ...], tuple[tuple[str, str], ...]], _Run] = {}
+# the latest run of each step a caller may stop waiting for whose outcome no caller has read, by folder, argv and env
+type _Key = tuple[str, tuple[str, ...], tuple[tuple[str, str], ...]]
+_UNREAD: dict[_Key, _Run] = {}
 _UNREAD_LOCK = threading.Lock()
 _UNREAD_KEPT = 256  # the oldest is dropped past this
 
@@ -171,17 +191,16 @@ def _ran(
     answer_within: float | None,
     *,
     route: Multiplexer,
-    bounded: bool = False,
+    fresh: bool = False,
     started: float | None = None,
 ) -> dict[str, Any]:
-    """Run `argv` in `directory` as `name` and report its exit, with the end of what it wrote. A step with a `pending`
-    exit that is still running `answer_within` seconds after `started` (now, when not given), or any step with
-    `bounded`, is reported with no exit and left running."""
+    """Run `argv` in `directory` as `name` and report its exit, with the end of what it wrote. A step still running
+    `answer_within` seconds after `started` (now, when not given) is reported with no exit and left running. One with no
+    `pending` exit runs once at a time, and the next call joins it, unless `fresh` starts it anew at each call."""
     began = time.monotonic()
-    deadline = None
-    if answer_within is not None and (bounded or pending is not None):
-        deadline = (began if started is None else started) + answer_within
-    code, output = _there(route, argv, directory, env, deadline, again=pending is not None)
+    deadline = None if answer_within is None else (began if started is None else started) + answer_within
+    mode: _Mode = "again" if pending is not None else "each" if fresh or deadline is None else "once"
+    code, output = _there(route, argv, directory, env, deadline, mode)
     report = {
         "name": name,
         "argv": argv,
@@ -195,28 +214,33 @@ def _ran(
     return {**report, "output": output}
 
 
-def _checkout(route: Multiplexer, directory: Path, argv: list[str]) -> _Read:
+def _checkout(route: Multiplexer, directory: Path, argv: list[str]) -> _Read | None:
     done = _script(route, _CHECKOUT, str(directory), *argv)
-    return None if done.exit_code else tuple(done.output.splitlines())
+    if done.exit_code:
+        return None
+    machine, commit, changes, *files = done.output.splitlines()
+    return _Read(machine, commit, changes, tuple(files))
 
 
-def _started(route: Multiplexer, argv: list[str], directory: Path, command: list[str], before: _Read) -> _Run:
-    """`command` started on `route`'s machine. Its outcome may answer a later call only when `before` was read and the
-    run left the checkout with nothing changed or untracked and the files `argv` names as it found them: an edit it did
-    not take, made before it ended, then shows."""
-    run = _Run(threading.Event(), Future())
+def _started(
+    route: Multiplexer, argv: list[str], directory: Path, command: list[str], before: _Read | None, mode: _Mode
+) -> _Run:
+    """`command` started on `route`'s machine. A step run `once` keeps the checkout as it left it, its own changes
+    included. One that may be called `again` keeps it only when that is a git checkout with nothing changed or untracked
+    and the files `argv` names are as it found them: an edit it did not take, made before it ended, then shows."""
+    run = _Run(threading.Event(), before, Future(), set())
 
     def wait() -> None:
         try:
             done = asked(route, command, PurePosixPath(directory))
             run.ended.set()
-            left = None
-            if before is not None:
-                with contextlib.suppress(CliError):  # unread, it answers no later call
+            after: _Read | None = None
+            if mode != "each" and before is not None:
+                with contextlib.suppress(CliError):
                     after = _checkout(route, directory, argv)
-                    if after is not None and not after[2] and after[3:] == before[3:]:
-                        left = after
-            run.done.set_result((done, left))
+            if mode == "again" and before is not None and after is not None:
+                after = after if after.commit and not after.changes and after.files == before.files else None
+            run.done.set_result((done, after))
         except BaseException as exc:  # the caller is told, or it would wait for good
             run.done.set_exception(exc)
             run.ended.set()
@@ -231,29 +255,53 @@ def _there(
     directory: Path,
     env: Mapping[str, str],
     deadline: float | None,
-    *,
-    again: bool,
+    mode: _Mode,
 ) -> tuple[int | None, str]:
     """`argv`'s exit and output on `route`'s machine; one still running at `deadline` has neither, and is left running
-    there. A step that may be called `again` joins a run still going by itself, so it is started anew; one that ended
-    with no caller waiting answers this call instead, when the checkout is still as that run left it."""
+    there. A step that may be called `again` joins a run still going by itself, so it is started anew; one that runs
+    `once` at a time is joined here, and one started over other argument files is waited out first. Either's outcome
+    that no caller waited for answers the next call, when the checkout is still as that run left it."""
     command = ["env", *(f"{key}={value}" for key, value in env.items()), *argv]
     key = (str(directory), tuple(argv), tuple(sorted(env.items())))
-    now = _checkout(route, directory, argv) if again else None
-    with _UNREAD_LOCK:
-        run = _UNREAD.get(key) if again else None
-    if run is None or not (
-        now is not None and run.ended.is_set() and run.done.exception() is None and run.done.result()[1] == now
-    ):
-        run = _started(route, argv, directory, command, now)
-        if again:
-            with _UNREAD_LOCK:
+
+    def remaining() -> float | None:
+        return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+    while True:
+        if mode == "each":
+            run = _started(route, argv, directory, command, None, mode)
+            break
+        with _UNREAD_LOCK:
+            run = _UNREAD.get(key)
+        settled = run is not None and run.done.done()
+        now = _checkout(route, directory, argv)  # read after a recorded run, so it holds all that run changed
+        with _UNREAD_LOCK:  # held across the start, so two calls made together start one run; never across a wait
+            if _UNREAD.get(key) is not run:
+                continue
+            if run is not None and not run.done.done():
+                if mode == "once" and _files(run.before) == _files(now):
+                    break
+                start = mode == "again" and not run.ended.is_set()
+                if mode == "once" and not run.ended.is_set():
+                    run.others.add(_files(now))
+            elif run is not None and not settled:
+                continue  # it was recorded while the checkout was read
+            elif run is not None and _answers(run, now, mode):
+                break
+            else:
+                start = True
+            if start:
+                run = _started(route, argv, directory, command, now, mode)
                 _UNREAD.pop(key, None)
                 while len(_UNREAD) >= _UNREAD_KEPT:
                     del _UNREAD[next(iter(_UNREAD))]
                 _UNREAD[key] = run
+                break
+        # a step that is over is waited for until its outcome is recorded
+        if run and not (settle([run.done], remaining()).done if run.ended.is_set() else run.ended.wait(remaining())):
+            return None, ""
     try:
-        done, _ = run.done.result(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        done, _ = run.done.result(remaining())
     except TimeoutError:
         return None, ""
     except BaseException:
@@ -263,7 +311,22 @@ def _there(
     return done.exit_code, done.output[-_OUTPUT_TAIL:]
 
 
-def _read(key: tuple[str, tuple[str, ...], tuple[tuple[str, str], ...]], run: _Run) -> None:
+def _files(read: _Read | None) -> tuple[str, ...]:
+    return () if read is None else read.files
+
+
+def _answers(run: _Run, now: _Read | None, mode: _Mode) -> bool:
+    """Whether the recorded `run`'s outcome answers a call that reads the checkout as `now`. For a step run `once` whose
+    checkout could not be read afterwards, the same argument files are enough: it must not run twice."""
+    if run.done.exception() is not None or now is None or now.files in run.others:
+        return False
+    left = run.done.result()[1]
+    if left is None:
+        return mode == "once" and now.files == _files(run.before)
+    return left == now
+
+
+def _read(key: _Key, run: _Run) -> None:
     with _UNREAD_LOCK:
         if _UNREAD.get(key) is run:
             del _UNREAD[key]
@@ -283,7 +346,7 @@ def run(
 ) -> dict[str, Any]:
     """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs
     behind the project's `prefix`, with `env` added to the environment of `route`'s machine. `answer_within` bounds the
-    wait on a step that may be called again, counted from `started` when that is given."""
+    wait, counted from `started` when that is given."""
     project = _tool_project(directory, name, route)
     named = {"worktree": str(directory), **({"task": task} if task else {}), **(values or {})}
     filled = _Values(named, lambda key: "task" if key == "task" else f"args.{key}")
@@ -304,7 +367,7 @@ def ask_search(directory: Path, question: str, env: Mapping[str, str], within: f
         return f"\n\n{ASK_SEARCH} did not run: {exc}"
     env = {**env, "WORKSPACE": str(directory)}
     try:
-        report = _ran(ASK_SEARCH, [*project.prefix, *argv], directory, env, None, within, bounded=True, route=route)
+        report = _ran(ASK_SEARCH, [*project.prefix, *argv], directory, env, None, within, fresh=True, route=route)
         if report["ok"]:
             return f"\n\n{ASK_SEARCH} on your question (if a line already answers it, board_withdraw_ask):\n{report['output']}"
     except CliError:  # a program that cannot run is named for the rerun as a failed one is

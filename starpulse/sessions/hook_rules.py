@@ -142,6 +142,13 @@ def background_helper(payload: Mapping[str, Any]) -> str | None:
     return helper if isinstance(helper := said.get("agentId"), str) and helper else None
 
 
+#: What a Cursor session is told at a tool call a line is due from: text closes the calls Cursor keeps redrawing. Cursor's
+#: model passed over a milder wording, and does not write a line at every request of this one either.
+WRITE_A_LINE = (
+    "The terminal slows down when no text is written between tool calls. Reply with one short line of progress now, "
+    "before any other tool call, then carry on in the same turn."
+)
+
 #: How many follow-up turns in a row a Cursor `stop` hook may start; a later `followup_message` is dropped.
 _FOLLOW_UPS = 5
 

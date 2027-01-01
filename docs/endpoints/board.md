@@ -60,7 +60,8 @@ POST /api/v1/sessions:hook?harness=<name>
                    `settled`; Cursor's `sessionEnd` records `ended`. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
                    and its `duration`, on the task of the session, or of the launch `X-Starpulse-Session` names (a
                    subagent posts an id of its own), and answer `{}`, on no task too. Cursor's `postToolUse` answers
-                   `{additional_context}` when messages wait for the session, and its `stop` `{followup_message}`,
+                   `{additional_context}` when messages wait for the session or a line of text is due from it
+                   ([adapters](../adapters.md)), and its `stop` `{followup_message}`,
                    recorded as `active`, unless its `status` is not `completed` or its `loop_count` is 5 or more; they
                    are marked delivered once the answer is sent, and wait for a later call when the hook closed the
                    connection before then. Other events record nothing. 404

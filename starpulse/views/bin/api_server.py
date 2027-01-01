@@ -39,6 +39,7 @@ from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.activity import Activity
 from starpulse.event_log.sessions.helpers import Helpers
 from starpulse.event_log.sessions.planned_stops import PlannedStops
+from starpulse.event_log.sessions.tool_calls import ToolCalls
 from starpulse.event_log.sessions.unreached import Unreached
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
@@ -301,6 +302,7 @@ def serve_page(
         note_prompt=partial(typed_prompts.submitted, registrations.directory),
         record_spend=record_spend,
         keep_turn_start=keep_turn_start,
+        tool_calls=ToolCalls(state),
         helpers=Helpers(
             state,
             config.session_harnesses(),

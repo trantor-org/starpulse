@@ -107,9 +107,10 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
     """Do what a harness's hook input asks: keep the inbox its headers post, name the calling session on a take about to
     run, note a Cursor tool call, as it starts and as it ends, as its task's activity, else report its turn or, for
     Cursor, its end. A Cursor tool call that ended is answered with the messages waiting for its session, and so is the
-    end of its turn, which starts the next; they are marked delivered once that answer is sent. A take of a session its
-    launch already named, by the header, keeps its input. A body that cannot be read is counted and answered empty, so a
-    hook never fails the harness's turn."""
+    end of its turn, which starts the next; they are marked delivered once that answer is sent. Every so many such calls
+    are also asked for a line of text, so Cursor stops redrawing the ones before it. A take of a session its launch
+    already named, by the header, keeps its input. A body that cannot be read is counted and answered empty, so a hook
+    never fails the harness's turn."""
     if not (harness := query(request).get("harness", [""])[-1]):
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
@@ -151,6 +152,8 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
             api.services.note_prompt(session, prompt, datetime.now(UTC).timestamp())
         except OSError as error:  # the session's report below is still published
             logger.warning("cannot keep a prompt of session %s: %s", session, error)
+    if api.services.tool_calls and event == "sessionEnd":
+        _or_refused(api.services.tool_calls.cleared, session)
     if helpers := api.services.helpers:
         _follow_helpers(helpers, harness, session, payload)
         if reported == SessionReport.SETTLED and _or_refused(helpers.running, session):
@@ -163,9 +166,13 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
             filter(None, (session_tasks.task_of(api.feed.engine, each) for each in ids[::-1] if each)), None
         ):
             _or_refused(api.services.note_activity, task, [_call(harness, session, event, payload)])
-        if (harness, event) != ("cursor", "postToolUse"):
+        if harness != "cursor" or event == "preToolUse":  # not a finished call of Cursor's
             return _plain()
-        return _told(api.services, session, "additional_context")
+        calls, read = api.services.tool_calls, event == "postToolUse"  # Cursor reads no answer to a failed call
+        due = calls is not None and _or_refused(calls.line_due, session, read)
+        if not read:
+            return _plain()
+        return _told(api.services, session, "additional_context", hook_rules.WRITE_A_LINE if due else "")
     if session_tasks.harness_bound(api.feed.engine, session) != harness:
         hook_posts.unrecorded("unknown_session")
         raise UnknownSession(session=session).refused()
@@ -186,17 +193,18 @@ def _plain(answer: SessionHookAnswerV1 | None = None) -> tuple[SessionHookAnswer
     return answer or SessionHookAnswerV1({}), lambda: None
 
 
-def _told(services: Services, session: str, key: str) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
-    """The answer giving `session` what waits for it under `key`, the field its harness reads there. With the event
-    stream away it is empty: the call was recorded, and what waits is asked for again at the next."""
-    if services.turn_messages is None:
-        return _plain()
-    try:
-        text, delivered = services.turn_messages(session)
-    except Unavailable as exc:
-        logger.warning("session %s was told nothing: %s", session, exc)
-        return _plain()
-    return (SessionHookAnswerV1({key: text}), delivered) if text else _plain()
+def _told(services: Services, session: str, key: str, more: str = "") -> tuple[SessionHookAnswerV1, Callable[[], None]]:
+    """The answer giving `session` what waits for it, then `more`, under `key`, the field its harness reads there. With
+    the event stream away nothing waiting is given: the call was recorded, and what waits is asked for again at the
+    next."""
+    text, delivered = "", lambda: None
+    if services.turn_messages is not None:
+        try:
+            text, delivered = services.turn_messages(session)
+        except Unavailable as exc:
+            logger.warning("session %s was told nothing that waits: %s", session, exc)
+    said = "\n\n".join(filter(None, (text, more)))
+    return (SessionHookAnswerV1({key: said}), delivered) if said else _plain()
 
 
 def _record_cursor_turn(api: Any, session: str, payload: dict[str, Any]) -> None:

@@ -115,7 +115,7 @@ _CALLED_AT: ContextVar[float] = ContextVar("called_at")
 
 
 def answer_within(harness: str) -> float:
-    """Seconds a caller of `harness` is left waiting on a step that may be called again, counted from the call."""
+    """Seconds a caller of `harness` is left waiting on a command step, counted from the call."""
     return ANSWER_WITHIN_S.get(harness, ANSWER_WITHIN_S[Harness.CLAUDE_CODE])
 
 
