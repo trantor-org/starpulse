@@ -86,6 +86,7 @@ from starpulse.runtime.sessions.reopen import (
     session_reach,
     shown,
 )
+from starpulse.runtime.sessions.running_out import follow_filled, ran_out
 from starpulse.runtime.workers.incident_owner import owner_creator
 from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
@@ -777,6 +778,7 @@ def start_delivery(
             config.board_repo,
             merge_label=config.merge_label,
             kept_waiting=_kept_waiting(config, log, feed, HarnessSetting(log).get),
+            ran_out=partial(ran_out, config, log, state, feed),
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
@@ -933,6 +935,7 @@ def start_delivery(
         follow_room(actor.capacity_changed, state, stop)
         follow_failed(actor.touch_failed_starts, state, stop)
         follow_limits(actor.limit_stopped, state, stop)
+        follow_filled(actor.usage_filled, state, stop)
         follow_requested(actor.incidents_requested, state, stop)
         link_events.follow(actor.link_requested, log, stop)
         start_intents.follow(actor.start_requested, log, stop)

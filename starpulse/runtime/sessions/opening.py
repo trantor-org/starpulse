@@ -24,6 +24,12 @@ def bound_to(log: EventLog, task: str) -> session_tasks.Listed | None:
     return open_rows[-1] if open_rows else None
 
 
+def account_of(config: Config, row: session_tasks.Listed | None) -> Account | None:
+    """The account `row` was opened on, of those whose adapter opens sessions; None when it names none of them."""
+    named = (row.harness, row.account) if row else None
+    return next((each for each in config.accounts if each.adapter and (each.harness, each.name) == named), None)
+
+
 def ended_last(log: EventLog, task: str) -> session_tasks.Listed | None:
     """The session of `task` that ended last."""
     rows = [each for each in session_tasks.listed(log.engine, task) if each.ended_on]
@@ -42,7 +48,7 @@ def new_work(feed: BoardFeed, task: str) -> bool:
     return bool(card) and card["state"] == feed.roles.ready
 
 
-def _resets(state: Bucket, account: Account, usage: AccountUsage) -> float:
+def resets_at(state: Bucket, account: Account, usage: AccountUsage) -> float:
     """The epoch at which `account`, out of usage, has some again."""
     windows = unreset(usage_limits.usage(state).get(account.meter, {}), time.time()).values()
     full = [usage.resets] if usage.pool else [w["resets_at"] for w in windows if w["used_percentage"] >= FULL_AT]
@@ -65,13 +71,12 @@ def kept(
     if AccountPickSetting(log).get().out_of_usage is not OutOfUsage.PAUSE:
         return None
     row = row or bound_to(log, task) or ended_last(log, task)
-    named = (row.harness, row.account) if row else None
-    account = next((each for each in config.accounts if each.adapter and (each.harness, each.name) == named), None)
+    account = account_of(config, row)
     if row is None or account is None:
         return None
     usage = usage_of(config, state, lambda: feed, account.harness, task)
     if not has_usage(log, state, [account], usage):
-        resets = _resets(state, account, usage(account))
+        resets = resets_at(state, account, usage(account))
         at = datetime.fromtimestamp(resets).astimezone()
         until = f"{at:%a} {at.day} {at:%b %H:%M}"
         waits = f"account {account.name} is out of usage until {until} {at:%Z}, and the board pauses such a task"

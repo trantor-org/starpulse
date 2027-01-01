@@ -548,6 +548,32 @@ class StartMixin:
         for name in sorted(usage_limits.stopped(self._state)):
             self._queue(name, lambda name=name: self._send_limit(name))
 
+    def usage_filled(self: TaskActor) -> None:
+        """Posted usage filled an account: each holder whose turn has already ended leaves it if that was its own."""
+        for card in self._feed.open_tasks({"assignee"}):
+            if card.get("assignee"):
+                self.queued(card["id"], partial(self._leave_spent, card["id"]))
+
+    def _leave_spent(self: TaskActor, name: str) -> None:
+        """Report `name`'s holder stopped on its account's usage limit once its turn has ended with that account full, as
+        a holder that the limit itself stopped is. One with a job of its own still running, as its settle lists it or as
+        read of the session, is left: the job's notice wakes it, and that turn's settle judges it again."""
+        heard = self._session_of(name)
+        if self._state is None or heard is None or heard.event != derivation.SESSION_SETTLED:
+            return
+        if heard.waiting or self._woke(name):
+            return
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+        if now is None or not self._limit_moves(now) or not (spent := self._ran_out(name, heard.session)):
+            return
+        # off the lock: they read transcripts
+        if self._background_at(name) is not None or self._helpers_running(heard.session):
+            return
+        with self._lock:  # a prompt taken during those reads would not take back a stop reported after it
+            if self._session_of(name) == heard and not self._woke(name):
+                usage_limits.report(self._state, name, *spent)
+
     def _send_limit(self: TaskActor, name: str) -> None:
         """Answer `name`'s usage-limit stop: while an account has room, one resume, which the starter moves to
         that account; with none, the task waits in place (`capacity_changed` sends it again once an account frees or the

@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log.state import kept
+from starpulse.event_log.tasks.incident_scope import token
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.event_log.state.bucket import Bucket
@@ -43,6 +44,13 @@ def stopped(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each task whose usage-limit stop is not yet answered: its `session`, the `until` epoch its account is full to,
     and the `at` it was heard."""
     return {task: row for task, row in kept.load_map(state, STOPPED).items() if isinstance(row, dict)}
+
+
+def stopped_among(state: Bucket, sessions: set[str]) -> set[str]:
+    """Those of `sessions`, each a session id or the token its consumer is named by, stopped on a usage limit and not
+    yet answered: one takes no line meanwhile, as a turn on it would spend paid credits."""
+    held = {row["session"] for row in stopped(state).values()}
+    return sessions & (held | {token(session) for session in held})
 
 
 def settle(state: Bucket, task: str, heard_by: float) -> None:
@@ -85,6 +93,11 @@ def paused_session(state: Bucket, task: str) -> str | None:
 def forget_paused(state: Bucket, task: str) -> None:
     """Drop `task`'s wait: a resume of it went through."""
     kept.keep_entry(state, _PAUSED, task, None)
+
+
+def follow_usage(posted: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
+    """Call `posted` at each change of the posted usage and once now."""
+    kept.follow(state, f"{_REPORTED}.>", posted, stop)
 
 
 def follow(heard: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
