@@ -127,6 +127,20 @@ _JOBS = {
 VIEWS: dict[str, dict[str, Any]] = {
     "JobBodyV1": {"BASIC": _JOB_ITEM, "FULL": _JOB},
     "JobsV1": {"BASIC": {"jobs": [_JOB_ITEM], **_JOBS}, "FULL": {"jobs": [_JOB], **_JOBS}},
+    "HarnessModelsV1": {
+        view: {"models": [model], "nextPageToken": "", "totalSize": 1}
+        for view, model in (
+            ("BASIC", {"name": "Grok 4.7", "model": "grok-4.7-medium"}),
+            (
+                "FULL",
+                {
+                    "name": "Grok 4.7",
+                    "model": "grok-4.7-medium",
+                    "models": {"medium": "grok-4.7-medium", "high": "grok-4.7-high"},
+                },
+            ),
+        )
+    },
 }
 
 BODIES: dict[str, Any] = {

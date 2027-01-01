@@ -1,9 +1,10 @@
 """What StarPulse's runtime, scheduler and views ask of the harness a session runs in: the configured adapter answers, never a read of its files by the core."""
 
 import math
+import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -86,6 +87,40 @@ class AccountUsage:
 
 
 @dataclass(frozen=True)
+class DetectedModel:
+    """A model a harness's own program lists."""
+
+    name: str
+    """The name a person reads."""
+    model: str
+    """The id the harness takes for it; where it has an id per effort, the one that names no effort in particular."""
+    models: Mapping[str, str] = field(default_factory=dict)
+    """Its id for each effort, empty where the harness takes effort apart from the id."""
+
+
+class ModelsUnreadError(Exception):
+    """A harness's models could not be read; the message says why."""
+
+
+def why_unlisted(done: subprocess.CompletedProcess[str]) -> str:
+    """Why the program that ran as `done` listed no model: what it wrote to standard error, else the first line it
+    printed, the other way round where it exited 0; else its exit code."""
+    errors = done.stderr.strip()
+    printed = next((line.strip() for line in done.stdout.splitlines() if line.strip()), "")
+    if done.returncode:
+        return (errors or printed)[:200] or f"exit {done.returncode}"
+    return (printed or errors)[:200] or "nothing"
+
+
+@dataclass(frozen=True)
+class Detected:
+    """A harness's models as last read: `models`, or `unread` saying why there are none."""
+
+    models: tuple[DetectedModel, ...] = ()
+    unread: str | None = None
+
+
+@dataclass(frozen=True)
 class RunningSession:
     """The running process of a session: its local id, pid and working directory. Whether its turn runs is what its hooks
     say. One only its account's adapter reaches has pid 0 and no directory."""
@@ -148,6 +183,11 @@ class SessionHarness(Protocol):
 
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         """The id of a session to launch in `cwd`; `run` runs the harness's command where the harness mints it."""
+        ...
+
+    def models(self, run: Callable[..., Any], cwd: Path) -> Sequence[DetectedModel]:
+        """The models the harness's program lists, each once; `run` runs that program. `ModelsUnreadError` when what it
+        answers holds no list."""
         ...
 
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:

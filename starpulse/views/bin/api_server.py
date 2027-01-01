@@ -59,7 +59,7 @@ from starpulse.runs.ports.jobs import StoredJobs
 from starpulse.scheduler.ports.controls import SchedulerControls
 from starpulse.sessions import identity
 from starpulse.sessions.ports.accounts import AccountDirectory, SessionRoutes
-from starpulse.sessions.ports.harness import SessionRestarts
+from starpulse.sessions.ports.harness import Detected, SessionRestarts
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
@@ -111,6 +111,9 @@ class Host:
     #: the accounts `/api/v1/accounts` answers and the routes that reach them, over the config, the log and the feed
     #: (`runtime.sessions.capacity`)
     account_seams: Callable[[Any, Any, Any], tuple[AccountDirectory, SessionRoutes]]
+    #: each harness's models as its program lists them, over the session harnesses, the accounts and those routes
+    #: (`sessions.adapters.outbound.detected_models`)
+    detected_models: Callable[..., Callable[[str], Detected | None]]
     #: what a session's posted inbox does, over the config, the base folder, those routes, the call that keeps the inbox
     #: and the call that reports the session (`runtime.sessions.capacity`)
     inbox_registration: Callable[..., Callable[[Registration], None]]
@@ -293,6 +296,7 @@ def serve_page(
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,
         account_names=frozenset(account.name for account in config.accounts),
+        detected_models=host.detected_models(config.session_harnesses(), config.accounts, routes),
         harness=config.harness,
         accounts=accounts,
         sessions=SessionStates(

@@ -23,7 +23,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.runs.ports.jobs import StoredJobs
     from starpulse.scheduler.ports.controls import SchedulerControls
     from starpulse.sessions.ports.accounts import AccountDirectory
-    from starpulse.sessions.ports.harness import SessionRestarts
+    from starpulse.sessions.ports.harness import Detected, SessionRestarts
     from starpulse.sessions.ports.notify import Registration
     from starpulse.views.ports.signal_folds import SignalFoldReader
 
@@ -150,6 +150,9 @@ class Services:
 
     #: The names of the configured accounts, one of which a manual account pick names.
     account_names: frozenset[str] = frozenset()
+    #: The models of the harness named, as its program last listed them, or None for a harness it has none of; with no
+    #: callable, the server detects none.
+    detected_models: Callable[[str], Detected | None] | None = None
 
     def harness_config(self) -> Harnesses | None:
         """The harness config `GET /api/v1/harnesses` answers and `:start` checks: the kept one, else the declared one."""

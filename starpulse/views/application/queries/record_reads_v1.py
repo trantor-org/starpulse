@@ -4,7 +4,7 @@ an archived one too."""
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from functools import cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic.alias_generators import to_camel
 
@@ -26,7 +26,13 @@ from starpulse.contracts.api.dto.v1.records import (
     PolicyV1,
     RecordsRequestV1,
 )
-from starpulse.contracts.api.dto.v1.shared import InvalidPageToken
+from starpulse.contracts.api.dto.v1.shared import (
+    HarnessModelDetailV1,
+    HarnessModelListRequestV1,
+    HarnessModelsV1,
+    HarnessModelV1,
+    InvalidPageToken,
+)
 from starpulse.contracts.api.dto.v1.tasks import (
     CheckResultDetailV1,
     CheckResultListRequestV1,
@@ -47,6 +53,9 @@ from starpulse.views.model.identity import served
 from starpulse.views.model.machine_shape import held_machines, machine_row
 from starpulse.views.model.machine_shape import record as shaped
 
+if TYPE_CHECKING:  # annotation only
+    from starpulse.sessions.ports.harness import Detected
+
 #: The most records a page holds in each view, held inside the 200 ms endpoint budget, never above 250.
 MAX_SIZE = {
     "docs": {"BASIC": 100, "FULL": 100},
@@ -54,6 +63,7 @@ MAX_SIZE = {
     "machines": {"BASIC": 250, "FULL": 25},
     "policies": {"BASIC": 250, "FULL": 250},
     "checkResults": {"BASIC": 250, "FULL": 100},  # a row's `details` may hold 64 KiB
+    "harnessModels": {"BASIC": 250, "FULL": 250},
 }
 MAX_COMMENTS = 250
 #: `to_camel` once a name: its regexes on every record were a seventh of a milestone list's CPU.
@@ -116,6 +126,28 @@ def list_milestones(asked: RecordsRequestV1, board: NativeBoard) -> MilestonesV1
     records, token, total = _numbered(board.milestones_page, "milestones", asked)
     found = [milestone_view(record) for record in records]
     return MilestonesV1(milestones=found, nextPageToken=token, totalSize=total)
+
+
+def list_harness_models(asked: HarnessModelListRequestV1, found: Detected, harness: str) -> HarnessModelsV1:
+    """The page `asked` for of the models `found` on `harness`, in the order its program lists them."""
+    start = 0
+    if asked.pageToken:  # the list takes no filter, so a token is tied to its harness and the last model it answered
+        after = page_place(asked.pageToken, harness, NAMED)[0]
+        if (at := next((i for i, model in enumerate(found.models) if model.model == after), None)) is None:
+            raise InvalidPageToken().refused()
+        start = at + 1
+    size = size_of(MAX_SIZE["harnessModels"][asked.view], asked.pageSize)
+    page = found.models[start : start + size]
+    token = page_token((page[-1].model,), harness) if start + size < len(found.models) else ""
+    full = asked.view == "FULL"
+    listed = [
+        HarnessModelDetailV1(name=m.name, model=m.model, **({"models": dict(m.models)} if m.models else {}))
+        if full
+        else HarnessModelV1(name=m.name, model=m.model)
+        for m in page
+    ]
+    unread = {} if found.unread is None else {"modelsUnread": found.unread}
+    return HarnessModelsV1(models=listed, nextPageToken=token, totalSize=len(found.models), **unread)
 
 
 def list_check_results(asked: CheckResultListRequestV1, results: CheckResults, uuid: str) -> CheckResultsV1:
