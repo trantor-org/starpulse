@@ -435,6 +435,10 @@ def _kept_waiting(
 type Switch = Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]]
 
 
+def _carry_on_line(task: str, asked: Mapping[str, str]) -> str:
+    return f"Resume {task}" if "verb" in asked else ""
+
+
 def _resumer(
     config: Config,
     harness: SessionHarness,
@@ -490,6 +494,15 @@ def _resumer(
         """Close `bound`, which can take no turn, for the session that replaces it to take its name."""
         if adapter := routes.adapters.get((bound.harness, bound.account or "")):
             adapter.close(session_name(log.engine, bound.session))
+
+    def close_opened(routes: AccountRoutes, task: str, session: str) -> None:
+        """Close `session`, which this start opened for `task` and cannot pin."""
+        for row in session_tasks.listed(log.engine, task):
+            if row.terminal and session in (row.session, row.runs):
+                try:
+                    close(routes, row)
+                except MultiplexerError as error:
+                    logger.warning("%s turned session %s away, which did not close: %s", task, session, error)
 
     def holds_already(task: str, holder: str, session: str) -> bool:
         """Whether `holder`'s conversation runs and is `session`'s. Another that runs keeps the task, so it raises."""
@@ -571,7 +584,8 @@ def _resumer(
                 # its process is up but idle: closed, and its chat reopened with `text` as the next turn
                 replaced, earlier, closing = bound, bound, {"closing": partial(close, routes, bound)}
                 words = ""  # a running session's delivery, not its restart: the lines alone, as `reused` sends them
-            elif reused(routes, task, bound, text, "" if asked.get("quiet") else words):
+            # a start someone asked for names its verb and runs no rule, so no rule has words for its idle session
+            elif reused(routes, task, bound, text, "" if asked.get("quiet") else words or _carry_on_line(task, asked)):
                 return
             elif not moved_off(bound):
                 earlier = bound
@@ -625,8 +639,13 @@ def _resumer(
         if holder == session or (earlier and (session, holder) == (earlier.session, earlier.runs)):
             return  # the start reused the holder's session
         closed = replaced is not None and holder in (replaced.session, replaced.runs)
-        if not closed and holds_already(task, holder, session):
-            return  # reused too, under its harness id
+        try:
+            if not closed and holds_already(task, holder, session):
+                return  # reused too, under its harness id
+        except StartFailedError:
+            if routes is not None:  # another running session took the task while this one opened
+                close_opened(routes, task, session)
+            raise
         pin(task, session, holder, agent.get("state"), query["harness"])
 
     return resume

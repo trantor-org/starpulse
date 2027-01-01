@@ -105,7 +105,7 @@ class ActorFacts:
         return self._actor._owns_failure(name)
 
     def mid_turn(self, name: str) -> bool:
-        return self._actor._memory.has(name, "turn_open")
+        return self._actor._marked(name, "turn_open")
 
     def main_green(self) -> str | None:
         return self._actor.reads.main_green()
@@ -162,13 +162,21 @@ class ActorFacts:
     def recorded(self, name: str) -> str:
         return self._actor._feed.recorded_assignee(name)
 
-    def refused(self, name: str, session: str) -> None:
-        """End the row a refused dispatch of `session` made live, once, unless the record names its conversation."""
-        feed = self._actor._feed
-        if self._actor._newly(name, "dispatch_refused", session) and not holds(
-            self.recorded(name), session, feed.continuation(name)
-        ):
-            session_tasks.released(feed.engine, name, session)
+    def refused(self, name: str, session: str, *, taken: bool) -> None:
+        """Settle the row a refused dispatch of `session` made live, once, unless the record names its conversation: it
+        is ended here, and a session the board started is turned away (`PolicyActions.turn_away`)."""
+        actor, feed = self._actor, self._actor._feed
+        with actor._memory.batched():  # one write: a server stopped between two would lose the turning away
+            if not actor._newly(name, "dispatch_refused", session) or holds(
+                self.recorded(name), session, feed.continuation(name)
+            ):
+                return
+            if actor._policy is None or session_tasks.opened_by(feed.engine, session) is None:
+                session_tasks.released(feed.engine, name, session)
+                return
+            pending = actor._memory.of(name).get("turning_away") or {}
+            actor._memory.keep(name, turning_away={**pending, session: taken})
+        actor._turn_away(name, session, taken)
 
     def restarting(self, agent: dict[str, Any]) -> bool:
         """Whether a client is restarting the task's holder, whose loss is then dropped. A kept checkpoint with no stop

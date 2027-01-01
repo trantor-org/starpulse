@@ -1,7 +1,7 @@
 """Room and launches: admission, policy starts, usage limits and the queue of tasks waiting for room."""
 
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
@@ -44,6 +44,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.pulls.model.hooks import Said
 lazy from starpulse.contracts.tasks.operator_ask import unasked
 lazy from starpulse.sessions.capacity import HEADROOM
+lazy from starpulse.sessions.identity import conversation
 
 _POLICY = "policy"  # a policy's `launch` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
@@ -565,7 +566,8 @@ class StartMixin:
             return
         with self._lock:
             now = self._feed.task(name, lean=True)
-        if now is None or not self._limit_moves(now) or not (spent := self._ran_out(name, heard.session)):
+        row = self._limit_stop(name) or {}  # one whose replacement failed is not reported anew
+        if now is None or not self._limit_moves(now, row) or not (spent := self._ran_out(name, heard.session)):
             return
         # off the lock: they read transcripts
         if self._background_at(name) is not None or self._helpers_running(heard.session):
@@ -574,16 +576,35 @@ class StartMixin:
             if self._session_of(name) == heard and not self._woke(name):
                 usage_limits.report(self._state, name, *spent)
 
+    def _names_holder(
+        self: TaskActor, name: str, row: Mapping[str, Any], agent: Mapping[str, Any] | None
+    ) -> bool | None:
+        """Whether the usage-limit stop `row` names the session holding `agent`; None when no session holds it."""
+        ids = conversation((agent or {}).get("assignee"), self._feed.continuation(name))
+        return row["session"] in ids if ids else None
+
+    def _limit_stop(self: TaskActor, name: str) -> dict[str, Any] | None:
+        """`name`'s unanswered usage-limit stop while it names the task's holder, which then takes no turn."""
+        if self._state is None or (row := usage_limits.stop_of(self._state, name)) is None:
+            return None
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        return row if self._names_holder(name, row, agent) else None
+
     def _send_limit(self: TaskActor, name: str) -> None:
         """Answer `name`'s usage-limit stop: while an account has room, one resume, which the starter moves to
         that account; with none, the task waits in place (`capacity_changed` sends it again once an account frees or the
         harness is switched, as a start off Claude needs no account),
         commented once, and the pane is never typed into. A resume refused for want of an account keeps
-        the stop for its retry; any other end of it, or a task whose holder is not at work (`_limit_moves`), settles
-        the stop."""
+        the stop for its retry, as does a parked task (`_limit_moves`), whose session is replaced once it is worked
+        again, and a resume that failed; a resume made, a finished task or one another session holds settles the stop."""
         if self._idle is None or (state := self._state) is None:
             return
-        row = usage_limits.stopped(state).get(name)
+        if self._memory.has(name, "turn_open") and self._limit_stop(name):
+            with self._lock:  # the limit ended that turn, so what waited on its end is judged now
+                self._memory.keep(name, turn_open=None)
+                self.touch([TaskTouched(name, Trigger.ON_IDLE, "usage limit")])
+        row = usage_limits.stop_of(state, name)
         with self._lock:
             now = self._feed.task(name, lean=True)
         if row is None:
@@ -591,14 +612,30 @@ class StartMixin:
             with self._lock:
                 self._memory.keep(name, limit_said=None)
             return
-        if now is None or not self._limit_moves(now) or not self._has_due(name, "usage_limit"):
+        if now is None or self._feed.roles.finished(now["state"]) or self._names_holder(name, row, now) is False:
             self._end_limit(name, state, row)
             return
+        if not self._limit_moves(now, row):
+            if not row.get("parked"):  # once: a later pass over a kept stop touches no start asked since
+                self._end_limit(name, state, row, keep=True)
+            return
+        ruled = self._has_due(name, "usage_limit")
+        if not ruled and not row.get("wake"):  # no rule restarts it, and no wake owes it a session
+            self._end_limit(name, state, row)
+            return
+        if row.get("parked"):  # worked again: a resume of it held from here is given up if the task is parked anew
+            usage_limits.amend(state, name, row["at"], parked=None)
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
 
         def say() -> None:
-            if name not in usage_limits.stopped(state):
-                return  # a retry of a stop since settled has nothing to say
+            with self._lock:
+                fresh = self._feed.task(name, lean=True)
+            if (
+                (held := usage_limits.stop_of(state, name)) is None
+                or fresh is None
+                or not self._limit_moves(fresh, held)
+            ):
+                return  # a retry of a stop since settled or set aside has nothing to say
             if self._say_kept(name, _LIMIT):
                 return  # a paused task waits for its own account, which no other account or harness changes
             with self._lock:  # a second stop while it waits says nothing new
@@ -611,7 +648,9 @@ class StartMixin:
                     self._memory.keep(name, limit_said=None)
 
         def unsent(refusal: str) -> None:
-            if re.search(start_requests.NO_ACCOUNT, refusal):
+            if not start_requests.transient(refusal):  # no retry is owed and no park says it
+                self._tell_unreplaced(name, refusal)
+            elif re.search(start_requests.NO_ACCOUNT, refusal):
                 say()
 
         if not (admitted := self._room(name, _LIMIT, slot=False, keep=True, at_once=True)):
@@ -619,9 +658,15 @@ class StartMixin:
                 say()
             return
         again = partial(self._send_limit, name)
-        resumed = self._resume(name, again, cause="usage_limit", due="usage_limit", unsent=unsent)
+        due = "usage_limit" if ruled else None  # a wake owed with no rule has spoken already
+        resumed = self._resume(name, again, cause="usage_limit", due=due, unsent=unsent)
         if resumed is not None:  # None: refused or unanswered, tried again once the start bound passes
             self._end_limit(name, state, row, resumed)
+
+    def _tell_unreplaced(self: TaskActor, name: str, why: str) -> None:
+        """Say that no session could replace the one a usage limit stopped, on a task nothing parks for it."""
+        text = f"{name}'s session stopped on a usage limit and no session could replace it: {why}"
+        self._apply(name, {}, text, again=partial(self._tell_unreplaced, name, why))
 
     def _say_kept(self: TaskActor, name: str, verb: str) -> bool:
         """Whether `name`'s `verb` start waits because the board pauses a task out of usage, commented once for each account
@@ -675,26 +720,38 @@ class StartMixin:
         if re.search(start_requests.NO_ACCOUNT, refusal):  # queued: a store that raises here must not drop the retry
             self.queued(name, partial(self._tell_kept, name, verb))
 
-    def _limit_moves(self: TaskActor, agent: dict[str, Any]) -> bool:
-        """Whether a usage-limit stop of `agent`'s holder cut work off: In Progress, in Review, or in Needs attention on
-        an answer that keeps the task there."""
+    def _limit_moves(self: TaskActor, agent: dict[str, Any], row: Mapping[str, Any]) -> bool:
+        """Whether `row`, the usage-limit stop of `agent`'s holder, is answered now: it cut work off (In Progress, in
+        Review, or in Needs attention on an answer that keeps the task there), or a wake is owed to the stopped session.
+        A frozen task's is not, nor one whose replacement failed until it is woken again."""
         roles = self._feed.roles
-        if agent.get("frozen"):
+        if agent.get("frozen") or row.get("failed"):
             return False
-        return agent["state"] in (roles.working, roles.review) or (
-            agent["state"] == roles.attention and derivation.held_answer(agent) is not None
+        return (
+            bool(row.get("wake"))
+            or agent["state"] in (roles.working, roles.review)
+            or (agent["state"] == roles.attention and derivation.held_answer(agent) is not None)
         )
 
-    def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any], resumed: bool | None = None) -> None:
-        """Settle `name`'s usage-limit stop, `resumed` being what its one resume answered, None when none is made."""
-        self._stop_waiting(name, _LIMIT, started=bool(resumed))
-        self._end_paused(name)
+    def _end_limit(
+        self: TaskActor, name: str, state: Bucket, row: dict[str, Any], resumed: bool | None = None, keep: bool = False
+    ) -> None:
+        """Stop answering `name`'s usage-limit stop, `resumed` being what its one resume answered, None when none is
+        made. It is settled unless `keep` or the resume failed: a kept one still tells that its session takes no turn."""
+        self._stop_waiting(name, _LIMIT, started=bool(resumed), held=resumed is None)
         with self._lock:
-            # given up while the stop still tells its session apart; a retry the resume owes finds no stop to answer
-            if resumed is None and not self._asked_for(name):
-                self._end_unmade(name)
+            if not self._asked_for(name):  # another start asked since keeps its runs and its card
+                self._end_paused(name)
+                # given up while the stop still tells its session apart; a retry the resume owes finds no stop to answer
+                if resumed is None:
+                    self._end_unmade(name)
             self._memory.keep(name, limit_said=None)
-        usage_limits.settle(state, name, row["at"])
+        if resumed is False:  # nothing replaced the session: only a wake or a start tries again
+            usage_limits.amend(state, name, row["at"], failed=True)
+        elif keep:
+            usage_limits.amend(state, name, row["at"], parked=True)
+        else:
+            usage_limits.settle(state, name, row["at"])
 
     def _send_pick(self: TaskActor, name: str) -> None:
         """Start the session the scheduler picked `name` for once Sessions has room: the row it left waiting carries the

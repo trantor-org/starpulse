@@ -3,6 +3,7 @@
 import re
 from collections import deque
 from collections.abc import Collection, Iterable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import (
@@ -147,6 +148,8 @@ class RecordsMixin:
                 # beside a change of the view, which a pass may have read and settled on before this delta told of it.
                 self._unsettle([name])
             self._index(agent)
+            if before and before[5] and not now[5] and self._limit_stop(name):  # unfrozen: its stop may be answered now
+                self.queued(name, partial(self._send_limit, name))
             lane = before is None or before[0] != now[0]
             old = before[-1] if before else ""
             if old and old != now[-1]:

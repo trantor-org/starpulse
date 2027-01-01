@@ -282,7 +282,8 @@ class RestartMixin:
         """Run the actor's `resume`, one start, and arm the bound on its start. With `due` it is a restart of the actor's
         own: the rules for that cause say its words, and with none nothing is started; False then. A resume the board or the terminal did
         not answer (`transient`) parks nothing: `again` runs once the start
-        bound has passed, unless a session started meanwhile; None then, `unsent` having heard why. One refused because another session holds the
+        bound has passed, unless a session started meanwhile; None then, `unsent` having heard why, as it does of a
+        failure on a task out of In Progress, which parks nothing. One refused because another session holds the
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""
         raised = None
@@ -345,6 +346,8 @@ class RestartMixin:
                             board_fault=getattr(error, "board_fault", False),
                             fault=derivation.RESUME_FAULT,
                         )
+                elif unsent is not None:
+                    unsent(str(error))
             return False
         if raised is not None:
             raised.ended(None)

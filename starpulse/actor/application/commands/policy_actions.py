@@ -14,15 +14,18 @@ rules on them make the workspace and launch.
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 from uuid import uuid4
 
 from prometheus_client import Counter, generate_latest
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 
+from starpulse.actor.model import derivation
 from starpulse.actor.ports.board_reads import TaskLinkReads
 from starpulse.board.model.acceptance import ADD_CRITERION
 from starpulse.board.model.bindings import policy_of, tokens
@@ -183,6 +186,37 @@ def _commented(comment: str | None, reason: str) -> str | None:
 
 #: A machine run that names a pull request.
 _PULL_RUN = re.compile(r"([^\s#]+/[^\s#]+)#(\d+)")
+
+
+def _name_passed_on(rows: Sequence[session_tasks.Listed], row: session_tasks.Listed, holder: str) -> bool:
+    """Whether another session may have the terminal name of `row` now, as a far session is closed and asked by it: one
+    bound later, one still open, such as an older one reopened, or the holder's."""
+    named = [each for each in rows if (each.account, each.terminal) == (row.account, row.terminal)]
+    return named[-1] != row or any(
+        each != row and (session_tasks.is_open(each) or holder in (each.session, each.runs)) for each in named
+    )
+
+
+#: Seconds after a session is bound in which what was typed into it is the prompt it was opened with.
+_OPENING_S = 60
+
+
+def _operator_wrote(host: SessionHost, row: session_tasks.Listed) -> bool:
+    """Whether the operator's message keeps the session of `row`: one written within their window of it, and after the
+    session's opening, whose prompt the board typed."""
+    since = time.time() - derivation.OPERATOR_WINDOW_S
+    if row.bound_on:
+        since = max(since, row.bound_on.timestamp() + _OPENING_S)
+    return host.user_wrote_at(row.runs, since) is not None
+
+
+def _born_ended(engine: Engine, session: str) -> bool:
+    """Whether the dispatch of `session` bound it ended, another session having the task's live row: no task has taken it
+    since, which would have made its row live."""
+    if (found := session_tasks.session_row(engine, session)) is None:
+        return False
+    row = found[1]
+    return row.ended_on is not None and row.ended_on == row.dispatched_on
 
 
 class PolicyActions:
@@ -527,10 +561,9 @@ class PolicyActions:
         return any(each.state == SessionState.WORKING for each in session_tasks.listed(self._log.engine, uuid))
 
     def _kept(self, name: str, uuid: str, keeps: Keeps, *, stops: bool) -> bool:
-        """Whether the operator's last message to a session of the task `name` that has not ended keeps it. `stops` is
-        whether what waits on that will stop the session."""
-        found = session_tasks.listed(self._log.engine, uuid)
-        if (host := self._sessions) is None or not (live := [s for s in found if s.state != SessionState.ENDED]):
+        """Whether the operator's last message to a session of the task `name` that a stop would reach keeps it. `stops`
+        is whether what waits on that will stop the session."""
+        if (host := self._sessions) is None or not (live := self._unstopped(host, uuid)):
             return False
         wrote_at = host.user_wrote_at
 
@@ -911,6 +944,49 @@ class PolicyActions:
                 failed.append(f"{repo}#{number}: {exc}")
         return "; ".join(failed)[:REASON_CAP] or None
 
+    def turn_away(self, task: str, session: str, *, taken: bool) -> bool:
+        """Settle `session`, whose dispatch for `task` was refused; `taken` is whether another session held the task. One
+        the board started that never held it is closed unless its row records an ended turn or the operator wrote in it;
+        one left running keeps its row as it is, and any other's row is ended. False when it did not stop, so it is still
+        to be turned away."""
+        engine = self._log.engine
+        rows = session_tasks.listed(engine, task)  # oldest binding first
+        row = next((each for each in rows if session in (each.session, each.runs)), None)
+        holder = self._feed.recorded_assignee(task)
+        if row is None or holder in (row.session, row.runs):  # it has taken the task since
+            return True
+        if (host := self._sessions) and row.terminal and not _name_passed_on(rows, row, holder):
+            if (taken or _born_ended(engine, row.session)) and not row.settled_on:
+                if _operator_wrote(host, row):
+                    return True
+                try:
+                    host.stop(row.runs)
+                except SessionRefused as exc:
+                    logger.warning("%s turned session %s away, which did not stop: %s", task, session, exc)
+                    return False
+            elif host.running(row.runs):
+                return True
+        session_tasks.released(engine, task, session)
+        return True
+
+    def _unstopped(self, host: SessionHost, uuid: str) -> list[session_tasks.Listed]:
+        """The sessions of the task `uuid` a stop has still to reach: each whose row tells no end, then each the board
+        started that runs although its row says it ended. A terminal name is asked once, of the session last at it, and
+        not while an open session has it."""
+        rows = session_tasks.listed(self._log.engine, uuid)
+        named = [row for row in rows if row.terminal]
+        taken_over = {(row.account, row.terminal) for row in named if session_tasks.is_open(row)}
+        never = datetime.min.replace(tzinfo=UTC)
+        last = {
+            (row.account, row.terminal): row
+            for row in sorted(named, key=lambda row: row.ended_on or row.bound_on or never)
+        }
+        return [row for row in rows if row.state != SessionState.ENDED] + [
+            row
+            for name, row in last.items()
+            if row.state == SessionState.ENDED and name not in taken_over and host.running(row.runs)
+        ]
+
     def _session(
         self, action: Mapping[str, Any], task: Mapping[str, Any], starts: Callable[[str, str, str], None]
     ) -> str | None:
@@ -930,12 +1006,17 @@ class PolicyActions:
                     host.pause(name, holder)
                 case "thaw":
                     host.resume(name)
-                case "stop":  # by the stored link: each row of the task not ended
+                case "stop":  # by the stored link
                     if not (uuid := task.get("uuid")):
                         return "the moment has no task"
-                    for each in session_tasks.listed(self._log.engine, uuid):
-                        if each.state != SessionState.ENDED:
+                    refusals: list[str] = []
+                    for each in self._unstopped(host, uuid):  # one that refuses leaves the others to be stopped
+                        try:
                             host.stop(each.runs)
+                        except SessionRefused as exc:
+                            refusals.append(str(exc))
+                    if refusals:
+                        raise SessionRefused("; ".join(refusals))
                 case _:
                     verb = action.get("prompt") or "Start"
                     if holder and host.running(holder):

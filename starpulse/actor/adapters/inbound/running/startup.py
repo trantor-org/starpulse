@@ -214,6 +214,9 @@ class StartupMixin:
                     read_of_many[1].clear()
                 if (agent := self._feed.task(name, lean=True)) is None:  # gone since the start read it
                     return
+                pending = self._memory.of(name, read_of_many).get("turning_away") or {}
+                for session, taken in pending.items():  # those not done before this start
+                    self._turn_away(name, session, taken)
                 if agent["state"] in self._timed_lanes:
                     self._rearm(name, self._memory.of(name, read_of_many))
                 self._arm_phase(name, agent)  # its deadline is in memory, and no fact need come to derive it
