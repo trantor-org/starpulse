@@ -20,10 +20,11 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
-from starpulse.board.model.writes import ANONYMOUS
+from starpulse.board.model.writes import ANONYMOUS, OPERATOR
 from starpulse.contracts.api._base import REQUEST_ID_MAX
 from starpulse.contracts.api.dto.errors import (
     ApiError,
+    BadAgentKey,
     BodyTooLarge,
     InvalidBody,
     Refusal,
@@ -34,6 +35,7 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
     relayed,
 )
+from starpulse.contracts.requests import agent_key
 from starpulse.contracts.requests.writer import HEADER, writing_as
 from starpulse.views.adapters.inbound.api.answering import (
     ROUTE,
@@ -50,6 +52,7 @@ from starpulse.views.application.commands.guard import (
     checked,
     client_commit,
     may_write,
+    signed,
     source_refusal,
     write_refusal,
 )
@@ -153,8 +156,9 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
 
         def run() -> Response:
             try:
-                named = request.headers.get(HEADER, "").strip() or ANONYMOUS
-                with write_steps.timed(request.url.path, arrived) as steps, writing_as(named):
+                key = keyed_writer(request)
+                named = declared_writer(request) or ANONYMOUS  # an intake's producer is not the operator
+                with write_steps.timed(request.url.path, arrived) as steps, writing_as(named, agent=key):
                     try:
                         response = work(request)
                     except ClientDisconnect:
@@ -237,7 +241,7 @@ def etagged[M: BaseModel](
 def model_body[M: BaseModel](request: Request, model: type[M]) -> M:
     """The request's whole body as `model`, strictly; raises its 422."""
     raw = whole(request)
-    return checked(model, lambda: model.model_validate_json(raw, strict=True))
+    return signed(checked(model, lambda: model.model_validate_json(raw, strict=True)))
 
 
 def returned(
@@ -336,9 +340,37 @@ def pushed(request: Request, ingest: Pushed, limit: int) -> dict:
     return result
 
 
+def keyed_writer(request: Request) -> str | None:
+    """What the request's key names: None for a request with no key, else the session's `<harness>:<session>`. A key
+    this server did not sign raises its 401."""
+    sent = request.headers.get(agent_key.HEADER, "").strip()
+    if not sent or sent.startswith("${env:"):  # Cursor sends an unset variable as written
+        return None
+    try:
+        return agent_key.named_by(sent)
+    except agent_key.Forged:
+        raise BadAgentKey().refused() from None
+
+
+def declared_writer(request: Request) -> str:
+    """Who makes the request: its key's session, else the writer its header names, else the operator. "" for a request
+    outside `/api` that names none."""
+    if (key := keyed_writer(request)) is not None:
+        return key
+    if named := request.headers.get(HEADER, "").strip():
+        return named
+    return OPERATOR if request.url.path.startswith("/api/") else ""
+
+
+async def key_guard(request: Request) -> None:
+    """A dependency of every `/api` route: a bad key raises its `Refusal`."""
+    keyed_writer(request)
+
+
 async def write_guard(request: Request) -> None:
-    """The one guard of every write route, a dependency of each: a write another web page may have sent, or from an
-    address outside `writers`, raises its `Refusal` before the handler reads a byte of the body."""
+    """The one guard of every write route, a dependency of each: a write with a bad key, one another web page may have
+    sent, or from an address outside `writers`, raises its `Refusal` before the handler reads a byte of the body."""
+    keyed_writer(request)
     refused = _cross_site(request)
     if refused is None and not may_write(source := client(request)):
         refused = source_refusal("A write", source)

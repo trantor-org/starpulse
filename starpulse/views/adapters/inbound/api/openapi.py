@@ -33,8 +33,10 @@ An answer may leave out a field that is not `required`: read it as null.
 There is no sign-in. The server listens on `127.0.0.1` unless `--host` says otherwise, so expose it only to a network
 you trust. A write (`POST`, `PATCH` or `DELETE`) must be `Content-Type: application/json` and carry no `Origin` or the
 server's own, and come from a network the `writers` setting names; else it is refused with 403 or 415. A write with no
-body names its writer, `operator` or `<harness>:<session>`, in the `X-StarPulse-Writer` header. The intake receiver's
-CloudEvent routes take `Authorization: Bearer <producer token>`.
+body names its writer, `operator` or `<harness>:<session>`, in the `X-StarPulse-Writer` header. A session StarPulse
+launched sends its key in `X-StarPulse-Agent-Key`: its writes are that session's, never the operator's, and a bad key
+is refused with 401. A request with no key that names no writer is the operator's. The intake receiver's CloudEvent
+routes take `Authorization: Bearer <producer token>`.
 
 ## First request
 

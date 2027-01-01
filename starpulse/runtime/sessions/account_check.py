@@ -13,9 +13,10 @@ from urllib.parse import urlsplit
 from starpulse.bridge.following import inbox
 from starpulse.bridge.subjects.naming import token
 from starpulse.contracts.events.adapter_records import StartFailedError
+from starpulse.contracts.requests import agent_key
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.contracts.values.store_values import Harness
-from starpulse.event_log.database.location import project_folder
+from starpulse.event_log.database.location import agent_secret_path, database_url, project_folder, sqlite_file
 from starpulse.runtime.config.loading import AccountFile, Config, load
 from starpulse.runtime.sessions import reopen as session_reopen
 from starpulse.sessions import hook_rules
@@ -67,6 +68,11 @@ def check(settings: Path, accounts: Sequence[AccountFile]) -> list[str]:
         for account in routed:
             print(f"{account.name}: not checked: StarPulse is not running; start it, then run `starpulse init` again")
         return []
+    # the throwaway session is launched with a key, signed with the running `serve`'s secret. Where its store holds
+    # none, this is not that store, and a secret made here would sign a key `serve` refuses
+    secret = agent_secret_path(sqlite_file(database_url(config.database_url, settings.parent)))
+    if secret.exists():
+        agent_key.keep_secret(secret)
     routes = session_reopen.account_routes(config)
     faults: list[str] = []
     logins: dict[tuple[str, str], list[Account]] = {}
@@ -133,7 +139,7 @@ def _checked(
         raise _Failed(
             "wake", "the machine has neither python3 nor nc, and writing into a session's inbox needs one of them"
         )
-    opening = hook_rules.issued(session, command, env)
+    opening = hook_rules.issued(account.harness, session, command, env)
     failed: _Failed | None = None
     try:
         _start(route, name, opening, PurePosixPath(cwd))

@@ -296,14 +296,30 @@ and `PUT` on a task answers 405.
 A write names its actor, which `unless_actor` matches. `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate` and `PATCH /api/v1/tasks/{id}`
 take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other. The page names
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
-names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the
-operator's. An MCP tool task write, but a restore, names `agent` whatever `actor` the call sends, or `quoted-by-agent` for a `board_comment` that passes `quotesPerson: true`; a direct HTTP write is judged by the actor
+names a session. One with no agent key that names no one, in its body or its `X-StarPulse-Writer` header, is the
+operator's: StarPulse has no sign-in, and knows an agent rather than the operator.
+
+A session StarPulse launches holds its own key in `STARPULSE_AGENT_KEY`, which its tool calls, hooks and command line
+send as `X-StarPulse-Agent-Key`. A write with a key is that session's whatever writer it declares, so it never passes an
+operator-only guard. A key the server did not sign, one of another store or of a replaced secret among them, is refused
+401, so a program that holds one and calls another StarPulse leaves it off. The MCP endpoint also refuses (403) a call
+whose `X-Starpulse-Session` names another session than its key's, and answers an error to a tool call whose `session`
+argument does; `board_session_records` takes the session whose records to read.
+
+The secret that signs keys is the `<store file>.agent-key` file beside the store, made by the first `serve` of that
+store. Every `serve` whose `database_url` names the store reads it, a second one on another port and one started from
+another checkout or worktree included, and each takes the keys the others issued; the account check of `starpulse init`
+reads it too. A server of any other store, a test run's among them, holds a secret of its own and refuses those keys.
+Replacing the file and restarting every `serve` of the store revokes every key. A key is not isolation: a program that
+leaves it off is not known as an agent.
+
+An MCP tool task write, but a restore, names `agent` whatever `actor` the call sends, or `quoted-by-agent` for a `board_comment` that passes `quotesPerson: true`; a direct HTTP write is judged by the actor
 it names. The write's `board:lanes` row carries all three.
 
 Every task, doc, milestone, machine and policy row holds `created_by` and `updated_by`: `operator`, `<harness>:<session>`, a
 workflow's actor name, or `anonymous`. A task write names its writer in its body, as above; every other write names it in the
-`X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), which the page and the command line send, and a request without it
-is recorded `anonymous`. A write no request makes (an import, a scan, the task actor's own) leaves `updated_by` empty, and
+`X-StarPulse-Writer` header (`operator`, `<harness>:<session>` or `agent`), which the page and the command line send, and a
+request with neither it nor an agent key is the operator's. A write no request makes (an import, a scan, the task actor's own) leaves `updated_by` empty, and
 `created_by` empty unless it passes one, as a policy's filed task does. A row older than these columns holds neither.
 
 `POST /api/v1/tasks/{id}:start` takes an optional `actor` and calls a board writer's

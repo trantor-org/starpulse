@@ -6,6 +6,10 @@ unless it is a JSON request with no `Origin` or this server's own (`403`, `415`)
 unless it comes from a network the `writers` setting names (`403`). `POST /api/v1/machines/board:transition` is
 unauthenticated on the LAN: machine `writers` stop an agent's accident, not an adversary.
 
+A session StarPulse launches holds an agent key, by which its writes are never taken as the operator's
+([public-surface.md](public-surface.md)). Every request with no key is the operator's, so this deters an agent that
+follows its tools and hooks, and stops none that leaves the key off.
+
 In the [image](development.md), `serve` and the intake receiver listen on every interface of the container, and
 [`compose.yaml`](../compose.yaml) publishes each port on the host's `127.0.0.1` only: keep it so, since none of them
 asks for a sign-in. Behind a published port the write guard sees Docker's address, not the caller's, so `writers` cannot

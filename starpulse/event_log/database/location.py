@@ -8,6 +8,7 @@ __all__ = [
     "DEFAULT_FILE",
     "PROJECT_DIRECTORY",
     "WRITER_WAIT_S",
+    "agent_secret_path",
     "database_url",
     "project_folder",
     "sqlite_file",
@@ -44,6 +45,12 @@ def sqlite_file(url: str) -> Path:
     if not (scheme.startswith("sqlite") and separator and path):
         raise ValueError("the history store must be a sqlite:/// file: StarPulse supports no other database")
     return Path(path.partition("?")[0])
+
+
+def agent_secret_path(database: str | Path) -> Path:
+    """The secret that signs agent keys, beside the store file `database`, so every `serve` of a store shares it."""
+    store = Path(database).resolve()
+    return store.with_name(f"{store.name}.agent-key")
 
 
 def writer_socket_path(database: str | Path) -> Path:

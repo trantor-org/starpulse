@@ -122,7 +122,7 @@ def account_reopen(
                 held_lines.hold(lines, harness.name, account.name, session, line)
             typed_prompts.sent(lines, session, harness.command_prompt(command))
             env = {**routes.env(account), **held_by(engine, session, registration.cwd)}
-            issued = hook_rules.issued(session, command, env)
+            issued = hook_rules.issued(harness.name, session, command, env)
             at = time.time()
             try:
                 route.start(name, issued, folder)

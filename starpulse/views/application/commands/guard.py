@@ -44,9 +44,12 @@ from starpulse.contracts.api.dto.errors import (
     UnsupportedMedia,
 )
 from starpulse.contracts.api.dto.requests import (
+    TaskStartRequest,
     _Writer,
 )
-from starpulse.contracts.requests.writer import name_writer, writer_name
+from starpulse.contracts.api.dto.v1.tasks import TaskLinkRequestV1, TaskTakeRequestV1
+from starpulse.contracts.requests.writer import agent_writer, name_writer, writer, writer_name
+from starpulse.contracts.values.store_values import Harness
 from starpulse.machine_engine.model.state_roles import WORKING
 from starpulse.views.model.writers import DEFAULT_WRITERS
 
@@ -253,7 +256,7 @@ def with_request[R: BaseModel, **P, T](
             except ValidationError as error:
                 raise invalid(error, model) from error
             write_steps.step("parse")
-            return handler(request, *args, **kwargs)
+            return handler(signed(request), *args, **kwargs)
 
         return parsed
 
@@ -295,11 +298,41 @@ class Who(NamedTuple):
         return self.created_by if self.session or self.actor == AGENT else self.actor
 
 
+#: The actor of a session's comment that records a person's words: an agent's, so a key keeps it.
+_QUOTED = "quoted-by-agent"
+
+
+def signed[R: BaseModel](request: R) -> R:
+    """`request` naming the writer its HTTP request is: a key's session whatever the body declares, and the operator for
+    a write with no key whose body and header declare no one."""
+    if isinstance(items := getattr(request, "requests", None), list):
+        return request.model_copy(update={"requests": [signed(item) for item in items]})
+    key = agent_writer()
+    harness, _, session = (key or "").rpartition(":")
+    named: dict[str, Any] = {"session": session} if session else {}
+    if session and harness:
+        named["harness"] = Harness(harness)
+    if isinstance(request, TaskTakeRequestV1 | TaskLinkRequestV1):  # the session that asks, and no actor
+        return request.model_copy(update=named)
+    if not isinstance(request, _Writer | TaskStartRequest):
+        return request
+    if key is None:
+        declared = (request.actor, request.session, getattr(request, "harness", None))
+        # a start's `harness` is the one to launch, which says nothing of who asks
+        if isinstance(request, TaskStartRequest):
+            declared = declared[:2]
+        return request if any(declared) or writer() != OPERATOR else request.model_copy(update={"actor": OPERATOR})
+    if isinstance(request, TaskStartRequest):
+        named.pop("harness", None)
+    named["actor"] = _QUOTED if request.actor == _QUOTED else AGENT
+    return request.model_copy(update=named)
+
+
 def who_of(request: _Writer) -> Who:
     """Who `request` names as its writer.
 
-    A write that names no actor is an agent's when it names a session or the cloud harness, else anonymous: never the
-    operator, whom only the page names.
+    A write that names no actor is an agent's when it names a session or the cloud harness, else anonymous. `signed`
+    has already named the operator for an HTTP request that declares no one.
     """
     session = (request.session or "").strip()
     harness = (request.harness or "").strip()

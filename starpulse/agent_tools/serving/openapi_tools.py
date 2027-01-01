@@ -134,8 +134,6 @@ class ApiTool:
     params: Mapping[str, str]
     #: The one argument that is the whole body, when the body is not an object with properties.
     whole: bool = False
-    #: The writer header a call sends when no session names one; none when empty.
-    unnamed: str = ""
     #: A verb tool's body for a call's arguments, `base` being the server it is sent to; the body names only what the
     #: tool writes, and a call of it is sent under a `request_key`.
     body: Callable[[Mapping[str, Any], str], dict[str, Any]] | None = None
@@ -337,7 +335,8 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
         content=json.dumps(body).encode() if tool.method not in {"GET", "DELETE"} or body else None,
         headers={
             "Content-Type": "application/json",
-            **({WRITER_HEADER: tool.unnamed} if tool.unnamed else {}),
+            # a request no header names is the operator's, so a tool call with no session names `agent`
+            WRITER_HEADER: _AGENT,
             **api_client.auth(base, environ),
             **identity,
         },
@@ -462,8 +461,7 @@ def _send_archive(
     if arguments["changes"].keys() != {"archived"} or arguments.keys() - _ARCHIVE_TAKES or type(archived) is not bool:
         raise api_client.CliError("usage", "`changes.archived` is true or false and goes alone, with `reason`")
     if archived:
-        # a DELETE has no body to name the actor in, and a header naming none is recorded anonymous
-        call = replace(tool, method="DELETE", params={"id": "path", "reason": "query"}, schema={}, unnamed=_AGENT)
+        call = replace(tool, method="DELETE", params={"id": "path", "reason": "query"}, schema={})
         kept = ("id", "reason")
     else:
         call = replace(tool, method="POST", path=f"{tool.path}:undelete", schema={})

@@ -294,8 +294,8 @@ _WRITER_PARAMETER: dict[str, Any] = {
     "name": HEADER,
     "in": "header",
     "required": False,
-    "description": "Who makes the write, `operator` or `<harness>:<session>`, stored as the record's `createdBy` and "
-    "`updatedBy`; a write that sends none is recorded `anonymous`. A task's DELETE also takes `agent`.",
+    "description": "Who makes the write, `operator`, `<harness>:<session>` or `agent`, stored as the record's "
+    "`createdBy` and `updatedBy`; a write with no `X-StarPulse-Agent-Key` that sends none is the operator's.",
     "schema": {"type": "string"},
 }
 

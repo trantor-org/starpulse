@@ -6,6 +6,8 @@ import shlex
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from starpulse.contracts.requests import agent_key
+from starpulse.contracts.requests.writer import writer_name
 from starpulse.contracts.values.store_values import SessionReport
 from starpulse.contracts.values.task_values import EffortLevel
 
@@ -29,6 +31,7 @@ TOOL_HEADERS = {
     WORKTREE_HEADER: "STARPULSE_WORKTREE",
     SESSION_HEADER: "STARPULSE_LAUNCH",
     CONFIG_DIR_HEADER: CONFIG_DIR_VARIABLE,
+    agent_key.HEADER: agent_key.VARIABLE,
 }
 
 
@@ -39,13 +42,14 @@ def claude_code_tool_server(url: str) -> dict[str, Any]:
 
 
 def claude_code_hook(server: str) -> dict[str, Any]:
-    """Claude Code's HTTP hook posting each input to the StarPulse at `server`, naming the id a launch gave."""
+    """Claude Code's HTTP hook posting each input to the StarPulse at `server`, naming the id a launch gave and
+    sending its key."""
     launched = TOOL_HEADERS[SESSION_HEADER]
     return {
         "type": "http",
         "url": f"{server}/api/v1/sessions:hook?harness=claude-code",
-        "headers": {SESSION_HEADER: f"${launched}"},
-        "allowedEnvVars": [launched],
+        "headers": {SESSION_HEADER: f"${launched}", agent_key.HEADER: f"${agent_key.VARIABLE}"},
+        "allowedEnvVars": [launched, agent_key.VARIABLE],
         "timeout": 45,
     }
 
@@ -72,6 +76,7 @@ def claude_code_inbox_hook(server: str) -> dict[str, Any]:
         f"{INBOX_HEADER}: $CLAUDE_CODE_MESSAGING_SOCKET\n"
         f"{INBOX_TOKEN_HEADER}: $CLAUDE_CODE_MESSAGING_TOKEN\n"
         f"{ENTRYPOINT_HEADER}: $CLAUDE_CODE_ENTRYPOINT\n"
+        f"{agent_key.HEADER}: ${agent_key.VARIABLE}\n"  # `curl` sends no header for an empty value
         f"{CONFIG_DIR_HEADER}${{config:-;}}\n"
         "END"
     )
@@ -112,10 +117,13 @@ def held(task: str, worktree: str) -> dict[str, str]:
     return {TOOL_HEADERS[header]: value for header, value in named.items() if value}
 
 
-def issued(session: str, command: Sequence[str], env: Mapping[str, str]) -> list[str]:
-    """What an adapter runs for `command`: it names the issued id `session` to the process and adds the account's
-    `env`. A shell there appends to what it inherits, which is the multiplexer's environment."""
-    account = ["env", *(f"{name}={value}" for name, value in env.items())] if env else []
+def issued(harness: str, session: str, command: Sequence[str], env: Mapping[str, str]) -> list[str]:
+    """What an adapter runs for `command` of a `harness` session: it names the issued id `session` to the process and
+    adds the account's `env` and the session's agent key. A shell there appends to what it inherits, which is the
+    multiplexer's environment."""
+    key = agent_key.mint(writer_name(session, harness))
+    given = {**env, **({agent_key.VARIABLE: key} if key else {})}
+    account = ["env", *(f"{name}={value}" for name, value in given.items())] if given else []
     return ["sh", "-c", _ISSUE_ID, session, *account, *command]
 
 
