@@ -98,13 +98,6 @@ BODIES: dict[str, Any] = {
         "nextPageToken": "",
         "totalSize": 1,
     },
-    "MachineRowsV1": {"position": s.POSITION, "rows": [s.ROW], "nextPageToken": "", "totalSize": 1},
-    "MachineRowCountsV1": {
-        "position": s.POSITION,
-        "counts": [{"machine": s.MACHINE, "state": "open", "count": 4, "runs": 0}],
-        "nextPageToken": "",
-        "totalSize": 1,
-    },
     "TransitionRequestV1": {"key": s.ROW["key"], "event": "PR_MERGED"},
     "TransitionV1": {
         "machine": s.MACHINE,

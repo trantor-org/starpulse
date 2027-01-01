@@ -440,21 +440,11 @@ class ViewMethods:
         lanes = self._machine_lanes(self._clock(), only, task)
         return [(name, row) for name in self._drawn if name != "board" for row in lanes.get(name, [])]
 
-    def machine_array(
-        self, shape: Shape, only: str | None = None, *, task: str | None = None, open_only: bool = False
-    ) -> tuple[str, int]:
-        """`machine_agents` as the JSON array a list of `shape` sends, and its length. `task` keeps that task's rows
-        alone, every one it has; `open_only` the rows of the open Tasks alone."""
-        done = self._roles.resting_end
-        if open_only:
-            arrays = self._read_model.machine_arrays(shape, machine=only, open_outside=done)
-        elif task is not None:
-            arrays = self._read_model.machine_arrays(shape, machine=only, task=task)
-        else:
-            since = self.done_since()
-            arrays = self._read_model.machine_arrays(shape, since, done, since, only)
-        found = [arrays[name] for name in self._drawn if name != "board" and name in arrays]
-        return f"[{','.join(rows for rows, _ in found)}]", sum(count for _, count in found)
+    def machine_array(self, shape: Shape, task: str) -> str:
+        """`task`'s row on every drawn machine that holds one, but the board, as the JSON array a list of `shape`
+        sends."""
+        arrays = self._read_model.task_arrays(shape, task)
+        return f"[{','.join(arrays[name] for name in self._drawn if name != 'board' and name in arrays)}]"
 
     def _flows(self, now: float) -> tuple[list[dict], dict[str, dict]]:
         """Every flow with its tasks as the page draws them, and each machine's derivation (`machine_ties.derive`)."""

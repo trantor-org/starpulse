@@ -243,8 +243,6 @@ BODIES: dict[str, Any] = {
         "failure": "The orders list takes over two seconds.",
     },
     "CommentsV1": {"comments": [_COMMENT], "nextPageToken": "", "totalSize": 1},
-    "TaskMoves": {"items": [_MOVE]},
-    "MachineTaskPageV1": {"position": s.POSITION, "rows": [_ROW], "nextPageToken": "", "totalSize": 1},
     "TaskRelationsV1": {
         "taskRelations": [
             {

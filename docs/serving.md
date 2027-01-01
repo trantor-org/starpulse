@@ -674,11 +674,12 @@ Scheduler and the task actor, which all call those verbs.
   `by`, `reason` and a move's `lane`) last in the write that makes it, beside a plain comment; the actor answers a request that
   leaves the lane as it is with `LaneRequestSettled` (`request`, the version of the `LaneRequested`). A request is pending
   until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `POST /api/v1/machines/board:transition` with a
-  `comment` asks for a move, as the deprecated `moveTo` of `PATCH /api/v1/tasks/{id}` does. A session (an agent, or a caller naming no actor) writes no lane: it asks this way to
+  `comment` asks for a move. A session (an agent, or a caller naming no actor) writes no lane: it asks this way to
   cut a Planned task (to Ready or Waiting), resume a Needs attention one, reopen a Done one (the server leads the comment
-  with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A `status`
-  edit making one of these moves, or In Progress to Needs attention (`board_ask`), is refused naming the request. The fold
-  ignores both Events.
+  with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A
+  session's `:transition` into Waiting, or from In Progress to Needs attention, is refused naming the request to send
+  instead (`dependencies`, `board_park` or `board_ask`). A `PATCH` or `:batchUpdate` takes no `status` from any caller:
+  it is a 422 naming `:transition`. The fold ignores both Events.
 - Every write that takes a task out of Done into an open lane opens each checked Acceptance Criterion that is not struck
   through, and adds one comment listing each with what met it. An event counts from that move on, a sign-off is approved
   again, and a task with no criterion left to prove it closes only on a final summary other than the one it held.

@@ -10,7 +10,6 @@ from starpulse.contracts.api.dto.v1.tasks import TaskListRequestV1
 from starpulse.event_log.schema.stamps import iso
 from starpulse.views.adapters.inbound.api.machines import held_drawing, held_record, held_records
 from starpulse.views.adapters.inbound.api.routing import Api
-from starpulse.views.application.queries.machine_rows import EVERY, rows_of_machine
 from starpulse.views.application.queries.record_reads_v1 import Machines
 from starpulse.views.application.queries.task.list_v1 import TaskViews
 from starpulse.views.model.machine_shape import BOARD
@@ -21,7 +20,7 @@ def prime(api: Api) -> None:
     and the Board's drawing, the store's connections, its compiled SQL and what the sessions read keeps of the
     transcripts. The first viewer would otherwise wait for each of them."""
     day = iso(time.time() - 86_400)
-    reads: list[Callable[[], object]] = [partial(rows_of_machine, EVERY, (), api.feed, lambda: 0, open_only=True)]
+    reads: list[Callable[[], object]] = []
     if api.services.sessions:  # its first read lists every transcript directory
         reads.append(partial(api.services.sessions, None))
     views = TaskViews(api.feed, api.board.read_listed, api.board.read_full)

@@ -50,8 +50,9 @@ GET /api/v1/tasks/{id}
                    dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
                    `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`,
                    `restart`, `usage_limit` or `policy`; null for a session the board drove no start of), and `model` and
-                   `effort` the pair that did most of its main-thread work. It carries no comments (`/comments`), moves,
-                   spend or machine rows (their own routes); 404 for a task the board does not hold
+                   `effort` the pair that did most of its main-thread work. It carries no comments (`/comments`), moves
+                   (`/api/v1/machines/board/transitions?key={id}`), spend or machine rows (their own routes and
+                   `/record`); 404 for a task the board does not hold
 GET /api/v1/taskRelations
                    {taskRelations, nextPageToken, totalSize, position}: how tasks wait on and follow each other, one row
                    for each pair and type, in the task key's order, its followed task first and then its waits as they were
@@ -69,8 +70,8 @@ POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
                    Create and edit a Task, answered with its `BASIC` view: 201 for a create and 200 for an edit, or 202
                    while the task actor still has to act, with the record not yet moved. An edit of a field sends the `etag`
                    it read: without it the edit is a 400 (`NO_ETAG`), a stale one a 409 (`STALE_EDIT`). A wait named
-                   alone with no `etag` parks the task on it. An operator's move that breaks a lane rule adds `warnings`,
-                   and a create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. A task filed
+                   alone with no `etag` parks the task on it. An edit moves no task: `moveTo`, `changes.status` and `reason`
+                   are a 422 naming `POST /api/v1/machines/board:transition`. A create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. A task filed
                    Ready with an unfinished dependency adds `lane`, the Waiting lane the task actor moves it to, and
                    `waitsOn`, those dependencies; it is dispatched to no session while it is still Ready. `requestId` is
                    the retry key: a send repeated under it answers the first send's answer
@@ -84,7 +85,7 @@ POST /api/v1/tasks:judge
                    create is judged by no rule. Every fact a rule reads is in the body: `tasks` (the other tasks, `archived` marking an
                    archived one), `pulls` (the written task's pull requests) and `trails` (its machine steps, by
                    machine). No stored task, link or pull request is read, so a fact left out is empty. It judges the
-                   board's rules and moves alone: not an `etag`, nor the moves a session may ask a `PATCH` for
+                   board's rules and moves alone: not an `etag`, nor the moves a session may only ask the task actor for
 POST /api/v1/tasks:batchCreate, :batchUpdate
                    `{requests, requestId}`, at most 25 requests, answering `{tasks}` (201 and 200, or 202 while the task
                    actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body
@@ -132,15 +133,6 @@ POST /api/v1/tasks/{id}:switchAccount
                    takes no dispatch, no account's adapter opened its session, or
                    the dispatch of the new session does not hold, which closes it; 503 (`SWITCH_UNCONFIRMED`) when the actor does not answer in 60
                    seconds, so read the Task's sessions before asking again.
-GET /api/v1/tasks/{id}/rows
-                   Deprecated: read `/api/v1/machines/-/history` with `taskId =` the Task.
-                   `{position, rows, nextPageToken, totalSize}`: the Task's row on the Board (machine `board`, a step per
-                   lane change, the first `by` the Task's creator) and on each machine, the board's first and then by
-                   machine, each with its whole `trail` (steps name `by`, the actor, where one was kept) and
-                   `finishedRounds`. It takes `pageSize` (default 50, at most 250), `pageToken` (of the same `filter`) and
-                   `filter`, which compares `machine`, `key`, `taskId` (the UUID alone), `state` or `activeOn`. A row names
-                   its subject by `key` (the task's key, or the run's own id where there is no task), its task by `taskId`,
-                   and its times by `activeOn` and, on each trail step, `occurredOn`; a step's `id` is its own subject's
 GET /api/v1/tasks/{id}/comments
                    `{comments, nextPageToken, totalSize}`, oldest first, each `{n, at, actor, text}`. It takes `pageSize`
                    (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which compares
@@ -152,11 +144,6 @@ GET /api/v1/tasks/{id}/checkResults
                    marks the one that counts: the newest of its `name` for its pull request, while `headSha` is that
                    request's head. It takes `pageSize` (default 50, at most 250, or 100 in `FULL`), `pageToken` (of the
                    same task) and `view` (`BASIC`, the default, or `FULL`). Read only
-GET /api/v1/tasks/{id}/moves
-                   Deprecated: `GET /api/v1/machines/board/transitions?key={id}` replaces it.
-                   {items}: the verdict on each column the Task may move to, judged now. Rules that ask about a pull request,
-                   another task, a link or the model and effort matrix are not checked, so `allowed: true` does not promise
-                   the write passes
 GET /api/v1/tasks/{id}/spend
                    Deprecated: `GET /api/v1/spend?filter=taskId={id}&view=FULL` replaces it.
                    What the Task spent beside its norm, an open Task's too: the record `/api/v1/spend` lists (`completedOn`
@@ -169,7 +156,8 @@ GET /api/v1/tasks/{id}/workspace
                    a Task with none, as every Task has under `[workspace]` kind `none`
 GET /api/v1/tasks/{id}/record
                    {task, rows, moves, milestone, docs, faults}: what a Task's open draws but its spend, which the open asks
-                   of `/spend` beside it: the `FULL` view, the rows without the Board row, the moves' `items`, `milestone`
+                   of `/spend` beside it: the `FULL` view, `rows`, the Task's row on each machine but the Board, each with its
+                   whole `trail` and `finishedRounds`, `moves`, the verdict on each column the Task may move to, `milestone`
                    as `{title, description, specs}` (null for none), `docs` as `{key, title, type}` for each board doc the
                    Task or its milestone's specs name ([] for none) and `faults` as `{reason, startedOn}` for each task
                    actor failure that moved no task, oldest first; 404 for a task the board does not hold

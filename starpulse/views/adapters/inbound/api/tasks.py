@@ -6,20 +6,16 @@ from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json
-from starlette.requests import Request
 
 from starpulse.contracts.api.dto.errors import (
     ChangesUnavailable,
-    NotHere,
     Unimplemented,
     relayed,
 )
-from starpulse.contracts.api.dto.pages import TaskMoves
 from starpulse.contracts.api.dto.task.record import TaskRecordDoc, TaskRecordMilestone
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions.dispatched import started as started_by
 from starpulse.event_log.store.actor_history import ActorHistory
-from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.application.commands.policies import accepted_machines
 from starpulse.views.application.commands.tasks import Onto
@@ -49,28 +45,6 @@ def stream_position(api: Api) -> int:
 def history_key(task: str, feed: BoardFeed) -> str:
     """The key `task`'s history is filed under."""
     return feed.keys.canonical(task) if feed.keys else task
-
-
-def made_by(api: Api, task: str) -> dict | None:
-    """Who made the Board task `task` and when, as its history holds it."""
-    return api.history.creation(history_key(task, api.feed))
-
-
-def _held(request: Request) -> tuple[Api, str]:
-    """The request's seams and the key of the task its path names, an archived one too; 404 for none."""
-    api = seams(request)
-    name = request.path_params["id"]
-    key, lane = api.feed.lane_of(name)
-    if lane is None:
-        raise NotHere(noun="task", ref=name).refused()
-    return api, key
-
-
-@answers("task_moves")
-def moves(request: Request) -> TaskMoves:
-    with seams(request).feed.one_answer():  # the task's row is read once, on one connection
-        api, key = _held(request)
-        return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
 
 
 def spend_of(api: Api, name: str) -> bytes | None:

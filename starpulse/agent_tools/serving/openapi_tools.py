@@ -236,7 +236,7 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         required += [key for key in body.get("required", []) if key not in params]
     if name == _EDIT and "changes" in properties:
         properties["changes"]["properties"]["archived"] = _ARCHIVED
-        properties["reason"] = {**properties["reason"], "description": _ARCHIVE_REASON}
+        properties["reason"] = {"type": "string", "description": _ARCHIVE_REASON}
     if name == _TASK:
         properties[_ALL_COMMENTS] = _ALL_COMMENTS_SCHEMA
         properties[_READER] = {"type": "string", "description": _NAMED_FOR_YOU}
@@ -254,9 +254,6 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
 def _batch(parts: Mapping[str, ApiTool]) -> ApiTool:
     """The batch operations as one tool, each one's `requests` under its argument in `parts`."""
     properties = {name: tool.schema["properties"]["requests"] for name, tool in parts.items()}
-    if patches := properties.get("patches"):
-        patch = patches["items"]["properties"]
-        patch["reason"] = {**patch["reason"], "description": _ARCHIVE_REASON}
     properties["requestId"] = next(iter(parts.values())).schema["properties"]["requestId"]
     schema = {"type": "object", "properties": properties}
     routes = ", ".join(tool.path for tool in parts.values())
@@ -264,8 +261,8 @@ def _batch(parts: Mapping[str, ApiTool]) -> ApiTool:
 
 
 def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()) -> Any:
-    """`node` with each `$ref` replaced by what it names and no deprecated property, which a caller still sending it may
-    keep but no tool offers; a reference that leads back to itself is left as an open schema."""
+    """`node` with each `$ref` replaced by what it names; a reference that leads back to itself is left as an open
+    schema."""
     if isinstance(node, list):
         return [_resolved(document, item, seen) for item in node]
     if not isinstance(node, dict):
@@ -277,11 +274,7 @@ def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()
         for part in ref.removeprefix("#/").split("/"):
             target = target[part]
         return _resolved(document, target, (*seen, ref))
-    return {
-        key: _resolved(document, value, seen)
-        for key, value in node.items()
-        if not (isinstance(value, dict) and value.get("deprecated") is True)
-    }
+    return {key: _resolved(document, value, seen) for key, value in node.items()}
 
 
 def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[str, str]) -> dict[str, Any]:

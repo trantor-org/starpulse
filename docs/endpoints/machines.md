@@ -28,14 +28,6 @@ GET /api/v1/machineStateCounts
                    `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count, runs}`: how many
                    things are in each state of each machine but the Board, `runs` those that are no task's. It takes
                    `pageSize` (at most 500) and `pageToken`
-GET /api/v1/machines/{name}/rows
-                   Deprecated: read `history` with `latest = true`.
-                   `{position, rows, nextPageToken, totalSize}`: the rows a machine other than the Board holds, none with a
-                   trail. A `name` of `-` reads every such machine's rows in one answer (AIP-159), one machine after
-                   another. It takes `pageSize` (default 50, at most 500), `pageToken` and `filter`: `taskId =` a task's
-                   UUID or key, `machine =` a machine's name (each joined by `OR` with its own field alone) and
-                   `open = true`, which keeps the rows of tasks neither archived nor done. A machine the server does not
-                   serve, or a task it does not hold, is 404
 POST /api/v1/machines/{name}:transition
                    `{key, event, to, comment}`: send a task (its key, an alias or its UUID) or a run (its own id) one event
                    of the machine. The machine's definition says where the event leads and who may send it, and
@@ -46,8 +38,8 @@ POST /api/v1/machines/{name}:transition
                    the task's `moved` event is that wake, sent once the move and its comment are written. A session's
                    move the task actor makes needs a `comment`. The answer is the move, `{machine, key, taskId, from, to,
                    event, by, occurredOn, latest, final, warnings}`: 200 once it is made, 202 with `occurredOn` null
-                   while the task actor has to make it. A Board move is judged as the same edit of the task's `status` or
-                   `moveTo` is, and refused in the same words. The phase machine takes only the event `:finishPhase`
+                   while the task actor has to make it. A Board move is judged by the board's rules and lands as a write of the
+                   task. The phase machine takes only the event `:finishPhase`
                    would record. Refused: 404 for an unknown machine or thing, 422 (`UNKNOWN_EVENT`, `SEVERAL_TARGETS`)
                    for an event the machine does not declare or one whose target is not settled, 422 too for a `comment`
                    on a run no task holds or a session's move that needs one and has none, 409
@@ -62,10 +54,6 @@ GET /api/v1/machines/{name}/transitions
                    rules (`{reason, skill}`) the move breaks though the caller may still make it. Rules that ask about a
                    pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true`
                    does not promise the move is made. An unknown machine or thing is 404
-GET /api/v1/machineRowCounts
-                   Deprecated: read `machineStateCounts`.
-                   `{position, counts, nextPageToken, totalSize}`, each count a `{machine, state, count, runs}` of the rows
-                   `machines/-/rows` holds, `runs` those of no Task. It takes `pageSize` (at most 500) and `pageToken`
 GET /api/v1/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
                    transitions, writers, launches, parents, children, layout, next}`, each state, event row, writer and

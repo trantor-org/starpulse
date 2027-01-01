@@ -80,7 +80,7 @@ def _left(made: Created) -> dict[str, object]:
     return made.model_dump(exclude={"task"}, exclude_none=True)
 
 
-def _unstale(request: TaskPatchRequestV1, task: str, onto: Onto) -> None:
+def _unstale(request: TaskPatchRequest, task: str, onto: Onto) -> None:
     """Raise the 409 for an edit whose `etag` is no longer `task`'s."""
     if request.etag is not None:
         current_etag(task, request.etag, onto.feed.etag(task))
@@ -125,7 +125,7 @@ def batch_create_v1(request: BatchCreateRequestV1, into: Into, views: Views) -> 
     return _BATCH_CREATES.run(request.requestId, created)
 
 
-def _edit_one(request: TaskPatchRequestV1, task: str, onto: Onto) -> tuple[bool, list[str]]:
+def _edit_one(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[bool, list[str]]:
     """Edit `task` as `request` says, over its `etag`: whether the task actor still has to act, and the lane rules the
     edit broke."""
     # only a change to a wait parks, so no other edit reads the task ahead of its write
@@ -238,11 +238,12 @@ def actor_of(writer: str) -> str:
 
 
 def move_task_v1(writer: str, task: str, onto: Onto, **sent: Any) -> tuple[bool, list[str]]:
-    """Edit `task` as a PATCH of `sent` by the header's `writer` does, every rule judging it as it judges that edit:
-    whether the task actor still has to act, and the lane rules the edit broke."""
+    """Write `sent` to `task` as the header's `writer`, every rule judging it as it judges an edit, a move of `status` or
+    `move_to` included, which no route's edit takes: whether the task actor still has to act, and the lane rules the
+    write broke."""
     body = _named(writer) | sent
     read = _read_by(onto.board)
-    request = checked(TaskPatchRequestV1, lambda: TaskPatchRequestV1.model_validate(body, context=read))
+    request = checked(TaskPatchRequest, lambda: TaskPatchRequest.model_validate(body, context=read))
     return _edit_one(request, task, onto)
 
 

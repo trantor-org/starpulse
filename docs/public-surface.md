@@ -119,6 +119,13 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ve
 
 ### Changes in 0.y
 
+Release note: `GET /api/v1/tasks/{id}/rows`, `/api/v1/tasks/{id}/moves`, `/api/v1/machines/{name}/rows` and
+`/api/v1/machineRowCounts` are removed. Read `/api/v1/machines/{name}/history`,
+`/api/v1/machines/{name}/transitions` and `/api/v1/machineStateCounts`; a task's rows are in its
+`/api/v1/tasks/{id}/record`. A task's `PATCH` and `:batchUpdate` refuse `moveTo`, `changes.status` and `reason` with
+422: move a task with `POST /api/v1/machines/board:transition`, its why as `comment`, and archive one with `DELETE`,
+its why as `reason`.
+
 Release note: `GET /api/v1/spend` takes `filter=taskId=<key or id>`, which answers one task's record, open or finished,
 and `GET /api/v1/tasks/{id}/spend` is deprecated for it.
 
@@ -137,8 +144,7 @@ harness telemetry answers 501. `GET /api/v1/tasks/-/spend` answers the same and 
 
 Release note: the `filter` of each list describes its fields and comparisons on the parameter, with named `examples`, and
 not in the operation's description, so a list tool tells them on its `filter` argument. A View in a Board file may filter
-`/api/v1/sessions`, `/api/v1/spend` and `/api/v1/taskSpend` by the fields each takes, and
-`/api/v1/tasks/{id}/rows` by `machine`, `key`, `taskId`, `state` and `activeOn`, not `open`, which that list refuses.
+`/api/v1/sessions`, `/api/v1/spend` and `/api/v1/taskSpend` by the fields each takes.
 
 Release note: Python modules are no longer a public surface. An adapter or consumer that imports StarPulse has no
 compatibility promise: it runs as its own process and uses the command line, the HTTP API, the events and their schema
@@ -154,7 +160,7 @@ Release note: the task list's `completedOn >=` filter keeps the tasks completed 
 
 Release note: `board_move` moves a task and `board_moves` lists the moves it may make, through
 `POST /api/v1/machines/{name}:transition` and `GET /api/v1/machines/{name}/transitions`; `board_edit` and `board_batch` no
-longer offer `moveTo` or `changes.status`, which a task's `PATCH` still takes, deprecated.
+longer offer `moveTo` or `changes.status`.
 
 Release note: the board tools and CLI verbs call `/api/v1`, and a tool takes its fields: a list takes `filter`,
 `pageSize` and `pageToken`; `board_edit` sends the `etag` it read in place of `base`; `move_to` is `moveTo` and

@@ -15,9 +15,6 @@ _UNARCHIVED = "Archived records are left out unless the filter names `archived`.
 _BY_ID = f"{_UNARCHIVED[:-1]}, or only `id=`."
 _TASK_NAMED = "A task is named by its key or id."
 _ARCHIVED = {"archived": Takes(EQUALS, "archived or not", bool)}
-_ROWS_RULE = (
-    "`open=false` is refused: the list keeps every row or the open tasks' alone. `OR` joins a field only with itself."
-)
 _HISTORY_RULE = "`open`, `latest` and `final` take `true` alone. `OR` joins a field only with itself, and `occurredOn` with nothing."
 #: What the filter of each list takes, by field.
 TAKES: Mapping[str, Mapping[str, Takes]] = {
@@ -34,11 +31,6 @@ TAKES: Mapping[str, Mapping[str, Takes]] = {
     "machines": {"name": Takes(EQUALS, "with this name"), **_ARCHIVED},
     "policies": {"name": Takes(EQUALS, "with this name"), "on": Takes(EQUALS, "turned on or not", bool), **_ARCHIVED},
     "jobs": {},
-    "rows": {
-        "taskId": Takes(("=",), "of this task"),
-        "machine": Takes(("=",), "on this machine"),
-        "open": Takes(EQUALS, "of open tasks", bool),
-    },
     "history": {
         "taskId": Takes(("=",), "of this task"),
         "key": Takes(("=",), "of the thing with this key"),
@@ -62,7 +54,6 @@ RULES: Mapping[str, str] = {
     "milestones": _BY_ID,
     "machines": _UNARCHIVED,
     "policies": _UNARCHIVED,
-    "rows": f"{_TASK_NAMED} {_ROWS_RULE}",
     "history": f"{_TASK_NAMED} {_HISTORY_RULE}",
     "taskRelations": _TASK_NAMED,
 }

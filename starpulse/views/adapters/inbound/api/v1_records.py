@@ -13,7 +13,6 @@ then returns it.
   `DELETE` archives it and `POST :undelete` restores it. Each answers the record's `BASIC` view.
 - `GET /api/v1/machines/{name}/history`: a page of what happened in a machine, newest first, `-` in every machine.
 - `GET /api/v1/machineStateCounts`: how many things are in each state of each machine but the Board.
-- `GET /api/v1/machines/{name}/rows` and `/api/v1/machineRowCounts`: deprecated for those two.
 - `POST /api/v1/machines/{name}:transition` moves a thing of a machine, and `GET /api/v1/machines/{name}/transitions`
   lists the moves it may make now, judged for the caller the writer header names.
 - `GET /api/v1/jobs` and `/api/v1/jobs/{name}`; with `Accept: text/event-stream` and `from`, each change past that position.
@@ -46,7 +45,6 @@ from starpulse.contracts.api.dto.v1.records import (
     JobsV1,
     MachineHistoryV1,
     MachinePatchV1,
-    MachineRowCountsV1,
     MachineStateCountsV1,
     MilestoneCreateRequestV1,
     MilestonePatchRequestV1,
@@ -60,7 +58,6 @@ from starpulse.contracts.api.dto.v1.records import (
     RoleListV1,
     RoleListWriteV1,
     RowCountsRequestV1,
-    RowsRequestV1,
     TaskTypeListV1,
     TaskTypeListWriteV1,
 )
@@ -208,28 +205,11 @@ def machine_history(request: Request) -> MachineHistoryV1:
     return list_history(asked, request.path_params["name"], api.feed, lambda: stream_position(api))
 
 
-def _counted(request: Request) -> MachineRowCountsV1:
-    api = seams(request)
-    asked = checked_query(RowCountsRequestV1, query(request))
-    return runtime.row_counts(asked, api.feed, partial(stream_position, api))
-
-
 @answers("v1_machine_state_counts")
 def machine_state_counts(request: Request) -> MachineStateCountsV1:
-    return MachineStateCountsV1.model_validate(_counted(request).model_dump())
-
-
-@answers("v1_machine_rows")
-def machine_rows(request: Request) -> Encoded:
     api = seams(request)
-    asked = checked_query(RowsRequestV1, query(request))
-    position = partial(stream_position, api)
-    return Encoded(runtime.list_rows(asked, request.path_params["name"], api.feed, position), None)
-
-
-@answers("v1_machine_row_counts")
-def machine_row_counts(request: Request) -> MachineRowCountsV1:
-    return _counted(request)
+    asked = checked_query(RowCountsRequestV1, query(request))
+    return runtime.state_counts(asked, api.feed, partial(stream_position, api))
 
 
 @answers("v1_policies")
@@ -767,21 +747,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "List machine state counts",
                 BODIES["v1_machine_state_counts"],
                 description="A page of how many things are in each state of each machine but the Board",
-                most=runtime.MAX_ROWS,
-            ),
-        ),
-        ReadRoute(
-            "/v1/machines/{name}/rows",
-            machine_rows,
-            frozenset(RowsRequestV1.model_fields),
-            op=Op(
-                "List machine rows",
-                BODIES["v1_machine_rows"],
-                deprecated=True,
-                description="A page of the rows one machine holds, or with `-` every one but the Board's, none with a trail",
-                takes=TAKES["rows"],
-                rule=RULES["rows"],
-                most=runtime.MAX_ROWS,
+                most=runtime.MAX_COUNTS,
             ),
         ),
         ReadRoute(
@@ -795,18 +761,6 @@ def routes(api: Api) -> list[ApiRoute]:
                 writer=True,
                 most=MAX_TRANSITIONS,
                 description="The moves a task or run may make now in a machine, each judged for the caller",
-            ),
-        ),
-        ReadRoute(
-            "/v1/machineRowCounts",
-            machine_row_counts,
-            frozenset(RowCountsRequestV1.model_fields),
-            op=Op(
-                "List machine row counts",
-                BODIES["v1_machine_row_counts"],
-                deprecated=True,
-                description="A page of how many rows sit in each state of each machine but the Board's",
-                most=runtime.MAX_ROWS,
             ),
         ),
         _list("/v1/policies", policy_list, "v1_policies", "List policies", "A page of the policies a filter keeps"),

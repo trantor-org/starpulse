@@ -7,8 +7,7 @@
   and `from`, each change past that position to a task the filter keeps.
 - `GET /api/v1/tasks/{id}`: one task by UUID or key (`view`).
 - `GET /api/v1/taskRelations` (`pageSize`, `pageToken`, `filter`): how tasks wait on and follow each other.
-- `GET /api/v1/tasks/{id}/rows` (`pageSize`, `pageToken`, `filter`), `/moves` and `/spend`: its machine rows with their
-  trails a page at a time, the verdict on each move and its spend by phase.
+- `GET /api/v1/tasks/{id}/spend`: its spend by phase.
 - `GET /api/v1/tasks/{id}/comments` (`pageSize`, `pageToken`, `filter`): a page of its comments, oldest first.
 - `GET /api/v1/tasks/{id}/checkResults` (`pageSize`, `pageToken`, `view`): a page of what policy commands printed for it.
 - `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
@@ -54,7 +53,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 from opentelemetry import trace
 from pydantic import TypeAdapter
-from pydantic_core import to_json
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -94,7 +92,6 @@ from starpulse.contracts.api.dto.v1.tasks import (
     CommentListRequestV1,
     CommentsV1,
     CreateRequestV1,
-    MachineTaskListRequestV1,
     TaskChangeV1,
     TaskLinkAnswerV1,
     TaskLinkRequestV1,
@@ -118,7 +115,6 @@ from starpulse.contracts.requests.filters import COMPARISONS, EQUALS, ORDERS, Ta
 from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.database.pinned import pin
@@ -145,8 +141,6 @@ from starpulse.views.adapters.inbound.api.tasks import (
     accepted_of,
     beside_task,
     history_key,
-    made_by,
-    moves,
     onto_of,
     spend_of,
     stream_position,
@@ -181,7 +175,7 @@ from starpulse.views.application.commands.tasks_v1 import (
     restore_task_v1,
 )
 from starpulse.views.application.queries.list_filter import RULES, TAKES
-from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
+from starpulse.views.application.queries.machine_rows import v1_rows
 from starpulse.views.application.queries.page_tokens import NAMED, page_place, page_token
 from starpulse.views.application.queries.record_reads_v1 import (
     MAX_COMMENTS,
@@ -194,7 +188,6 @@ from starpulse.views.application.queries.task.list_v1 import MAX_TASKS, TaskChan
 from starpulse.views.application.queries.task.relations import MAX_RELATIONS, task_relations
 from starpulse.views.application.queries.task.spend_list import task_spend_rows
 from starpulse.views.model.encoding import encode
-from starpulse.views.model.machine_shape import BOARD
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
@@ -202,7 +195,7 @@ if TYPE_CHECKING:  # annotation only
 _tracer = trace.get_tracer("starpulse")
 #: A `pageToken`'s parts: the session and harness the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[str, str, str])
-#: The most sessions, machine rows, action runs or settled tasks one answer holds.
+#: The most sessions, action runs or settled tasks one answer holds.
 _MAX_SIZE = 250
 _TIMED = (*EQUALS, *ORDERS)
 #: What the filter of each list below takes, by field.
@@ -213,19 +206,10 @@ _SESSION_FIELDS = {
     "state": Takes(COMPARISONS, "in this state", get_args(SessionV1.model_fields["state"].annotation)),
     "lastTurnOn": Takes(_TIMED, "whose last turn was then", datetime),
 }
-_ROW_FIELDS = {
-    "machine": Takes(COMPARISONS, "on this machine"),
-    "key": Takes(COMPARISONS, "with this key"),
-    "taskId": Takes(COMPARISONS, "of the task with this id"),
-    "state": Takes(COMPARISONS, "in this state of their machine"),
-    "activeOn": Takes(_TIMED, "last active then", datetime),
-}
 #: What the document says of a filter whose text fields take every comparison.
 _TEXT_RULE = (
     "On a text field, `:` keeps a value that contains the text, and `<`, `<=`, `>` and `>=` compare alphabetically."
 )
-#: A machine rows `pageToken`'s parts: where `_row_order` puts the page's last row, and its filter.
-_ROW_TOKEN = TypeAdapter(tuple[bool, str, str, str])
 #: A `FULL` spend record holds its phases, so fewer of them are answered at once.
 _MAX_FULL_SPEND_RECORDS = 50
 _TASK_SPEND_FIELDS = {
@@ -341,41 +325,6 @@ def task_workspace_read(request: Request) -> WorkspaceV1:
     if (record := WorkspaceRecords(api.history.engine).read(key)) is None:
         raise NotHere(noun="task with a workspace", ref=key).refused()
     return WorkspaceV1.model_validate(record)
-
-
-@answers("v1_task_rows")
-def task_rows_read(request: Request) -> Encoded:
-    api = seams(request)
-    asked = checked_query(MachineTaskListRequestV1, query(request))
-    groups = _parsed(asked.filter, _ROW_FIELDS)
-    after = page_place(asked.pageToken, asked.filter, _ROW_TOKEN)[:3] if asked.pageToken else None
-    position = stream_position(api)  # before the rows: a change after it is replayed, none is missed
-    with api.feed.pinned_rows():
-        found = task_rows(request.path_params["id"], api.feed, partial(made_by, api), _only_machine(groups))
-        found = v1_rows(found, api.feed)
-    rows = sorted((row for row in found if _kept(row, groups, _row_meets)), key=_row_order)
-    page, token = _paged(rows, _row_order, after, asked.pageSize, asked.filter)
-    body = {"position": position, "rows": page, "nextPageToken": token, "totalSize": len(rows)}
-    return Encoded(to_json(body), None)
-
-
-def _only_machine(groups: list[list[Term]]) -> str | None:
-    """The one machine every row `groups` keeps is on, None where they name no single one."""
-    alone = (str(g[0].value) for g in groups if len(g) == 1 and (g[0].field, g[0].op) == ("machine", "="))
-    return next(alone, None)
-
-
-def _row_order(row: dict[str, Any]) -> tuple[bool, str, str]:
-    """The Board's row first, then by machine."""
-    return row["machine"] != BOARD, row["machine"], row["key"]
-
-
-def _row_meets(row: dict[str, Any], term: Term) -> bool:
-    timed = _ROW_FIELDS[term.field].holds is datetime
-    held = datetime.fromisoformat(row[term.field]) if timed else row.get(term.field)
-    if term.field == "state" and isinstance(held, str):  # a state its machine declares, named in any spelling
-        term = term._replace(value=spelled(term.value, (held,)))
-    return holds(term, held)
 
 
 @answers("v1_task_spend")
@@ -845,7 +794,7 @@ def routes(api: Api) -> list[ApiRoute]:
             ),
         ),
         WriteRoute(
-            "/v1/tasks/{id:path}",
+            "/v1/tasks/{id}",
             ("DELETE",),
             encoded(archive, read=viewed_task),
             op=Op(
@@ -962,7 +911,7 @@ def routes(api: Api) -> list[ApiRoute]:
             ),
         ),
         WriteRoute(
-            "/v1/tasks/{id:path}",
+            "/v1/tasks/{id}",
             ("PATCH",),
             encoded(edit, keyed=False),
             op=Op(
@@ -971,20 +920,6 @@ def routes(api: Api) -> list[ApiRoute]:
                 TaskPatchRequestV1,
                 extra=((*asked, "The edit is taken, and the task actor still has to act on the task"),),
                 description="Change the fields named of a task, over the etag read: edit, park, or ask for a freeze or unfreeze",
-            ),
-        ),
-        ReadRoute(
-            "/v1/tasks/{id}/rows",
-            task_rows_read,
-            frozenset(MachineTaskListRequestV1.model_fields),
-            op=Op(
-                "List task rows",
-                BODIES["v1_task_rows"],
-                deprecated=True,
-                description="A page of a task's machine rows, each with every step the event log holds of it",
-                takes=_ROW_FIELDS,
-                rule=f"`taskId` takes an id, never a key. {_TEXT_RULE}",
-                most=_MAX_SIZE,
             ),
         ),
         ReadRoute(
@@ -1009,17 +944,6 @@ def routes(api: Api) -> list[ApiRoute]:
                 description="A page of what policy commands printed for a task, oldest first, each saying whether it "
                 "counts for its pull request's current head",
                 most=MAX_SIZE["checkResults"],
-            ),
-        ),
-        ReadRoute(
-            "/v1/tasks/{id}/moves",
-            moves,
-            op=Op(
-                "List task moves",
-                BODIES["task_moves"],
-                description="The verdict on each column a task may move to; `GET /api/v1/machines/{name}/transitions` "
-                "replaces it",
-                deprecated=True,
             ),
         ),
         ReadRoute(

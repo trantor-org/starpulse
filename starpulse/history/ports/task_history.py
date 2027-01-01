@@ -28,10 +28,6 @@ class TaskStays(TaskPaths, Protocol):
 class TaskRecords(Protocol):
     engine: Engine
 
-    def creation(self, task: str) -> dict | None:
-        """`{at, by}` of the task's creation; None for a task with no row."""
-        ...
-
     def finished_spend(
         self, groups: Sequence[Sequence[Term]], after: tuple[datetime, str] | None, limit: int
     ) -> tuple[list[dict], int]:

@@ -30,7 +30,7 @@ from starpulse.event_log.database.pinned import connected, pin
 from starpulse.event_log.machines import machine_refs
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, relations, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.machine.fold import agent_of, placed_agent, title_of
+from starpulse.event_log.readmodel.machine.fold import agent_of, placed_agent
 from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
 from starpulse.event_log.schema import fixed_sql
 from starpulse.event_log.schema.tables import epoch, epoch_sql, from_stored, machine_events, stored
@@ -128,13 +128,6 @@ _TASK_STEPS = select(
     machine_events.c.task_id == task_uuid.of(bindparam("task")),
     machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
 )
-
-
-def _grouped(shape: hot_sql.Shape, placed: Select | CompoundSelect) -> Select:
-    """`placed`'s rows as one JSON text and a count for each machine."""
-    rows_of = placed.subquery()
-    written = literal_column(hot_sql.machine_rows(shape))
-    return select(rows_of.c.machine, written.label("rows"), func.count().label("n")).group_by(rows_of.c.machine)
 
 
 def _packed(placed: Select | CompoundSelect) -> Select:
@@ -369,11 +362,6 @@ class ReadModel:
             found = from_json(db.execute(queries.titled(ids)).scalar_one())
         return {item.pop("id"): item for item in found}
 
-    def created(self, ids: Collection[str]) -> dict[str, float]:
-        """When each of the Tasks `ids` names was made, by id, archived Tasks included; an id that names none is absent."""
-        with self._reading() as db:
-            return {key: made.timestamp() for key, made in db.execute(queries.created(ids))}
-
     def linked(self, uuids: Collection[str], roles: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, reference)` of each link of `roles` that each task holds, oldest first, by the task's UUID; a task with none is absent."""
         found: dict[str, list[tuple[str, str]]] = {}
@@ -566,20 +554,6 @@ class ReadModel:
         """The agent `machine` holds for each of `tasks` (keys) it places, by key, read in one row however many."""
         return {agent["id"]: agent for _, agent in _unpacked(self._asked(hot_sql.AGENT_ROWS, (machine,), tasks))}
 
-    def listed_agents(self, machines: Collection[str], tasks: Collection[str]) -> dict[str, dict[str, dict[str, Any]]]:
-        """What a list of rows draws of each of `tasks` (keys) on `machines`, by machine in the order given, then by key:
-        no trail, and every row in one however many are named."""
-        found: dict[str, dict[str, dict[str, Any]]] = {machine: {} for machine in machines}
-        for machine, task, state, steps, active in from_json(self._asked(hot_sql.LISTED_ROWS, found, tasks)):
-            found[machine][task] = {
-                "title": title_of(machine, task),
-                "model": "",
-                "state": state,
-                "steps": steps,
-                "active": active,
-            }
-        return found
-
     def _asked(self, statement: str, machines: Collection[str], tasks: Collection[str]) -> str:
         asked = {"machines": json.dumps(list(machines)), "tasks": json.dumps(list(dict.fromkeys(tasks)))}
         with self._reading() as db:
@@ -619,54 +593,16 @@ class ReadModel:
             lanes.setdefault(name, []).append(agent)
         return lanes
 
-    def machine_arrays(
-        self,
-        shape: hot_sql.Shape,
-        since: float | None = None,
-        keep_open: str | None = None,
-        live_since: float | None = None,
-        machine: str | None = None,
-        task: str | None = None,
-        open_outside: str | None = None,
-    ) -> dict[str, tuple[str, int]]:
-        """`machine_lanes` as the JSON a list of `shape` sends, of one `task` alone when it names one: every machine's rows
-        joined by commas, and their count. SQLite writes them: fetching each row alone waits for the GIL once a row.
-        `open_outside` names the done lane and keeps the rows of open Tasks alone (`queries.open_task`), with no window."""
+    def task_arrays(self, shape: hot_sql.Shape, task: str) -> dict[str, str]:
+        """`task`'s row on every machine that holds one, as the JSON a list of `shape` sends, by machine. SQLite writes
+        them: fetching each row alone waits for the GIL once a row."""
         with self._reading() as db:
-            if task is not None and (machine, since, open_outside) == (None, None, None):
-                found = from_json(db.exec_driver_sql(hot_sql.task_arrays(shape), {"task": task}).scalar_one())
-            else:
-                found = db.execute(
-                    _grouped(shape, self._placed(machine, since, keep_open, live_since, task, open_outside))
-                ).all()
-        return {name: (joined, count) for name, joined, count in found}
-
-    def rows_page(
-        self,
-        drawn: Collection[str],
-        done: str,
-        after: tuple[str, str],
-        size: int,
-        since: float | None = None,
-    ) -> tuple[bytes, int, tuple[str, str] | None]:
-        """A page of the rows on the machines `drawn` in (machine, id) order past `after`, in
-        one statement: the `/api/v1` rows as a JSON array, how many rows there are in all, and the place of the page's last
-        row when more follow it. They are the open Tasks' rows, or with `since` those `machine_arrays` keeps from then."""
-        statement = hot_sql.OPEN_ROWS_PAGE if since is None else hot_sql.WINDOW_ROWS_PAGE
-        params = _placed_params(drawn, done) | {
-            "since": None if since is None else stored(since),
-            "after_machine": after[0],
-            "after_id": after[1],
-            "size": size,
-        }
-        with self._reading() as db:
-            page, total, remaining, last = db.exec_driver_sql(statement, params).one()
-        place = cast("tuple[str, str]", tuple(json.loads(last))) if (remaining or 0) > size else None
-        return page, total, place
+            written = db.exec_driver_sql(hot_sql.task_arrays(shape), {"task": task}).scalar_one()
+        return dict(from_json(written))
 
     def row_counts(self, drawn: Collection[str], done: str, since: float) -> list[tuple[str, str, int, int]]:
-        """How many of the rows `machine_arrays` keeps from `since` sit in each state of each machine `drawn`, and how many
-        of those are runs of no Task, as (machine, state, count, runs) in order."""
+        """How many rows of the live Tasks, and of the rest placed at or after `since`, sit in each state of each machine
+        `drawn`, and how many of those are runs of no Task, as (machine, state, count, runs) in order."""
         params = _placed_params(drawn, done) | {"since": stored(since)}
         with self._reading() as db:
             return sorted(tuple(row) for row in db.exec_driver_sql(hot_sql.WINDOW_COUNTS, params).all())
@@ -678,7 +614,6 @@ class ReadModel:
         keep_open: str | None = None,
         live_since: float | None = None,
         only_task: str | None = None,
-        open_outside: str | None = None,
     ) -> Select | CompoundSelect:
         mt = machine_tasks.c
         statement = select(*_MACHINE_COLUMNS)
@@ -689,9 +624,6 @@ class ReadModel:
             )
         elif on_machine is not None:
             statement = statement.where(on_machine)
-        if open_outside is not None:
-            opened = select(queries.tasks.c.uuid).where(queries.open_task(open_outside))
-            statement = statement.where(mt.task_id.in_(opened))
         if since is None:
             return statement
         if keep_open is None:

@@ -1,5 +1,5 @@
 // The `/api/v1` answers as the page holds them. v1 names a task and a milestone by UUID; the page names both by key.
-import type { DependencyV1, MachineRowV1, MilestoneV1, TaskListedV1, TaskRelationV1, TaskRowV1 } from ".";
+import type { DependencyV1, MilestoneV1, TaskListedV1, TaskRelationV1, TaskRowV1 } from ".";
 import type { GqlSettled, GqlTask } from "./pageStream";
 
 /** The most a page of a v1 list holds. */
@@ -65,11 +65,9 @@ export function waitsOf(relations: TaskRelationV1[]): Map<string, Wait[]> {
   return waits;
 }
 
-/** A machine row as a task's record answers it, with its trail. */
-export type RowV1 = MachineRowV1 & Partial<Pick<TaskRowV1, "trail" | "finishedRounds">>;
-
-/** A v1 row as the page holds one, its id and title the row's key: tied to that Task unless it is a row of none. */
-export function rowOfV1({ key, taskId, activeOn, trail, ...row }: RowV1) {
+/** A record's machine row as the page holds one, its id and title the row's key: tied to that Task unless it is a row of
+ * none. */
+export function rowOfV1({ key, taskId, activeOn, trail, ...row }: TaskRowV1) {
   return {
     ...row,
     id: key,
@@ -77,7 +75,7 @@ export function rowOfV1({ key, taskId, activeOn, trail, ...row }: RowV1) {
     title: key,
     model: "",
     active: activeOn,
-    ...(trail && { trail: trail.map(({ occurredOn, ...step }) => ({ ...step, at: occurredOn })) }),
+    trail: trail.map(({ occurredOn, ...step }) => ({ ...step, at: occurredOn })),
   };
 }
 

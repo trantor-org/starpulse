@@ -137,13 +137,6 @@ class _Fields(TypedDict, total=False):
     milestone: str
     source: str
     follows: str
-    status: Annotated[
-        Status,
-        Field(
-            description="The state to move the task to: `POST /api/v1/machines/board:transition` replaces it.",
-            json_schema_extra={"deprecated": True},
-        ),
-    ]
     labels: list[str]
     dependencies: list[str]
     dependencyNeeds: list[str]
@@ -192,9 +185,16 @@ class TaskEditsV1(Changes, total=False):
     """What a `PATCH` of a task changes: an edit's fields. `DELETE` and `:undelete` archive and restore."""
 
 
+class StateMove(TypedDict, total=False):
+    """A task's state as a proposed write is judged over it, or as the server moves it: a caller's edit takes none and
+    sends the move to the Board machine's `:transition`."""
+
+    status: Status
+
+
 @with_config(ConfigDict(extra="forbid"))
-class TaskChanges(TaskEditsV1, total=False):
-    """What a `PATCH` of a task changes: an edit's fields, and the state it sets once, which has no etag."""
+class TaskChanges(TaskEditsV1, StateMove, total=False):
+    """A task write's changes: an edit's fields, the state a move sets, and `archived`, which has no etag."""
 
     archived: Annotated[
         StrictBool,
@@ -223,7 +223,7 @@ class ProposedStuck(TypedDict):
 
 
 @with_config(ConfigDict(extra="forbid"))
-class TaskState(_Described, total=False):
+class TaskState(_Described, StateMove, total=False):
     """A task as a proposed write is judged over it: the fields an edit names, and those only the board sets, such as
     the task actor's stall mark (`stuck`). A field left out is empty."""
 
@@ -240,7 +240,7 @@ class TaskState(_Described, total=False):
 
 
 @with_config(ConfigDict(extra="forbid"))
-class ProposedChanges(_Described, total=False):
+class ProposedChanges(_Described, StateMove, total=False):
     """What a proposed edit or move changes, `stuck` being the mark the task actor sets."""
 
     title: Title

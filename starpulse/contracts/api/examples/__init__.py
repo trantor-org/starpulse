@@ -42,10 +42,6 @@ _FILTERS = {
         ("finishedSince", "Finished since a time", f"completedOn>={_SINCE}"),
         ("milestone", "Tasks of a milestone", f"milestoneId={samples.MILESTONE}"),
     ),
-    "/api/v1/tasks/{id}/rows": (
-        ("machine", "Rows on one machine", f"machine={samples.MACHINE}"),
-        ("activeSince", "Rows active since a time", f"activeOn>={_SINCE}"),
-    ),
     "/api/v1/tasks/{id}/comments": (
         ("operator", "Comments the operator wrote", "actor=operator"),
         ("others", "Comments anyone else wrote", "actor!=operator"),
@@ -81,10 +77,6 @@ _FILTERS = {
         ("now", "Where one task is now", f"taskId={samples.TASK} AND latest=true"),
         ("since", "What happened since a time", f"occurredOn>={_SINCE}"),
         ("merged", "Pull requests that merged, with `pull-request` as the path's name", "event=PR_MERGED"),
-    ),
-    "/api/v1/machines/{name}/rows": (
-        ("open", "Rows of open tasks", "open=true"),
-        ("onMachine", "Rows on one machine, with `-` as the path's name", f"machine={samples.MACHINE}"),
     ),
     "/api/v1/policies": (
         ("on", "Policies that are on", "on=true"),

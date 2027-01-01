@@ -902,7 +902,7 @@ describe("fetchWhole", () => {
     const asked: string[] = [];
     const step = { state: "passing", event: "CI_PASSED" };
     const rows = [
-      { machine: "build", key: "TASK-1", state: "green", activeOn: 50 },
+      { machine: "build", key: "TASK-1", state: "green", activeOn: 50, trail: [] },
       { machine: "ci", key: "TASK-1", state: "passing", activeOn: 40, trail: [{ ...step, occurredOn: 40 }] },
     ];
 
