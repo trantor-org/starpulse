@@ -13,15 +13,17 @@ WORKTREE_READY. A phase with no step, no compaction and no tokens is not reporte
 nothing.
 
 `wte` weighs a step's tokens as the provider prices them against one uncached input token of the step's model: an
-output token 5, or 3 on Grok 4.7, a cache read at the model's multiplier (`_PRICES`), and a cache write 2 when the main thread made
-it, which keeps it one hour, else 1.25, the five minutes a subagent keeps it. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
-has, per phase, a `phase_norm_wte`, the median `wte` of that phase over the cell's tasks that ran it; a row whose
-profile cell is under `MIN_N` falls back to the mixed kind x size cell, and its `norm_profile` says which cell it
-took (its own profile, `mixed`, or null with no norm). A phase over `FLAG_RATIO` times it is `phase_above_norm`. A task's `norm_wte` sums the norms of the phases it ran, so a qa round
-is weighed against peers' qa; a task that ran neither `qa` nor `deliver` (typically one closed with no PR, all its spend
+output token 5, or 3 on Grok 4.7, a cache read at the model's multiplier (`_PRICES`), and a cache write 1.25 when it is
+kept five minutes, 2 when one hour. A subagent's is kept five minutes; the main thread's one hour, unless the step's
+`cost` is its five-minute price at one of its model's list prices (`_PRICES`). `task_wte` sums a task's phases. A cell
+(kind x size x row `profile`) of at least `MIN_N` tasks has, per phase, a `phase_norm_wte`, the median `wte` of that
+phase over the cell's tasks that ran it; a row whose profile cell is under `MIN_N` falls back to the mixed kind x size
+cell, and its `norm_profile` says which cell it took (its own profile, `mixed`, or null with no norm). A phase over
+`FLAG_RATIO` times it is `phase_above_norm`. A task's `norm_wte` sums the norms of the phases it ran, so a qa round is
+weighed against peers' qa; a task that ran neither `qa` nor `deliver` (typically one closed with no PR, all its spend
 in `implement`) takes instead its cell's whole-task median, the median of the peers' summed phase `wte` (their main
-profile's cell with `MIN_N` of them, else the mixed one). A task over `FLAG_RATIO` times its `norm_wte` is `above_norm`. A phase
-of turns alone (`whole_turns`) is never `phase_above_norm`, nor makes its task reviewed.
+profile's cell with `MIN_N` of them, else the mixed one). A task over `FLAG_RATIO` times its `norm_wte` is
+`above_norm`. A phase of turns alone (`whole_turns`) is never `phase_above_norm`, nor makes its task reviewed.
 
 A phase's `background_models` are the `models` every step of which was a background call (a side request with no
 subagent: the harness's own prompt suggestion or session title), still counted in its steps, tokens and `wte`.
@@ -84,17 +86,29 @@ PHASES = ("setup", MachineState.DISCOVERY, *TIMED_PHASES)
 READY = (MachineState.DISCOVERY, "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
-#: A model's output and cache-read price against one uncached input token: `_ANY_PRICE` for any model not listed.
+#: A model's list prices per million uncached input tokens, in dollars (two for one priced by prompt size, none where
+#: none is held), and its output and cache-read price against one such token: `_ANY_PRICE` for a model not listed.
 #: A cache write is priced by how long it is kept, not by model.
 _HOUR_WRITE = 2.0
 _FIVE_MINUTE_WRITE = 1.25
+#: The first pattern that names a model wins, so a minor version stands above the pattern that also matches it.
 _PRICES = (
-    (re.compile(r"(?:fable|mythos)-5-[12](?!\d)"), 5.0, 0.025),
-    (re.compile(r"(?:opus|sonnet)-5-[56](?!\d)"), 5.0, 0.05),
-    (re.compile(r"grok-4\.7"), 3.0, 0.25),
-    (re.compile(r"composer-2\.5"), 5.0, 0.4),
+    (re.compile(r"(?:fable|mythos)-5-1(?!\d)"), (10.0,), 5.0, 0.025),
+    (re.compile(r"(?:fable|mythos)-5-2(?!\d)"), (8.0,), 5.0, 0.025),
+    (re.compile(r"(?:fable|mythos)-5(?!\d)"), (10.0,), 5.0, 0.1),
+    (re.compile(r"opus-5-[56](?!\d)"), (4.0,), 5.0, 0.05),
+    (re.compile(r"opus-5(?!\d)"), (5.0,), 5.0, 0.1),
+    (re.compile(r"opus-4-[5-8](?!\d)"), (5.0,), 5.0, 0.1),
+    (re.compile(r"opus-4(?!\d)"), (15.0,), 5.0, 0.1),
+    (re.compile(r"sonnet-5-[56](?!\d)"), (2.0,), 5.0, 0.05),
+    (re.compile(r"sonnet-5(?!\d)"), (2.0,), 5.0, 0.1),
+    (re.compile(r"sonnet-4(?!\d)"), (3.0,), 5.0, 0.1),
+    (re.compile(r"haiku-5-5(?!\d)"), (0.1, 0.5), 5.0, 0.1),
+    (re.compile(r"haiku-4-5(?!\d)"), (1.0,), 5.0, 0.1),
+    (re.compile(r"grok-4\.7"), (), 3.0, 0.25),
+    (re.compile(r"composer-2\.5"), (), 5.0, 0.4),
 )
-_ANY_PRICE = (5.0, 0.1)
+_ANY_PRICE = ((), 5.0, 0.1)
 #: What a pair counts apart, as `opening_<name>`, for the opening steps among its own.
 OPENED = ("steps", *CLASSES, "wte")
 
@@ -102,10 +116,17 @@ OPENED = ("steps", *CLASSES, "wte")
 def wte(step: Mapping[str, Any]) -> float:
     """The weighted token equivalent of one `step` (see the module docstring)."""
     tokens = step["tokens"]
-    write = _HOUR_WRITE if step.get("origin") == "main" else _FIVE_MINUTE_WRITE
     model = step.get("model") or ""
-    output, read = next(((out, cached) for named, out, cached in _PRICES if named.search(model)), _ANY_PRICE)
-    return tokens["input"] + write * tokens["cache_write"] + read * tokens["cache_read"] + output * tokens["output"]
+    _, bases, output, read = next((row for row in _PRICES if row[0].search(model)), (None, *_ANY_PRICE))
+    rest = tokens["input"] + read * tokens["cache_read"] + output * tokens["output"]
+    five_minutes = rest + _FIVE_MINUTE_WRITE * tokens["cache_write"]
+    # The telemetry names no lifetime, so only the bill tells a main-thread write that was kept five minutes.
+    cost = step.get("cost")
+    if step.get("origin") != "main" or (
+        cost is not None and any(isclose(cost, base * five_minutes / 1e6, rel_tol=1e-6) for base in bases)
+    ):
+        return five_minutes
+    return rest + _HOUR_WRITE * tokens["cache_write"]
 
 
 _FIELDS = (*CLASSES, "steps", "compactions", "wte")

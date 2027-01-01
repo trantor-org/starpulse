@@ -56,6 +56,7 @@ def _step(task: str | None, s: Signal) -> dict[str, Any]:
         "activities": [],
         "keys": [],
         "tokens": {name: getattr(s, name) for name in _TOKENS},
+        "cost": s.cost,
         "captured": s.captured,
         "eval": s.eval,
     }
