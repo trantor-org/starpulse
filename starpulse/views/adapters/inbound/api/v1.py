@@ -38,6 +38,8 @@
 - `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
   `:collect` answers the messages waiting for it and marks them delivered.
 - `POST /api/v1/sessions:hook?harness=` takes a harness's hook input as it wrote it (`sessions.hook`).
+- `POST /api/v1/sessions/{id}:changeProfile` asks the task actor to restart a task's holding session on another model or
+  effort (`commands.profiles`).
 - `POST /api/v1/accounts/{name}:reportUsage` takes the usage an account's status line posts.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
 """
@@ -59,6 +61,7 @@ from starpulse.contracts.api.dto.errors import NoRecord, NoScheduler, NotHere, U
 from starpulse.contracts.api.dto.policy_definition import ACTION_KINDS
 from starpulse.contracts.api.dto.report import ReadyReport
 from starpulse.contracts.api.dto.requests import (
+    SessionChangeProfileRequest,
     StreamRequest,
     TaskFinishPhaseRequest,
     TaskRestartRequest,
@@ -115,7 +118,9 @@ from starpulse.event_log.database.pinned import pin
 from starpulse.event_log.store.actor_history import ACTOR_FAULT, ActorHistory
 from starpulse.event_log.store.check_results import CheckResults
 from starpulse.event_log.store.workspaces import WorkspaceRecords
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions import hook_rules
+from starpulse.sessions.profile import Default, off_default
 from starpulse.views.adapters.inbound.api import (
     board,
     page_stream,
@@ -154,6 +159,7 @@ from starpulse.views.application.commands.judging import judge_write
 from starpulse.views.application.commands.links import ask_link_v1
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.phases import finish_phase
+from starpulse.views.application.commands.profiles import change_profile
 from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
 from starpulse.views.application.commands.starts import take_task
@@ -235,7 +241,7 @@ class _Wrote(NamedTuple):
 
 def _views(api: Api) -> TaskViews:
     board = api.board
-    return TaskViews(api.feed, board.read_listed, board.read_full)
+    return TaskViews(api.feed, board.read_listed, board.read_full, api.services.harness_config)
 
 
 @answers("v1_tasks")
@@ -441,7 +447,7 @@ def session_record(request: Request) -> SessionV1:
     asked = request.path_params["id"]
     if not (found := sessions.named(seams(request), [asked])):
         raise NotHere(noun="session", ref=asked).refused()
-    return SessionV1.model_validate(_named(found[0]))
+    return SessionV1.model_validate(_named(seams(request), found[0]))
 
 
 @answers("v1_sessions")
@@ -451,10 +457,12 @@ def session_page(request: Request) -> SessionsV1:
     groups = _filtered(api, asked.filter)
     after = page_place(asked.pageToken, asked.filter, _TOKEN)[:2] if asked.pageToken else None
     position = api.snapshots.position()  # before the rows, so no change made after the read is older than it
-    rows = sorted(_rows(api, groups), key=_order)
+    rows = sorted((row for row in _read(api, groups) if _kept(row, groups, _meets)), key=_order)
     page, token = _paged(rows, _order, after, asked.pageSize, asked.filter)
+    harnesses = api.services.harness_config()
+    sessions_page = [_named(api, row, harnesses) for row in page]
     return SessionsV1.model_validate(
-        {"sessions": page, "nextPageToken": token, "totalSize": len(rows), "position": position}
+        {"sessions": sessions_page, "nextPageToken": token, "totalSize": len(rows), "position": position}
     )
 
 
@@ -471,15 +479,15 @@ def session_changes(request: Request) -> Response:
             told.discard(session)
         else:
             return None
-        return _sent(row)
+        return _sent(api, row)
 
     current = lambda: _read(api, groups)  # noqa: E731
     return api.streams.session_changes(request, current, render)
 
 
-def _sent(row: dict[str, Any]) -> str:
+def _sent(api: Api, row: dict[str, Any]) -> str:
     """One session as a stream sends it."""
-    return encode("v1_session_change", _named(row)).decode()
+    return encode("v1_session_change", _named(api, row)).decode()
 
 
 def _sent_account(record: dict[str, Any]) -> str:
@@ -492,7 +500,8 @@ def _changes_from(api: Api, position: int) -> Callable[[int, str, dict], bytes |
 
 
 async def followed_stream(request: Request) -> Response:
-    return await on_worker(request, lambda: page_stream.followed(request, _changes_from, _sent, _sent_account))
+    session = partial(_sent, seams(request))
+    return await on_worker(request, lambda: page_stream.followed(request, _changes_from, session, _sent_account))
 
 
 async def session_read(request: Request) -> Response:
@@ -553,14 +562,13 @@ def _read(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
     return list({_order(row): row for rows in reads for row in rows}.values())
 
 
-def _rows(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
-    return [_named(row) for row in _read(api, groups) if _kept(row, groups, _meets)]
-
-
-def _named(row: dict[str, Any]) -> dict[str, Any]:
+def _named(api: Api, row: dict[str, Any], harnesses: Harnesses | None = None) -> dict[str, Any]:
     task = row["task"]
+    default = Default(*api.feed.default_of_sizing(row.get("sizing"))) if row.get("model") else Default()
+    harnesses = harnesses or api.services.harness_config()
     return {
         "id": row["id"],
+        "offDefault": off_default(harnesses, row["harness"], row.get("model"), row.get("effort"), default),
         "session": row["session"],
         "harness": row["harness"],
         "taskId": task["uuid"] if task else None,
@@ -568,7 +576,22 @@ def _named(row: dict[str, Any]) -> dict[str, Any]:
         "lastTurnOn": row["lastTurnAt"],
         **{
             name: row[name]
-            for name in ("settledOn", "endedOn", "stopsOn", "account", "terminal", "unreachable", "abilities")
+            for name in (
+                "replacesId",
+                "dispatchedOn",
+                "model",
+                "effort",
+                "reason",
+                "profileChanges",
+                "settledOn",
+                "endedOn",
+                "stopsOn",
+                "account",
+                "terminal",
+                "unreachable",
+                "abilities",
+            )
+            if name in row
         },
     }
 
@@ -594,7 +617,7 @@ def _order(row: dict[str, Any]) -> tuple[str, str]:
 
 def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
-    feed, services, assign = api.feed, api.services, api.board.assign
+    feed, services = api.feed, api.services
     onto = onto_of(api)
     into = Into(feed, api.board, services.dispatch, services.entrypoint, services.live, accepted_of(services))
 
@@ -629,12 +652,27 @@ def routes(api: Api) -> list[ApiRoute]:
     def take(request: Request) -> SessionV1:
         task = feed.locate(request.path_params["id"])[0]
         row = take_task(client(request), whole(request), task, services.ask_take, services.sessions)
-        return SessionV1.model_validate(_named(row))
+        return SessionV1.model_validate(_named(api, row))
 
     def switch_account_route(request: Request) -> SessionV1:
         task = feed.locate(request.path_params["id"])[0]
         row = switch_account(client(request), whole(request), task, feed, services.ask_switch, services.sessions)
-        return SessionV1.model_validate(_named(row))
+        return SessionV1.model_validate(_named(api, row))
+
+    def change_profile_route(request: Request) -> SessionV1:
+        row = change_profile(
+            client(request),
+            whole(request),
+            request.path_params["id"],
+            feed,
+            services.sessions,
+            services.harness_config(),
+            services.restarts,
+            services.ask_restart,
+            services.restart_asked,
+            services.ask_profile,
+        )
+        return SessionV1.model_validate(_named(api, row))
 
     def start(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
@@ -644,7 +682,6 @@ def routes(api: Api) -> list[ApiRoute]:
             sent,
             task,
             feed,
-            assign,
             services.ask_start,
             harnesses,
             live=services.live,
@@ -716,6 +753,18 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_task_take"],
                 TaskTakeRequestV1,
                 description="Give the task to a session a person opened, on its own report: refused while the task has a session",
+            ),
+        ),
+        WriteRoute(
+            "/v1/sessions/{id}:changeProfile",
+            ("POST",),
+            returned("v1_session_change_profile", change_profile_route, 202),
+            op=Op(
+                "Change session profile",
+                BODIES["v1_session_change_profile"],
+                SessionChangeProfileRequest,
+                status=("202",),
+                description="Restart a task's holding session on another model tier or effort, recorded with its reason",
             ),
         ),
         WriteRoute(

@@ -29,24 +29,21 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]], compactions: Itera
     effort, and count each of `compactions`, the (task, time) of one in a session billed to the task, under no model or
     effort. One before the task's first Stay is at no event and is dropped."""
     if rows := _rows(steps, compactions):
-        _starpulse_sessions.add(db, AddSpend(id=str(uuid.uuid7()), steps=rows, ran=None).model_dump_json())
+        _starpulse_sessions.add(db, AddSpend(id=str(uuid.uuid7()), steps=rows).model_dump_json())
 
 
 def add_spend(
     engine: Engine,
     steps: Iterable[Mapping[str, Any]],
     compactions: Iterable[tuple[str, float]] = (),
-    ran: tuple[str, str, str, str | None] | None = None,
     operation: str | None = None,
 ) -> None:
-    """`spend` on `engine`'s store, with `ran`, the (harness, session, model, effort) of a session's main-thread work, kept
-    on the session's binding: by the store's writer where this process routes to one, else here in one transaction.
+    """`spend` on `engine`'s store: by the store's writer where this process routes to one, else here in one transaction.
     Either counts one `operation` once: a caller that may make the same call again names it, and None is a call of its
     own."""
     rows = _rows(steps, compactions)
-    note = None if ran is None else dict(zip(("harness", "session", "model", "effort"), ran, strict=True))
-    write = AddSpend(id=operation or str(uuid.uuid7()), steps=rows, ran=note)
-    if not (rows or note) or send(engine.url.database, write) is not None:
+    write = AddSpend(id=operation or str(uuid.uuid7()), steps=rows)
+    if not rows or send(engine.url.database, write) is not None:
         return
     with engine.begin() as db:
         db.exec_driver_sql(

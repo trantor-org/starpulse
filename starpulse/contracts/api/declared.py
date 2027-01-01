@@ -109,6 +109,7 @@ BODIES: dict[str, Any] = {
     "v1_task_start": TaskSummaryV1,
     "v1_task_restart": TaskSummaryV1,
     "v1_task_switch_account": SessionV1,
+    "v1_session_change_profile": SessionV1,
     "v1_task_finish_phase": TaskSummaryV1,
     "v1_task_archive": TaskSummaryV1,
     "v1_tasks": TasksV1,

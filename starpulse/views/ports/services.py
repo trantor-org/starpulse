@@ -9,6 +9,7 @@ from starpulse.contracts.sessions.signals import Signal
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
+    from starpulse.event_log.asks.start_requests import Profile
     from starpulse.event_log.machines.machine_store import MachineStore
     from starpulse.event_log.sessions.helpers import Helpers
     from starpulse.event_log.sessions.tool_calls import ToolCalls
@@ -114,6 +115,8 @@ class Services:
     """Hands the task actor the restart of `(holder, task)`; False when one of that session is already asked."""
     restart_asked: Callable[[str], str | None] | None = None
     """The task the unended restart of a holder was asked on, None for none."""
+    ask_profile: Callable[[str, Profile | None], None] | None = None
+    """Keeps the change of pair a task's holding session is to be restarted on, or with None drops it."""
     webhook: Callable[[str | None, bytes], tuple[int, dict]] | None = None
     """Answers one `POST /intake/grafana`: `(authorization, body)` to `(status, JSON body)`."""
     scheduler: SchedulerControls | None = None

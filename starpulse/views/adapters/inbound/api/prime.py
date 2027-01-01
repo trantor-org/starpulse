@@ -23,7 +23,7 @@ def prime(api: Api) -> None:
     reads: list[Callable[[], object]] = []
     if api.services.sessions:  # its first read lists every transcript directory
         reads.append(partial(api.services.sessions, None))
-    views = TaskViews(api.feed, api.board.read_listed, api.board.read_full)
+    views = TaskViews(api.feed, api.board.read_listed, api.board.read_full, api.services.harness_config)
     for kept in ("", f'completedOn >= "{day}"', f'archivedOn >= "{day}"'):
         asked = TaskListRequestV1(pageSize=250, filter=kept)
         reads.append(partial(views.page, asked, lambda: 0, lambda _: None, nullcontext))

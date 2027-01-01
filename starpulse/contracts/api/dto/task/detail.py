@@ -57,10 +57,10 @@ class SessionLink(_Api):
         ..., description="The holder its newest dispatch replaced; null for none, or one with no session id."
     )
     model: str | None = Field(
-        ..., description="The model that did most of its main-thread work; null before its telemetry named one."
+        ..., description="The model it runs on now, as its harness names it; null before either is known."
     )
     effort: str | None = Field(
-        ..., description="The effort that model ran at; null with no `model`, or when the harness recorded none."
+        ..., description="The effort it runs at now; null with no `model`, or when the harness recorded none."
     )
     reason: str | None = Field(
         ...,

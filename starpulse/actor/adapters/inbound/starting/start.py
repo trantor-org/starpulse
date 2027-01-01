@@ -839,7 +839,12 @@ class StartMixin:
                 return
         elif not self._owner_due(name, owner):
             return
-        if self._attempt(name, lambda: session_start(name, "Start", ""), lambda: self._send_pick(name)):
+
+        def dispatch() -> Any:
+            with self._caused(name, "autopilot"):  # the reason of a first session nothing else gives one
+                return session_start(name, "Start", "")
+
+        if self._attempt(name, dispatch, lambda: self._send_pick(name)):
             if owner is not None:
                 with self._lock:
                     self._memory.keep(name, owner_started=derivation.entered(owner))

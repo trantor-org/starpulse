@@ -11,11 +11,12 @@ import logging
 import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import cache
 from typing import Any, NamedTuple
 
 import _starpulse_sessions
 from pydantic import TypeAdapter
-from sqlalchemy import ColumnElement, Connection, Engine, and_, bindparam, case, exists, func, or_, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, Select, and_, bindparam, case, exists, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.sessions.harness import ADAPTERS, SessionId, holder_id
@@ -23,18 +24,26 @@ from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.schema.tables import SESSION_LINKED, from_stored, session_tasks
+from starpulse.event_log.schema.tables import SESSION_LINKED, from_stored, session_profile_history, session_tasks
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.writer.client import send
-from starpulse.event_log.writer.writes import BindSession, MarkSession
+from starpulse.event_log.writer.writes import BindSession, ChangeProfile, MarkSession
 
 __all__ = [
+    "PAIRS_SIGNAL",
+    "Ran",
+    "Row",
     "bind",
     "bound",
+    "change_profile",
     "continuation",
     "continued_by",
+    "last_ran",
+    "pairs_since",
+    "row_of",
+    "task_of_ref",
     "counts",
     "elsewhere",
     "links",
@@ -49,6 +58,7 @@ __all__ = [
     "started",
     "taken",
     "unended_opened",
+    "wakes",
     "waking",
     "waking_session",
     "woken",
@@ -84,18 +94,26 @@ def waking_session(engine: Engine, state: Bucket, harness: str, session: str, re
         waking(state, task, reason)
 
 
-def woken(state: Bucket, task: str, within: float) -> str | None:
-    """Take the reason kept for `task`'s start: None when none was kept in the last `within` seconds, the time a started
-    session has to report, or it cannot be read."""
+def wakes(state: Bucket, task: str, within: float) -> str | None:
+    """The reason kept for `task`'s start, which stays kept: None when none was kept in the last `within` seconds, the
+    time a started session has to report, or it cannot be read."""
     try:
         row = kept.load(state, kept.key(_WAKING, task))
-        if row is None:
-            return None
-        kept.keep_entry(state, _WAKING, task, None)
     except Unavailable:
         logger.warning("why %s's session started cannot be read", task, exc_info=True)
         return None
-    return row["reason"] if time.time() - row["at"] < within else None
+    return row["reason"] if row is not None and time.time() - row["at"] < within else None
+
+
+def woken(state: Bucket, task: str, within: float) -> str | None:
+    """Take the reason `wakes` answers, which is then no longer kept."""
+    reason = wakes(state, task, within)
+    try:
+        kept.keep_entry(state, _WAKING, task, None)
+    except Unavailable:
+        logger.warning("why %s's session started is still kept", task, exc_info=True)
+        return None
+    return reason
 
 
 def bind(
@@ -109,13 +127,16 @@ def bind(
     under: str | None = None,
     account: str | None = None,
     terminal: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
 ) -> None:
     """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already; the task's newest binding is its one live session. A blank `session` binds nothing; a `harness` with no adapter or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
     session bound to the task already takes it in place of its last. `reason` is why the session started: a session
     keeps the first one given. With `under`, the issued id of a bound session, `session` is the harness's own id for it
-    and is only listed on that row. `terminal` is the adapter and handle a launch opened it through."""
+    and is only listed on that row. `terminal` is the adapter and handle a launch opened it through. `model` and
+    `effort` are the pair a launch runs it on."""
     if not session:
         return
     newest = (
@@ -142,11 +163,48 @@ def bind(
         under=under,
         account=account,
         terminal=terminal,
+        model=model,
+        effort=effort,
     )
     if send(engine.url.database, change) is not None:
         return
     with engine.begin() as db:
         _starpulse_sessions.bind(db, change.model_dump_json())
+
+
+def change_profile(
+    engine: Engine,
+    harness: str,
+    session: str,
+    model: str | None,
+    effort: str | None,
+    reason: str,
+    at: float | None = None,
+    *,
+    asked: bool = False,
+    started: bool = False,
+) -> str | None:
+    """Note that `session` of `harness` runs on `model` and `effort` at `at` (now when None), a None field as it was:
+    a change is appended to its history with `reason`. Answers the session's task when its pair changed, None for no
+    change or a session with no row. With `started`, a start that reopens the session appends `reason` whatever the
+    pair; with `asked`, a change a caller asked for is applied however old `at` is."""
+    sighted = not (asked or started)  # a sight of the pair a row holds writes nothing, as a hook tells it on every call
+    if sighted and ((row := row_of(engine, harness, session)) is None or _holds(row, model, effort)):
+        return None
+    change = ChangeProfile(
+        harness=harness,
+        session=session,
+        model=model,
+        effort=effort,
+        reason=reason,
+        at=time.time() if at is None else at,
+        asked=asked,
+        started=started,
+    )
+    if (answer := send(engine.url.database, change)) is not None:
+        return answer["task"]
+    with engine.begin() as db:
+        return _starpulse_sessions.change(db, change.model_dump_json())
 
 
 def recorded(db: Connection, appended: Iterable[StoredEvent]) -> None:
@@ -336,6 +394,91 @@ _NEWEST_LINK = (
 )
 
 
+class Ran(NamedTuple):
+    """The pair a task's newest session with one runs on, and whether that session is still open."""
+
+    harness: str
+    model: str
+    effort: str | None
+    live: bool
+
+
+#: Built once, as `_NEWEST_LINK` is.
+_NEWEST_PAIR = (
+    select(session_tasks.c.harness, session_tasks.c.model, session_tasks.c.effort, session_tasks.c.state)
+    .where(_of(bindparam("task")), session_tasks.c.model.is_not(None))
+    .order_by(text(f"{SESSION_LINKED.format(session_tasks.name)} DESC"), session_tasks.c.id.desc())
+    .limit(1)
+)
+
+
+def last_ran(engine: Engine, task: str) -> Ran | None:
+    """The pair of `task`'s newest session that holds one; None when no session of it does."""
+    with connected(engine) as db:
+        row = db.execute(_NEWEST_PAIR, {"task": task}).first()
+    return None if row is None else Ran(row.harness, row.model, row.effort, row.state != SessionState.ENDED)
+
+
+class Row(NamedTuple):
+    """A session's record: its UUID and the pair it holds, None for one not known."""
+
+    id: str
+    harness: str
+    model: str | None
+    effort: str | None
+
+
+_PAIR = select(session_tasks.c.id, session_tasks.c.harness, session_tasks.c.model, session_tasks.c.effort).where(
+    session_tasks.c.harness == bindparam("harness")
+)
+_PAIR_BOUND = _PAIR.where(session_tasks.c.session == bindparam("session"))
+_PAIR_LISTED_UNDER = _PAIR.where(
+    session_tasks.c.harness_ids.is_not(None),
+    text(f'EXISTS (SELECT 1 FROM json_each("{session_tasks.name}"."harness_ids") WHERE value = :session)'),
+)
+
+
+def row_of(engine: Engine, harness: str, session: str) -> Row | None:
+    """The record of `session` of `harness`, by the id it was issued or one it lists; None for a session with no row."""
+    named = {"harness": harness, "session": session}
+    with connected(engine) as db:
+        row = db.execute(_PAIR_BOUND, named).first() or db.execute(_PAIR_LISTED_UNDER, named).first()
+    return None if row is None else Row(*row)
+
+
+def _holds(row: Row, model: str | None, effort: str | None) -> bool:
+    """Whether a sight of `model` and `effort` leaves `row`'s pair as it is: each unseen, what it holds, or the family
+    alias of the full id it holds."""
+    if effort not in (None, row.effort):
+        return False
+    if model in (None, row.model):
+        return True
+    return bool(row.model and model and "-" not in model and _starpulse_sessions.same_model(model, row.model))
+
+
+def task_of_ref(engine: Engine, ref: str) -> str | None:
+    """The key of the task of the session `ref` names, its record's UUID or the id it was issued; None for none."""
+    c = session_tasks.c
+    task = task_uuid.key_of(c.task_id)
+    with connected(engine) as db:
+        if found := db.scalar(select(task).where(c.id == ref)):
+            return found
+        return db.scalar(select(task).where(c.harness.in_(ADAPTERS), c.session == ref).limit(1))
+
+
+#: What moves when a row's pair changes, which the session stream is woken by.
+PAIRS_SIGNAL = f"SELECT coalesce(max(profile_seq), 0) FROM {session_tasks.name}"
+
+
+def pairs_since(engine: Engine, since: int) -> tuple[int, set[str]]:
+    """The newest change of any row's pair, and the key of each task one of whose rows changed its pair after `since`."""
+    c = session_tasks.c
+    with connected(engine) as db:
+        latest = db.scalar(select(func.coalesce(func.max(c.profile_seq), 0)))
+        changed = select(task_uuid.key_of(c.task_id)).where(c.profile_seq > since)
+        return latest or 0, set(db.scalars(changed))
+
+
 def continuation(engine: Engine, task: str) -> str:
     """The id a branch or resume gave the holder's conversation: the newest the harness gave the session of `task`'s
     newest link, else that session when no dispatch made the link. Empty otherwise, or when none is linked."""
@@ -439,6 +582,31 @@ class Listed(NamedTuple):
     terminal: str | None
     bound_on: datetime | None
     id: str
+    replaces: str | None = None
+    dispatched_on: datetime | None = None
+    model: str | None = None
+    effort: str | None = None
+    reason: str | None = None
+    #: Both empty unless the read was asked for them: each change of the pair, oldest first, and the kind, size and
+    #: criterion texts of the task, which its default pair is read from.
+    changes: tuple[dict[str, Any], ...] = ()
+    sizing: list[Any] | None = None
+
+
+def _changes_of() -> ColumnElement[str]:
+    p = session_profile_history.c
+    change = func.json_array(p.previous_model, p.previous_effort, p.model, p.effort, p.at, p.reason)
+    of_row = p.session_id == session_tasks.c.id
+    return select(func.json_group_array(change).aggregate_order_by(p.at, p.id)).where(of_row).scalar_subquery()
+
+
+def _if_paired(read: ColumnElement[str]) -> ColumnElement[str]:
+    return func.json(case((session_tasks.c.model.is_not(None), read)))
+
+
+def _changes(stored: list[list[Any]] | None) -> tuple[dict[str, Any], ...]:
+    names = ("previousModel", "previousEffort", "model", "effort", "changedOn", "reason")
+    return tuple(dict(zip(names, [*row[:4], _stamp(row[4]), row[5]], strict=True)) for row in stored or ())
 
 
 def _stamp(stored: str | None) -> datetime | None:
@@ -446,40 +614,9 @@ def _stamp(stored: str | None) -> datetime | None:
     return None if stored is None else datetime.fromisoformat(stored).replace(tzinfo=UTC)
 
 
-def listed(engine: Engine, task: str | None, *where: ColumnElement[bool]) -> list[Listed]:
-    """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
-    `ended_on`, `account`, `terminal`, `bound_on` and row `id` of each session bound to `task`, or with none to any open
-    task, oldest binding first; `where` narrows them."""
-    c = session_tasks.c
-    bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
-    return _listed(engine, bound_to, *where)
-
-
-def named(engine: Engine, ids: Collection[str], sessions: Collection[str]) -> list[Listed]:
-    """`listed`'s fields of each session whose row's UUID is one of `ids`, or that its harness calls one of `sessions`
-    now, whatever its task's state."""
-    c = session_tasks.c
-    # the harness leads each term, so the (harness, session) index and the `harness_ids` one answer them
-    known = c.harness.in_(list(ADAPTERS))
-    runs = func.json_extract(c.harness_ids, "$[#-1]")
-    return _listed(
-        engine,
-        or_(
-            c.id.in_(ids),
-            and_(known, c.session.in_(sessions)),
-            and_(known, c.harness_ids.is_not(None), runs.in_(sessions)),
-        ),
-    )
-
-
-def issued(engine: Engine, row: str) -> str | None:
-    """The id the session of row `row` is listed under; None for no such row."""
-    with engine.connect() as db:
-        return db.scalar(select(session_tasks.c.session).where(session_tasks.c.id == row))
-
-
-def _listed(engine: Engine, *where: ColumnElement[bool]) -> list[Listed]:
-    """The database answers them as one row: each row stepped gives up the interpreter lock and waits for it again."""
+def _packed(detailed: bool) -> Select[str]:
+    """`Listed`'s columns of every session as one row: each row stepped gives up the interpreter lock and waits for it
+    again."""
     c = session_tasks.c
     values = func.json_array(
         c.harness,
@@ -494,13 +631,68 @@ def _listed(engine: Engine, *where: ColumnElement[bool]) -> list[Listed]:
         c.terminal,
         c.at,
         c.id,
+        c.replaces,
+        c.dispatched_on,
+        c.model,
+        c.effort,
+        c.reason,
+        # a session of no known pair has no change and none to measure its default against
+        *(map(_if_paired, (_changes_of(), task_uuid.sizing_of(c.task_id))) if detailed else ()),
     )
-    packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(*where)
+    return select(func.json_group_array(values).aggregate_order_by(c.at, c.id))
+
+
+#: Built once for each shape, as `_LINKS` is: building a statement and its cache key costs more than running it.
+@cache
+def _listing(of_task: bool, detailed: bool) -> Select[str]:
+    c = session_tasks.c
+    bound_to = _of(bindparam("task")) if of_task else c.task_id.in_(task_uuid.open_tasks())
+    return _packed(detailed).where(bound_to)
+
+
+def listed(engine: Engine, task: str | None, *where: ColumnElement[bool], detailed: bool = False) -> list[Listed]:
+    """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
+    `ended_on`, `account`, `terminal`, `bound_on`, row `id`, `replaces`, `dispatched_on`, `model`, `effort` and `reason`
+    of each session bound to `task`, or with none to any open task, oldest binding first; `where` narrows them, and
+    `detailed` adds each one's `changes` and `sizing`."""
+    packed = _listing(task is not None, detailed)
+    if where:
+        packed = packed.where(*where)
+    return _read_listed(engine, packed, {} if task is None else {"task": task}, detailed)
+
+
+def named(engine: Engine, ids: Collection[str], sessions: Collection[str]) -> list[Listed]:
+    """`listed`'s detailed fields of each session whose row's UUID is one of `ids`, or that its harness calls one of
+    `sessions` now, whatever its task's state."""
+    c = session_tasks.c
+    # the harness leads each term, so the (harness, session) index and the `harness_ids` one answer them
+    known = c.harness.in_(list(ADAPTERS))
+    runs = func.json_extract(c.harness_ids, "$[#-1]")
+    packed = _packed(True).where(
+        or_(
+            c.id.in_(ids),
+            and_(known, c.session.in_(sessions)),
+            and_(known, c.harness_ids.is_not(None), runs.in_(sessions)),
+        )
+    )
+    return _read_listed(engine, packed, {}, True)
+
+
+def issued(engine: Engine, row: str) -> str | None:
+    """The id the session of row `row` is listed under; None for no such row."""
     with engine.connect() as db:
-        rows = json.loads(db.execute(packed).scalar_one())
-    return [
-        Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:10], _stamp(row[10]), row[11]]) for row in rows
-    ]
+        return db.scalar(select(session_tasks.c.session).where(session_tasks.c.id == row))
+
+
+def _read_listed(engine: Engine, packed: Select[str], params: Mapping[str, str], detailed: bool) -> list[Listed]:
+    with engine.connect() as db:
+        rows = json.loads(db.execute(packed, params).scalar_one())
+    for row in rows:
+        for time_at in (6, 7, 10, 13):  # the columns `Listed` holds as times
+            row[time_at] = _stamp(row[time_at])
+        if detailed:
+            row[17] = _changes(row[17])
+    return [Listed(*row) for row in rows]
 
 
 def unended(engine: Engine, *, claimed: bool = False) -> dict[str, Listed]:

@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import start_criteria
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.writes import AGENT, Written
 from starpulse.contracts.api.dto.errors import (
     AlreadyHeld,
     DispatchNotAppended,
@@ -38,7 +37,6 @@ from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW,
 from starpulse.views.application.commands.guard import (
     held_task,
     not_held,
-    taken,
     with_request,
 )
 
@@ -200,7 +198,6 @@ def start_task(
     request: TaskStartRequest,
     task: str,
     feed: BoardFeed,
-    assign: Callable[..., Written],
     launch: Callable[..., None] | None,
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,
@@ -211,8 +208,7 @@ def start_task(
     harness the request names, and answer at once: the actor launches it outside the request and pins it as the task's
     holder, and the session link reaches callers as that dispatch event; a launch that fails parks the task.
 
-    A changed model or effort is saved through the guarded writer first, and the start names both too, since the actor
-    reads the task from a board feed that can still show the old ones. `harness` selects which configured harness opens
+    A named model and effort are this session's alone, with `reason` kept on it; the task holds neither. `harness` selects which configured harness opens
     the session; an unnamed one reaches the actor unnamed, whose resume takes the task's own. `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
 
@@ -224,9 +220,6 @@ def start_task(
     model, effort = request.model, request.effort
     harness = request.harness
     mode = "interactive" if request.mode is None else request.mode
-    # The page names neither, so the pin is the operator's; a caller naming itself saves it as itself.
-    actor = request.actor or (AGENT if request.session else None)
-    named = {} if actor is None else {"actor": actor.strip()}
     if harness == "":
         raise NoHarness().refused()
     if mode not in START_MODES:
@@ -246,9 +239,9 @@ def start_task(
     if move:
         raise SwitchRefused(why=move).refused()
     at = clock()
-    if (model, effort or "") != (task_row["model"], task_row["effort"]):
-        taken(assign(task, model, effort, **named))
     verb = "Resume" if task_row["state"] == feed.roles.meant(REVIEW) else "Start"
-    on = {} if harness is None else {"harness": harness}
+    on: dict[str, Any] = {} if harness is None else {"harness": harness}
+    if request.reason is not None:
+        on["reason"] = request.reason
     launch(task, **on, mode=mode, model=model, effort=effort, verb=verb)
     return Started(task=task, at=at)

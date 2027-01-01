@@ -10,7 +10,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from starpulse.event_log.state import kept
 
@@ -26,6 +26,9 @@ RESTARTS = "restarts.asked"
 #: The restarts under way: by task, the checkpoint kept before its session is stopped and withdrawn once
 #: the task actor hears that stop. The checkpoint comment is for display only.
 CHECKPOINTS = "restarts.checkpoint"
+#: The changes of model and effort `POST /api/v1/sessions/{id}:changeProfile` asked for and no start has applied: by
+#: task, which one restart or replacement of its holder applies.
+PROFILES = "restarts.profile"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
 #: for, their `lines` and the `reason` a session started with them is bound with, and `held`, the lines `hold_handed` kept
 #: for the task.
@@ -117,8 +120,33 @@ def restarts(state: Bucket) -> dict[str, str]:
 
 
 def restarted(state: Bucket, holder: str) -> None:
-    """Take the asked restart of `holder` back: the task actor ended it."""
+    """Take the asked restart of `holder` back: the task actor ended it. A change of pair it did not apply is dropped
+    with it."""
+    if task := restart_asked(state, holder):
+        ask_profile(state, task, None)
     kept.keep_entry(state, RESTARTS, holder, None)
+
+
+class Profile(NamedTuple):
+    """A change of pair asked for: the session's record, the harness its `model` and `effort` are in, and the reason."""
+
+    record: str
+    harness: str
+    model: str
+    effort: str | None
+    reason: str
+
+
+def ask_profile(state: Bucket, task: str, wanted: Profile | None) -> None:
+    """Keep `wanted` to apply as `task`'s holding session is restarted or replaced, or with None drop the one kept:
+    applied, refused, or of a session that no longer holds the task."""
+    kept.keep_entry(state, PROFILES, task, None if wanted is None else list(wanted))
+
+
+def asked_profile(state: Bucket, task: str) -> Profile | None:
+    """The change of pair `task` waits to have applied, None for none."""
+    found = kept.load(state, kept.key(PROFILES, task))
+    return None if found is None else Profile(*found)
 
 
 def hand_events(

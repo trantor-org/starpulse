@@ -339,6 +339,7 @@ def serve_page(
         restarts=host.restarts(config.session_harness()) if config.start_sessions else None,
         ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
         restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
+        ask_profile=partial(start_requests.ask_profile, state) if config.start_sessions and config.task_actor else None,
         temporal_completion=partial(host.temporal_completion, cloudevents) if cloudevents else None,
         jobs=host.jobs,
         scheduler=scheduler,

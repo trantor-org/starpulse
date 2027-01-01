@@ -177,6 +177,10 @@ class SummaryMethods(ViewMethods):
         """The seconds a task of `kind` is meant to take in the working lane, by size; empty for a kind with none."""
         return {size: minutes * 60 for size, minutes in self._time_budgets.get(kind, {}).items()}
 
+    def default_profiles(self, kind: str) -> Mapping[str, Mapping[str, str]]:
+        """The `model` and `effort` a task of `kind` draws by default, by size; empty for a kind with none."""
+        return self._default_profiles.get(kind, {})
+
     def _held_fields(self, row: Any, working: str | None, names: tuple[str, ...]) -> bytes:
         """The fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort drawn
         together, since a page holds hundreds of rows."""

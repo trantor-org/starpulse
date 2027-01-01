@@ -38,6 +38,7 @@ __all__ = [
     "AddSpend",
     "AppendEvent",
     "BindSession",
+    "ChangeProfile",
     "CloseRuns",
     "DiscardRun",
     "KeepCheckResults",
@@ -515,6 +516,25 @@ class BindSession(Write):
     under: str | None = None
     account: str | None = None
     terminal: str | None = None
+    model: str | None = None
+    effort: str | None = None
+
+
+class ChangeProfile(Write):
+    """Note that `session` of `harness` is seen to run on `model` and `effort` at `at`: a field its row knows that
+    differs is appended to its history with `reason` and becomes its pair; a None field is left as it is. The answer is
+    `{"task": key}` for a changed pair, its task's UUID, else `{"task": None}`."""
+
+    name: ClassVar[str] = "change_profile"
+    repeatable: ClassVar[bool] = True
+    harness: str
+    session: str
+    model: str | None
+    effort: str | None
+    reason: str
+    at: float
+    asked: bool = False
+    started: bool = False
 
 
 class MarkSession(Write):
@@ -532,15 +552,13 @@ class MarkSession(Write):
 
 
 class AddSpend(Write):
-    """Add each of `steps`, a Model step or a compaction of a task at a time, to the Stay the task was in, and keep `ran`
-    (`harness`, `session`, `model`, `effort`) on its session's binding. `id` names the write, which the writer counts once
+    """Add each of `steps`, a Model step or a compaction of a task at a time, to the Stay the task was in. `id` names the write, which the writer counts once
     however often it is sent. The answer is whether this send counted."""
 
     name: ClassVar[str] = "add_spend"
     repeatable: ClassVar[bool] = True
     id: str
     steps: list[dict[str, Any]]
-    ran: dict[str, Any] | None
 
 
 class PutTaskLink(Write):

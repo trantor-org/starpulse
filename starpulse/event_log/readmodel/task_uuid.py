@@ -19,7 +19,7 @@ from sqlalchemy import (
 )
 
 from starpulse.event_log.readmodel.queries import is_open
-from starpulse.event_log.readmodel.tables import machine_tasks, task_waits, tasks
+from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_waits, tasks
 
 #: Each written durable table that names a task.
 TABLES = (
@@ -59,6 +59,14 @@ def key_of(uuid: ColumnElement) -> ColumnElement[str]:
     does not hold."""
     held = select(tasks.c.id).where(tasks.c.uuid == uuid).scalar_subquery()
     return func.coalesce(held, uuid)
+
+
+def sizing_of(uuid: ColumnElement) -> ColumnElement[str]:
+    """The kind, size and criterion texts of the task stored under `uuid`, as a JSON array to read: what its default
+    model and effort are read from; null for a task the read model does not hold."""
+    texts = select(func.json_group_array(criteria.c.text)).where(criteria.c.task_id == tasks.c.uuid).scalar_subquery()
+    sizing = func.json_array(tasks.c.kind, tasks.c.size, func.json(texts))
+    return select(sizing).where(tasks.c.uuid == uuid).scalar_subquery()
 
 
 def stored_sql(key: str) -> str:

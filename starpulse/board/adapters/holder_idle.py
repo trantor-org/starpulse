@@ -98,7 +98,9 @@ def dispatcher(
             # `named`: the session sent its own id, so it is bound under it whatever a harness has a record of
             local = session if named else resolve(session) or local_id(session)
             harness = started_on or harness_of(local)
-            reason = (woken(task) or "claim") if local else None  # none found: the session's own event binds it
+            reason = (
+                woken(task) if local else None
+            )  # none found: the session's own event binds it; a dispatch is else a claim
             session_tasks.bind(log.engine, harness, local, task, at, dispatch=data, reason=reason, account=account)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.

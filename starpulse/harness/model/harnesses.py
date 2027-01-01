@@ -13,10 +13,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-# lazy: an editable install finds this module only with the checkout on the path, which `python -I` drops
+# lazy: an editable install finds these modules only with the checkout on the path, which `python -I` drops
 lazy import _starpulse_harness
+lazy import _starpulse_sessions
 
-__all__ = ["CannotStart", "Harness", "HarnessError", "Harnesses", "Tier", "load_harnesses"]
+from starpulse.contracts.values.store_values import EffortLevel
+
+__all__ = ["CannotStart", "Harness", "HarnessError", "Harnesses", "Tier", "concrete", "load_harnesses"]
+
+
+def concrete(model: str, effort: str | None) -> tuple[str, str | None]:
+    """The `(model, effort)` a session launched with them reports: a model id that ends in an effort, as a harness whose
+    ids carry their own does, is split into the two."""
+    stem, _, suffix = model.rpartition("-")
+    return (stem, suffix) if stem and suffix in EffortLevel else (model, effort)
 
 
 class HarnessError(ValueError):
@@ -112,6 +122,25 @@ class Harness:
             for name, tier in self.tiers.items()
             for effort in tier.efforts or (None,)
         }
+
+    def logical(self, model: str, effort: str | None) -> tuple[str, str | None] | None:
+        """The `(tier, effort)` whose session a harness reports as `model` at `effort`, the one of that effort first;
+        None for a pair no tier runs. An `effort` not known matches on the model alone."""
+        found = [
+            agent
+            for agent, runs in self.agents().items()
+            for run_model, run_effort in [concrete(*runs)]
+            if _starpulse_sessions.same_model(run_model, model) and (effort is None or run_effort == effort)
+        ]
+        return next((agent for agent in found if agent[1] == effort), found[0] if found else None)
+
+    def launched(self, model: str, effort: str | None) -> tuple[str, str | None]:
+        """The `--model` and `--effort` that run a session on the reported pair `model` and `effort`."""
+        runs = self.agents().values()
+        if found := next((each for each in runs if concrete(*each) == (model, effort)), None):
+            return found
+        carried = any(concrete(*each)[0] != each[0] for each in runs)  # its model ids name their own effort
+        return (f"{model}-{effort}" if carried and effort else model), effort
 
 
 @dataclass(frozen=True)

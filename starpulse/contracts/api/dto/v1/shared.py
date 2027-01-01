@@ -26,7 +26,7 @@ from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task.graph import SchedulerChange
 from starpulse.contracts.requests.refusals import ApiError
 from starpulse.contracts.sessions.harness import Harness
-from starpulse.contracts.values.store_values import Ability, SessionState, UsagePeriod
+from starpulse.contracts.values.store_values import Ability, Effort, SessionState, UsagePeriod
 
 
 class MethodNotAllowed(ApiError):
@@ -291,10 +291,43 @@ class AdapterConfigsV1(_Api):
     total: int = Field(description="How many adapters there are.")
 
 
+class ProfileChangeV1(_Api):
+    """One change of a session's model or effort, or a redispatch of it with a new reason."""
+
+    previousModel: str | None = Field(None, description="The model before; null when none was known.")
+    previousEffort: Effort | None = Field(None, description="The effort before; null when none was known.")
+    model: str | None = Field(None, description="The model from then on.")
+    effort: Effort | None = Field(None, description="The effort from then on.")
+    changedOn: AwareDatetime = Field(description="When the session was seen on it.")
+    reason: str = Field(
+        description="Why, such as `operator_changed`, `usage_limit` or the words given with the change."
+    )
+
+
 class SessionV1(_Api):
     """A harness session and the task it works."""
 
     id: UUID = Field(description="The session's UUID, which StarPulse gives it and never changes.")
+    replacesId: UUID | None = Field(
+        None, description="The record of the session it took the task over from; null when it replaced none."
+    )
+    dispatchedOn: AwareDatetime | None = Field(None, description="Its newest dispatch; null when none dispatched it.")
+    model: str | None = Field(
+        None, description="The model it runs on now, as its harness names it; null before either is known."
+    )
+    effort: Effort | None = Field(None, description="The effort it runs at now; null when its harness recorded none.")
+    reason: str | None = Field(None, description="Why it started; null for a session the board drove no start of.")
+    profileChanges: list[ProfileChangeV1] = Field(
+        [], description="Each change of its model or effort, oldest first.", json_schema_extra={"readOnly": True}
+    )
+    offDefault: bool = Field(
+        False,
+        description="Whether it runs another model or effort than today's default for its task's kind and size, as its "
+        "harness maps that default. It is measured against the current matrix, so an edit of the matrix or of the task's "
+        "kind or size changes it with no session changing. False with no task or no default.",
+        json_schema_extra={"readOnly": True},
+    )
+
     session: str = Field(description="The session's id, as its harness names it: a value external to StarPulse.")
     harness: Harness = Field(description="The program the session runs in, such as `claude-code`.")
     taskId: UUID | None = Field(None, description="The task it is bound to; null when it is bound to none.")

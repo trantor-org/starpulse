@@ -19,6 +19,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.stamps import iso
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.claude_sessions import MISS_TTL_S
+from starpulse.event_log.sessions.tasks import PAIRS_SIGNAL
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.sessions.identity import conversation
@@ -93,6 +94,10 @@ class SessionStates:
         self._unreachable = unreachable
         self._reached = frozenset((account.harness, account.name) for account in accounts if account.adapter)
 
+    def pairs_since(self, since: int) -> tuple[int, set[str]]:
+        """The newest change of a session's pair, and each task a session of which changed its pair after `since`."""
+        return session_tasks.pairs_since(self._engine, since)
+
     def task_of(self, session: str) -> str | None:
         """The task `session` is bound to, by any harness."""
         with self._engine.connect() as db:
@@ -108,19 +113,37 @@ class SessionStates:
         planned, unreachable = self._planned(), self._unreachable()
         if ids or sessions:
             listed = session_tasks.named(self._engine, ids, sessions)
+            # the sessions those named took over from need not be among them
+            tasks = {bound.uuid for bound in listed if bound.replaces}
+            records = [record for uuid in tasks for record in session_tasks.listed(self._engine, uuid)]
         else:
-            listed = session_tasks.listed(self._engine, task)
+            listed = session_tasks.listed(self._engine, task, detailed=True)
             if task is None:
                 held = {bound.key for bound in listed}
                 listed += [
-                    bound for name in planned if name not in held for bound in session_tasks.listed(self._engine, name)
+                    bound
+                    for name in planned
+                    if name not in held
+                    for bound in session_tasks.listed(self._engine, name, detailed=True)
                 ]
+            records = listed
         turns = {
             name: iter(harness.last_turns([_asked(bound, now) for bound in listed if bound.harness == name], now))
             for name, harness in self._harnesses.items()
         }
+        replaced = {(bound.uuid, name): bound.id for bound in records for name in (bound.session, bound.runs)}
         return [
             self._row(bound, next(turns[bound.harness]), planned.get(bound.key), unreachable.get(bound.session))
+            | {
+                "id": bound.id,
+                "replacesId": replaced.get((bound.uuid, bound.replaces)),
+                "dispatchedOn": bound.dispatched_on and iso(bound.dispatched_on),
+                "model": bound.model,
+                "effort": bound.effort,
+                "reason": bound.reason,
+                "profileChanges": [change | {"changedOn": iso(change["changedOn"])} for change in bound.changes],
+                "sizing": bound.sizing,
+            }
             for bound in listed
         ]
 
@@ -154,26 +177,32 @@ class SessionStates:
 
 
 def _shown(row: Mapping[str, Any]) -> tuple[Any, ...]:
-    return row["state"], row["stopsOn"], row["unreachable"]
+    return row["state"], row["stopsOn"], row["unreachable"], row.get("model"), row.get("effort")
 
 
 class SessionChanges:
     """Publishes a `session` change when a harness event finds a session of its task in another state, when its planned
-    stop changes, and when it is marked unreachable or reached again, and none for a turn that leaves all three. It reads
-    each open task's sessions once as it starts, so a restart sends none of them again."""
+    stop changes, when it is marked unreachable or reached again, and when its model or effort changes, and none for a
+    turn that leaves them all. It reads each open task's sessions once as it starts, so a restart sends none of them
+    again."""
 
     def __init__(self, states: SessionStates, log: EventLog, publish: Callable[[str, dict], None]) -> None:
-        self._states, self._publish_change = states, publish
+        self._states, self._publish_change, self._log = states, publish, log
         self._reader = log.read("session-states", [STREAM], live=True)
         self._sending = threading.Lock()  # held from the read to the send, so an older read is never sent last
+        self._paired = states.pairs_since(0)[0]  # ahead of the rows, so a change between the two is read again
         self._sent = {(row["harness"], row["session"]): _shown(row) for row in states.rows()}
 
     def publish_changes(self) -> None:
-        """Publish what the events that have arrived changed."""
+        """Publish what the events that have arrived, and the pairs written since, changed."""
         self._reader.catch_up(self._publish)
+        self._publish_pairs()
 
     def follow(self, stop: StopEvent) -> threading.Thread:
-        """Publish each event's changes as it arrives, on a thread, until `stop`."""
+        """Publish each event's changes as it arrives, and each change of a pair as it is committed, on threads, until
+        `stop`."""
+        paired = (stop, self._publish_pairs, "sessions: the changed models were not read", PAIRS_SIGNAL)
+        threading.Thread(target=self._log.run_on_wake, args=paired, name="session-pairs", daemon=True).start()
         thread = threading.Thread(
             target=self._reader.run,
             args=(self._publish, stop, (OperationalError, PoolTimeoutError)),
@@ -192,6 +221,12 @@ class SessionChanges:
         if not (task := event.task or (named and self._states.task_of(named))):
             return
         self._send_changed(task)
+
+    def _publish_pairs(self) -> None:
+        since, tasks = self._states.pairs_since(self._paired)
+        for task in tasks:
+            self._send_changed(task)
+        self._paired = since  # after the sends, so a read that failed is made again
 
     def replan(self, tasks: Collection[str]) -> None:
         """Publish each session of `tasks` whose planned stop changed."""

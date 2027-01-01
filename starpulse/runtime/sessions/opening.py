@@ -184,7 +184,7 @@ def _usage_left(
     the starter judges their usage."""
     if not accounts or _out_until(state, accounts[0].harness):
         return False
-    usage = usage_of(config, state, lambda: feed, accounts[0].harness, task)
+    usage = usage_of(config, log, state, lambda: feed, accounts[0].harness, task)
     return has_usage(log, state, accounts, usage, fresh=fresh)
 
 
@@ -269,7 +269,7 @@ def out_warning(
         return None
     if not _out(config, log, state, feed, task, harness, not earlier):
         return None
-    usage = usage_of(config, state, lambda: feed, harness, task)
+    usage = usage_of(config, log, state, lambda: feed, harness, task)
     resets, name = min(
         (max(resets_at(state, account, usage(account)), _out_until(state, harness)), account.name)
         for account in _judged(config, log, harness)
@@ -304,7 +304,7 @@ def kept(
     account = account_of(config, row)
     if row is None or account is None:
         return None
-    usage = usage_of(config, state, lambda: feed, account.harness, task)
+    usage = usage_of(config, log, state, lambda: feed, account.harness, task)
     if not has_usage(log, state, [account], usage):
         resets = resets_at(state, account, usage(account))
         until = _until(resets)
@@ -336,7 +336,7 @@ def followed_harness(
         return ""
     if kept(config, log, state, feed, task, row):
         return row.harness
-    usage = usage_of(config, state, lambda: feed, row.harness, task)
+    usage = usage_of(config, log, state, lambda: feed, row.harness, task)
     return row.harness if has_usage(log, state, _own(config, row.harness), usage) else ""
 
 

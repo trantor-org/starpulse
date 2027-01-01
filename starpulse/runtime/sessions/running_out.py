@@ -44,7 +44,7 @@ def ran_out(
         return None
     if own_choice(AccountPickSetting(log).get(), account.name).rule is AccountRule.MANUAL_TARGET:
         return None
-    used = usage_of(config, state, lambda: feed, account.harness, task)(account)
+    used = usage_of(config, log, state, lambda: feed, account.harness, task)(account)
     if not used.full or used.pool:  # a pool keeps its own rule: only a start is held
         return None
     return row.session, resets_at(state, account, used)

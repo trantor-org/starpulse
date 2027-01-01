@@ -46,7 +46,7 @@ from starpulse.event_log.state.kept import keep_entry, load_map, swap_entry
 from starpulse.history.adapters.outbound import skill_cases, stays
 from starpulse.history.model import ledger
 from starpulse.history.model.ledger import SPENT, Counting
-from starpulse.history.model.steps import profile_of_most, profile_totals, session_totals
+from starpulse.history.model.steps import session_totals
 
 __all__ = ["SessionLedger", "SpentTasks", "decode", "encode", "key_of"]
 
@@ -109,8 +109,6 @@ class _Fold(NamedTuple):
     held: dict[str, Any]
     """What the session's key holds from now on."""
     tail: dict[str, Signal]
-    profile: tuple[str, str | None] | None
-    """The model and effort that did most of the session's main-thread work so far, None before any."""
     task: str | None
     """The task the session's spend counts on: the one it is bound to, else the one its export names to spend on."""
 
@@ -176,9 +174,6 @@ class SessionLedger:
         self._tails[key] = fold.tail
         if len(self._tails) > _TAILS_KEPT:
             del self._tails[next(iter(self._tails))]
-        ran = None
-        if bound and fold.profile and any(s.kind == "request" and s.origin == "main" for s in batch):
-            ran = (harness, session, *fold.profile)
         stored = encode(fold.held)
         # The key before and after this fold name it: the export delivered again folds the same way, and a later fold
         # starts from the key this one puts.
@@ -188,9 +183,10 @@ class SessionLedger:
             self._events.engine,
             fold.taken,
             [(fold.task, at) for at in fold.compacted] if fold.task else [],
-            ran,
             operation=operation,
         )
+        if bound:
+            self._seen(harness, session, batch)
         self._ledgers.put(key, stored)
         if bound:
             try:
@@ -218,6 +214,19 @@ class SessionLedger:
                 log.exception("the series of %s session %s were not counted", harness, session)
         return fold.untaken
 
+    def _seen(self, harness: str, session: str, batch: list[Signal]) -> None:
+        """Note each model and effort the session's main-thread requests of `batch` ran on, in the order they ran."""
+        last: tuple[str | None, str | None] | None = None
+        requests = [s for s in batch if s.kind == "request" and s.origin == "main"]
+        for signal in sorted(requests, key=lambda s: s.time):
+            model = signal.model if signal.model and not signal.model.startswith("<") else None
+            pair = (model, signal.effort or None)
+            if model and pair != last:
+                session_tasks.change_profile(
+                    self._events.engine, harness, session, *pair, "operator_changed", signal.time
+                )
+                last = pair
+
     def _spent(self, tasks: set[str]) -> None:
         self._spent_tasks.note(tasks)
 
@@ -238,7 +247,4 @@ class SessionLedger:
             "counted_calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
         }
         cut_short = [folded.cut_short] if folded.cut_short else []
-        profile = profile_of_most(profile_totals(ledger.steps_of(folded.rows), folded.done.get("profiles")))
-        return _Fold(
-            folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail, profile, folded.task
-        )
+        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail, folded.task)

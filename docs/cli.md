@@ -64,11 +64,14 @@ hand, in Claude Code's settings, with StarPulse's address:
              {"type": "command", "command": "[ -n \"$CLAUDE_CODE_MESSAGING_SOCKET\" ] && [ -n \"$CLAUDE_CODE_MESSAGING_TOKEN\" ] || exit 0\ncurl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 --data-binary @- 'http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code' 3<<END || exit 1\nX-Starpulse-Inbox: $CLAUDE_CODE_MESSAGING_SOCKET\nX-Starpulse-Inbox-Token: $CLAUDE_CODE_MESSAGING_TOKEN\nX-Starpulse-Entrypoint: $CLAUDE_CODE_ENTRYPOINT\nEND", "timeout": 15}]}],
            "PreToolUse": [{"matcher": "mcp__starpulse__board_take|mcp__starpulse__board_task",
                            "hooks": [{"type": "http",
-                                      "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
+                                      "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}],
+           "PostModelSwitch": [{"hooks": [{"type": "http",
+                                           "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
 ```
 
 The HTTP hooks tell StarPulse when a turn starts and ends, which nothing else does. The command hook registers the
-session's inbox and how it was opened. StarPulse needs it to refuse a task to a Remote
+session's inbox and how it was opened. The `PostModelSwitch` hook records a model or effort the session switches to, from
+Claude Code 2.1.251; an older one fires no such event. StarPulse needs the command hook to refuse a task to a Remote
 Control session, which may take none; `session take` posts the same from the session's own shell.
 
 Release note: a Claude Code session a person opens needs the command hook above at each prompt and stop. Run
@@ -198,7 +201,8 @@ when the call names no session or the session has no row, one the session lacks 
 out. The server reads the writer from the body, so a write also fills the `session` and `harness`
 fields its operation declares (on each op of a batch) from the same two when the call leaves them out.
 `board_start`'s `harness` is the one to launch, so it is never filled, and its call waits 80 seconds for the session
-to open.
+to open. `board_change_profile`, and `board_start` naming a `model` or `effort`, refuse a blank or missing `reason`
+before sending anything.
 
 `board_briefs`, `board_search`, `board_trace`, `board_machine_trail`, `board_subscribe`, `board_unsubscribe`, `board_incident`,
 `board_session_records`, `machine_validate` and `machine_import_mermaid` are served in every lane: none writes a task through the OpenAPI document. `board_search` is listed only with [`task_search_url`](serving.md#settings-reference) set. A relative path they take is read from the service's directory.

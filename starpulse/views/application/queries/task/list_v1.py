@@ -21,7 +21,9 @@ from starpulse.contracts.api.dto.v1.tasks import (
 from starpulse.event_log.readmodel.changes import TASK_CHANGES, Outdated, outdated
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.schema.stamps import iso
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.machine_engine.model.transitions import Table
+from starpulse.sessions.profile import Default, off_default
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task.detail import incident_row, owned_fields
 from starpulse.views.application.queries.task.filter import filtered, keeps
@@ -41,8 +43,14 @@ Owned = Callable[[str], Any]
 class TaskViews:
     """The Task reads of `/api/v1` over one server's feed and record readers."""
 
-    def __init__(self, feed: BoardFeed, records: Records, owned: Owned) -> None:
-        self._feed, self._records, self._owned = feed, records, owned
+    def __init__(
+        self,
+        feed: BoardFeed,
+        records: Records,
+        owned: Owned,
+        harnesses: Callable[[], Harnesses | None],
+    ) -> None:
+        self._feed, self._records, self._owned, self._harnesses = feed, records, owned, harnesses
 
     def page(
         self,
@@ -104,6 +112,17 @@ class TaskViews:
     def _card(self, key: str) -> bytes:
         return self.cards([key])[0]
 
+    def _links(self, task: str, record: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The session links of `record`, each marked when it runs off the task's default."""
+        links = record["sessions"]
+        if not any(link["model"] for link in links):
+            return links
+        default, harnesses = Default(*self._feed.default_profile(task)), self._harnesses()
+        return [
+            link | {"offDefault": off_default(harnesses, link["harness"], link["model"], link["effort"], default)}
+            for link in links
+        ]
+
     def _full(self, cards: list[bytes], read: Records, *, listed: bool) -> list[dict[str, Any]]:
         """Each `BASIC` card with what its Task owns, as `read` gives its records, and in a list its comments."""
         found = [from_json(card) for card in cards]
@@ -133,7 +152,7 @@ class TaskViews:
                 {name: fields[name] for name in shape.model_fields if name in fields}
                 | {name: record.get(name) or "" for name in ("impact", "urgency")}
                 | {name: record[name] for name in ("planRevisions", "stateTimes")}
-                | {"kind": record.get("kind"), "rel": {"sessions": record["sessions"], "incident": incident}}
+                | {"kind": record.get("kind"), "rel": {"sessions": self._links(key, record), "incident": incident}}
             ).model_dump(mode="json", by_alias=True)
             full.append(card | owned | {"rel": card["rel"] | owned["rel"]})
         return full
