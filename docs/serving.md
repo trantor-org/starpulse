@@ -1691,9 +1691,9 @@ writes keep this precedence, a line giving way to those above it:
 6. The actor gave up on the holder and no turn is running: Needs attention.
 7. In Progress if the task was ever started, else Ready.
 
-A task's own pull requests, which its lane follows, are those it `delivers`. A task that delivers none, has a
-merge criterion (`pull-request` `PR_MERGED`) and has every word criterion met or struck owns each it `cites` that no
-other open task delivers, whoever opened it. Any other linked pull request is only a reference.
+A task's own pull requests, which its lane follows, are those it `delivers`. A task that delivers none, is held from
+done by an `await_merge` binding and has every word criterion met or struck owns each it `cites` that no other open task
+delivers, whoever opened it. Any other linked pull request is only a reference.
 
 A move is made for a rule: a condition on the task's stored fields. A policy binds one on a `condition` hook of a lane by
 leaving the hook's `fact` out and writing the binding's `condition`. StarPulse makes no move without a rule: `init`
@@ -1740,9 +1740,19 @@ the precedence above:
 StarPulse works out a field of the table as it judges a rule and stores it on the task's `actorMemory.fields`; any other
 field is the task's own, under the name a writer writes it by. A rule tests no subject but the task.
 
+A policy's `await_merge` binding holds the tasks its condition holds for from done until their work merges (its hook is
+the transition of `board` into its done state, and its condition tests the task's own fields but `status`). A held task's
+work is each pull request it delivers, else each it cites that no other open task delivers. The actor closes it only once
+every one of them has merged into the default branch since the task last opened: one open, closed unmerged, merged into
+another branch or with no read merge keeps it, and so does having none when its criteria or final summary would close it.
+A reasoned close, and the close of a `stale_owner` task, wait only while such a pull request is unmerged, so a task with
+none closes that way. The operator's own move to done is not held. A task with nothing to deliver is excused by leaving
+it out of the condition, by a label for one. Where the hold alone keeps a task from done, the actor says what is missing
+in a `Held from Done:` comment that ends with the binding's name, so name the binding for what to do.
+
 The fields:
 
-- `finished_unmerged`: the task is finished and no pull request that proves its work merged. A task is finished when every
+- `finished_unmerged`: the task is finished, no pull request that proves its work merged and no merge hold keeps it. A task is finished when every
   acceptance criterion is met or struck, whatever it delivers; a task with no criteria, when its final summary is
   recorded. A task no criterion proves (none, or all struck) needs a summary newer than the one it closed on before a
   reopen. It does not hold while the holder is mid-turn, has background work running or is delivering, and holds again
@@ -1750,7 +1760,8 @@ The fields:
   refuses Done over an open pull request leaves the task in its lane with no fault.
 - `finished_merge`: the task is finished and a pull request that proves its work merged (with a merge time: a record
   that says merged on an event's word settles at the next read of GitHub). The edit's comment names the merge commit.
-  It moves the task to Review, and from Review to Done.
+  It moves the task to Review, and from Review to Done. A held task is finished for it only once all its work merged,
+  and needs no final summary when it has no criteria.
 - `unmet_sign_off`: every word criterion is met or struck, a sign-off is open, no own pull request is open and none of
   the open proofs is the pull request's. The task asks the operator for the sign-off. In the working lane the holder's
   turn has ended since the task entered it.

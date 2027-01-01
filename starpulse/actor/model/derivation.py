@@ -136,6 +136,14 @@ class TaskFacts(Protocol):
     def citers(self, repo: str, number: int) -> Collection[str]: ...
     def delivered(self, name: str) -> Sequence[str]: ...
     def own_prs(self, agent: Agent) -> list[str]: ...
+    def awaits_merge(self, agent: Agent) -> bool: ...
+
+    def work_merged(self, agent: Agent) -> bool | None: ...
+
+    def merge_hold(self, agent: Agent) -> str | None: ...
+
+    def unmerged_work(self, agent: Agent) -> Mapping[str, dict[str, Any] | None] | None: ...
+
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
     def request(self, agent: Agent) -> LaneRequest | None: ...
@@ -399,6 +407,11 @@ def _merged(facts: TaskFacts, agent: Agent) -> bool | None:
     return bool(merges)
 
 
+def owes_merge(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether the task is held from Done until its work merges, and it has not."""
+    return facts.awaits_merge(agent) and not facts.work_merged(agent)
+
+
 def _lifted(agent: Agent) -> bool:
     """Whether the task's finished work settles its ask: the actor's own, on a holder that made no progress, a start
     that failed or a sign-off since given."""
@@ -410,22 +423,24 @@ def lifts_ask(facts: TaskFacts, agent: Agent) -> bool:
     return agent["state"] == facts.roles.attention and _lifted(agent)
 
 
-def _finished(facts: TaskFacts, agent: Agent, ending: bool) -> str | None:
-    """The one close rule: every criterion is met or struck, or a task with none has its final summary. A task no
-    criterion proves needs a summary newer than the one it closed on before a reopen. Nothing closes while
-    `holder_at_work`, unless its turn is `ending`."""
+def _finished(facts: TaskFacts, agent: Agent, ending: bool, merged: bool = False) -> str | None:
+    """The one close rule: every criterion is met or struck, or a task with none has its final summary or, held for its
+    merge, `merged`. A task nothing proves, no criterion nor such a merge, needs a summary newer than the one it closed
+    on before a reopen. Nothing closes while `holder_at_work`, unless its turn is `ending`."""
     criteria = agent.get("criteria", ())
     if unresolved(criteria):
         return None
     summary = (agent.get("final_summary") or "").strip()
-    if all(map(struck, criteria)) and summary == facts.memory(agent["id"]).get("reopen_summary"):
+    if not merged and all(map(struck, criteria)) and summary == facts.memory(agent["id"]).get("reopen_summary"):
         return None
-    if not (criteria or summary) or (not ending and holder_at_work(facts, agent["id"])):
+    if not (criteria or summary or merged) or (not ending and holder_at_work(facts, agent["id"])):
         return None
     if len(criteria) > 1:
         return f"All {len(criteria)} criteria are met or struck."
     if criteria:
         return "Every criterion is met or struck (1)."
+    if merged and not summary:
+        return "The task has no criteria and its work merged."
     return "The task has no criteria and its final summary is recorded."
 
 
@@ -438,12 +453,46 @@ def finished_unmerged(facts: TaskFacts, agent: Agent, *, ending: bool = False) -
     held = agent["state"] == facts.roles.attention and operator_asked(facts, agent) and not _lifted(agent)
     if held and facts.holder(name) and not facts.holder_gone(name):
         return None
+    if facts.awaits_merge(agent):
+        _note_unlanded(facts, agent)
+        return None
     return statement, statement
 
 
+def _owed_by(facts: TaskFacts, url: str, record: Mapping[str, Any] | None) -> str:
+    """What the unmerged pull request `record` still owes a merge hold, "" while GitHub has yet to say."""
+    if record is None:
+        return ""
+    link = f"PR #{record['number']}" if record["repo"] == facts.board_repo else url
+    if record["state"] == "OPEN":
+        return f"{link} is still open: merge it or remove its link"
+    if record["state"] == "CLOSED":
+        return f"{link} closed without merging: merge it or a replacement from its branch, or remove its link"
+    if not record["verdict"]["merged_at"]:
+        return ""
+    return f"{link} merged into {record['verdict']['base']}, not main: merge that branch into main"
+
+
+def _note_held(facts: TaskFacts, agent: Agent, work: Mapping[str, dict[str, Any] | None] | None) -> None:
+    """Record what the merge hold still waits on in `work` and what ends the wait, under the hold's name, whose words
+    say how a task with nothing to deliver is excused. Nothing is said while a read of GitHub is still owed."""
+    if work is None:
+        missing = ["it has no pull request since it last opened: link the one that delivers its work"]
+    else:
+        missing = [_owed_by(facts, url, record) for url, record in work.items()]
+    if missing and all(missing):
+        facts.note_hold(agent, (f"{'; '.join(missing)} (policy: {facts.merge_hold(agent)})",), DONE_HELD)
+
+
 def _note_unlanded(facts: TaskFacts, agent: Agent) -> None:
-    """Record why a task whose pull requests have all ended still waits on its merge criterion: one merged into a branch
-    that is not on the default one."""
+    """Record why a task whose pull requests have all ended still waits on its merge: under a merge hold, each of its work
+    that did not merge, or that it has none; else one merged into a branch that is not on the default one."""
+    if facts.awaits_merge(agent):
+        work = facts.unmerged_work(agent)
+        # an open one is its own reason: the task waits for its merge
+        if not any(record and record["state"] == "OPEN" for record in (work or {}).values()):
+            _note_held(facts, agent, work)
+        return
     urls = proof_prs(facts, agent)
     records = [(url, record) for url in urls if (record := facts.record(url)) and record["state"] in TERMINAL]
     if len(records) != len(urls):
@@ -460,15 +509,29 @@ def finished_merge(facts: TaskFacts, agent: Agent, *, ending: bool = False) -> t
     Review, where the same fact closes it."""
     if not _merged(facts, agent):
         return None
-    if _finished(facts, agent, ending) is None:
+    held = facts.awaits_merge(agent)
+    unmerged = held and not facts.work_merged(agent)
+    if unmerged or _finished(facts, agent, ending, merged=held) is None:
         # a merge that waits for its holder's turn says nothing of how fast the actor moves one
         if holder_at_work(facts, agent["id"]) and (merge := latest_merge(facts, agent)):
             facts.untime_merge(agent["id"], merge[1])
-        if _awaits_pulls(_proofs(agent)):
+        # with no pull request since it last opened, the work may still be under way: only a finished task is told
+        waiting = unmerged and (facts.unmerged_work(agent) is not None or _finished(facts, agent, ending) is not None)
+        if waiting or _awaits_pulls(_proofs(agent)):
             _note_unlanded(facts, agent)
         return None
     proof = _pull_proof(facts, agent, proof_prs(facts, agent))
     return proof, f"{MERGE_EVIDENCE} {proof}"
+
+
+def _unmerged(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether the task is held for its merge and a pull request of its work has not merged, which holds the actor's
+    closes that ask no criterion, and records why; one with no pull request has nothing such a close would leave
+    behind."""
+    if not (facts.awaits_merge(agent) and (work := facts.unmerged_work(agent))):
+        return False
+    _note_held(facts, agent, work)
+    return True
 
 
 def _proofs(agent: Agent) -> list[Mapping[str, Any]]:
@@ -492,14 +555,18 @@ def _open_proof(facts: TaskFacts, agent: Agent, ending: bool) -> list[Mapping[st
         return []
     if closed_pulls(facts, agent) is not None:
         return []
-    if ending:
-        return proofs
-    if holder_at_work(facts, name):
+    if not ending:
+        if holder_at_work(facts, name):
+            return []
+        seen = facts.session(name)
+        rested = agent["state"] != facts.roles.working or facts.holder_gone(name)
+        settled = seen is not None and seen.at >= entered(agent) and seen.event in (SESSION_SETTLED, SESSION_ENDED)
+        if not (rested or settled):
+            return []
+    if owes_merge(facts, agent):  # asked last, so a task the hold alone keeps from its proof is told why
+        _note_unlanded(facts, agent)
         return []
-    seen = facts.session(name)
-    rested = agent["state"] != facts.roles.working or facts.holder_gone(name)
-    settled = seen is not None and seen.at >= entered(agent) and seen.event in (SESSION_SETTLED, SESSION_ENDED)
-    return proofs if rested or settled else []
+    return proofs
 
 
 def _filled(text: str, values: Mapping[str, str]) -> str:
@@ -714,7 +781,8 @@ def delivery_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         return None
     proofs = _proofs(agent)
     # merged work with a sign-off or another tool's event still open waits on that, not on a review
-    if all(part.endswith(" merged") for part in parts) and proofs and not _awaits_pulls(proofs):
+    only_merged = all(part.endswith(" merged") for part in parts)
+    if only_merged and proofs and not _awaits_pulls(proofs) and not owes_merge(facts, agent):
         return None
     proof = "; ".join(parts)
     return proof, f"Pull request ready: {proof}"
@@ -875,7 +943,7 @@ def archive_dropped(facts: TaskFacts, agent: Agent) -> str | None:
 
 def close_request(facts: TaskFacts, agent: Agent) -> Held:
     """The task's pending reasoned close, and the comment that records its reason and requester."""
-    if (asked := facts.request(agent)) is None or asked.kind != "close":
+    if (asked := facts.request(agent)) is None or asked.kind != "close" or _unmerged(facts, agent):
         return None
     return f"close:{asked.version}", close_comment(asked.reason, asked.by)
 
@@ -1106,7 +1174,7 @@ def stale_owner(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         agent["id"] in (name.split("#")[0] for name in each["dependencies"]) for each in facts.open_dependencies()
     )
     sha = None if waited_on else facts.main_green()
-    if not sha:
+    if not sha or _unmerged(facts, agent):
         return None
     said = facts.words("stale_owner", agent["state"]).get("reason") or OWNER_CLOSED
     return sha, _filled(said, {"sha": sha, "task": agent["id"]})
@@ -1443,7 +1511,7 @@ def _boot_of(seen: SessionEvent | None, fresh: bool) -> float:
 
 def _no_work(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]], unreachable: bool) -> bool:
     if not agent["prs"]:
-        return not opened and not unreachable
+        return not opened and not unreachable and not owes_merge(facts, agent)
     return facts.ended_unproved(agent) is False  # a lifecycle rule takes it, or a merge GitHub has not timed settles
 
 

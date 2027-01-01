@@ -273,7 +273,8 @@ class WriteMixin:
         """Save the hold's reasons on the task under `prefix`, as a refused move's is saved, marked `hold`: the first pass
         that finds no hold drops them (`_derive`). Comment them too, once until they change: a lane change or a restart
         clears `tries`, so a comment that is already the task's newest is not written again."""
-        name, sent = agent["id"], (agent["state"], "hold", reasons)
+        # a try per prefix: two holds of one pass would otherwise replace each other's, and each comment again
+        name, sent = agent["id"], (agent["state"], f"hold {prefix}", reasons)
         comment = _hold_comment(prefix, reasons)
         if (this := shared.PASS.get()) is not None:
             this.held = True

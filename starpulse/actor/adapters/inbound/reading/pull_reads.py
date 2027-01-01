@@ -5,7 +5,9 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import BOARD, HOLDER_RESUME, _run_left, logger
 from starpulse.actor.model import derivation
+from starpulse.actor.model import met as criteria
 from starpulse.actor.model.derivation import TERMINAL
+from starpulse.board.model import holds
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict
 from starpulse.contracts.values.state_values import MachineState
 from starpulse.event_log.metrics import sieve
@@ -145,7 +147,29 @@ class PullReadsMixin:
         # a cited pull request is the task's work only once its merge is all that is left
         if agent["delivered"] or not agent["prs"] or derivation.owed(self._port, agent):
             return agent["delivered"]
-        return self._feed.work_pulls(agent["id"], agent.get("criteria", ()))
+        return self._feed.work_pulls(agent["id"], self._awaits_merge(agent))
+
+    def _merge_hold(self: TaskActor, agent: Mapping[str, Any]) -> str | None:
+        """The name of the merge hold that keeps `agent` from done until its work merges, None when none does."""
+        watched = getattr(self._watches, "holds", ())
+        return holds.holding(watched, agent, lambda: self._feed.stored_row(agent["id"]) or {})
+
+    def _awaits_merge(self: TaskActor, agent: Mapping[str, Any]) -> bool:
+        return self._merge_hold(agent) is not None
+
+    def _unmerged_work(self: TaskActor, agent: dict[str, Any]) -> Mapping[str, dict[str, Any] | None] | None:
+        """The pull requests of `agent`'s work not merged onto the default branch since it last opened, each with its
+        record, whatever word criterion it still owes; None where none stands for this opening."""
+        if not (urls := self._feed.work_pulls(agent["id"], held=True)):
+            return None
+        roles, events = self._feed.roles, self._feed.task_events(agent["id"]).get("board", ())
+        since = criteria.opened(events, agent["created"], (roles.done, roles.final))
+        records = {url: self._record(url) for url in urls}
+        return criteria.unmerged(records, since, lambda record: landed(self._store, record))
+
+    def _work_merged(self: TaskActor, agent: dict[str, Any]) -> bool | None:
+        left = self._unmerged_work(agent)
+        return None if left is None else not left
 
     def _ended_unproved(self: TaskActor, agent: dict[str, Any]) -> bool | None:
         # None while an own pull request is open or unread; else whether no lifecycle rule takes the task: it neither

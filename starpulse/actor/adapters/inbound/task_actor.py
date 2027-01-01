@@ -84,7 +84,7 @@ from starpulse.actor.model.derivation import StartFailure
 from starpulse.actor.model.lane_moves import moves_of
 from starpulse.actor.model.limits import DEFAULT_LIMITS, SessionLimits
 from starpulse.actor.ports.board_reads import LaneRequestReads
-from starpulse.board.model.bindings import Watches
+from starpulse.board.model.bindings import Hold, Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
 from starpulse.contracts.sessions.account_pick import Kept, OutWarning, Unopened
@@ -292,6 +292,7 @@ class TaskActor(
         self._store = store
         #: The board's watches, which a policy write replaces; the actor derives on the copy `_adopt` took of them.
         self._watches = waits
+        self._holds: tuple[Hold, ...] = getattr(waits, "holds", ())
         #: The lane that waits on a pull request's end, whatever the board names it.
         self._review = feed.roles.review
         self._moves = moves

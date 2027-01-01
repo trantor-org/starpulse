@@ -13,12 +13,13 @@ import json
 from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any
+from typing import Any, NamedTuple
 
 from starpulse.contracts.policies.triggers import triggers_of
 
 __all__ = [
     "SESSION_FIELDS",
+    "Hold",
     "RULES",
     "documents",
     "WATCHES",
@@ -75,15 +76,23 @@ Words = Mapping[tuple[str, str], Mapping[str, Any]]
 _SAID = ("ask", "reason")
 
 
+class Hold(NamedTuple):
+    """A merge hold: its binding's name, which a held task is told, and its condition as `rule_key` names it."""
+
+    name: str
+    condition: str
+
+
 @dataclass(frozen=True)
 class Policy:
-    """The rules and watches the governing policies bind, in binding order, the words each watch says and the role key
-    each meaning the engine acts on names in their `roles` sections."""
+    """The rules and watches the governing policies bind, in binding order, the words each watch says, the role key
+    each meaning the engine acts on names in their `roles` sections and their merge holds."""
 
     watches: tuple[Watch, ...] = ()
     rules: tuple[PolicyRule, ...] = ()
     roles: Mapping[str, str] = field(default_factory=dict)
     words: Words = field(default_factory=dict)
+    holds: tuple[Hold, ...] = ()
 
 
 def write_hooks(on: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -172,6 +181,7 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
     rules: list[PolicyRule] = []
     watches: list[Watch] = []
     words: dict[tuple[str, str], Mapping[str, Any]] = {}
+    holds: list[Hold] = []
     for each in bindings:
         triggers = triggers_of(each)
         if "refuse" in each and (
@@ -193,6 +203,9 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
                 )
             )
             continue
+        if each.get("action", {}).get("kind") == "await_merge":
+            holds.append(Hold(each["name"], rule_key(each.get("condition") or {"all": []})))
+            continue
         for hook in triggers:
             if (
                 hook["point"] == "condition"
@@ -202,7 +215,7 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
                 watches.append(Watch(hook["lane"], fact, action["event"], len(watches)))
                 if said := {key: action[key] for key in _SAID if action.get(key)}:
                     words[hook["lane"], fact] = said
-    return Policy(tuple(watches), tuple(rules), words=words)
+    return Policy(tuple(watches), tuple(rules), words=words, holds=tuple(holds))
 
 
 def _watches(fact: str, action: Mapping[str, Any]) -> bool:
@@ -239,17 +252,23 @@ def said_by(words: Words, lane: str, name: str) -> Mapping[str, Any]:
 
 
 class Watches(Mapping[str, Mapping[str, str]]):
-    """The lanes' watched facts and their `words` as `reread` last found them; a board replaces `read` once it has an
-    event log.
+    """The lanes' watched facts, their `words` and the merge `holds` as `reread` last found them; a board replaces `read`
+    once it has an event log.
 
     A reread swaps the whole table, so a reader on another thread iterates one version of it."""
 
-    def __init__(self, held: Mapping[str, Mapping[str, str]], words: Words | None = None) -> None:
-        self._held, self.words = held, words or {}
-        self.read: Callable[[], tuple[Mapping[str, Mapping[str, str]], Words]] = lambda: (self._held, self.words)
+    def __init__(
+        self, held: Mapping[str, Mapping[str, str]], words: Words | None = None, holds: tuple[Hold, ...] = ()
+    ) -> None:
+        self._held, self.words, self.holds = held, words or {}, holds
+        self.read: Callable[[], tuple[Mapping[str, Mapping[str, str]], Words, tuple[Hold, ...]]] = lambda: (
+            self._held,
+            self.words,
+            self.holds,
+        )
 
     def reread(self) -> None:
-        self._held, self.words = self.read()
+        self._held, self.words, self.holds = self.read()
 
     def __getitem__(self, lane: str) -> Mapping[str, str]:
         return self._held[lane]

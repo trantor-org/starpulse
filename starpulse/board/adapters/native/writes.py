@@ -46,7 +46,7 @@ from starpulse.board.adapters.task.history import TaskHistory
 from starpulse.board.adapters.task.view import TaskView
 from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.acceptance import ADD_CRITERION, proof_of
-from starpulse.board.model.judge import Judge, made_edit
+from starpulse.board.model.judge import Judge, awaits_merge, made_edit
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
     COMMENT_CAP,
@@ -211,15 +211,17 @@ def _made(
     task, actor = str(row["id"]), edit["actor"]
     write = history.edit_write(task, row, edit, enters)
     parked = None
-    if write.park is not None:
-        write, parked = history.parked(write, _held_record(shelf, row), _held_state(row))
-        edit = {**edit, "ruleless": False}
 
     def state() -> dict[str, Any]:
         held = _held_state(row)
+        held["awaits_merge"] = awaits_merge(guard.rules(), _held_record(shelf, row))
         if (write.request or {}).get("etag") is not None or (write.reopening or {}).get("etag") is not None:
             held["etag"] = history.etag(task)
         return held
+
+    if write.park is not None:
+        write, parked = history.parked(write, _held_record(shelf, row), state())
+        edit = {**edit, "ruleless": False}
 
     if write.reopening is not None:  # no writer took it: `_reopener` sends a routed reopen there first
         write, status = history.reopened(write, state())

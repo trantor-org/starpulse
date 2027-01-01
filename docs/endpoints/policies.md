@@ -108,7 +108,11 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    criterion of that text takes the proof instead of gaining a second. To cover every new
                    task, bind it twice: on the `board` move `from` its initial state, raised where the board has that
                    edge, and on the `task_change` of `created`, raised where it has none. A condition on the task's
-                   `type` and `kind` narrows it. The task actor adds it just after the create.
+                   `type` and `kind` narrows it. The task actor adds it just after the create. An `event` of
+                   `pull-request` `PR_MERGED` is refused: a merge holds the task instead.
+                   `await_merge` is a hold the task actor reads and never runs: a task its `condition` holds for is
+                   done only once its work merged (Serving, Task actor). Its hook is the `board` transition `to` its done
+                   state, with no `from` or `event`, and its condition tests the task's fields but `status`.
                    422, nothing stored, for a hook, `post_event` or `add_criterion` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
                    apart from its path, a binding name listed twice, an `event` clause on any hook point but a

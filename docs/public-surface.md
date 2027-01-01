@@ -265,9 +265,9 @@ never recorded, or the newest is for another head. As with every field here, a c
 rule that needs every pull request to pass refuses when one `is_not` `PASS`.
 
 `task` and `task_before` take the same field as one verdict over the task's work pull requests, each it delivers, else,
-with a merge criterion, each it cites that no other open task delivers: `FAIL` if any is `FAIL`, else `ERROR` if any is
-`ERROR`, else `PASS` only where there is one and every one is `PASS`, else empty. A closed one is left out while another
-is not closed. A write records no result, so the two differ only where the write changes which pull requests are the
+on a task an `await_merge` binding holds from done, each it cites that no other open task delivers: `FAIL` if any is
+`FAIL`, else `ERROR` if any is `ERROR`, else `PASS` only where there is one and every one is `PASS`, else empty. A closed
+one is left out while another is not closed. A write records no result, so the two differ only where the write changes which pull requests are the
 task's work; `unchanged` on `task` compares them.
 
 A task is written by `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/{id}`, and at most 25 at once by

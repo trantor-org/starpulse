@@ -377,6 +377,14 @@ class AddCriterionAction(NewCriterion):
     )
 
 
+class AwaitMergeAction(_Request):
+    """A hold, read rather than run: the task actor closes no task its binding's condition holds for while a pull request
+    that is its work has not merged into the default branch since the task last opened. A close its criteria or final
+    summary would make also waits for there to be one; a reasoned close and a failure owner's close do not."""
+
+    kind: Literal["await_merge"] = _kind("holds the task from done until its pull requests merge")
+
+
 #: One action is one step: a trigger that needs two carries two rules.
 Action = Annotated[
     MakeWorkspaceAction
@@ -396,7 +404,8 @@ Action = Annotated[
     | MergePullRequestsAction
     | RunCommandAction
     | CreateTaskAction
-    | AddCriterionAction,
+    | AddCriterionAction
+    | AwaitMergeAction,
     Field(discriminator="kind"),
 ]
 #: The name of each kind of action.
@@ -453,7 +462,22 @@ class Binding(_Request):
             # a lane move carries no fields, so only another machine's transition has them
             if reads_event and not (isinstance(hook, TransitionHook) and hook.machine != "board"):
                 raise ValueError("an event clause is on a transition hook point of a machine other than board")
+        if isinstance(self.action, AwaitMergeAction):
+            self._holds_a_task()
         return self
+
+    def _holds_a_task(self) -> None:
+        """Refuse a hold that is not on a move into a board state, or tests more than the task's own fields; the store
+        refuses one that names another state than done."""
+        hook = self.hook
+        into = (
+            isinstance(hook, TransitionHook) and hook.machine == "board" and hook.to and not (hook.from_ or hook.event)
+        )
+        if self.also or not into:
+            raise ValueError("an await_merge binding is on the transition of board into its done state alone")
+        clauses = self.condition.clauses() if isinstance(self.condition, Condition) else ()
+        if any(clause.subject != "task" or clause.field == "status" for clause in clauses):
+            raise ValueError("an await_merge condition tests the task's fields, its status excepted")
 
 
 class EngineRoles(_Request):
@@ -483,6 +507,17 @@ class PolicyDocument(_Request):
     requires: list[Text] | None = None
     bindings: list[Binding]
     roles: EngineRoles | None = Field(default=None, description="The role key each meaning the engine acts on names.")
+
+    @model_validator(mode="after")  # noqa: V105 -- pydantic runs it
+    def _no_merge_criterion(self) -> Self:
+        for binding in self.bindings:
+            action = binding.action
+            if isinstance(action, AddCriterionAction) and (action.machine, action.event) == (
+                "pull-request",
+                "PR_MERGED",
+            ):
+                raise ValueError("a merge is no acceptance criterion: hold the task with an await_merge action instead")
+        return self
 
 
 class Policy(_Api):

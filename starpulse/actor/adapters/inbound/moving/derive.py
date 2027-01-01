@@ -125,7 +125,7 @@ class DeriveMixin:
         deadline = derivation.deadline(self._port, agent) if timed else None
         facts = (
             name,
-            _view(agent),
+            self._viewed(agent),
             _lint_record(agent),
             agent.get("type"),
             dependencies,

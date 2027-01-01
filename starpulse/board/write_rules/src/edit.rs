@@ -22,14 +22,12 @@ use crate::criteria;
 use crate::criterion_rows;
 use crate::event_log::EventLog;
 use crate::guard::{Config, Task};
-use crate::loaded::Cache;
+use crate::loaded::{Cache, loaded};
 use crate::moving::{self, Moved, Moving};
 use crate::park::{Halt, Park};
 use crate::refusal::{Invalid, truthy};
 use crate::reopening::{self, Reopening};
-use crate::request::{
-    self, Allowed, Request, Standing, counts_merge, numbered, omitted_waits, struck,
-};
+use crate::request::{self, Allowed, Request, Standing, numbered, omitted_waits, struck};
 use crate::rules::strip;
 use crate::save::{entering, judged, milestone_id, spelling_of, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
@@ -194,6 +192,8 @@ struct Held {
     holder: String,
     plan_revisions: i64,
     criteria: Vec<Value>,
+    /// Whether a policy holds the task from done until its work merges.
+    awaits_merge: bool,
     state_id: Option<String>,
     /// When the task entered its lane, in seconds of the epoch.
     entered: f64,
@@ -372,6 +372,16 @@ fn continued(old: &[Value], new: &[Value], given: &[i64]) -> Vec<Option<i64>> {
     was
 }
 
+/// Whether a policy holds the task of `record` from done until its work merges.
+fn awaits_merge(
+    db: &Transaction,
+    cache: &mut Cache,
+    record: &Map<String, Value>,
+) -> Result<bool, Stop> {
+    let rules = loaded(db, cache)?.map_err(Stop::Malformed)?;
+    Ok(rules.awaits_merge(record))
+}
+
 impl EditTask {
     /// Make the edit, answering `{version, warnings, declared}` (whether a move declared a state) and the `card` asked
     /// for, or `{refused, ...}` for a wait the store refuses.
@@ -458,7 +468,8 @@ impl EditTask {
         let Some(park) = &self.park else {
             return Err(Stop::Malformed("the edit names no park".to_owned()));
         };
-        match park.planned(db, &self.task, record, &held.state, &held.holder) {
+        let holder = (held.state.as_str(), held.holder.as_str());
+        match park.planned(db, &self.task, record, holder, held.awaits_merge) {
             Ok(planned) => Ok(json!(planned)),
             Err(Halt::Refused(refusal)) => Ok(refusal),
             Err(Halt::Failed(stop)) => Err(stop),
@@ -487,7 +498,9 @@ impl EditTask {
         if held.archived && self.board.done.as_ref() != Some(&held.state) {
             return not_held();
         }
-        let planned = match park.planned(db, &self.task, &record, &held.state, &held.holder) {
+        let holder = (held.state.as_str(), held.holder.as_str());
+        let awaits = awaits_merge(db, cache, &record)?;
+        let planned = match park.planned(db, &self.task, &record, holder, awaits) {
             Ok(planned) => planned,
             Err(Halt::Refused(refusal)) => return Ok(refusal),
             Err(Halt::Failed(stop)) => return Err(stop),
@@ -519,9 +532,7 @@ impl EditTask {
             return Err(Halt::Refused(refusal));
         }
         let pulls = match held {
-            Some((uuid, held)) => {
-                reopening::pull_states(db, uuid, held.criteria.iter().any(counts_merge))?
-            }
+            Some((uuid, held)) => reopening::pull_states(db, uuid, held.awaits_merge)?,
             None => Vec::new(),
         };
         let standing = held.map(|(_, held)| reopening::Standing {
@@ -579,10 +590,15 @@ impl EditTask {
         cache: &mut Cache,
     ) -> Result<Value, Stop> {
         let etag = self.etag(db)?;
-        let held = match board::found(db, &self.task)? {
+        let mut held = match board::found(db, &self.task)? {
             Some(uuid) => Some((uuid.clone(), held(db, uuid)?)),
             None => None,
         };
+        if let (Some((_, held)), Some(record)) =
+            (&mut held, board::drawn(db, &self.board, &self.task)?)
+        {
+            held.awaits_merge = awaits_merge(db, cache, &record)?;
+        }
         let held = held.as_ref().map(|(uuid, held)| (uuid.as_str(), held));
         let (edit, status) = match self.reopen_planned(reopening, db, etag.as_deref(), held) {
             Ok(planned) => planned,
@@ -1751,6 +1767,7 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                 holder: row.get(11)?,
                 plan_revisions: row.get::<_, Option<i64>>(2)?.unwrap_or_default(),
                 criteria: Vec::new(),
+                awaits_merge: false,
                 state_id: row.get(3)?,
                 entered: row.get::<_, Option<f64>>(4)?.unwrap_or_default(),
                 state_times: row

@@ -10,7 +10,6 @@ from starpulse.contracts.values.task_values import ProofKind
 __all__ = [
     "ADD_CRITERION",
     "appended",
-    "counts_merge",
     "evidence_of",
     "open_criteria",
     "open_sign_off",
@@ -98,13 +97,6 @@ def struck(criterion: Mapping[str, Any]) -> bool:
 def resolved(criterion: Mapping[str, Any]) -> bool:
     """Whether `criterion` is checked or its text is struck through."""
     return bool(criterion["checked"]) or struck(criterion)
-
-
-def counts_merge(criterion: Mapping[str, Any]) -> bool:
-    """Whether the merge of a task's pull requests meets `criterion`, which is not struck through."""
-    return (
-        criterion.get("machine") == "pull-request" and criterion.get("event") == "PR_MERGED" and not struck(criterion)
-    )
 
 
 def appended(held: Sequence[Mapping[str, Any]], new: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:

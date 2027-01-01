@@ -149,6 +149,11 @@ impl Rules {
             .map_err(PyValueError::new_err)
     }
 
+    /// Whether a policy holds the task of `record` from done until its work merges.
+    fn awaits_merge(&self, record: &str) -> PyResult<bool> {
+        Ok(self.0.awaits_merge(&parsed(record)?))
+    }
+
     /// The verdict on the write of `front` over `earlier` (none for a create) by `actor`, as JSON.
     #[expect(clippy::too_many_arguments, reason = "the parts of one write")]
     fn judge(

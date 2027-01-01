@@ -9,6 +9,7 @@ View = tuple[
     tuple[tuple[bool, str | None, str | None], ...],
     str,
     tuple[tuple[str, str], ...],
+    str | None,
     tuple[str, ...],
     tuple[str, ...],
     tuple[str, ...],

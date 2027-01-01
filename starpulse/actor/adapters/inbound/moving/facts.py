@@ -73,6 +73,18 @@ class ActorFacts:
     def own_prs(self, agent: dict[str, Any]) -> list[str]:
         return self._actor._own_prs(agent)
 
+    def awaits_merge(self, agent: dict[str, Any]) -> bool:
+        return self._actor._awaits_merge(agent)
+
+    def work_merged(self, agent: dict[str, Any]) -> bool | None:
+        return self._actor._work_merged(agent)
+
+    def merge_hold(self, agent: dict[str, Any]) -> str | None:
+        return self._actor._merge_hold(agent)
+
+    def unmerged_work(self, agent: dict[str, Any]) -> Mapping[str, dict[str, Any] | None] | None:
+        return self._actor._unmerged_work(agent)
+
     def landed(self, record: dict[str, Any]) -> bool:
         return landed(self._actor._store, record)
 
