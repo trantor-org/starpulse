@@ -41,6 +41,7 @@ lazy from starpulse.runs.application.queries import stored_jobs
 lazy from starpulse.runtime.collaborators import buckets, event_stream
 lazy from starpulse.runtime.serving import events as serve_events
 lazy from starpulse.runtime.serving.readiness import readiness
+lazy from starpulse.runtime.sessions.cursor_spend import binds as cursor_spend
 lazy from starpulse.runtime.sessions.mail import collectors
 lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.workers import metrics_listen
@@ -172,6 +173,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             temporal_completion=completion,
             jobs=stored_jobs,
             stays=stays,
+            cursor_spend=cursor_spend,
             board_keeps=board_keeps,
             notice_webhook=notice_webhook,
             kept_harnesses=HarnessSettings,

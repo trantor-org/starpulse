@@ -150,7 +150,8 @@ class SpendNorm:
         """Weigh each of `named` that is finished, and where its rows differ from those stored, store them with the
         medians of each cell it left or joined, and the records those move (`spend_records.recomputed`), in one write, with
         the records and phases `lacking` of tasks already weighed. A task first weighed after it left every norm's window
-        (`spend_norms.read_since`) moves no median."""
+        (`spend_norms.read_since`) moves no median. A task with a turn (`spend.holds_turn`) stores no weights, so moves no
+        norm or median; its record is read from its phases."""
         engine = self._events.engine
         found = ReadModel(engine).spend_tasks(named) if named else {}
         finished = {
@@ -170,6 +171,7 @@ class SpendNorm:
             | {"finished_on": finished_on, "wte": row["wte"], "steps": row["steps"]}
             for key, (uuid, finished_on, (kind, size)) in finished.items()
             for phase, row in spent[uuid].items()
+            if not spend.holds_turn(taken[key])
         ]
         held = spend_norms.weights_of(engine, [task.uuid for task in found.values()])
         differing = {frozenset(row.items()) for row in held} ^ {frozenset(row.items()) for row in rows}

@@ -207,7 +207,14 @@ _TOTAL = ", ".join(
     + ["sum(compactions) AS compactions", "round(total(wte), 6) AS wte"]
 )
 
-#: `report`: each phase with a step or a compaction, with the profile that spent the most `wte` in it.
+#: A pair, or a phase's sums, holding a step, or tokens and no step: `spend.phases` counts the same ones.
+_PAIR = "(steps > 0 OR (steps = 0 AND max(input, output, cache_read, cache_write) > 0))"
+_PHASE = "(sum(steps) > 0 OR (sum(steps) = 0 AND max(sum(input), sum(output), sum(cache_read), sum(cache_write)) > 0))"
+
+#: `spend.whole_turns`.
+_WHOLE_TURNS = "(steps = 0 AND wte > 0)"
+
+#: `report`: each phase with a step, a compaction or tokens, with the profile that spent the most `wte` in it.
 _REPORT = f"""
 {PHASE_ORDER},
 opened AS (
@@ -225,16 +232,16 @@ pair AS (
 ranked AS (
     SELECT *, sum(iif(steps > 0, steps - background, 0)) OVER (PARTITION BY phase, model) AS unseen,
         row_number() OVER (
-            PARTITION BY phase ORDER BY steps > 0 DESC, round(wte, 6) DESC, first_i IS NULL, first_i, model, effort) AS place
+            PARTITION BY phase ORDER BY {_PAIR} DESC, round(wte, 6) DESC, first_i IS NULL, first_i, model, effort) AS place
     FROM pair),
 report AS (
     SELECT phase, ord, {_TOTAL},
-        coalesce(max(iif(place = 1 AND steps > 0,
+        coalesce(max(iif(place = 1 AND {_PAIR},
             coalesce(nullif(model, ''), 'unknown') || '-' || coalesce(nullif(effort, ''), 'unknown'), NULL)),
             'unknown-unknown') AS profile,
-        json_group_array(DISTINCT model ORDER BY model) FILTER (WHERE steps > 0) AS models,
+        json_group_array(DISTINCT model ORDER BY model) FILTER (WHERE {_PAIR}) AS models,
         json_group_array(DISTINCT model ORDER BY model) FILTER (WHERE steps > 0 AND unseen <= 0) AS background_models
-    FROM ranked GROUP BY phase, ord HAVING sum(steps) > 0 OR sum(compactions) > 0)"""
+    FROM ranked GROUP BY phase, ord HAVING sum(compactions) > 0 OR {_PHASE})"""
 
 #: `+:kind`, `+:machine`, `+:cutoff`: SQLite (STAT4) prepares a statement again, at several ms for this one, each time it is bound a
 #: value it can weigh against an index's samples, which these are where they stand bare.
@@ -262,7 +269,7 @@ weighed AS (
 totalled AS (
     SELECT *, {_TASK_WTE} AS task_wte,
         first_value(profile) OVER (ORDER BY profile_wte DESC, profile_ord) AS main,
-        max(phase IN ({_listed(spend.REVIEWED)})) OVER () AS reviewed,
+        max(phase IN ({_listed(spend.REVIEWED)}) AND NOT {_WHOLE_TURNS}) OVER () AS reviewed,
         sum(phase_norm) OVER every AS norm_sum, count(phase_norm) OVER every AS normed, count(*) OVER every AS phases
     FROM weighed WINDOW every AS (ORDER BY ord ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)),
 judged AS MATERIALIZED (
@@ -289,7 +296,7 @@ _ROW = f"""json_object(
     'aboveNorm', {_flag(f"task_wte {_OVER} task_norm")},
     'phaseNormWte', {real("phase_norm")}, 'normProfile', norm_profile,
     'noNormReason', CASE WHEN phase_norm IS NULL THEN :why END,
-    'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm")})"""
+    'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm AND NOT {_WHOLE_TURNS}")})"""
 
 _PHASE = f"""json_object(
     'phase', phase, 'steps', steps, 'input', input, 'output', output, 'cacheRead', cache_read,
@@ -297,7 +304,7 @@ _PHASE = f"""json_object(
     'backgroundModels', json(background_models), 'overcounted', {_flag(_OVERCOUNTED)},
     'phaseNormWte', {real("phase_norm")}, 'normProfile', norm_profile,
     'noNormReason', CASE WHEN phase_norm IS NULL THEN :why END,
-    'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm")})"""
+    'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm AND NOT {_WHOLE_TURNS}")})"""
 
 #: The medians its steps are weighed against, while its cell has a norm: those its record was weighed against, which
 #: leave it out, else the cell's for its main profile, else the cell's for every one.

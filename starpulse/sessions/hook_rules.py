@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.contracts.values.store_values import SessionReport
+from starpulse.contracts.values.task_values import EffortLevel
 
 #: The header naming the id a launch gave its session; empty in a session a person opened.
 SESSION_HEADER = "X-Starpulse-Session"
@@ -157,3 +158,38 @@ def turn_end(payload: Mapping[str, Any]) -> str:
     jobs = payload.get("background_tasks") or ()
     running = any(isinstance(job, dict) and job.get("status") == "running" for job in jobs)
     return SessionReport.ACTIVE if running else SessionReport.SETTLED
+
+
+_EFFORTS = frozenset(EffortLevel)
+_TURN_TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
+
+
+def cursor_turn(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The spend of one Cursor turn from its `stop` input, or None when it names no token count. Cursor's `input_tokens`
+    includes cache reads, which are taken out."""
+    if not any(isinstance(payload.get(name), int | float) for name in _TURN_TOKENS):
+        return None
+    cached, written = _count(payload.get("cache_read_tokens")), _count(payload.get("cache_write_tokens"))
+    model, effort = _model_effort(str(payload.get("model") or payload.get("model_id") or ""))
+    return {
+        "generation": str(payload.get("generation_id") or ""),
+        "model": model,
+        "effort": effort,
+        "tokens": {
+            "input": max(_count(payload.get("input_tokens")) - cached, 0),
+            "output": _count(payload.get("output_tokens")),
+            "cache_read": cached,
+            "cache_write": written,
+        },
+        "origin": "main",
+        "steps": 0,
+    }
+
+
+def _count(value: object) -> int:
+    return int(value) if isinstance(value, int | float) else 0
+
+
+def _model_effort(named: str) -> tuple[str, str]:
+    model, _, effort = named.rpartition("-")
+    return (model, effort) if model and effort in _EFFORTS else (named, "")

@@ -60,12 +60,13 @@ _PEERS = (
 )
 
 
-#: The finished tasks with stored weights and no record, or no phases of one.
+#: The finished tasks with stored weights or phases and no record, or no phases of one. A task with a turn has phases only.
 _UNRECORDED = (
     "SELECT task.id FROM tasks AS task WHERE task.completed_on IS NOT NULL "
     f"AND (NOT EXISTS (SELECT 1 FROM {spend_records.name} AS record WHERE record.task_id = task.id) "
     f"OR NOT EXISTS (SELECT 1 FROM {spend_record_phases.name} AS held WHERE held.task_id = task.id)) "
-    f"AND EXISTS (SELECT 1 FROM {spend_weights.name} AS weight WHERE weight.task_id = task.id)"
+    f"AND (EXISTS (SELECT 1 FROM {spend_weights.name} AS weight WHERE weight.task_id = task.id) "
+    f"OR EXISTS (SELECT 1 FROM {spend_record_phases.name} AS held WHERE held.task_id = task.id))"
 )
 
 
@@ -139,7 +140,7 @@ def weights_of(engine: Engine, uuids: Collection[str] = (), cells: Collection[Ce
 
 
 def unrecorded(engine: Engine) -> set[str]:
-    """The UUID of each finished task with stored weights and no record or phases: new, edited, or weighed before them."""
+    """The UUID of each finished task `_UNRECORDED` names: new, edited, or weighed before records were kept."""
     with engine.connect() as db:
         return set(db.exec_driver_sql(_UNRECORDED).scalars())
 

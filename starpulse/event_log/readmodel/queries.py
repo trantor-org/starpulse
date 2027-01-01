@@ -38,6 +38,7 @@ from starpulse.event_log.schema.tables import (
     machine_events,
     milestones,
     session_tasks,
+    spend_records,
     spend_weights,
     task_links,
     task_spend,
@@ -318,9 +319,12 @@ def spend_tasks_of(uuids: Collection[str]) -> Select:
 
 
 def unweighed(recent: datetime) -> CompoundSelect:
-    """The id of each Task that finished at or after `recent`, of one that finished at any time with spend and no stored
-    spend weights, and of one whose weights count another finish than its row holds."""
-    unstored = ~exists().where(spend_weights.c.task_id == tasks.c.uuid)
+    """The id of each Task that finished at or after `recent`, of one that finished at any time with spend and neither
+    stored spend weights nor a record, and of one whose weights count another finish than its row holds."""
+    unstored = and_(
+        ~exists().where(spend_weights.c.task_id == tasks.c.uuid),
+        ~exists().where(spend_records.c.task_id == tasks.c.uuid),
+    )
     spent = exists().where(
         machine_events.c.task_id == tasks.c.uuid, task_spend.c.machine_event_id == machine_events.c.id
     )

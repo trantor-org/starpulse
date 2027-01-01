@@ -40,15 +40,25 @@ def add_spend(
     operation: str | None = None,
 ) -> None:
     """`spend` on `engine`'s store, with `ran`, the (harness, session, model, effort) of a session's main-thread work, kept
-    on the session's binding: by the store's writer where this process routes to one, counted once however often it is
-    sent, else here, each statement committing itself. The writer counts one `operation` once: a caller that may make
-    the same call again names it, and None is a call of its own."""
+    on the session's binding: by the store's writer where this process routes to one, else here in one transaction.
+    Either counts one `operation` once: a caller that may make the same call again names it, and None is a call of its
+    own."""
     rows = _rows(steps, compactions)
     note = None if ran is None else dict(zip(("harness", "session", "model", "effort"), ran, strict=True))
     write = AddSpend(id=operation or str(uuid.uuid7()), steps=rows, ran=note)
     if not (rows or note) or send(engine.url.database, write) is not None:
         return
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+    with engine.begin() as db:
+        db.exec_driver_sql(
+            "INSERT INTO spend_writes (id, at) "
+            "VALUES (?, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') ON CONFLICT DO NOTHING",
+            (write.id,),
+        )
+        if db.exec_driver_sql("SELECT changes()").scalar() == 0:
+            return
+        db.exec_driver_sql(
+            "DELETE FROM spend_writes WHERE at < strftime('%Y-%m-%d %H:%M:%f', 'now', '-1 day') || '000'"
+        )
         _starpulse_sessions.add(db, write.model_dump_json())
 
 
@@ -61,7 +71,7 @@ def _rows(steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, f
             step["model"],
             step["effort"] or "",
             step["tokens"],
-            1,
+            int(step.get("steps", 1)),
             0,
             wte(step),
             int(step.get("background", False)),

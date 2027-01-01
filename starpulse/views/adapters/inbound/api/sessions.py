@@ -155,6 +155,8 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
         _follow_helpers(helpers, harness, session, payload)
         if reported == SessionReport.SETTLED and _or_refused(helpers.running, session):
             reported = SessionReport.ACTIVE
+    if harness == "cursor" and event == "beforeSubmitPrompt" and api.services.keep_turn_start:
+        api.services.keep_turn_start(str(payload.get("generation_id") or ""))
     if reported is None:
         # a subagent posts under an id of its own, so its launch's names the task; a session on no task posts too
         if task := next(
@@ -168,6 +170,8 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
         hook_posts.unrecorded("unknown_session")
         raise UnknownSession(session=session).refused()
     blocked = payload.get("stop_hook_active") is True
+    if harness == "cursor" and event == "stop":
+        _record_cursor_turn(api, session, payload)
     told = _plain()
     if (harness, event) == ("cursor", "stop") and hook_rules.takes_follow_up(payload):
         told = _told(api.services, session, "followup_message")
@@ -193,6 +197,21 @@ def _told(services: Services, session: str, key: str) -> tuple[SessionHookAnswer
         logger.warning("session %s was told nothing: %s", session, exc)
         return _plain()
     return (SessionHookAnswerV1({key: text}), delivered) if text else _plain()
+
+
+def _record_cursor_turn(api: Any, session: str, payload: dict[str, Any]) -> None:
+    """Add a Cursor turn's tokens to its task, once per `generation_id`. A write that fails is left unrecorded: a hook
+    never fails the harness's turn."""
+    turn = hook_rules.cursor_turn(payload)
+    task = session_tasks.task_of(api.feed.engine, session)
+    if turn is None or not task or api.services.record_spend is None:
+        return
+    at = datetime.now(UTC).timestamp()
+    step = {"task": task, "at": at, "model": turn["model"], "effort": turn["effort"], **turn}
+    try:
+        api.services.record_spend(step, turn["generation"] or None, turn["generation"], task, at)
+    except Exception:  # noqa: BLE001 - the turn still ends
+        hook_posts.unrecorded("spend")
 
 
 def _follow_helpers(helpers: Helpers, harness: str, session: str, payload: dict[str, Any]) -> None:

@@ -127,6 +127,8 @@ class Host:
     temporal_completion: Callable[..., tuple[int, dict[str, Any]]]  # answers one callback, over the `run_events` intake
     jobs: StoredJobs
     stays: SpentStays
+    #: binds `(engine, state)` to the hook's Cursor spend writes
+    cursor_spend: Callable[..., tuple[Callable[..., None], Callable[[str], None]]]
     board_keeps: Callable[[DisplaySettings], Callable[[], tuple[Keep, ...]]]
     notice_webhook: Callable[..., Callable[[str | None, bytes], tuple[int, dict]]]
     kept_harnesses: Callable[[Any, Harnesses], KeptHarnesses]
@@ -275,6 +277,7 @@ def serve_page(
     collect_messages, turn_messages = host.collectors(
         config, log.engine, feed, state, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))
     )
+    record_spend, keep_turn_start = host.cursor_spend(log.engine, state)
     services = Services(
         machines=MachineStore(log.engine),
         shipped_machines={**host.forge_machines, **host.milestone_machines},
@@ -293,6 +296,8 @@ def serve_page(
         report_session=report_session,
         note_activity=Activity(state).note,
         note_prompt=partial(typed_prompts.submitted, registrations.directory),
+        record_spend=record_spend,
+        keep_turn_start=keep_turn_start,
         helpers=Helpers(
             state,
             config.session_harnesses(),

@@ -634,7 +634,7 @@ class SpendPhaseV1(SpendPhase):
 
 
 #: What a `wte` counts, in the words of `SpendPhase.wte`.
-_WTE = "in weighted tokens: uncached input + 5 x output + cache reads and writes at their model's published price"
+_WTE = "in weighted tokens: uncached input + output, cache reads and cache writes at their model's published price, 5 x output except 3 on Grok 4.7"
 
 
 class TaskSpendRecordPhaseV1(_Api):

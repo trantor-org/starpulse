@@ -126,7 +126,7 @@ export function SpendRows({ spend }: { spend: TaskSpend }) {
         <>
           <span
             className="big"
-            title="Weighted token equivalents: an uncached input token is 1, an output token 5, and cache reads and writes at their model's published price"
+            title="Weighted token equivalents: an uncached input token is 1, an output token 5 (3 on Grok 4.7), and cache reads and writes at their model's published price"
           >
             {compactWte(total)} WTE
           </span>
