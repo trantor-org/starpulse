@@ -6,7 +6,7 @@ A consumer whose session is mid-turn, or runs a background helper that reopening
 just woken whose transcript is not written yet. One with no transcript to read here is sent nothing, so its consumer is
 left behind. One whose
 events the task actor was handed keeps them until its start sends them, so a start that cannot be made leaves the
-consumer behind; a parked task's wait for its answer is the actor's to hold.
+consumer behind; a parked task's wait for its answer or release is the actor's to hold.
 """
 
 import logging
@@ -31,9 +31,11 @@ if TYPE_CHECKING:  # annotation only
 logger = logging.getLogger(__name__)
 
 
-def unsent(state: Bucket, session: str, parked: Callable[[str], bool]) -> bool:
-    """Whether the task actor holds lines for `session` that it has not sent, for a task not parked."""
-    return any(row["session"] == session and not parked(task) for task, row in start_requests.handed(state).items())
+def unsent(state: Bucket, session: str, keeps_lines: Callable[[str], bool]) -> bool:
+    """Whether the task actor holds lines for `session` that it has not sent, for a task whose lines it does not keep."""
+    return any(
+        row["session"] == session and not keeps_lines(task) for task, row in start_requests.handed(state).items()
+    )
 
 
 @dataclass
@@ -47,7 +49,7 @@ class Inboxless:
     held: Callable[[str], str | None]
     #: The folder a task's session opens in.
     folder: Callable[[str], str]
-    parked: Callable[[str], bool] = lambda _task: False
+    keeps_lines: Callable[[str], bool] = lambda _task: False
     clock: Callable[[], float] = time.time
     _woken: dict[str, float] = field(default_factory=dict)
 
@@ -99,4 +101,4 @@ class Inboxless:
         return {name for name in names if self._opened(name) and (self._starting(name) or self._mid_turn(name))}
 
     def unsent(self, session: str) -> bool:
-        return self.state is not None and unsent(self.state, session, self.parked)
+        return self.state is not None and unsent(self.state, session, self.keeps_lines)

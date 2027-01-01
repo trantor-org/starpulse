@@ -1459,6 +1459,10 @@ and when the resume starts another harness than the one it ran in. A session sto
 usage limit moves to another account in a new session unless `outOfUsage` is `PAUSE`, and a start from the Start button
 is always a new one.
 
+Lines waiting for an ended session start one only while its task is worked or reviewed. Any other unfinished task,
+parked, Waiting or Ready among them, keeps them until it is worked or reviewed again, and the session then holding it
+gets them once.
+
 With `[session] fresh_after_s` set, a task woken longer than that after it paused starts a new session too, when the
 pause left a checkpoint: the comment `board_park` and `board_ask` leave of where the work stands, the next step, what was
 tried and rejected, and which files matter. A task `outOfUsage` `PAUSE` kept waiting for its account reopens instead. The new session is handed the question's answer with `Resume <task>`, and one

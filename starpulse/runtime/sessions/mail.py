@@ -123,7 +123,7 @@ def collectors(
     def turn(session: str) -> tuple[str, Callable[[], None]]:
         name = token(session)
         # the consumer is asked first, as most tool calls find nothing and these two reads take every held row and task
-        if not waits(name) or unsent(state, session, reads.parked) or halted(feed, [session]):
+        if not waits(name) or unsent(state, session, reads.keeps_lines) or halted(feed, [session]):
             return "", _nothing
         events, delivered = take(name)
         if not events:
