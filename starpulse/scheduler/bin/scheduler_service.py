@@ -7,6 +7,7 @@ imported at the top of `starpulse.runtime.serving.server`, so the Delivery worke
 import threading
 import time
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -18,6 +19,7 @@ from starpulse.scheduler.adapters.pressure import watch
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.adapters.runtime import build as build_scheduler
 from starpulse.scheduler.bin.blocks import SchedulerConfig
+from starpulse.sessions.ports.harness import NO_MACHINE, Reach, written_or_none
 
 
 def _aside(end: Callable[[str, str], bool] | None) -> Callable[[str], None]:
@@ -40,6 +42,7 @@ def start_scheduler(
     rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
     ends: Callable[..., Callable[[str, str], bool] | None] = lambda *_: None,
     opens: Callable[..., Callable[[], str] | None] = lambda *_: None,
+    reach: Callable[..., Reach] = lambda *_: NO_MACHINE,
     clock: Callable[[], float] = time.time,
 ) -> Runtime:
     """The scheduler's runtime with its sampler and dispatch loop running on daemon threads until `stop` is set.
@@ -47,7 +50,7 @@ def start_scheduler(
     The loop admits from the lane `[scheduler] lane` names (else the board's initial lane) and hands each pick to the
     task actor, which starts the session once Sessions has room; the scheduler starts none itself.
     `runtime` passes `probe` (the host's CPU and memory use), `delivered`, `rooms` (the check that an account has room, which wakes the loop when room frees),
-    `ends` (what ends a gone session) and `opens` (the harness the next pick opens on), as no context imports them.
+    `ends` (what ends a gone session), `opens` (the harness the next pick opens on) and `reach` (what finds a session's machine), as no context imports them.
     """
 
     def merged(agent: Mapping[str, Any]) -> bool:
@@ -80,7 +83,7 @@ def start_scheduler(
         merged=merged,
         lane=eligible(),
         clock=clock,
-        transcript=harness.transcript_written,
+        transcript=partial(written_or_none, harness, reach=reach(config, log)),
         end=_aside(ends(config, log)),
         room=rooms(log, config.bridge.board, config.account_room_alert, wake, stop),
         opens=opens(config, log, state, feed),

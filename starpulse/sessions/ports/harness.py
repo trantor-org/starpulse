@@ -2,12 +2,13 @@
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.contracts.values.store_values import Ability
-from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, SessionReach
+from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
@@ -227,8 +228,11 @@ class SessionHarness(Protocol):
         Each is a session and the moment since which a transcript it lacks is known to be missing."""
         ...
 
-    def transcript_written(self, session: str) -> float | None:
-        """When the session's transcript was last written; None for no session or no transcript."""
+    def transcript_written(self, session: str, reach: Reach = NO_MACHINE, since: float | None = None) -> float | None:
+        """When the session's transcript was last written, on the machine `reach` finds for it, never later than it was;
+        None for no session or no transcript, and for a machine that is not reached; `MultiplexerError` when that machine
+        cannot be read. An answer may be one read a moment ago: with `since`, for a caller that waits for a write from
+        then on, one that shows none is read again."""
         ...
 
     def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool | None:
@@ -237,17 +241,13 @@ class SessionHarness(Protocol):
         read where `reach` finds its machine; one that cannot be read has not ended."""
         ...
 
-    def user_stopped_at(self, session: str) -> float | None:
-        """When the user stopped the session, if that was their last action in it; None otherwise, or where the harness
-        records no stop."""
-        ...
-
     def user_stopped_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
     ) -> float | None:
-        """`user_stopped_at` as the machine `route` reaches says it, for an account opened with `env`;
-        `MultiplexerError` when that machine cannot be read. With `spare_jobs`, None too while its running process has a
-        background command, which closing the session would end."""
+        """When the user stopped the session, if that was their last action in it, as the machine `route` reaches says
+        it, for an account opened with `env`; None otherwise, or where the harness records no stop. `MultiplexerError`
+        when that machine cannot be read. With `spare_jobs`, None too while its running process has a background
+        command, which closing the session would end."""
         ...
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
@@ -261,9 +261,12 @@ class SessionHarness(Protocol):
         be read."""
         ...
 
-    def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
-        """Which of `accounts` the ended conversation `session` belongs to; None where any may reopen it, and
-        `StartFailedError` when it belongs to none of them."""
+    def owner(
+        self, session: str, accounts: Sequence[Account], route_of: Callable[[Account], Multiplexer | None]
+    ) -> Account | None:
+        """Which of `accounts` the ended conversation `session` belongs to, as their machines say, each reached by
+        `route_of`; None where none says, `StartFailedError` when it belongs to none of them, and `MultiplexerError`
+        when a machine that could say cannot be read."""
         ...
 
     def local_id(self, session: str) -> str:
@@ -278,6 +281,16 @@ class SessionHarness(Protocol):
     def processes(self, fresh: bool = False) -> Mapping[int, str] | None:
         """Each process the harness lists on this machine, to its session, with `fresh` as it lists them now; None when
         it does not say."""
+        ...
+
+    def listed_through(self, route: Multiplexer, env: Mapping[str, str]) -> Mapping[int, str] | None:
+        """`processes` of the machine `route` reaches, as listed now, for an account opened with `env`; None when it
+        does not say."""
+        ...
+
+    def runs_through(self, session: str, route: Multiplexer, env: Mapping[str, str]) -> bool:
+        """`runs` on the machine `route` reaches, for an account opened with `env`; one it cannot answer for counts as
+        running."""
         ...
 
     def named(self, session: str) -> str:
@@ -327,3 +340,10 @@ class SessionHarness(Protocol):
         `listening` says the session was told of the change on its open listen stream; None when the harness cannot tell a
         process's start, or `restart` is None."""
         ...
+
+
+def written_or_none(harness: SessionHarness, session: str, reach: Reach, since: float | None = None) -> float | None:
+    """`transcript_written`, None too for a machine that cannot be read, for a caller to whom that is nothing written."""
+    with suppress(MultiplexerError):
+        return harness.transcript_written(session, reach, since)
+    return None

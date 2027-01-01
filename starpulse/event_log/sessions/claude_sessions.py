@@ -23,11 +23,8 @@ __all__ = [
     "last_message",
     "last_turn",
     "listed_turns",
-    "owner_uuid",
     "stopped_at",
     "terminal_halt",
-    "transcript_written",
-    "user_stopped_at",
     "user_wrote_at",
 ]
 
@@ -200,19 +197,6 @@ def _halt(turn: dict) -> tuple[float, str] | None:
     return datetime.fromisoformat(turn["timestamp"]).timestamp(), text
 
 
-def transcript_written(root: Path) -> Callable[[str], float | None]:
-    """A reader of when `<root>/<project>/<session>.jsonl` was last written; None for no session or no transcript."""
-
-    def written(session: str) -> float | None:
-        path = transcript_path(root, session)
-        try:
-            return path.stat().st_mtime if path is not None else None
-        except FileNotFoundError:
-            return None
-
-    return written
-
-
 def _by_user(entry: dict[str, Any]) -> bool:
     """Whether `entry` is a user turn of the main conversation, not one Claude Code wrote for itself."""
     return entry.get("type") == "user" and not any(entry.get(k) for k in ("isMeta", "isSidechain", "isCompactSummary"))
@@ -225,30 +209,9 @@ def _typed(entry: dict[str, Any]) -> bool:
     return typed and bool(text.strip()) and not text.startswith(INTERRUPT)
 
 
-def user_stopped_at(root: Path, session: str) -> float | None:
-    """When the user stopped `session`, if that was the last thing they did in it: an interrupt with no message of theirs
-    after it; None otherwise."""
-    if (path := transcript_path(root, session)) is None:
-        return None
-    try:
-        lines = path.read_text(errors="replace").splitlines()
-    except OSError:
-        return None
-
-    def entries() -> Iterator[dict[str, Any]]:
-        for line in reversed(lines):
-            if '"user"' not in line:
-                continue
-            try:
-                yield json.loads(line)
-            except ValueError:
-                continue
-
-    return stopped_at(entries())
-
-
 def stopped_at(newest_first: Iterable[dict[str, Any]]) -> float | None:
-    """`user_stopped_at` of a transcript's entries. A program's line reaches a session through its inbox, so its turn is
+    """When the user stopped the session of a transcript's entries, if that was the last thing they did in it: an interrupt
+    with no message of theirs after it; None otherwise. A program's line reaches a session through its inbox, so its turn is
     a peer's, never the user's."""
     for entry in newest_first:
         if _by_user(entry) and _text(entry).startswith(INTERRUPT):
@@ -290,24 +253,6 @@ def last_typed(end_of: Callable[[int], list[str]], whole: int, *, since: float, 
         if size >= whole:
             return None
         size *= 8
-
-
-def owner_uuid(root: Path, session: str) -> str:
-    """The uuid of the account `session`'s conversation belongs to, as its transcript last says; empty when it says
-    none, `OSError` when it cannot be read."""
-    if (path := transcript_path(root, session)) is None:
-        return ""
-    for size in (TAIL_BYTES, path.stat().st_size):  # it is written again as the session runs, so mostly near the end
-        for line in reversed(tail(path, size)):
-            if '"session-owner"' not in line:
-                continue
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(entry, dict) and entry.get("type") == "session-owner":
-                return str(entry.get("accountUuid") or "")
-    return ""
 
 
 def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str, str]:

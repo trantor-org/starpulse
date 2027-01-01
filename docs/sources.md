@@ -51,8 +51,7 @@ StarPulse opens no session record and reads no process id from a file. Two sourc
   opened. For any other Claude Code session, Claude Code's own listing does (`claude agents --json`, run on StarPulse's
   machine with the config directory it runs with). The listing takes about 0.4 s of CPU, so nothing asks it on a timer,
   and the questions of one second share an answer. While Claude Code does not answer, a session counts as running. A
-  machine without `claude` runs none. An account with another `CLAUDE_CONFIG_DIR` must share that directory's `sessions`
-  folder. A Cursor session runs while its transcript is written.
+  machine without `claude` runs none. A Cursor session runs while its transcript is written.
 - **Whether a turn runs** comes from the session's hooks alone: `UserPromptSubmit` opens one and `Stop` settles it.
   A card's working or idle state, and since when, is what they last told. No hook tells of a turn the user interrupted,
   so that turn reads as running until the next hook. A restart asked for after an interrupt waits until the session is
@@ -68,6 +67,14 @@ at most once every 30 seconds. A session no check has seen yet is checked at onc
 was seen running, and so is every session when an account comes back. No check runs once every registered session has
 told its end. So such an end is told at the latest at the first event or inbox post at least 30 seconds after the last
 check, and on a board where nothing happens it waits for the next one.
+
+A session no adapter opened is looked for on the machine of the account that ran it, and when StarPulse cannot tell
+which, on each account that names an adapter, for the one that holds its transcript. StarPulse runs Claude Code's
+listing there and reads the transcript's age there, through the adapter, so a session that ended while StarPulse was
+down is told ended after the start. While the machine cannot be read the session is not ended, and is
+asked again. When a transcript was written, and a read of it that failed, are kept 30 seconds, and a machine that runs
+no command is waited on once in that time for all its sessions. On an account that names no adapter, StarPulse reads no transcript to tell an end: such a session that
+ends while StarPulse is down stays shown as running.
 
 ## Read a session's tool calls
 

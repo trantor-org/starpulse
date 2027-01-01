@@ -22,13 +22,17 @@ from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
 from starpulse.sessions.adapters.outbound.claude_code import notify as claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code import trust as claude_code_trust
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
-from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of
+from starpulse.sessions.adapters.outbound.claude_code.listing import ClaudeCodeListing, listing_of, listing_through
 from starpulse.sessions.adapters.outbound.transcript_records import (
+    account_settings_through,
     background_active_through,
+    owner_through,
     session_records_through,
     tail_through,
     user_wrote_through,
+    written_through,
 )
+from starpulse.sessions.adapters.outbound.written_reads import WrittenReads
 from starpulse.sessions.ports.harness import (
     NO_MACHINE,
     Ability,
@@ -81,7 +85,7 @@ class ClaudeCodeSessions:
         self._reading: set[tuple[str, str]] = set()
         self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._launch = ClaudeHarness().launch
-        self._written = claude_sessions.transcript_written(self.transcripts)
+        self._written = WrittenReads(written_through)
 
     def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
         return claude_code_usage.account_usage(account, usage, time.time())  # its windows cover every model
@@ -208,14 +212,11 @@ class ClaudeCodeSessions:
     def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
         return True  # its `Stop` input lists what still runs, so no helper of it is kept
 
-    def transcript_written(self, session: str) -> float | None:
-        return self._written(session)
+    def transcript_written(self, session: str, reach: Reach = NO_MACHINE, since: float | None = None) -> float | None:
+        return self._written(session, reach, since)
 
     def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> None:
         return None  # it takes messages in its inbox, mid-turn too
-
-    def user_stopped_at(self, session: str) -> float | None:
-        return claude_sessions.user_stopped_at(self.transcripts, session)
 
     def user_stopped_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
@@ -233,14 +234,32 @@ class ClaudeCodeSessions:
     ) -> float | None:
         return user_wrote_through(route, env, session, since=since)
 
-    def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
+    def owner(
+        self, session: str, accounts: Sequence[Account], route_of: Callable[[Account], Multiplexer | None]
+    ) -> Account | None:
         # Claude Code stops a resume on any other account at a dialog that waits for its user
-        if not (uuid := claude_sessions.owner_uuid(self.transcripts, session)):
-            return None
-        for account in accounts:  # by its own variables alone: a terminal does not take this process's
-            if claude_code_trust.account_uuid(account.env) == uuid:
-                return account
-        raise StartFailedError("its conversation belongs to an account that is not listed or not signed in here")
+        reached = [(account, route) for account in accounts if (route := route_of(account))]
+        said: list[tuple[int, str]] = []
+        unread: MultiplexerError | None = None
+        for account, route in reached:
+            try:
+                if found := owner_through(route, account.env, session):
+                    said.append(found)
+            except MultiplexerError as error:
+                unread = error
+        if said:
+            uuid = min(said)[1]  # of the copy written last
+            for account, route in reached:
+                try:
+                    if claude_code_trust.account_uuid(account_settings_through(route, account.env)) == uuid:
+                        return account
+                except MultiplexerError as error:
+                    unread = error
+        if unread:  # an account that could not be read may be the owner
+            raise unread
+        if said:
+            raise StartFailedError("its conversation belongs to an account that is not listed or not signed in")
+        return None
 
     def local_id(self, session: str) -> str:
         """`session`, unless it is a URL, such as a Remote Control one, which names no session here; whether it runs is
@@ -253,6 +272,13 @@ class ClaudeCodeSessions:
     def processes(self, fresh: bool = False) -> Mapping[int, str] | None:
         rows = self._listing.rows(0.0 if fresh else None)
         return None if rows is None else {row.pid: row.session for row in rows}
+
+    def listed_through(self, route: Multiplexer, env: Mapping[str, str]) -> Mapping[int, str] | None:
+        rows = listing_through(route, env.get("CLAUDE_CONFIG_DIR", "")).rows(0.0)  # ty: ignore[invalid-argument-type]  # a route is hashable
+        return None if rows is None else {row.pid: row.session for row in rows}
+
+    def runs_through(self, session: str, route: Multiplexer, env: Mapping[str, str]) -> bool:
+        return listing_through(route, env.get("CLAUDE_CONFIG_DIR", "")).live(session)  # ty: ignore[invalid-argument-type]  # a route is hashable
 
     def named(self, session: str) -> str:
         row = self._listing.find(session, _NAMED_FOR_S)

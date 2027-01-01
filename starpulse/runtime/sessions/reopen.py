@@ -27,7 +27,7 @@ from starpulse.sessions.adapters.outbound.account_routes import account_routes a
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, account_reopen, account_reopens
 from starpulse.sessions.ports.harness import NO_MACHINE, Account, AccountUsage, Reach, SessionHarness
-from starpulse.sessions.ports.multiplexer import SessionReach
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Registration
 
 
@@ -60,6 +60,42 @@ def reaching_machine(config: Config, engine: Engine, harness: str = CLAUDE_CODE)
         return NO_MACHINE
     routes = functools.cache(partial(account_routes, config))
     return lambda session: routes().machine_of(engine, session, config.accounts, harness=harness)
+
+
+def finding_machine(
+    config: Config, engine: Engine, harness: SessionHarness, config_dir: Callable[[str], str | None] = lambda _: None
+) -> Reach:
+    """`reaching_machine`, by the settings folder `config_dir` says too; else, for a session StarPulse knows whose account
+    neither tells, as one a person opened, the account on whose machine `harness` finds its transcript,
+    `MultiplexerError` when none does and one that could hold it cannot be read."""
+    if not opens_sessions(config):
+        return NO_MACHINE
+    routes = functools.cache(partial(account_routes, config))
+    found: dict[str, tuple[Account, Multiplexer]] = {}
+
+    def reach(session: str) -> tuple[Account, Multiplexer] | None:
+        if machine := routes().machine_of(engine, session, config.accounts, config_dir(session), harness.name):
+            return machine
+        if session in found or not session_tasks.session_row(engine, session):  # a person's name has no transcript
+            return found.get(session)
+        unread: MultiplexerError | None = None
+        for account in config.accounts:
+            if account.harness == harness.name and (route := routes().of(account)):
+                try:
+                    if harness.transcript_written(session, lambda _, there=(account, route): there) is not None:
+                        return found.setdefault(session, (account, route))
+                except MultiplexerError as error:
+                    unread = error
+        if unread:
+            raise unread
+        return None
+
+    return reach
+
+
+def scheduler_reach(config: Config, log: EventLog) -> Reach:
+    """What finds the machine of a session of the configured harness, for the scheduler."""
+    return finding_machine(config, log.engine, config.session_harness())
 
 
 def gone_ender(config: Config, log: EventLog) -> Callable[[str, str], bool] | None:

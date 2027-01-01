@@ -65,7 +65,7 @@ from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.brief import task_brief
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
-from starpulse.runtime.sessions.delivery import elsewhere, session_gone
+from starpulse.runtime.sessions.delivery import session_gone
 from starpulse.runtime.sessions.long_pause import outlived
 from starpulse.runtime.sessions.opening import (
     bound_to,
@@ -83,6 +83,7 @@ from starpulse.runtime.sessions.opening import (
 )
 from starpulse.runtime.sessions.reopen import (
     account_routes,
+    finding_machine,
     opens_sessions,
     reaching_machine,
     reopener,
@@ -856,7 +857,13 @@ def start_delivery(
             brief=briefed,
         )
         died = switched.gone(
-            state, routes.gone(log.engine, session_gone(harness, elsewhere(config.accounts, os.environ)))
+            state,
+            routes.gone(
+                log.engine,
+                session_gone(
+                    harness, finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry))
+                ),
+            ),
         )
         actor = acting = TaskActor(
             feed,

@@ -818,10 +818,9 @@ class ConfigFile(_Table):
             "route fails and the route then does not answer: the log holds the whole error once, "
             "`GET /api/v1/accounts` a short reason, and the built-in starter places no session on it, until a call on "
             "the route is good again or `POST /api/v1/accounts/{name}:reconnect` finds it back. Nothing retries it on "
-            "a timer. Each account's transcripts must be in the directories StarPulse reads. Claude Code lists only the "
-            "sessions of its own config directory, so an account with another `CLAUDE_CONFIG_DIR` must share the "
-            "`sessions` folder of the one StarPulse runs with, or StarPulse does not learn of the end of a session opened "
-            "there by hand."
+            "a timer. For an account that names an `adapter`, StarPulse reads when a session ended or last wrote, and which "
+            "account a conversation belongs to, on that account's machine through the adapter, from its "
+            "`CLAUDE_CONFIG_DIR`, so those folders need not be on StarPulse's machine."
         ),
     )
     repos: list[RepoFile] = Field(

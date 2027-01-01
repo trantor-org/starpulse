@@ -249,6 +249,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             rooms=account_room,
             ends=session_reopen.gone_ender,
             opens=opens_new_work,
+            reach=session_reopen.scheduler_reach,
             state_bucket=buckets.state,
             attach=event_stream.attach,
         )
