@@ -743,6 +743,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Get machine drawing",
                 BODIES["v1_machine_drawing"],
                 description="Where the page places a machine, by its name, a retired one too",
+                singleton=True,
             ),
         ),
         ReadRoute(

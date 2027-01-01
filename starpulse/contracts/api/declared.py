@@ -167,7 +167,8 @@ class Op(NamedTuple):
     is answered on a board with no optional service, `writer` whether it takes the optional header naming who
     writes, `deprecated` whether a later change may remove the operation, and `optional_headers` the request headers
     the route takes without requiring. A list names what its `filter` `takes` by field, the `rule` its filter keeps
-    beyond them, and `most`, the records a page holds at most, of each view where the views differ."""
+    beyond them, and `most`, the records a page holds at most, of each view where the views differ. `singleton` marks a
+    read that answers one resource though its path ends on no id."""
 
     summary: str
     body: Any = None
@@ -186,6 +187,7 @@ class Op(NamedTuple):
     takes: Mapping[str, Takes] | None = None
     rule: str = ""
     most: int | Mapping[str, int] = 0
+    singleton: bool = False
 
 
 #: How many records a page of a list holds when `pageSize` names none.

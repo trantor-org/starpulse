@@ -10,7 +10,8 @@ this route runs no end. The registration of a session that ended is removed by `
 
 A move to any other lane whose writer `[bridge] quiet_moves` names for that lane, or one its entry marks `quiet` (a
 policy's `post_event` with `wake_holder` false), is acked with no line too, and a batch left with no line notifies
-nothing; `self` names the receiving session. None of
+nothing; `self` names the receiving session. So is a move published late: one to a lane
+the task has since left for another it entered after the move. None of
 these rules drops a move the session holds only through `board_subscribe`: it asked for each one.
 
 A failing checks verdict whose every failed check `[bridge] quiet_checks` names is acked with no line, unless asked
@@ -129,6 +130,8 @@ _HOLDER_WAKES = ("holder_resume", "review_refused")
 #: Takes an ended session's lines from the bridge: the session's local id, the origins of its subscription that cover
 #: them, the lines and why they wake it. None when the session is no task's, else whether they were taken.
 HandOver = Callable[[str, Collection[str], Sequence[Line], str], "bool | None"]
+#: A task's lane now and when it entered it, None for a task the board holds no open row for.
+Standing = Callable[[str], "tuple[str, float] | None"]
 
 
 def _value(value: object) -> str:
@@ -226,6 +229,19 @@ def _quieted(
         return True
     session = str(fields.get("session") or "")
     return SELF in writers and bool(own) and harness.local_id(session) == own
+
+
+def _superseded(event: Event, standing: Standing | None, roles: StateRoles) -> bool:
+    """Whether the task left the lane `event` moves it to and entered another after that move: the move was published
+    late, behind a newer one. The current move is kept by its lane, and one the read side lags by its later time."""
+    fields = _moved_fields(event)
+    if standing is None or fields is None or _subscribed(event):
+        return False
+    now = standing(event.subject.split(".")[-2])
+    if now is None:
+        return False
+    lane, since = now
+    return roles.keyed(fields.get("lane")) != roles.keyed(lane) and float(fields.get("time") or since) < since
 
 
 def _scripted(event: Event, quiet_checks: Collection[str]) -> bool:
@@ -400,6 +416,11 @@ class TaskReads:
         row = board.task(task, lean=True)
         return str(row.get("state") or "") if row else None
 
+    def standing(self, task: str) -> tuple[str, float] | None:
+        board = self.board()
+        row = board.task(task, lean=True) if board is not None else None
+        return (str(row.get("state") or ""), float(row.get("entered") or 0.0)) if row else None
+
     def closed(self, task: str) -> bool:
         board = self.board()
         return board is not None and (board.is_done(task) or board.is_archived(task))
@@ -433,6 +454,7 @@ def worth_telling(
     open_pull: Callable[[str], bool] | None,
     closed: Callable[[str], bool] | None,
     waiting: Callable[[], bool] | None = None,
+    standing: Standing | None = None,
 ) -> list[Event]:
     """Those of `events` that say something to the session `own`, which `heard` what it did: no incident while it is
     `waiting`, asked only when one is among them."""
@@ -445,6 +467,7 @@ def worth_telling(
         and not _closed(event, closed)
         and not _passed(event, head)
         and not _parked(event, lane_of, roles)
+        and not _superseded(event, standing, roles)
         and not _idle_conflict(event, lane_of, roles.working)
         and not _unblocking(event, lane_of, roles.working, open_pull)
         and not _quieted(event, quiet, own, harness, roles)
@@ -649,6 +672,7 @@ def route(
     task_of: Callable[[str], str | None] | None = None,
     inboxless: Inboxless | None = None,
     row_id: Callable[[str], str] = lambda session: session,
+    standing: Standing | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer, unless `inboxless` knows it takes
     no message: it is told only by reopening its chat, whether or not its process is up. The events of an ended session
@@ -747,6 +771,7 @@ def route(
                 open_pull=open_pull,
                 closed=closed,
                 waiting=None if waiting is None else partial(waiting, session),
+                standing=standing,
             )
             held = [event for event in sent if held_back(event, frozen)]
             sent = [event for event in sent if event not in held]

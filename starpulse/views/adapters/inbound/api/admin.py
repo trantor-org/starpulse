@@ -102,6 +102,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_admin"],
                 bare=NoScheduler,
                 description="Admin's settings: autopilot, the scheduler's harness, quiet hours and limits, pauses, theme and prefs",
+                singleton=True,
             ),
         ),
         ReadRoute(
@@ -112,6 +113,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_account_pick"],
                 bare=NoScheduler,
                 description="Which account takes the next session",
+                singleton=True,
             ),
         ),
         ReadRoute(

@@ -443,6 +443,7 @@ def default_starters(
                 task_of=task_of,
                 inboxless=inboxless,
                 row_id=partial(session_tasks.row_id, log.engine),
+                standing=reads.standing,
             ),
             forget_ended(registry, harness, routes),
             watch_ends,
