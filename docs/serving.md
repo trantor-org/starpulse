@@ -915,7 +915,7 @@ Control session.
 - `project` (table): The project's own command line for each step a shipped skill names.
 - `sequences` (table of list of text): The phases a task goes through, in order, keyed by task type (`story`, `bug`), with `default` for a type it does not name. A lifecycle machine link that lists `routes` sends a task to the route its sequence names next.
 - `awaits` (list of text): The lifecycle machines whose unfinished placement of a task ends in an event, so a session that settles meanwhile is not resumed: a link's lens in the phase it runs, or a machine with no link until it ends.
-- `account_room_alert` (text): The name of the alert that fires while no Claude Code account has room to start a session. While Claude Code is the selected harness, the scheduler starts nothing while that alert's latest event is `firing` and wakes on `resolved`; the task actor keeps a resume or restart that opens on Claude Code waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
+- `account_room_alert` (text): The name of the alert that fires while no Claude Code account has room to start a session. While a pick would open on Claude Code (the selected harness, unless new work leaves it: Dispatch, below), the scheduler starts nothing while that alert's latest event is `firing`, and it wakes on `resolved`; the task actor keeps a resume or restart that opens on Claude Code waiting the same way; `fullAccounts` lifts both; unset, nothing waits for room.
 - `board_fault_deploy` (text): The deploy component whose `applied` event releases a task whose session start failed on a board fault (the start failed in StarPulse, not for the task): the task actor parks it in Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it keeps the failure as a failed run, which a policy's rule reacts to.
 - `session` (`[session]` table): The times and counts the task actor holds a session to (see Task actor).
 - `workspace` (`[workspace]` table): The workspace a task gets: the folder its sessions work in (see [workspace]).
@@ -1205,7 +1205,8 @@ scheduler setting publishes one. `status` holds:
 }
 ```
 
-`harness` is the harness the loop starts sessions on (default `claude`); `PATCH /api/v1/admin` with `{"harness": "<name>"}` selects another.
+`harness` is the selected harness (default `claude`), which the loop starts sessions on while it has usage left (Dispatch,
+below); `PATCH /api/v1/admin` with `{"harness": "<name>"}` selects another.
 `quietHours` is the daily window in which the loop admits nothing, or `null` for none (see Quiet hours below).
 `dimensions` lists `cpu`, `memory`, `sessions` and `review` in that order, each as its use against its limit; the
 `sessions` meter follows the selected harness's cap: an Admin override if one is saved (see Session cap below), else
@@ -1247,7 +1248,8 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
 - `pauses` lists each harness whose admission is paused until `until` after a usage or credit-limit
   start, with `reason` `usage limit`, or an hour after a start halted on a missing binary, with `reason` `start halted: <the
   refusal, which names the path>`. The key is absent when none are paused. A pause holds the loop's picks and every start
-  that opens on that harness (see Session capacity); an asked start that fails this way pauses the harness it named.
+  that opens on that harness (see Session capacity); a start the task actor could not make that fails this way pauses the
+  harness it ran on.
 - `needsOperator` lists the `kind-decide` tasks in the eligible lane, each with its task and title. Admission starts one
   last (see Fit and Order); its session frames the choice and parks for the operator's answer. It is `[]` when there
   are none.
@@ -1429,9 +1431,9 @@ The operator-move launch stays there until the starter accepts or refuses it, so
 A Ready pick never queues for a slot: the task actor withdraws one the open slots do not reach, and its task is Ready
 work again, ranked afresh with the rest once its start cooldown ends. A pick refused for headroom, an account or a pause keeps
 waiting. The scheduler's admission, unlike Sessions, counts a slot as taken for each waiting start that needs one and for
-each live session on an eligible-lane task, both on the selected harness, so a sent pick's session holds its slot before
-its task is `in_progress`. The
-`scheduler` status's `blockedBy` and `sessions` dimension count those slots; `sessionsByHarness` does not.
+each live session on an eligible-lane task, both on the harness the pick opens on, so a sent pick's session holds its
+slot before its task is `in_progress`. The `scheduler` status's `blockedBy` counts those slots on that harness and its
+`sessions` dimension on the selected one; `sessionsByHarness` counts none of them.
 
 ### Dispatch
 
@@ -1484,11 +1486,26 @@ Cursor's is on the launch command, its opening recorded by the starter.
 A task that has had a session stays on that session's harness, whichever one Autopilot is set to: its resume, its start
 when moved to In Progress and a policy's start of it all take it, as does a `POST /api/v1/tasks/{id}:start` that names no
 harness. A Ready task is new work, so a policy's or the scheduler's start of it takes the selected harness, as does a task
-with no earlier session. A start that names a harness, as the Start button does, keeps it. So that a harness switch still
+with no earlier session, unless that has no usage left (below). A start that names a harness, as the Start button does, keeps it. So that a harness switch still
 moves it, a task also takes the selected one when its harness has no account with usage left and the account pick's
 `outOfUsage` is `SWITCH`: each is stopped on a limit, has the pool the task's model draws on spent, or is full while
 Admin takes no full account, or the config names none. So does a task stopped on a limit whose session records no
 account. An account at its session limit or down only makes the start wait.
+
+New work that names no harness leaves the selected one only once that has no usage left. A harness has usage left while
+it has an account that is not stopped on a limit, has the pool the task's model draws on unspent, and is not full, or
+is full while Admin takes full accounts (a task that has had a session takes such a one only as the manual target).
+Under `manualTarget`, a harness that holds the target is judged by that account alone. A usage-limit pause of a harness
+leaves it none.
+
+- `SWITCH`: the start opens, and is admitted, on the first other harness in the order of the config's accounts that has
+  usage left, can start sessions and is not paused; under `manualTarget`, only the target's. With none, the start waits
+  for the selected one. Autopilot's cap, pause and account-room gates are read before it picks a task, for the harness
+  a task with no session and no model would open on. A Ready task that has had a session, or whose model's pool is
+  spent, can open on another one.
+- `PAUSE`: the start stays on the selected harness and opens or waits as any start. The task actor comments once,
+  naming the account that is out, when it resets and another harness with usage left to name on the start, or that none
+  can take it. It does not comment again on that harness until the reset it named has passed.
 
 A resume of a task whose Claude Code session ended reopens that conversation (`claude --resume <id>`) on the account it
 ran on, and hands it the `wake` rule's words and any held lines the same way. It starts a new session instead, on

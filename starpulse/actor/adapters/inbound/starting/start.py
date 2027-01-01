@@ -25,7 +25,7 @@ from starpulse.actor.application.commands.policy_actions import SILENCE_RECORDED
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.model.writes import Raced, locked
-from starpulse.contracts.sessions.account_pick import Kept
+from starpulse.contracts.sessions.account_pick import Kept, OutWarning, Unopened
 from starpulse.contracts.tasks import operator_ask
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import Dimension
@@ -85,6 +85,7 @@ class StartMixin:
         one's slot until the board counts it, so the next check does not admit another into the same slot. `at_once` is
         a start for a task already In Progress: only want of a Claude account holds it. None: the store did not answer, and
         the start is tried again."""
+        self._warn_out(name, verb)
         try:
             admitted = (
                 self._capacity is None
@@ -221,6 +222,7 @@ class StartMixin:
             return
         # each written only on a change: a write of a waiting start calls `capacity_changed` again
         self._capacity.restamp(name)
+        self._warn_out(name, row["verb"], row)  # a pick first judged here was never asked room for
         if row["verb"] == _PICK and row["dimension"] != dimension:
             self._capacity.hold(name, dimension)
         if dimension == "accounts":  # its account may have run out, or the board begun to pause, since it was refused
@@ -715,6 +717,70 @@ class StartMixin:
     def _tell_kept(self: TaskActor, name: str, verb: str) -> None:
         self._say_kept(name, verb)
 
+    def _warn_out(
+        self: TaskActor,
+        name: str,
+        verb: str,
+        row: Mapping[str, Any] | None = None,
+        at: float | None = None,
+        seen: Unopened | None = None,
+    ) -> None:
+        """Comment once on `name` that its `verb` start, waiting as `row`, stays on a harness out of usage. The comment
+        only informs, so nothing that goes wrong here stops the start: one the store could not judge is judged again from
+        what the start was before it ran, `seen`, as of `at`, when it was first judged."""
+        if not verb:
+            return
+        at = self._wall() if at is None else at
+        try:
+            seen = seen or self._unopened(name, verb, row, at)
+            warning = None if seen is None else self._out_warning(name, seen)
+            if warning is None or self._out_told(name, warning):
+                return
+            with self._lock:  # kept until written, so a stop before then leaves it for the next start
+                self._memory.keep(name, out_owed=list(warning))
+            self.queued(name, partial(self._say_out, name, warning))
+        except Exception as error:
+            if not isinstance(error, Unavailable) and not locked(str(error)):
+                logger.exception("task actor: %s's %s start could not be judged for usage", name, verb)
+                return
+            logger.warning("task actor: %s's %s start is judged for usage again: %s", name, verb, error)
+
+            def again() -> None:
+                self._warn_out(name, verb, row, at, seen)
+
+            self._owe(name, f"{again.__qualname__}:{verb}", again)
+
+    def _unopened(self: TaskActor, name: str, verb: str, row: Mapping[str, Any] | None, at: float) -> Unopened | None:
+        """What `name`'s `verb` start is before it runs; None for an asked one already over, whose named harness is no
+        longer known."""
+        if row is None and verb == _ASK and self._state is not None:
+            row = start_requests.waiting_of(self._state, name)
+            if row is None:
+                return None
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+        named = bool((row or {}).get("start", {}).get("harness"))
+        return Unopened(verb, named, bool(now) and now["state"] == self._feed.roles.ready, at)
+
+    def _out_told(self: TaskActor, name: str, warning: OutWarning) -> bool:
+        """Whether `name` was already told of this outage of the warned harness, which lasts until the reset it was told,
+        whatever else the warning would now say."""
+        with self._lock:
+            said = self._memory.of(name).get("out_said")
+        return bool(said) and said[0] == warning.harness and (not said[1] or self._wall() < said[1])
+
+    def _say_out(self: TaskActor, name: str, warning: OutWarning) -> None:
+        def again() -> None:
+            self._say_out(name, warning)
+
+        if self._out_told(name, warning):  # queued again before the first was written
+            with self._lock:
+                self._memory.keep(name, out_owed=None)
+            return
+        if self._apply(name, {}, warning.text, again=again).ok:
+            with self._lock:
+                self._memory.keep(name, out_said=[warning.harness, warning.until], out_owed=None)
+
     def _say_refused(self: TaskActor, name: str, refusal: str, verb: str) -> None:
         """Say that `name` is paused when `refusal`, which its `verb` start was just given, is for want of an account."""
         if re.search(start_requests.NO_ACCOUNT, refusal):  # queued: a store that raises here must not drop the retry
@@ -811,6 +877,7 @@ class StartMixin:
             self._give_back(name)
             return True
         row = None if self._state is None else start_requests.waiting_of(self._state, name)
+        self._warn_out(name, (row or {}).get("verb", ""), row)  # judged before it opens a session
         recorded = {name} if row and row.get("silence_recorded") else set()
         token = SILENCE_RECORDED.set(recorded)
         try:
@@ -830,7 +897,8 @@ class StartMixin:
             else:
                 logger.warning("task actor: no session could be started for %s: %s", name, error)
                 if self._state is not None:  # `touch_failed_starts` parks it with the reason
-                    named = (row or {}).get("start", {}).get("harness") or ""  # an asked start alone names one
+                    # the harness it ran on, else the one an asked start named, as a refused switch did
+                    named = getattr(error, "on_harness", "") or (row or {}).get("start", {}).get("harness") or ""
                     start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False), named)
             # a running session holds the task, or it finished: nothing failed
             self._policy_ran(name, None if start_requests.moot(str(error)) else str(error))

@@ -293,7 +293,7 @@ def board_faults(state: Bucket) -> frozenset[str]:
 
 
 def failed_harnesses(state: Bucket) -> dict[str, str]:
-    """The harness each start of `failed` named, for those that named one."""
+    """The harness each start of `failed` ran on, or asked for, for those that kept one."""
     return {task: row["harness"] for task, row in _rows(state).items() if row.get("harness")}
 
 

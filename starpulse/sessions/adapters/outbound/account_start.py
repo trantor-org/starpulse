@@ -201,7 +201,8 @@ def account_starter(
     `allow_full` says.
     The session reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does.
     A harness with no account that names an adapter, a session the harness cannot make, or an adapter that cannot start
-    it, raises `StartFailedError` naming the cause, as does a `harness` with no adapter of its own.
+    it, raises `StartFailedError` naming the cause, as does a `harness` with no adapter of its own. What a start raises
+    carries the harness it was on as `on_harness`.
     `allow_full` lets a task with no session take a full account; one that has had a session takes one only as `choice`'s
     manual target.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
@@ -454,4 +455,11 @@ def account_starter(
             )
         return session
 
-    return start
+    def charged(task: str, *, harness: str | None = None, **asked: Any) -> str:
+        try:
+            return start(task, harness=harness, **asked)
+        except Exception as failed:  # the scheduler pauses or halts the harness this start ran on, no other
+            failed.__dict__["on_harness"] = harness or adapter.name
+            raise
+
+    return charged

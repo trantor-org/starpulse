@@ -45,6 +45,7 @@ lazy from starpulse.runtime.collaborators.wiring import github_actions_transport
 lazy from starpulse.runtime.sessions import reopen as session_reopen
 lazy from starpulse.runtime.sessions import reports
 lazy from starpulse.runtime.sessions.inboxless import Inboxless
+lazy from starpulse.runtime.sessions.opening import opens_new_work
 lazy from starpulse.runtime.workers import board_figures
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.identity import halted
@@ -210,7 +211,8 @@ def default_starters(
         return scheduler_worker.start(
             config, path, base, log, own, load=load, probe=LocalProbe,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
-            delivered=own_pull_merged, rooms=account_room, ends=session_reopen.gone_ender, state=buckets.state(config),
+            delivered=own_pull_merged, rooms=account_room, ends=session_reopen.gone_ender, opens=opens_new_work,
+            state=buckets.state(config),
         )  # fmt: skip
 
     def runs(own: threading.Event) -> Callable[[], None]:

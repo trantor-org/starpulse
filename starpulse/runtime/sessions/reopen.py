@@ -109,22 +109,27 @@ def usage_of(
 
 
 def has_usage(
-    log: EventLog, state: Bucket, accounts: Sequence[Account], usage: Callable[[Account], AccountUsage]
+    log: EventLog,
+    state: Bucket,
+    accounts: Sequence[Account],
+    usage: Callable[[Account], AccountUsage],
+    *,
+    fresh: bool = False,
 ) -> bool:
-    """Whether a task that has had a session may take one of `accounts`, all one harness's: not stopped on a limit, its
-    pool not spent, and not full unless it is a manual target and Admin takes full accounts. An account at its session
-    limit or down only makes the start wait."""
+    """Whether a task may take one of `accounts`, all one harness's: not stopped on a limit, its pool not spent, and not
+    full unless Admin takes full accounts, which a `fresh` task, one with no session, may take and any other only as the
+    manual target. An account at its session limit or down only makes the start wait."""
     if not accounts:
         return False
     spent = (account.name for account in accounts if usage(account).pool)
     refusing = {*usage_limits.held(state, accounts[0].harness), *spent}
     if pick_account(accounts, refusing, usage, AccountChoice(), False) is not None:
         return True
+    full = FullAccountsSetting(log).get()
+    if fresh:
+        return full and pick_account(accounts, refusing, usage, AccountChoice(), True) is not None
     stored = AccountPickSetting(log).get()
-    return (
-        resume_takes_full(stored, FullAccountsSetting(log).get())
-        and pick_account(accounts, refusing, usage, stored, True) is not None
-    )
+    return resume_takes_full(stored, full) and pick_account(accounts, refusing, usage, stored, True) is not None
 
 
 def usable_account(config: Config, log: EventLog, feed: Callable[[], BoardFeed]) -> Callable[[Account, str], bool]:

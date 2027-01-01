@@ -827,10 +827,11 @@ class ConfigFile(_Table):
     account_room_alert: str | None = Field(
         default=None,
         description=(
-            "The name of the alert that fires while no Claude Code account has room to start a session. While Claude Code "
-            "is the selected harness, the scheduler starts nothing while that alert's latest event is `firing` and wakes "
-            "on `resolved`; the task actor keeps a resume or restart that opens on Claude Code waiting the same way; "
-            "`fullAccounts` lifts both; unset, nothing waits for room."
+            "The name of the alert that fires while no Claude Code account has room to start a session. While a pick would "
+            "open on Claude Code (the selected harness, unless new work leaves it: Dispatch, below), the scheduler starts "
+            "nothing while that alert's latest event is `firing`, and it wakes on `resolved`; the task actor keeps a "
+            "resume or restart that opens on Claude Code waiting the same way; `fullAccounts` lifts both; unset, nothing "
+            "waits for room."
         ),
     )
     board_fault_deploy: str | None = Field(
