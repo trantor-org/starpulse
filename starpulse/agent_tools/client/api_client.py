@@ -159,8 +159,8 @@ def auth(base: str, environ: Mapping[str, str] = os.environ) -> dict[str, str]:
 
 
 @functools.cache
-def _tls() -> ssl.SSLContext:
-    """One TLS context for every GET: building one reads the whole trust store, which `httpx2` does on each request."""
+def tls() -> ssl.SSLContext:
+    """One TLS context for every GET and every forward: building one reads the whole trust store, which `httpx2` does on each request."""
     return httpx2.create_ssl_context()
 
 
@@ -168,7 +168,7 @@ def _open_get(url: str, headers: Mapping[str, str], timeout: float) -> httpx2.Re
     """The response to a GET, sent once more when the server closed the connection before any byte (an empty reply, as
     a restart does to a request it had taken); a second empty reply, and any other failure, raises."""
     get = functools.partial(
-        httpx2.request, "GET", url, headers=headers, timeout=timeout, follow_redirects=True, verify=_tls()
+        httpx2.request, "GET", url, headers=headers, timeout=timeout, follow_redirects=True, verify=tls()
     )
     try:
         return get()

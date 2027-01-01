@@ -108,6 +108,7 @@ def serve(
     tls: tuple[Path, Path] | None = None,
     migrated: bool = False,
     mcp: StarletteWithLifespan | None = None,
+    cloud_token: str = "",
     **services: Any,
 ) -> Iterator[PageServer]:
     """Serve a stub build in `tmp_path` until the `with` block ends. `board` is the Board the routes write through (a
@@ -142,6 +143,7 @@ def serve(
             clock,
             stop=stop,
             mcp=mcp,
+            cloud_token=cloud_token,
         )
         accepting = threading.Event()
         server = PageServer(

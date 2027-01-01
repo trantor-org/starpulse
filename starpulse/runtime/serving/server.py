@@ -180,9 +180,7 @@ def main(argv: list[str] | None = None) -> None:
     # replaced at each reload, so its tools are the new release's
     if (remote_port := config.bridge.remote_mcp_port) and "api" in commands and listening:
         if os.environ.get(remote_listen.TOKEN_ENV):
-            commands[remote_listen.CHILD] = remote_listen.command(
-                remote_port, listening.getsockname(), config.tls, config.task_search_url
-            )
+            commands[remote_listen.CHILD] = remote_listen.command(remote_port, listening.getsockname(), config.tls)
         else:
             logging.getLogger(__name__).warning(
                 "serve: the remote MCP listener is not started: %s is unset", remote_listen.TOKEN_ENV
