@@ -163,6 +163,12 @@ pub fn cleared_stops(entries: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// The sign-off criterion the unanswered ask of `entries` names, none with no such ask.
+#[must_use]
+pub fn asked_sign_off(entries: &[Value]) -> Option<i64> {
+    entries.iter().find(|each| unmet_answer(each))?["ask"]["signOff"].as_i64()
+}
+
 /// `entries` without the unmet `operator_answer` criterion: its ask was withdrawn, so no answer is owed.
 #[must_use]
 pub fn withdrawn(entries: &[Value]) -> Vec<Value> {

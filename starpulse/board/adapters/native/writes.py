@@ -396,7 +396,8 @@ def _editor(
     key, a status is spelled as its lane is, a checklist item without a number is new, and `link` reads a doc id in the
     documentation list as its file. A move to the `attention` lane with comment text and no `ask` stores an ask holding
     that text. The `## Needs attention` section, the reason the lane's guard reads, is the stored ask's paragraph. `answer` is no field: the operator's answer meets
-    the stored question's `operator_answer` criterion. `met` is no field either: what met each Acceptance Criterion it
+    the stored question's `operator_answer` criterion, as does their approval of the sign-off criterion that question
+    names, with no `answer` sent. `met` is no field either: what met each Acceptance Criterion it
     numbers, which is checked with it. `planReason` is no field either: a plan rewritten on a task
     outside the `unstarted` lanes needs one, and the History records it. An archived Done task edited into a lane other than `done`
     leaves the archive.
