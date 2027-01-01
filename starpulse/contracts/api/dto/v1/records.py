@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import AliasChoices, AwareDatetime, ConfigDict, Field, JsonValue, StrictBool, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import RequestId, _Api, _old_items, _or_items, _Request, _same, _takes_items
+from starpulse.contracts.api._base import RequestId, _Api, _Request, _same
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import Domain, JobFacts, JobItem
 from starpulse.contracts.api.dto.machine_definition import (
@@ -671,7 +671,6 @@ class RoleListV1(_Api):
     """The owner's roles: the listed ones in their order, then the dropped ones."""
 
     roles: list[KeyedItemV1] = Field(description="The roles; empty when none was ever applied.")
-    items: list[KeyedItemV1] = _old_items("roles")
     version: int = Field(description="One more after each apply.")
 
 
@@ -679,7 +678,6 @@ class TaskTypeListV1(_Api):
     """The owner's task types: the listed ones in their order, then the dropped ones."""
 
     taskTypes: list[KeyedItemV1] = Field(description="The types; empty when none was ever applied.")
-    items: list[KeyedItemV1] = _old_items("taskTypes")
     version: int = Field(description="One more after each apply.")
 
 
@@ -706,8 +704,7 @@ def _unflagged(listed: Sequence[KeyedItemWriteV1]) -> None:
 class RoleListWriteV1(_Request):
     """The roles as they are applied: whole, in their order."""
 
-    model_config = _takes_items("roles")
-    roles: list[KeyedItemWriteV1] = _or_items("roles")
+    roles: list[KeyedItemWriteV1] = Field(description="The whole list, in its order.")
     requestId: RequestId = None
 
     @model_validator(mode="after")
@@ -719,8 +716,7 @@ class RoleListWriteV1(_Request):
 class TaskTypeListWriteV1(_Request):
     """The task types as they are applied: whole, in their order."""
 
-    model_config = _takes_items("taskTypes")
-    taskTypes: list[KeyedItemWriteV1] = _or_items("taskTypes")
+    taskTypes: list[KeyedItemWriteV1] = Field(description="The whole list, in its order.")
     requestId: RequestId = None
 
     @model_validator(mode="after")
@@ -771,31 +767,3 @@ class HistoryRequestV1(_Request):
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""
     filter: str = ""
-
-
-class AlertOwnerTaskV1(_Api):
-    """An alert and an open task that answers it."""
-
-    alert: str = Field(description="The alert's name, the owner label with its configured prefix removed.")
-    taskId: UUID = Field(description="The task that answers it.")
-    key: str = Field(description="The task's key, such as TASK-1.")
-    title: str = Field(description="The task's title.")
-    state: str = Field(description="The lane the task is in, by state id.")
-    createdOn: AwareDatetime = Field(description="When the task was filed.")
-
-
-class AlertOwnerTaskListV1(_Api):
-    """A page of the open tasks that answer an alert, by alert then key."""
-
-    items: list[AlertOwnerTaskV1] = Field(
-        description="This page's pairs of an alert and a task; empty when no open task answers an alert."
-    )
-    nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int = Field(description="How many such pairs there are, over every page.")
-
-
-class AlertOwnerTaskListRequestV1(_Request):
-    """The query of `GET /api/v1/alertOwnerTasks`."""
-
-    pageSize: int | None = Field(None, ge=1)
-    pageToken: str = ""

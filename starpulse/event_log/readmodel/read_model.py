@@ -476,14 +476,6 @@ class ReadModel:
         """The ids among `ids` of Tasks filed under a source opening with `source_prefix`."""
         return set(self._ids(queries.filed_under(source_prefix, ids)))
 
-    def closed_referrers(
-        self, source_prefix: str, refs: Collection[str], done: str
-    ) -> list[tuple[list[str], list[str]]]:
-        """The labels and references of each closed Task filed under `source_prefix` that references one of `refs`."""
-        with self._reading() as db:
-            rows = db.execute(queries.closed_referrers(source_prefix, refs, done))
-            return [(labels, references) for labels, references in rows]
-
     def milestone_done(self, done: str, since: float) -> dict[str, int]:
         """How many Done Tasks last changed before `since` each milestone holds, the ones `snapshot` leaves out."""
         with self._reading() as db:

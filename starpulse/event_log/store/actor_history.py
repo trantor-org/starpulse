@@ -18,13 +18,12 @@ __all__ = ["ACTOR_FAULT", "ActorHistory"]
 #: The kind of the failed entry that keeps a task actor fault.
 ACTOR_FAULT = "actor_fault"
 
-#: The column each field of a filter compares; `kind` is the name the deprecated `actionRuns` gives `action`.
+#: The column each field of a filter compares.
 _FIELDS = {
     "taskId": actor_history.c.task_id,
     "policy": actor_history.c.policy,
     "rule": actor_history.c.rule,
     "action": actor_history.c.kind,
-    "kind": actor_history.c.kind,
     "outcome": actor_history.c.outcome,
     "startedOn": actor_history.c.started_on,
 }

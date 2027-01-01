@@ -65,7 +65,7 @@ def account_pick_v1(request: Request) -> AccountPickV1:
 def adapters_v1(request: Request) -> AdapterConfigsV1:
     listed = adapters_list(seams(request).services.adapters)
     adapters = [_adapter_v1(each) for each in listed.items]
-    return AdapterConfigsV1(adapters=adapters, items=adapters, total=listed.total)
+    return AdapterConfigsV1(adapters=adapters, total=listed.total)
 
 
 @answers("v1_adapter")

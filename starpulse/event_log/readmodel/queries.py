@@ -346,22 +346,6 @@ def filed_under(source_prefix: str, ids: Collection[str]) -> Select[Any]:
     )
 
 
-def closed_referrers(source_prefix: str, refs: Collection[str], done: str) -> Select[Any, Any]:
-    """The labels and references of the Tasks, Done or archived, filed under a source opening with `source_prefix` that
-    reference one of `refs`, oldest first."""
-    each = func.json_each(tasks.c.references).table_valued("value")
-    return (
-        select(tasks.c.labels, tasks.c.references)
-        .where(
-            tasks.c.source >= source_prefix,
-            tasks.c.source < f"{source_prefix}\U0010ffff",
-            or_(_in_done(done), _holds(Role.FINAL), tasks.c.archived_on.is_not(None)),
-            select(each.c.value).where(func.upper(each.c.value).in_(refs)).exists(),
-        )
-        .order_by(tasks.c.created_on)
-    )
-
-
 def cited() -> Select[Any]:
     """The open Tasks with a `delivers` or `cites` link to any change, in id order."""
     return (

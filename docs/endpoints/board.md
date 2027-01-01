@@ -16,11 +16,9 @@ GET /api/v1/taskKinds
                    `{taskKinds, version}`: the owner's task kinds, each `{key, label, retired, path, timeBudgets}`, the
                    listed ones in their order, then the dropped ones (`retired`). `path` is the phases the kind's tasks
                    take, in order. `timeBudgets` is the seconds they are meant to take in the working lane by size
-                   (`{"3": 1200}`), from the config's `[board.time_budgets]`; empty for a kind with none. `items`, the
-                   deprecated name of `taskKinds`, holds the same records
+                   (`{"3": 1200}`), from the config's `[board.time_budgets]`; empty for a kind with none
 PATCH /api/v1/taskKinds
-                   `{taskKinds}`, each `{key, label, path}`: apply the whole list, which a body may still name `items` but
-                   not under both names, and answer it, `version` one higher. A key
+                   `{taskKinds}`, each `{key, label, path}`: apply the whole list and answer it, `version` one higher. A key
                    never changes; its label can, and listing a dropped key again restores it. 422 `undeclared_phase` for a
                    new or changed path naming a phase that is neither `start` nor a state of the board's phase machine.
                    409 `list_name_in_use`, with nothing written, for a list that drops a kind an open task or a

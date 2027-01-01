@@ -123,8 +123,13 @@ Release note: `GET /api/v1/spend` takes `filter=taskId=<key or id>`, which answe
 and `GET /api/v1/tasks/{id}/spend` is deprecated for it.
 
 Release note: `GET /api/v1/actor/history` answers what the task actor did under `history`, each entry naming its
-`action`. `GET /api/v1/actionRuns` answers the same entries under `items`, with `action` named `kind`, and is deprecated
-for it.
+`action`.
+
+Release note: `GET /api/v1/actionRuns` and `GET /api/v1/alertOwnerTasks` are removed. Read `/api/v1/actor/history`, and
+`/api/v1/tasks` with `filter=ended=false AND labels:<prefix><alert>`, `<prefix>` being `alert_owner_prefix`; unlike the
+removed list, it does not answer an open task that a closed owner task only references. `/api/v1/accounts`,
+`/api/v1/roles`, `/api/v1/taskKinds`, `/api/v1/taskTypes` and `/api/v1/admin/adapters` answer and take their records
+under their own name alone, not `items`.
 
 Release note: `GET /api/v1/spend` answers one record per finished task, beside its norm, in place of a row per task, model
 and effort: a row's `model`, `effort` and `firstSpendOn` are gone, `pageSize` holds at most 250, and a server with no
@@ -132,7 +137,7 @@ harness telemetry answers 501. `GET /api/v1/tasks/-/spend` answers the same and 
 
 Release note: the `filter` of each list describes its fields and comparisons on the parameter, with named `examples`, and
 not in the operation's description, so a list tool tells them on its `filter` argument. A View in a Board file may filter
-`/api/v1/sessions`, `/api/v1/spend`, `/api/v1/taskSpend` and `/api/v1/actionRuns` by the fields each takes, and
+`/api/v1/sessions`, `/api/v1/spend` and `/api/v1/taskSpend` by the fields each takes, and
 `/api/v1/tasks/{id}/rows` by `machine`, `key`, `taskId`, `state` and `activeOn`, not `open`, which that list refuses.
 
 Release note: Python modules are no longer a public surface. An adapter or consumer that imports StarPulse has no

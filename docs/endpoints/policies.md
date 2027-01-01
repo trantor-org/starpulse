@@ -120,7 +120,4 @@ GET /api/v1/actor/history
                    kept; `outcome` is `waiting`, `done` or `failed`. `pageSize` (50 by default, 250 at most), `pageToken`
                    and `filter`, which compares `taskId` (a key or an id), `policy`, `rule`, `action`, `outcome` and
                    `startedOn`
-GET /api/v1/actionRuns
-                   Deprecated: read `/api/v1/actor/history`. The same entries under `items`, with `action` named `kind`
-                   in each and in the `filter`
 ```

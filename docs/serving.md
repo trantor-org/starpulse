@@ -783,7 +783,7 @@ rows replace the `[github]` and `[claude_code]` tables of `starpulse.toml`, whic
 (`[github] removed: adapters are configured through the Admin API`). The Admin API writes them:
 
 ```
-GET /api/v1/admin/adapters          every adapter the server knows, enabled or not: {adapters: [{name, enabled, settings}], total}, and `items`, the deprecated name of `adapters`
+GET /api/v1/admin/adapters          every adapter the server knows, enabled or not: {adapters: [{name, enabled, settings}], total}
 GET /api/v1/admin/adapters/{name}   one adapter; a known adapter never configured is off with no settings, an unknown name is 404
 PATCH /api/v1/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; an omitted field stays as stored
 ```
@@ -867,7 +867,7 @@ Control session.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
 - `overlapping_rules` (`"refuse"` or `"report"`, default `"refuse"`): What a policy or board machine save does with two rules that could move one task at once. `refuse`: the save is refused, naming each pair. `report`: it is stored and the server logs each pair. Restart `serve` after changing it.
-- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `GET /api/v1/alertOwnerTasks` then lists the open owners, and the task actor starts a Ready one itself, past the session cap. Unset: neither.
+- `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the task actor then starts a Ready one itself, past the session cap. Unset: it does not.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. `claude-code` and `cursor` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers, per-harness models and each harness's `usage_period`.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
@@ -1924,12 +1924,6 @@ change when it writes it, in the history and the log in one transaction, and the
 later finds the lane recorded. The same holds for every write `serve` makes on the native board, under the request's
 actor. A change no such write recorded (a file edited by hand, a write that does not say the lane it
 set) is recorded at its placement as `external`.
-
-With [`alert_owner_prefix`](#settings-reference) set, `GET /api/v1/alertOwnerTasks` lists one row per open task and label
-`<prefix><alert>` it carries. When no open task carries a label, its rows name the open tasks referenced by the newest closed task that carries it and
-references an open one; a closed task counts when its `source` opens with the prefix. A task in the done lane or archived has no row of its own.
-The path is deprecated: read [`GET /api/v1/tasks`](endpoints/tasks.md) filtered by label instead, `ended=false AND labels:<prefix><alert>`,
-which finds the tasks that carry the label and not those a closed task references.
 
 ## History writes
 

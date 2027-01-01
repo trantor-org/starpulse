@@ -89,11 +89,9 @@ DELETE /api/v1/machines/{name}, POST /api/v1/machines/{name}:undelete
                    active machine lists as a submachine), and make its last version active again. A `reason` the `DELETE`
                    sends is its `archiveReason` until then
 GET /api/v1/roles  `{roles, version}`: the owner's role list, the roles a machine state's `role` names, each
-                   `{key, label, retired}`, the listed ones in their order, then the dropped ones (`retired`). `items`, the
-                   deprecated name of `roles`, holds the same records
+                   `{key, label, retired}`, the listed ones in their order, then the dropped ones (`retired`)
 PATCH /api/v1/roles
-                   `{roles}`, each `{key, label}`: apply the whole list, which a body may still name `items` but not under
-                   both names, and answer it, `version` one higher. A key never
+                   `{roles}`, each `{key, label}`: apply the whole list and answer it, `version` one higher. A key never
                    changes; its label can, and listing a dropped key again restores it, so a list read back is sent
                    without its `retired` entries, and without the `retired` and `version` fields. 409 (`ROLE_IN_USE`), with
                    nothing written, for a list that drops a role a state of an active machine names, one the state of a
