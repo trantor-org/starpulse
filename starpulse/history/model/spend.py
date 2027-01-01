@@ -30,6 +30,10 @@ subagent: the harness's own prompt suggestion or session title), still counted i
 
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
 
+A task's main profile, which its record, its whole-task norm and its step medians go by, is the one that spent the most
+building `wte` over the board machine's Stays (`built`, on each of its rows), so reviewers never name it; a task with no
+building spend takes the one whose phases sum the most `wte`.
+
 `views/adapters/outbound/spend/reply.py` states `phases` and `task_spend` again in SQL for one task's spend read, so a
 change to a rule is made in both.
 """
@@ -292,6 +296,15 @@ def _building(held: list[dict[str, Any]]) -> dict[tuple[str, str | None], dict[s
     return sums
 
 
+def _built_profile(board: list[dict[str, Any]]) -> str:
+    """The profile that spent the most building `wte` in the `board` Stays, '' for no building spend."""
+    built = {pair: round(row["wte"], 6) for pair, row in _building(board).items() if row["wte"] > 0}
+    if not built:
+        return ""
+    model, effort = min(built, key=lambda pair: (-built[pair], pair[0], pair[1] or ""))
+    return profile_of(model, effort or "")
+
+
 def _inside(stay: Mapping[str, Any], held: list[dict[str, Any]]) -> bool:
     return any(
         h["enteredAt"] <= stay["enteredAt"] < (inf if h["seconds"] is None else h["enteredAt"] + h["seconds"])
@@ -352,7 +365,7 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     for taken in sums.values():
         _subtract(rest, taken)
     found = {name: rest if name == "implement" else sums[name] for name in PHASES}
-    rows = {}
+    rows, built_by = {}, _built_profile(board)
     for name, pairs in found.items():
         total = {field: round(sum(row[field] for row in pairs.values()), 6) for field in _FIELDS}
         if total["compactions"] <= 0 and not _counts(total):
@@ -372,6 +385,7 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
             "models": sorted(models),
             "background_models": sorted(model for model, steps in unseen.items() if steps <= 0),
             "profile": profile_of(main[0], main[1] or ""),
+            "built": built_by,
         }
     return rows
 
@@ -534,23 +548,23 @@ def _lens_seconds(reviews: Iterable[tuple[float, str]]) -> dict[str, float]:
     return dict(found)
 
 
-def _values(phased: list[tuple[str, str, float]]) -> list[tuple[tuple[str, str | None], float]]:
+def _values(phased: list[tuple[str, str, float]], built: str) -> list[tuple[tuple[str, str | None], float]]:
     """What one task's (phase, profile, wte) rows add to its cell's values: each phase's and the
     whole task's, each under its profile and under None, every profile mixed."""
-    main = _main_profile((profile, wte) for _, profile, wte in phased)
+    main = _main_profile(((profile, wte) for _, profile, wte in phased), built)
     whole = (WHOLE, main, sum(wte for _, _, wte in phased))
     return [((phase, used), wte) for phase, profile, wte in (*phased, whole) for used in (profile, None)]
 
 
-def norms(peers: Peers) -> Norms:
+def norms(peers: Peers, built: Mapping[str, str]) -> Norms:
     """The medians of one cell's `peers`, one value a task for each phase and for its phases summed, under each profile
-    and under all of them together; a group of fewer than `MIN_N` has none."""
+    and under all of them together; a group of fewer than `MIN_N` has none. `built` holds each peer's building profile."""
     spent: dict[str, list[tuple[str, str, float]]] = defaultdict(list)
     for (task, phase), (profile, wte) in peers.items():
         spent[task].append((phase, profile, wte))
     found: dict[tuple[str, str | None], list[float]] = defaultdict(list)
-    for phased in spent.values():
-        for key, wte in _values(phased):
+    for task, phased in spent.items():
+        for key, wte in _values(phased, built.get(task, "")):
             found[key].append(wte)
     return {key: median(values) for key, values in found.items() if len(values) >= MIN_N}
 
@@ -581,11 +595,13 @@ def whole_turns(steps: float, wte: float) -> bool:
     return steps == 0 and wte > 0
 
 
-def stored_totals(phased: Mapping[str, tuple[str, float, int]], held: Norms) -> tuple[str, int, float, float | None]:
+def stored_totals(
+    phased: Mapping[str, tuple[str, float, int]], held: Norms, built: str = ""
+) -> tuple[str, int, float, float | None]:
     """The main profile, steps, `wte` and norm of one task, `phased` its stored phases as (profile, `wte`, steps) and
-    `held` its cell's medians, by the rules of `task_spend`."""
+    `held` its cell's medians, by the rules of `task_spend`; `built` is its building profile."""
     ordered = [(phase, *phased[phase]) for phase in PHASES if phase in phased]
-    main = _main_profile((profile, wte) for _, profile, wte, _ in ordered)
+    main = _main_profile(((profile, wte) for _, profile, wte, _ in ordered), built)
     total = 0.0
     for _, _, wte, _ in ordered:
         total += wte
@@ -608,7 +624,11 @@ def task_spend(
         spent[task].append((phase, row["profile"], row["wte"]))
         total[task] += row["wte"]
     cells = {task: cell_of(tasks, task) for task in total}
-    main = {task: _main_profile((profile, wte) for _, profile, wte in phased) for task, phased in spent.items()}
+    built = {task: row.get("built", "") for (task, _), row in rows.items()}
+    main = {
+        task: _main_profile(((profile, wte) for _, profile, wte in phased), built[task])
+        for task, phased in spent.items()
+    }
 
     held = {task: norms.get(cell, {}) if cell else {} for task, cell in cells.items()}
     norm = {(task, phase): phase_norm(held[task], phase, row["profile"]) for (task, phase), row in rows.items()}
@@ -625,7 +645,7 @@ def task_spend(
         {
             "task": task,
             "phase": phase,
-            **{name: value for name, value in row.items() if name != "profile"},
+            **{name: value for name, value in row.items() if name not in ("profile", "built")},
             "kind": (cells[task] or (None, None))[0],
             "size": (cells[task] or (None, None))[1],
             "task_wte": total[task],
@@ -685,7 +705,10 @@ def spent_profile(pairs: Iterable[Mapping[str, Any]]) -> str | None:
     return model.removeprefix("claude-") + (f"-{effort}" if effort else "")
 
 
-def _main_profile(profiles: Iterable[tuple[str, float]]) -> str:
+def _main_profile(profiles: Iterable[tuple[str, float]], built: str = "") -> str:
+    """`built`, else the profile of `profiles` that sums the most `wte`."""
+    if built:
+        return built
     spent: dict[str, float] = defaultdict(float)
     for profile, wte in profiles:
         spent[profile] += wte
@@ -746,7 +769,8 @@ def weight(
     if not rows:
         return None
     first = task_spend(rows, tasks, norms)[0]
-    mine = _main_profile((row["profile"], row["wte"]) for row in rows.values())
+    built = next(iter(rows.values())).get("built", "")
+    mine = _main_profile(((row["profile"], row["wte"]) for row in rows.values()), built)
     steps_median, wte_per_step_median = peer_medians(task, mine, peer_totals(peers))
     return Weight(
         wte=first["task_wte"],

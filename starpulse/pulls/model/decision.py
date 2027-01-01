@@ -30,7 +30,6 @@ class Running(NamedTuple):
     policies: list[PolicyVersion]
     conditions: Conditions
     numbers: dict[tuple[str, str], int]
-    has_wake_rule: bool  # a binding wakes, so a release's session is its to tell or start
 
 
 class Act(NamedTuple):
@@ -47,24 +46,19 @@ class Skip(NamedTuple):
 
 
 def compiled(policies: list[PolicyVersion]) -> Running:
-    conditions, numbers, has_wake_rule = Conditions(), {}, False
+    conditions, numbers = Conditions(), {}
     for policy in policies:
         name = policy.document["name"]
         for binding in policy.document["bindings"]:
             if "action" not in binding:
                 continue
-            # a wake for a due session restarts one the actor found, and no release is its to tell
-            release = binding["action"]["kind"] == "wake" and any(
-                each.get("field") != "session_due" for each in triggers_of(binding)
-            )
-            has_wake_rule = has_wake_rule or release
             try:  # a binding with no condition is an empty group, which holds
                 numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
             except ValueError as error:
                 logger.warning(
                     "policy %s binding %s never runs, its condition does not compile: %s", name, binding["name"], error
                 )
-    return Running(policies, conditions, numbers, has_wake_rule)
+    return Running(policies, conditions, numbers)
 
 
 def _met(triggers: Sequence[Mapping[str, Any]], raised: Mapping[str, Any]) -> bool:

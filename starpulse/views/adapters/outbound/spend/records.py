@@ -105,6 +105,7 @@ def detailed(
         cell = (kind, size) if kind else None
         phases = []
         for phase in json.loads(stored_phases):
+            phase.pop("built", None)
             norm, used = spend.phase_norm(norms.get((kind, size), {}), phase["phase"], phase.pop("profile"))
             phases.append(
                 phase
@@ -129,7 +130,7 @@ def _stored_phases(phases: Mapping[str, Mapping[str, Any]]) -> str:
             {"phase": name, "profile": row["profile"], "steps": row["steps"], "input": row["input"]}
             | {"output": row["output"], "cacheRead": row["cache_read"], "cacheWrite": row["cache_write"]}
             | {"wte": row["wte"], "compactions": row["compactions"], "models": row["models"]}
-            | {"backgroundModels": row["background_models"]}
+            | {"backgroundModels": row["background_models"], "built": row["built"]}
             for name, row in phases.items()
         ],
         separators=(",", ":"),
@@ -174,8 +175,10 @@ def recomputed(
     rows += [dict(row) for row in weighed]
     totals = _peer_totals(rows, needed)
     phased: defaultdict[str, dict[str, tuple[str, float, int]]] = defaultdict(dict)
+    built: dict[str, str] = {}
     for row in rows:
         phased[row["task_id"]][row["phase"]] = (row["profile"], row["wte"], row["steps"])
+        built[row["task_id"]] = row["built"]
     # a task with a turn stores no weights: its record is of the phases this pass read, or else of those stored
     stored_phases = norm_reads.phases_of(engine, owed)
     unweighted = {
@@ -186,10 +189,12 @@ def recomputed(
     for uuid, own in (unweighted | dict(spent)).items():
         if own:
             phased[uuid] = {name: (row["profile"], row["wte"], row["steps"]) for name, row in own.items()}
+            built[uuid] = next(iter(own.values())).get("built", "")
     passed: defaultdict[Cell, dict[tuple[str, str | None], float]] = defaultdict(dict)
     for median in norms:
         passed[median.kind, median.size][median.phase, median.profile or None] = median.median
-    found = _weighed_records(finished, phased, norm_reads.norms_of(engine, needed - set(touched), 0.0) | passed, totals)
+    held_norms = norm_reads.norms_of(engine, needed - set(touched), 0.0) | passed
+    found = _weighed_records(finished, phased, built, held_norms, totals)
     moved = sorted(uuid for uuid in owed if held.get(uuid) != found.get(uuid))
     medians = {
         (*cell, profile): pair for cell in needed for profile, pair in spend.cell_medians(totals.get(cell, {})).items()
@@ -228,7 +233,7 @@ def _peer_totals(
         peers: defaultdict[str, defaultdict[str, list[float]]] = defaultdict(lambda: defaultdict(lambda: [0, 0.0]))
         for row in held:
             if row["finished_on"] >= newest - spend.PEER_HOURS * 3600:
-                spent = peers[row["task_id"]][row["profile"]]
+                spent = peers[row["task_id"]][row["built"] or row["profile"]]
                 spent[0] += row["steps"]
                 spent[1] += row["wte"]
         found[cell] = spend.peer_totals(
@@ -240,6 +245,7 @@ def _peer_totals(
 def _weighed_records(
     finished: Mapping[str, tuple[float, Cell]],
     phased: Mapping[str, Mapping[str, tuple[str, float, int]]],
+    built: Mapping[str, str],
     norms: Mapping[Cell, spend.Norms],
     totals: Mapping[Cell, Mapping[str, tuple[str, int, float]]],
 ) -> dict[str, dict[str, Any]]:
@@ -249,7 +255,7 @@ def _weighed_records(
     for uuid, (finished_on, cell) in finished.items():
         if not (own := phased.get(uuid)):
             continue
-        main, steps, wte, norm = spend.stored_totals(own, norms.get(cell, {}))
+        main, steps, wte, norm = spend.stored_totals(own, norms.get(cell, {}), built.get(uuid, ""))
         peers = totals.get(cell, {})
         if uuid in peers:
             medians = spend.peer_medians(uuid, main, peers)

@@ -230,8 +230,13 @@ class ActorFacts:
     def idle_hooked(self) -> bool:
         return self._actor._idle is not None
 
-    def has_wake_rule(self) -> bool:
-        return self._actor._policy is not None and self._actor._policy.has_wake_rule()
+    def wakes_release(self, agent: Mapping[str, Any], target: str) -> bool:
+        policy = self._actor._policy
+        return policy is not None and policy.wakes_release(agent, str(agent["state"]), target)
+
+    def passes_over(self, agent: Mapping[str, Any], target: str) -> bool:
+        policy = self._actor._policy
+        return policy is not None and policy.passes_over(agent, str(agent["state"]), target)
 
     def awake(self, name: str) -> bool:
         return self._actor._woke(name)

@@ -177,7 +177,9 @@ receives no telemetry answers 501. Its columns:
 - `compactions`: the compactions that fell in the phase. `models`: the models used. `background_models`: the `models` every request of which was a background call, one Claude Code makes beside the work with no subagent behind it (a prompt suggestion, a session title); they stay counted in `steps`, the tokens and `wte`, and the task view's Spend section names them apart, as `background:`. A request recorded before the count was kept reads as no background call.
 - `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind and size that
   ran this phase mostly on the same `<model>-<effort>` (the pair that spent the most `wte`, each `unknown` when the harness
-  recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there.
+  recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there. A task as
+  a whole is recorded under the pair that spent the most building `wte` (not its reviewers'), else, with no building
+  spend, the one whose phases sum the most.
   `norm_profile`: the pair of the cell used, `mixed` for the fallback pooling every pair, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
   peers' qa; a task that ran neither qa nor deliver takes its cell's median whole-task `wte` instead. `above_norm`: `task_wte` is over 3 times `norm_wte`. A task

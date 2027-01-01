@@ -61,6 +61,8 @@ class SessionRowsMixin:
             self._memory.keep(name, **move.changes)
             if event == STARTED and self._slept(name, session):
                 self._memory.keep(name, slept=None)  # at work again: its next end is its own
+            if event == STARTED and self._memory.of(name).get("passed_over"):
+                self._memory.keep(name, passed_over=None)  # it heard the lines its release left unsent
             if move.works and not kept.get("question_turn"):  # the turn on the board's own question is no work on it
                 self._lift_start_ask(name)
         if event == derivation.SESSION_ENDED:

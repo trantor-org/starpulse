@@ -29,8 +29,8 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    trigger that needs two takes two bindings, each its own run. `sleep` stops each of the task's
                    sessions once none is working, keeping the workspace; `wake` reuses or resumes the kept session of a task
                    in the working or review lane, after that stop. Each run waits until it has acted, a restart
-                   included, and with no running policy that binds `wake` outside `session_due`, a released task wakes and
-                   starts no session. A `wake` takes an optional `text`, filled as a `send_message` text is: a running
+                   included. A released task wakes and starts a session only where a `wake` binding on its release, the
+                   `task_change` of `waiting` or its board move, has a condition that holds. A `wake` takes an optional `text`, filled as a `send_message` text is: a running
                    session is sent it and a stopped one is resumed with it; with none a stopped one reopens with nothing
                    to read. The `task_change` of `session_due` is raised when the task actor would restart a session on
                    its own, its value the cause: `lost` (the holder has no live session, and no move rule of the lane

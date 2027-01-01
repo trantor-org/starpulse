@@ -73,6 +73,11 @@ def _move(edges: Edges, source: str, target: str, event: str | None = None) -> d
     return transition(BOARD, event or (events[0] if len(events) == 1 else None), source, target)
 
 
+def unwaiting_hooks(edges: Edges, source: str, target: str) -> list[dict[str, Any]]:
+    """The hook points a task raises as it leaves the waiting state `source` for `target`."""
+    return [_move(edges, source, target), _task_change("waiting", False)]
+
+
 def changes_raised(names: Mapping[str, str]) -> frozenset[str]:
     """Every `field` a Task change hook point can be raised for, `names` as `task_hooks` takes it. A write of `state` is
     a lane move, raised as a Transition."""
