@@ -8,7 +8,7 @@ from starpulse.contracts.api._base import _Api
 class MilestoneRecord(_Api):
     """A milestone as the board's reader gives it: its sections as text and bullet lists, and its whole description."""
 
-    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    id: str = Field(description="The UUID, which never changes with its key.")
     key: str = Field(
         description="The key it is filed under, such as `m-12`: what a rename changes and an alias remembers."
     )
@@ -38,7 +38,7 @@ class Milestones(_Api):
 class DocSummary(_Api):
     """A doc as the board's lister gives it: its front matter and where it is filed, without its body."""
 
-    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    id: str = Field(description="The UUID, which never changes with its key.")
     key: str = Field(
         description="The key it is filed under, such as `doc-45`: what a rename changes and an alias remembers."
     )

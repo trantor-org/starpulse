@@ -34,6 +34,7 @@ from starpulse.event_log.readmodel.queries import (
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_waits, tasks, wait_criteria
 from starpulse.event_log.schema.tables import (
+    BOARD_MACHINE,
     RUN_TRAIL_MACHINES,
     SESSION_LINKED,
     UtcDateTime,
@@ -234,7 +235,8 @@ def task_arrays(shape: Shape) -> str:
     placed = (
         f"SELECT {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
         f"{_key_of('mt.state_id')} AS state, mt.steps AS steps, mt.active_on AS active_on, mt.trail AS trail "
-        f'FROM "{machine_tasks.name}" AS mt WHERE mt.task_id = {_UUID_OF_TASK} OR mt.run = +:task'
+        f'FROM "{machine_tasks.name}" AS mt WHERE (mt.task_id = {_UUID_OF_TASK} OR mt.run = +:task) '
+        f'AND mt.machine_id IS NOT (SELECT "id" FROM "{machines.name}" WHERE "name" = {_q(BOARD_MACHINE)})'
     )
     one = f"SELECT machine, {machine_rows(shape)} AS joined FROM ({placed}) GROUP BY machine"
     return f"SELECT json_group_array(json_array(machine, joined)) FROM ({one})"
@@ -244,6 +246,10 @@ def task_arrays(shape: Shape) -> str:
 _UUID_ASKED = task_uuid.stored_sql("asked.value")
 
 
+#: A Task's lane is drawn from its own row, so no read of machine rows lists its board row beside it.
+_OFF_BOARD = f'm."name" <> {_q(BOARD_MACHINE)}'
+
+
 def _asked_rows(*columns: str) -> str:
     """One row holding a `[machine, task, state, steps, active, *columns]` array for each of the `:machines` and `:tasks`
     that has a machine row. The machine stands in each arm of the join, or SQLite walks every row of the machine."""
@@ -251,7 +257,7 @@ def _asked_rows(*columns: str) -> str:
     return (
         f"SELECT json_group_array(json_array({read})) "
         "FROM json_each(:tasks) AS asked CROSS JOIN json_each(:machines) AS wanted "
-        f'CROSS JOIN "{machines.name}" AS m ON m."name" = wanted.value '
+        f'CROSS JOIN "{machines.name}" AS m ON m."name" = wanted.value AND {_OFF_BOARD} '
         f'CROSS JOIN "{machine_tasks.name}" AS mt ON (mt."machine_id" = m."id" AND mt."task_id" = {_UUID_ASKED}) '
         f'OR (mt."machine_id" = m."id" AND mt."run" = {_UUID_ASKED}) LEFT JOIN {_STATES} AS s ON s."id" = mt."state_id"'
     )
@@ -293,7 +299,7 @@ _COUNTED = (
 WINDOW_COUNTS = (
     'SELECT m."name", s."key", c.n, c.runs FROM (SELECT "machine_id", "state_id", count(*) AS n, '
     f'count(*) - count("task_id") AS runs FROM ({_COUNTED}) WHERE +"machine_id" IN (SELECT "id" FROM "{machines.name}" '
-    'WHERE "name" IN (SELECT value FROM json_each(:drawn))) GROUP BY "machine_id", "state_id") AS c '
+    f'WHERE "name" IN (SELECT value FROM json_each(:drawn)) AND "name" <> {_q(BOARD_MACHINE)}) GROUP BY "machine_id", "state_id") AS c '
     f'JOIN "{machines.name}" AS m ON m."id" = c."machine_id" LEFT JOIN {_STATES} AS s ON s."id" = c."state_id"'
 )
 

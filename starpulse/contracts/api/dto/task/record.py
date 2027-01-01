@@ -15,6 +15,8 @@ from starpulse.contracts.documents.doc_types import DocType
 class TaskRecordMilestone(_Api):
     """The task's milestone: what its row and reader draw, and the specs named among the docs."""
 
+    id: str = Field(..., description="The milestone's UUID, which identifies it.")
+    key: str = Field(..., description="The key it is filed under, such as `m-3`, to show a person.")
     title: str = Field(..., description="The milestone's title.")
     description: str = Field(
         ..., description="Its own text, then its outcome, specs, decision records and retro as headed sections."
@@ -25,7 +27,8 @@ class TaskRecordMilestone(_Api):
 class TaskRecordDoc(_Api):
     """A doc the task or its milestone's specs name, without its body."""
 
-    key: str = Field(..., description="The key it is filed under, such as `doc-45`.")
+    id: str = Field(..., description="The doc's UUID, which identifies it.")
+    key: str = Field(..., description="The key it is filed under, such as `doc-45`, to show a person.")
     title: str = Field(..., description="The doc's title.")
     type: DocType = Field(..., description="What sort of doc it is, such as `specification`.")
 

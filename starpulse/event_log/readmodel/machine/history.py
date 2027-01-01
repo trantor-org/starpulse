@@ -131,7 +131,9 @@ _ENDED = " AND ".join(
 #: of a thing that ended before the machine kept a history, so it has no entry.
 _ESTIMATE = (
     f"SELECT (SELECT count(*) FROM {_MACHINES} CROSS JOIN {{states}}machine_tasks AS mt INDEXED BY "
-    "ix_machine_tasks_machine_{index} ON mt.machine_id = m.id{sought} WHERE mt.active_on >= "
+    "ix_machine_tasks_machine_{index} ON mt.machine_id = m.id{sought} WHERE "
+    f"m.name <> '{BOARD_MACHINE}' AND "
+    "mt.active_on >= "
     "(SELECT min(began.occurred_on) FROM machine_events AS began WHERE began.machine_id = m.id) AND {placed}) + "
     f"(SELECT count(*) FROM {_MACHINES} CROSS JOIN tasks AS t INDEXED BY ix_tasks_entered "
     f"WHERE m.name = '{BOARD_MACHINE}' AND {{laned}})"

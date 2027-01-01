@@ -147,7 +147,7 @@ def _record(
 ) -> dict[str, Any]:
     return {
         "id": str(frontmatter["id"]).strip(),
-        "uuid": str(frontmatter.get("uuid") or ""),
+        "uuid": entry.uuid if entry else "",
         "aliases": [str(alias) for alias in frontmatter.get("aliases") or []],
         "title": str(frontmatter.get("title") or ""),
         "type": str(frontmatter.get("type") or ""),

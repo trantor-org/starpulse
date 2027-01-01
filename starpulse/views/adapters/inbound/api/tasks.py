@@ -22,6 +22,7 @@ from starpulse.views.application.commands.tasks import Onto
 from starpulse.views.application.queries.machine_rows import trail_rows
 from starpulse.views.application.queries.responses import task_spend_body
 from starpulse.views.application.queries.task.detail import move_rows
+from starpulse.views.model.identity import served
 from starpulse.views.model.machine_shape import Documents
 
 if TYPE_CHECKING:  # annotation only
@@ -65,7 +66,7 @@ def spend_of(api: Api, name: str) -> bytes | None:
 def beside_task(api: Api, key: str, milestone: Mapping[str, Any] | None, documentation: list[str]) -> dict[str, Any]:
     """What a task's record holds beside the task keyed `key`, whose `milestone` record and `documentation` are these;
     a member its own read would refuse is empty."""
-    held = TaskRecordMilestone(**milestone) if milestone else None
+    held = TaskRecordMilestone(**served(milestone)) if milestone else None
     return {
         "rows": trail_rows(key, api.feed),
         "moves": move_rows(api.feed.moves_of(key)),
@@ -80,10 +81,7 @@ def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
     named = (_PAGE_DOC_ID.match(entry) or _PAGE_DOC_ID.match(entry.rsplit("/", 1)[-1]) for entry in entries)
     if not (ids := list(dict.fromkeys(found.group() for found in named if found))):
         return []
-    return [
-        TaskRecordDoc.model_validate({"key": doc["id"], "title": doc["title"], "type": doc["type"]})
-        for doc in api.board.doc_titles(ids)
-    ]
+    return [TaskRecordDoc.model_validate(served(doc)) for doc in api.board.doc_titles(ids)]
 
 
 def accepted_of(services: Services) -> Callable[..., Documents]:

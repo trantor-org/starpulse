@@ -92,7 +92,7 @@ def _updated_by() -> Any:
 class DocSummaryV1(_Api):
     """The `BASIC` view of a doc."""
 
-    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    id: str = Field(description="The UUID, which never changes with its key.")
     key: str = Field(description="The key it is filed under, such as `doc-7`. A rename changes it.")
     aliases: list[str] = Field(
         [], description="The keys it had before a rename, each of which still finds it; empty when it had none."
@@ -120,7 +120,7 @@ class DocRecordV1(DocSummaryV1):
 class MilestoneV1(_Api):
     """A milestone; `BASIC` and `FULL` hold the same."""
 
-    id: str = Field(description="The UUID, which never changes with its key; the key itself until one is stamped.")
+    id: str = Field(description="The UUID, which never changes with its key.")
     key: str = Field(description="The key it is filed under, such as `m-3`. A rename changes it.")
     aliases: list[str] = Field(
         [], description="The keys it had before a rename, each of which still finds it; empty when it had none."

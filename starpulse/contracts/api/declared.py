@@ -282,7 +282,11 @@ def listed_tags(paths: Iterable[str]) -> list[dict[str, str]]:
     return listed
 
 
-_TASK_PARAM = "The task's key, an alias it carries or its UUID."
+_ITEM_PARAM = (
+    "The record's UUID, its canonical identifier and the one to send. A key or an alias it carries is also accepted, "
+    "as a temporary lookup convenience."
+)
+_ITEM_PATHS = ("/api/v1/tasks/", "/api/v1/docs/", "/api/v1/milestones/")
 _WRITER_PARAMETER: dict[str, Any] = {
     "name": HEADER,
     "in": "header",
@@ -295,8 +299,8 @@ _WRITER_PARAMETER: dict[str, Any] = {
 
 def path_parameter(name: str, path: str) -> dict[str, Any]:
     parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
-    if path.startswith("/api/v1/tasks/"):
-        parameter["description"] = _TASK_PARAM
+    if path.startswith(_ITEM_PATHS):
+        parameter["description"] = _ITEM_PARAM
     elif path == "/api/v1/machines/{name}/history":
         parameter["description"] = "A machine's name, or `-` for every machine, the Board included (AIP-159)."
     return parameter
