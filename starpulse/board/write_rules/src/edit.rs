@@ -843,7 +843,7 @@ impl EditTask {
             ..Made::default()
         };
         self.set_columns(record, held, &mut made)?;
-        self.set_start_criteria(record, held, &allowed.drop_waits, &mut made)?;
+        self.set_start_criteria(record, held, allowed, &mut made)?;
         // a task leaving the board, or returning to the lane it left, enters no lane
         if self.archived.is_none() || self.target().is_some() {
             self.enter(record, &mut made);
@@ -1060,7 +1060,7 @@ impl EditTask {
         &self,
         record: &Map<String, Value>,
         held: &Held,
-        omitted: &[String],
+        allowed: &Allowed,
         made: &mut Made,
     ) -> Result<(), String> {
         let before = items(record, "startCriteria").to_vec();
@@ -1102,7 +1102,7 @@ impl EditTask {
             !self
                 .drop_waits
                 .iter()
-                .chain(omitted)
+                .chain(&allowed.drop_waits)
                 .any(|kind| each["kind"] == *kind.as_str())
         });
         let gated: Vec<&str> = waits(&before).map(|each| text(each, "id")).collect();
@@ -1137,7 +1137,7 @@ impl EditTask {
             ));
         }
         // a follow-up ask replaced the paragraph this edit's answer answers, so the new one stays unmet
-        if let Some(answer) = &self.answer
+        if let Some(answer) = self.answer.as_ref().or(allowed.answer.as_ref())
             && asks(&stored).eq(asks(&before))
         {
             stored = criteria::meet_answer(&stored, answer, harness_of(&self.by))?;

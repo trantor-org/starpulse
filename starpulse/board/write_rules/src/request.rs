@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_contracts::task_values::{criteria_kind, proof_kind};
 
+use crate::criteria;
 use crate::edit::{OPERATOR, asks};
 use crate::guard::{TASK_ACTOR, freeze_refusal, session_of, unfreeze_refusal};
 
@@ -90,6 +91,8 @@ pub(crate) struct Allowed {
     pub(crate) met: Map<String, Value>,
     /// The kinds of wait the task holds that the list of Start Criteria sent leaves out.
     pub(crate) drop_waits: Vec<String>,
+    /// The answer the edit gives the open ask by approving the sign-off it names, with none typed.
+    pub(crate) answer: Option<Map<String, Value>>,
 }
 
 impl Request {
@@ -151,6 +154,7 @@ impl Request {
         self.approval(held, &old, &mut met)?;
         Ok(Allowed {
             note: self.noted(held),
+            answer: self.approval_answer(held, &old, &met),
             met,
             drop_waits: Vec::new(),
         })
@@ -310,6 +314,38 @@ impl Request {
             }
         }
         Ok(())
+    }
+
+    /// The answer the edit gives the unanswered ask of `held` by approving the sign-off it names, with an approval or
+    /// that criterion sent checked. Only the operator approves, so none for another.
+    fn approval_answer(
+        &self,
+        held: &Standing,
+        old: &[Value],
+        met: &Map<String, Value>,
+    ) -> Option<Map<String, Value>> {
+        let entries = held.record.get("startCriteria")?.as_array()?;
+        let n = criteria::asked_sign_off(entries).filter(|_| held.actor == OPERATOR)?;
+        let open = |was: &Value| {
+            was["n"] == n && proof_of(was).0 == proof_kind::SIGN_OFF && !resolved(was)
+        };
+        if !old.iter().any(open) {
+            return None;
+        }
+        let listed = self.criteria.iter().flatten().find(|item| item["n"] == n);
+        let approved = match listed {
+            Some(item) if struck(item) => false,
+            Some(item) if item["checked"] == true => true,
+            _ => met.contains_key(&n.to_string()),
+        };
+        approved.then(|| {
+            let citation = format!("approval of criterion {n} at {}", self.at);
+            Map::from_iter([
+                ("citation".to_owned(), json!(citation)),
+                ("words".to_owned(), json!("Approved")),
+                ("choice".to_owned(), json!("other")),
+            ])
+        })
     }
 }
 
