@@ -1062,9 +1062,12 @@ const fromSnapshot = (task: KanbanTask): TaskRecord => ({
 
 const unnumbered = (r: TaskRecord) => r.acceptanceCriteria.some((item) => !item.n);
 
-/** The links of task `id`, read as the dialog opens on it and again each time the page reads its cards again. */
+/** The links of task `id`, read as the dialog opens on it and again each time the page reads its cards again or the
+ * change stream sends its card. */
 function useLinks(id: string, ready: boolean) {
   const reads = useSyncExternalStore(streamedLinks.subscribe, streamedLinks.reads, streamedLinks.reads);
+  const card = () => streamedLinks.cards(id);
+  const cards = useSyncExternalStore(streamedLinks.subscribe, card, card);
   const [held, setHeld] = useState<{ task: string; links?: TaskLinks; failed: boolean } | null>(null);
   const [asked, setAsked] = useState(0);
   useEffect(() => {
@@ -1083,7 +1086,7 @@ function useLinks(id: string, ready: boolean) {
     return () => {
       current = false;
     };
-  }, [id, ready, reads, asked]);
+  }, [id, ready, reads, cards, asked]);
   const own = held?.task === id ? held : null;
   return { ...own?.links, failed: !!own?.failed, retry: () => setAsked((n) => n + 1) };
 }

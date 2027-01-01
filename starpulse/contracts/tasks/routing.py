@@ -4,7 +4,6 @@ Each was a key of the task's `meta` bag before it was a field; the record and th
 the read model's column and an Event's payload by the field.
 """
 
-import re
 from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
@@ -27,16 +26,6 @@ ROUTED: dict[str, str] = {
 }
 #: Every routing field of the read model's row, `frozen` last.
 FIELDS: tuple[str, ...] = (*ROUTED.values(), "frozen")
-
-#: The change a bug came from: a task key (`TASK-N`) or a pull request (`owner/name#N`).
-_CAUSE = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+|[\w.-]+/[\w.-]+#\d+")
-
-
-def cause(value: str) -> str:
-    if not _CAUSE.fullmatch(value):
-        raise ValueError("must be a task key (TASK-N) or a pull request (owner/name#N)")
-    return value
-
 
 _VOCABULARY = {"impact": LEVELS, "urgency": LEVELS, "tier": (OVERRIDE,)}
 

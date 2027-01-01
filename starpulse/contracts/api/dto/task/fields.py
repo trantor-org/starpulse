@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from starpulse.contracts.api._base import board_value
+from starpulse.contracts.api.dto.task.relations import Relations
 from starpulse.contracts.documents.doc_links import PATTERN, doc_link
 from starpulse.contracts.requests.tool_arguments import Checkpoint
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
@@ -25,7 +26,7 @@ from starpulse.contracts.tasks.keys import native_keys
 from starpulse.contracts.tasks.lens_note import LensNotes
 from starpulse.contracts.tasks.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
 from starpulse.contracts.tasks.risk import Risks
-from starpulse.contracts.tasks.routing import Level, cause
+from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.source import SourceWrite
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.store_values import Proof
@@ -137,7 +138,9 @@ class _Fields(TypedDict, total=False):
     ask: OperatorAsk | None
     milestone: str
     source: SourceWrite
-    follows: str
+    #: What the task follows and what caused it. Each type named replaces the held one, a type not named stays, and an
+    #: empty list clears both.
+    relations: Relations
     labels: list[str]
     dependencies: list[str]
     dependencyNeeds: list[str]
@@ -158,8 +161,6 @@ class _Described(_Fields, total=False):
     impact: Level | Literal[""]
     urgency: Level | Literal[""]
     tier: Override | Literal[""]
-    #: The task or pull request that caused the task, or blank to clear it.
-    causedBy: Annotated[str, AfterValidator(cause)] | Literal[""]
 
 
 class Changes(_Described, total=False):

@@ -235,13 +235,6 @@ class RawTask(_Api):
         "(a task read under `/api/v1` answers it as `{producer, key}`); empty or absent when none. Where a task came "
         "from is written in its description.",
     )
-    follows: str | None = Field(
-        default=None, description="The id of the finished task a Board task follows up; empty or absent when none."
-    )
-    caused_by: str | None = Field(
-        default=None,
-        description="The task key or pull request (`owner/name#N`) that caused a Board task; empty or absent when none.",
-    )
     criteria: list[NumberedCriterion] | None = Field(
         default=None, description="A Board task's acceptance criteria in file order; absent off the Board."
     )

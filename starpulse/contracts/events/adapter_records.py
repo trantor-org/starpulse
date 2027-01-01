@@ -131,9 +131,6 @@ class BoardTask(Contract):
         default=DEFAULT_TIER,
         description="`regression` when the task carries that label, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
     )
-    follows: str = Field(
-        default="", description="The id of the finished task this one follows up; empty when it follows none."
-    )
     type: str = Field(
         default="",
         description="The task's type, a name the deployment chooses (`spike`, `bug`); empty when it has none. StarPulse names no type.",

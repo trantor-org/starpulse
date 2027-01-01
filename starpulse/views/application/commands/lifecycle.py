@@ -22,8 +22,10 @@ from starpulse.contracts.api.dto.errors import (
     Refusal,
     SelfWait,
     UnknownDependency,
+    UnknownRelatedTask,
 )
 from starpulse.contracts.api.dto.results import Parked
+from starpulse.contracts.api.dto.task.relations import RELATION_FIELDS
 from starpulse.contracts.tasks.operator_ask import render
 from starpulse.contracts.values.state_values import Role
 from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW, WAITING, WORKING
@@ -54,6 +56,15 @@ def dependency_refusal(feed: BoardFeed, names: Iterable[str]) -> Refusal | None:
     row naming a task, archived or not."""
     if unknown := [name for name in dict.fromkeys(names) if not any(feed.locate(name)[1:3])]:
         return UnknownDependency(tasks=unknown).refused()
+    return None
+
+
+def relation_refusal(feed: BoardFeed, task: str, fields: Mapping[str, Any]) -> Refusal | None:
+    """The 422 for an edit of `task` whose relation `fields` name itself or no task, or None."""
+    own = feed.locate(task)[0]
+    named = (value for field in RELATION_FIELDS.values() if (value := fields.get(field)))
+    if unknown := [name for name in named if (found := feed.locate(name))[0] == own or not any(found[1:3])]:
+        return UnknownRelatedTask(tasks=unknown).refused()
     return None
 
 

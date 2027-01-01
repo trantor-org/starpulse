@@ -32,7 +32,14 @@ from starpulse.event_log.readmodel.queries import (
     start_criteria,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
-from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_waits, tasks, wait_criteria
+from starpulse.event_log.readmodel.tables import (
+    criteria,
+    machine_tasks,
+    task_relations,
+    task_waits,
+    tasks,
+    wait_criteria,
+)
 from starpulse.event_log.schema.tables import (
     BOARD_MACHINE,
     RUN_TRAIL_MACHINES,
@@ -412,8 +419,6 @@ _EDITABLE = [
     "effort",
     "milestone_id",
     "source",
-    "follows",
-    "caused_by",
     "risks",
     "lens_notes",
     "start_criteria",
@@ -454,7 +459,7 @@ def _editable(name: str) -> str:
     return f"json({held})" if isinstance(tasks.c[name].type, JSON) else held
 
 
-#: A Task's editable columns, criteria, dependencies and criterion waits as one JSON array, which `etag_of` hashes. A page hashes the
+#: A Task's editable columns, criteria, dependencies, relations and criterion waits as one JSON array, which `etag_of` hashes. A page hashes the
 #: rows after its one step: a function SQLite calls per row takes Python's lock for each, 130 ms a page on a busy server.
 EDITABLE = "json_array({})".format(
     ", ".join(
@@ -470,6 +475,7 @@ EDITABLE = "json_array({})".format(
                 ' AND "depends_on_task_id" IS NOT NULL',
             ),
             f"({dependency_needs(_column('uuid'))} || '')",
+            _owned(task_relations.name, '"type", "related_task_id"', '"type"'),
         )
     )
 )
@@ -507,14 +513,12 @@ _PLAIN: dict[str, str] = {
     "openWaits": "json((SELECT json_group_array(json(value)) "
     f"FROM json_each({start_criteria(_column('uuid'), _column('start_criteria'))}) WHERE value ->> 'kind' = {_q(CriteriaKind.EVENT)} "
     f"AND coalesce(value ->> 'gate', {_q(Gate.START)}) <> {_q(Gate.STOP)} AND NOT coalesce(value ->> 'met', 0)))",
-    "followsKey": f"nullif({_column('follows')}, '')",
     "updatedAt": iso_sql(_column("updated_on")),
     "milestone": _milestone_key(),
     "finishedDependencies": f"CASE WHEN {_DEPENDS} THEN json(({_FINISHED})) ELSE json_array() END",
     "rel": f"json_object('pull_requests', json({_column('prs')}))",
     "relV1": f"json_object('pullRequests', json({_column('prs')}))",
     "milestoneId": _column("milestone_id"),
-    "followsId": f"(SELECT {_column('uuid', 'f')} FROM {_T} AS f WHERE {_column('id', 'f')} = {_column('follows')})",
     "completeTime": iso_sql(_column("completed_on")),
     "archiveTime": iso_sql(_column("archived_on")),
     # the closed stays in the lane the Task is in now, which the stay it is in is not among

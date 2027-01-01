@@ -26,6 +26,7 @@ use crate::loaded::{Cache, loaded};
 use crate::moving::{self, Moved, Moving};
 use crate::park::{Halt, Park};
 use crate::refusal::{Invalid, truthy};
+use crate::relations;
 use crate::reopening::{self, Reopening};
 use crate::request::{self, Allowed, Request, Standing, numbered, omitted_waits, struck};
 use crate::rules::strip;
@@ -1498,6 +1499,10 @@ impl EditTask {
         for (name, value) in made.fields.iter().chain(&made.columns) {
             match name.as_str() {
                 name if DEPENDENCY_ROWS.iter().any(|(_, column)| *column == name) => {}
+                name if relations::kind_of(name).is_some() => {
+                    let kind = relations::kind_of(name).unwrap_or_default();
+                    relations::relate(db, &held.uuid, kind, value.as_str())?;
+                }
                 "milestone" => {
                     let id = milestone_id(db, value.as_str().unwrap_or_default())?;
                     columns.push(("milestone_id", id.map_or(Sql::Null, Sql::Text)));

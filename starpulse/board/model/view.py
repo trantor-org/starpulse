@@ -172,7 +172,6 @@ def task_view(task: dict[str, Any], snapshot: dict[str, Any], done: set[str] | N
         "readable": task.get("readable", ""),
         "unlinked": _unlinked(task, phase, substate, snapshot.get("delivery_phase")),
         "source": task.get("source", ""),
-        "follows": task.get("follows", ""),
         "prs": [pulls.get(url, {"url": url}) for url in task.get("prs", [])],
         "moves": _review_held(_agent_session_moves(task), pulls.values(), roles_of(snapshot).review),
         "frozen": task.get("frozen"),

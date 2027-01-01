@@ -295,7 +295,6 @@ class NativeScan:
             impact=str(frontmatter.get("impact") or "").strip().lower(),
             urgency=str(frontmatter.get("urgency") or "").strip().lower(),
             tier=OVERRIDE if OVERRIDE in _strings(frontmatter.get("labels")) else DEFAULT_TIER,
-            follows=str(frontmatter.get("follows") or "").strip(),
             milestone=str(frontmatter.get("milestone") or "").strip(),
             type=str(frontmatter.get("type") or "").strip(),
             aliases=_strings(frontmatter.get("aliases")),

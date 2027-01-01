@@ -41,8 +41,6 @@ _LISTED: dict[str, Any] = {
     "type": "feature",
     "kind": "execute",
     "size": 3,
-    "followsId": s.EARLIER_TASK_ID,
-    "followsKey": s.EARLIER_TASK,
     "timeBudget": 1800,
     "source": None,
     "model": ModelClass.STANDARD,
@@ -85,7 +83,6 @@ _CHECK_RESULT = {
 _DETAIL = _SUMMARY | {
     "impact": Rating.MEDIUM,
     "urgency": Rating.LOW,
-    "causedBy": "",
     "risks": None,
     "riskState": "UNRECORDED",
     "lensNotes": [],
@@ -248,6 +245,7 @@ BODIES: dict[str, Any] = {
     "TaskRelationsV1": {
         "taskRelations": [
             {
+                "id": "01999f08-1b6c-7a2d-8e43-5c9d0f7a2b62",
                 "type": "WAITS_ON",
                 "taskId": s.TASK_ID,
                 "taskKey": s.TASK,

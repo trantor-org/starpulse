@@ -18,11 +18,11 @@ _RETAIN = 30 * 86400.0
 
 
 def naming_task() -> dict[str, str]:
-    """Each table whose key to `tasks` cascades from a task's row, by the column naming it."""
+    """Each table whose key to `tasks` cascades from a task's row, by the column naming it: `task_id` for one with two."""
     return {
         key.parent.table.name: key.parent.name
         for held in metadata.tables.values()
-        for key in held.foreign_keys
+        for key in sorted(held.foreign_keys, key=lambda key: key.parent.name)
         if key.column.table is tasks and key.ondelete == "CASCADE"
     }
 

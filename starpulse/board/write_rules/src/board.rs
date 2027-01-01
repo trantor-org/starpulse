@@ -174,8 +174,14 @@ const RECORD_TEXTS: [(&str, &str); 21] = [
         "(SELECT m.key FROM milestones m WHERE m.id = t.milestone_id)",
     ),
     ("source", "t.source"),
-    ("follows", "t.follows"),
-    ("causedBy", "t.caused_by"),
+    (
+        "follows",
+        "(SELECT r.related_task_id FROM task_relations r WHERE r.task_id = t.id AND r.type = 'FOLLOWS')",
+    ),
+    (
+        "causedBy",
+        "(SELECT r.related_task_id FROM task_relations r WHERE r.task_id = t.id AND r.type = 'CAUSED_BY')",
+    ),
     ("assignee", CLAIMED),
     ("createdBy", "t.created_by"),
     ("description", "t.description"),
@@ -382,10 +388,13 @@ impl Board for Stored<'_> {
             "source" => "t.id IN (SELECT id FROM tasks INDEXED BY ix_tasks_source \
                  WHERE trim(CAST(\"source\" AS TEXT)) = ?2)"
                 .to_owned(),
-            "kind" | "size" | "type" | "title" | "follows" | "priority" | "impact" | "urgency"
-            | "tier" | "model" | "effort" => {
+            "kind" | "size" | "type" | "title" | "priority" | "impact" | "urgency" | "tier"
+            | "model" | "effort" => {
                 format!("trim(CAST(t.\"{field}\" AS TEXT)) = ?2")
             }
+            "follows" => "t.id IN (SELECT task_id FROM task_relations \
+                 WHERE type = 'FOLLOWS' AND related_task_id = ?2)"
+                .to_owned(),
             "assignee" => format!("trim({CLAIMED}) = ?2"),
             _ => {
                 return self.read(|_| {

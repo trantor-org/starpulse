@@ -34,7 +34,6 @@ class TaskFields(_Api):
     tier: str
     type: str
     size: int | None
-    follows: str | None = Field(..., description="The Task this one follows, null for none.")
     source: str
     model: str | None
     effort: str | None
