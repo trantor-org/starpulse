@@ -1464,7 +1464,9 @@ The built-in starter opens the harness's launch command,
 `claude --session-id <uuid> --name <task> --mcp-config <tools> --settings <hooks>`, through the account's `adapter`, so
 the harness has to be on `PATH` on that account's machine. With no account that names one, every start and resume the
 server asks of the starter is refused, saying so. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
-`OTEL_RESOURCE_ATTRIBUTES` the pane inherits. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
+`OTEL_RESOURCE_ATTRIBUTES` the pane inherits. Every start, restart and resume of a task's session also sets
+`STARPULSE_TASK` to the task and `STARPULSE_WORKTREE` to the folder it works in, which the tool server's headers are
+filled from; where Cursor makes its own worktree, a shell on the session's machine names the folder Cursor puts it in. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
 `cursor-agent create-chat` makes, which the launch then resumes. The session is handed one line, `Start <task>`: Claude
 Code's through its inbox, which the `SessionStart` hook in `--settings` registers: StarPulse writes the line there
 through the account's adapter and records the session `opened`; Cursor's on the launch command, its opening recorded by the starter.

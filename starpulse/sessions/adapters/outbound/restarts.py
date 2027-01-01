@@ -13,7 +13,7 @@ from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions import typed_prompts
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
-from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name, told
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, held_by, session_name, told
 from starpulse.sessions.identity import conversation, running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
 from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError
@@ -120,7 +120,8 @@ def account_reopen(
             if not prompted and line:  # an empty one would be read as a message with nothing in it
                 held_lines.hold(lines, harness.name, account.name, session, line)
             typed_prompts.sent(lines, session, harness.command_prompt(command))
-            issued = hook_rules.issued(session, command, routes.env(account))
+            env = {**routes.env(account), **held_by(engine, session, registration.cwd)}
+            issued = hook_rules.issued(session, command, env)
             try:
                 route.start(name, issued, folder)
             except MultiplexerError:

@@ -24,6 +24,26 @@ def model_flags(pair: tuple[str, str | None] | None) -> list[str]:
     return ["--model", pair[0]] if pair else []
 
 
+#: Names `cursor-agent`'s own worktree, `$0` at a launch that makes it, else the held task's where one exists, as
+#: `cursor-agent` places it on the machine this runs on, from the repository this runs in.
+_NAME_WORKTREE = """
+name="${0:-$STARPULSE_TASK}"
+if [ -n "$name" ] && { [ -n "$0" ] || [ -z "$STARPULSE_WORKTREE" ]; } && top=$(git rev-parse --show-toplevel); then
+  repo=$(basename "$top" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
+    LC_ALL=C sed -E 's/[^a-z0-9._-]+/-/g; s/-+/-/g; s/^-//; s/-$//')
+  made="${CURSOR_WORKTREES_ROOT:-$HOME/.cursor/worktrees}/${repo:-worktree}/$name"
+  if [ -n "$0" ] || [ -d "$made" ]; then export STARPULSE_WORKTREE="$made"; fi
+fi
+exec "$@"
+"""
+
+
+def naming_worktree(command: Sequence[str], makes: str = "") -> list[str]:
+    """`command`, run so that `STARPULSE_WORKTREE` names `cursor-agent`'s own worktree: the one named `makes`, which
+    `command` makes, else the held task's where the variable is empty and that worktree exists."""
+    return ["sh", "-c", _NAME_WORKTREE, makes, *command]
+
+
 def resume_through(
     routes: SessionReach,
     agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
@@ -39,7 +59,9 @@ def resume_through(
         up = routes.running(session)
         if (up and not turn_over(session)) or not routes.usable(session):  # refused before the close
             return False
-        command = ["cursor-agent", "--resume", session, *model_flags(agent(session)), "--force", prompt]
+        command = naming_worktree(
+            ["cursor-agent", "--resume", session, *model_flags(agent(session)), "--force", prompt]
+        )
         with routes.reopening(session) if up else nullcontext():
             if up:
                 routes.close(session)

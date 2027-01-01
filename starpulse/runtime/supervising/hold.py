@@ -28,8 +28,12 @@ ARENA_MAX_ENV = "MALLOC_ARENA_MAX"
 
 def supervised_env() -> dict[str, str]:
     """The environment of a process `serve` supervises: `serve`'s own, marked supervised, with an immediate mimalloc
-    purge and four malloc arenas unless the operator's environment already names either."""
-    return {PURGE_DELAY_ENV: "0", ARENA_MAX_ENV: "4", **os.environ, SUPERVISED_ENV: "1"}
+    purge and four malloc arenas unless the operator's environment already names either.
+
+    It names no descriptor: a child writes to and closes what those name, so it is told only of the ones it is handed
+    (`spawn_child`), never of one left in `serve`'s environment."""
+    inherited = {name: value for name, value in os.environ.items() if name not in _DESCRIPTOR_ENVS}
+    return {PURGE_DELAY_ENV: "0", ARENA_MAX_ENV: "4", **inherited, SUPERVISED_ENV: "1"}
 
 
 #: Set to a descriptor number when the process was handed the page's listening socket on it: by `serve` to the Page API
@@ -57,6 +61,18 @@ READY_FD_ENV = "STARPULSE_READY_FD"
 #: Set to a descriptor number in a standby child (`Supervisor`'s `standby`): the read end of a pipe `serve` closes once the
 #: child's predecessor has ended, which is the child's go to take over its writer and leases (`await_go`).
 GO_FD_ENV = "STARPULSE_GO_FD"
+
+_DESCRIPTOR_ENVS = frozenset(
+    {
+        LISTEN_FD_ENV,
+        WRITER_FD_ENV,
+        GITHUB_FD_ENV,
+        GITHUB_LISTEN_FD_ENV,
+        CONTEXTS_METRICS_FD_ENV,
+        READY_FD_ENV,
+        GO_FD_ENV,
+    }
+)
 
 #: Set by `serve` to one token per start before it starts a worker: each context stamps it once started (`readiness`).
 BOOT_ENV = "STARPULSE_BOOT"

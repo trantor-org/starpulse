@@ -106,6 +106,9 @@ class CursorAgentSessions:
     def worktree_remove(self, session: str) -> list[str]:
         return []  # `cursor-agent` removes no worktree
 
+    def worktree_folder(self, folder: Path, worktree: str) -> Path | None:
+        return None  # under its machine's home folder: the launch command names it there
+
     def launch(
         self,
         task: str,
@@ -121,7 +124,8 @@ class CursorAgentSessions:
         model = cursor_agent_notify.model_flags(agent)
         own = ["--worktree", worktree] if worktree else []
         line = f"{verb} {task}\n{text}" if text else f"{verb} {task}"
-        return ["cursor-agent", "--resume", session, *model, *own, "--force", line]
+        command = ["cursor-agent", "--resume", session, *model, *own, "--force", line]
+        return cursor_agent_notify.naming_worktree(command, worktree) if worktree else command
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
         # its chat is reopened in the folder it was launched in, once it has said anything
@@ -135,7 +139,8 @@ class CursorAgentSessions:
         agent: tuple[str, str | None] | None = None,
     ) -> list[str] | None:
         model = cursor_agent_notify.model_flags(agent)
-        return ["cursor-agent", "--resume", session, *model, "--force", *([prompt] if prompt else [])]
+        command = ["cursor-agent", "--resume", session, *model, "--force", *([prompt] if prompt else [])]
+        return cursor_agent_notify.naming_worktree(command)
 
     def command_prompt(self, command: Sequence[str]) -> str:
         return command[-1] if command[-2] == "--force" else ""  # where `launch` and `reopen` put it
