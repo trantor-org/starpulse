@@ -65,10 +65,6 @@ _HIGHEST = (
     'SELECT max(CAST(substr("key", 5) AS INTEGER)) FROM "documents" WHERE "key" LIKE \'doc-%\''
     " AND substr(\"key\", 5) != '' AND substr(\"key\", 5) NOT GLOB '*[^0-9]*'"
 )
-#: `owned_by`, as fixed SQL: each open of a task runs it, and building the statement costs many times running it.
-_OWNED = (
-    'SELECT "task_id", "key" FROM "documents" WHERE "task_id" IN (SELECT value FROM json_each(:tasks)) ORDER BY "path"'
-)
 #: The key, title and type of the doc each id of `:docs` names, as `_best` ranks its rows: by path or id first, then
 #: by a former id, an open one first. The former ids are scanned only for an id no row holds as its own.
 _TITLED = (
@@ -188,16 +184,6 @@ class DocIndex:
         with connected(self.engine) as db:
             rows = db.execute(_OF_MILESTONE if milestone else _OF_TASK, {"owner": owner}).scalars()
             return _numbered(rows)
-
-    def owned_by(self, tasks: Collection[str]) -> dict[str, list[str]]:
-        """`owned` of each Task UUID in `tasks` that owns a doc, read in one statement."""
-        if self.engine is None:
-            return {}
-        held: dict[str, list[str]] = {}
-        with connected(self.engine) as db:
-            for task, doc in db.exec_driver_sql(_OWNED, {"tasks": json.dumps(list(tasks))}):
-                held.setdefault(task, []).append(doc)
-        return {task: _numbered(docs) for task, docs in held.items()}
 
     def uuid_of(self, owner: str, *, milestone: bool = False) -> str | None:
         """The UUID of the task `TASK-N` or the milestone `m-N` that `owner` names, None when there is none."""

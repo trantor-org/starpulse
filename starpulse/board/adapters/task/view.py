@@ -78,14 +78,6 @@ class TaskView:
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}
 
-    def owned(self, tasks: Collection[str]) -> dict[str, Row]:
-        """What each of `tasks`, ids as stored, owns but its comments, read together."""
-        return self._model.owned(tasks) if self._model is not None else {}
-
-    def comments_of(self, tasks: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-        """The stored comments of each of `tasks`, ids as stored, read together."""
-        return self._model.comments_of(tasks) if self._model is not None else {}
-
     def comments_page(
         self, uuid: str, groups: list[list[Term]], after: int, limit: int
     ) -> tuple[list[Mapping[str, Any]], int]:

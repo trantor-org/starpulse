@@ -16,9 +16,9 @@ from starpulse.board.adapters.native.record import (
     _checklists,
     _front_of,
     _live_criteria,
-    _owned_from,
     _record_from,
     _typed,
+    listed_comment,
 )
 from starpulse.board.adapters.task.view import TaskView
 from starpulse.board.model.judge import Judge
@@ -198,18 +198,19 @@ def _assembled(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _served_many(view: TaskView, docs: DocIndex) -> Callable[..., dict[str, dict[str, Any]]]:
-    """What many tasks own, archived ones included, in as many statements for many as for one: the fields of each's
-    record but its comments, with the `planRevisions` and `stateTimes` its row keeps."""
+def _full_listed(engine: Callable[[], Engine | None]) -> Callable[[Collection[str]], dict[str, dict[str, Any]]]:
+    """`_full` of many tasks for a list, by id, each with its `comments` as the list serves them, assembled by one
+    statement; none for a task with no History."""
 
     def read(tasks: Collection[str], /) -> dict[str, dict[str, Any]]:
-        rows = view.owned(tasks)
-        owned = docs.owned_by([row["uuid"] for row in rows.values()])
-        found = {}
-        for task, row in rows.items():
-            record = _owned_from(row)
-            record["documentation"] = _documentation(owned.get(row["uuid"], []), record)
-            found[task] = record | {"planRevisions": row["plan_revisions"], "stateTimes": row["state_times"]}
-        return found
+        if (bound := engine()) is None:
+            return {}
+        with connected(bound) as db:
+            found = rows.full_listed(db, tasks)
+        listed = {}
+        for task, each in found.items():
+            comments = [listed_comment(note) for note in each.pop("comments")]
+            listed[task] = _with_sessions(each) | {"comments": comments}
+        return listed
 
     return read
