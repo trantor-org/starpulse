@@ -225,9 +225,9 @@ def batch_update_v1(request: BatchUpdateRequestV1, onto: Onto, views: Views) -> 
 
 
 def named_by(writer: str) -> dict[str, str]:
-    """What a patch's body names for the writer `writer`, the header's `operator` or `<harness>:<session>`: nothing for
-    none, which the patch records anonymous."""
-    if writer in ("", OPERATOR):
+    """What a patch's body names for the writer `writer`: `operator`, `agent` or `<harness>:<session>`. Nothing for "",
+    which no HTTP request sends."""
+    if writer in ("", OPERATOR, AGENT):  # `agent` is an agent with no session to name
         return {"actor": writer} if writer else {}
     if writer == CLOUD:  # it names no session, so its harness alone is the writer
         return {"harness": CLOUD}
@@ -256,10 +256,9 @@ def _archived_edit(writer: dict[str, str], task: str, onto: Onto, **sent: Any) -
 
 
 def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto) -> int:
-    """Archive `task`, and answer the status: an agent's archive only asks the task actor, a 202; a Done task is refused.
-    A DELETE alone also takes the writer `agent`, an agent with no session."""
-    named = {"actor": AGENT} if writer == AGENT else named_by(writer)
-    archived = _archived_edit(named, task, onto, changes={"archived": True}, reason=reason)
+    """Archive `task`, and answer the status: an agent's archive only asks the task actor, a 202; a Done task is
+    refused."""
+    archived = _archived_edit(named_by(writer), task, onto, changes={"archived": True}, reason=reason)
     return 202 if archived.requested else 200
 
 

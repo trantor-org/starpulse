@@ -48,6 +48,7 @@ from pydantic import BaseModel, Field, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
+from starpulse.contracts.requests import agent_key
 from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
 from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
@@ -98,6 +99,10 @@ _SERVICE_ONLY = (
 )
 #: StarPulse's own tools that run a step as a process of its own, which a reload's exit of the server leaves running.
 _STEPS = frozenset({"command_run", "deliver"})
+#: The tool whose `session` argument names whose records to read, not the caller.
+_READS_A_SESSION = "board_session_records"
+#: The arguments of `board_batch` that list its writes, each naming its own writer.
+_BATCHED = ("creates", "patches")
 #: What an exit tool's description says beyond its move, for one an agent cannot call from the schema alone: when to
 #: call it and a call that works.
 _USES = {
@@ -157,7 +162,9 @@ class LaneTools:
         project: Callable[[], Project] = lambda: Project(),
         api_names: Callable[[], Iterable[str]] = tuple,
         ask_search: Callable[[str], str] = lambda question: "",
+        keyed: str = "",
     ) -> None:
+        self._keyed_session = keyed  # the session the caller's agent key names, "" with no key
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write = task, lanes, lane_of, write
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
@@ -343,9 +350,21 @@ class LaneTools:
             "check what it changed before calling it again."
         )
 
+    def _other_session(self, name: str, arguments: object) -> str:
+        """A session the call of `name` writes as that the caller's key does not name, "" for none."""
+        if not self._keyed_session or name == _READS_A_SESSION or not isinstance(arguments, Mapping):
+            return ""
+        listed = (arguments.get(part) for part in _BATCHED)
+        writes = [arguments, *(write for batch in listed if isinstance(batch, list) for write in batch)]
+        named = (write.get("session") for write in writes if isinstance(write, Mapping))
+        return next((str(session) for session in named if session and session != self._keyed_session), "")
+
     def call(self, name: str, arguments: object) -> tuple[str | InvalidArguments, bool, bool]:
         """The reply to one tool call, its text or the refusal of its arguments, whether it is an error, and whether the
         call moved the task into a lane."""
+        if other := self._other_session(name, arguments):
+            reason = f"your agent key names this session, not {other}: leave `session` out"
+            return json.dumps({"ok": False, "reason": reason, "skill": ""}), True, False
         if local := self._local.get(name):
             read = self._validated(name, local.model, arguments)
             if isinstance(read, InvalidArguments):
@@ -471,13 +490,15 @@ class _LaneProvider(Provider):
 class Caller(NamedTuple):
     """Who a request is for: the task its session holds, the worktree it works in and its Claude session; a field the
     board did not launch the session with is empty. `config_dir` is as `Registration` holds it. `harness` is what the
-    caller writes as when no session row can say, empty but for a cloud session."""
+    caller writes as when no session row can say, empty but for a cloud session. `key` is the session's agent key, which
+    names the session whether or not a header does."""
 
     task: str | None = None
     worktree: Path | None = None
     session: str = ""
     config_dir: str | None = None
     harness: str = ""
+    key: str = ""
 
 
 _CALLER_HEADERS = ("x-starpulse-task", "x-starpulse-worktree", "x-starpulse-session")
@@ -515,16 +536,27 @@ def caller_of(headers: Mapping[str, str]) -> Caller:
     """The caller `headers` name: the ones `.mcp.json` fills from the environment the board launched the session with.
     Cursor sends `${env:NAME}` as written when the variable is unset, which names nothing.
 
-    The writer header naming the cloud harness is a cloud session's, forwarded by the remote listener: it holds no task
-    and no worktree, and its command steps run on the account of the default settings folder."""
-    if headers.get(WRITER_HEADER.lower()) == CLOUD:
+    The writer header naming the cloud harness on a request with no agent key is a cloud session's, forwarded by the
+    remote listener: it holds no task and no worktree, and its command steps run on the account of the default settings folder."""
+    key = (headers.get(agent_key.HEADER.lower()) or "").strip()
+    key = "" if key.startswith("${env:") else key
+    if not key and headers.get(WRITER_HEADER.lower()) == CLOUD:
         return Caller(config_dir="", harness=CLOUD)
     sent = ((headers.get(name) or "").strip() for name in _CALLER_HEADERS)
     task, worktree, session = ("" if value.startswith("${env:") else value for value in sent)
     config_dir = headers.get(hook_rules.CONFIG_DIR_HEADER.lower())
     if config_dir is not None:
         config_dir = None if config_dir.startswith("${env:") else config_dir.strip()
-    return Caller(task or None, Path(worktree) if worktree else None, session, config_dir)
+    return Caller(task or None, Path(worktree) if worktree else None, session or key_session(key), config_dir, key=key)
+
+
+def key_session(key: str) -> str:
+    """The session `key` names, "" for no key or one this server did not sign."""
+    try:
+        writer = agent_key.named_by(key) if key else ""
+    except agent_key.Forged:
+        return ""
+    return writer.rpartition(":")[2]
 
 
 class _Entered(Middleware):
@@ -834,6 +866,8 @@ def step_environment(caller: Caller, base: str, service: Mapping[str, str], harn
         env |= {"STARPULSE_SESSION": caller.session, "CLAUDE_CODE_SESSION_ID": caller.session}
     if caller.task:
         env["STARPULSE_TASK"] = caller.task
+    if caller.key:
+        env[agent_key.VARIABLE] = caller.key
     return env
 
 
@@ -912,12 +946,13 @@ def session_tools(
     server = api_client.server_url(base, environ)
     folder = caller.worktree if caller.worktree and caller.worktree.is_absolute() else None
     task = caller.task
+    keyed = key_session(caller.key)
     try:
         prefix = reads.once("prefix", lambda: api_client.read_json(server, "/api/v1/board")["taskPrefix"])
     except api_client.CliError:
         reads.cut_off.set()
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
-        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), local=local, unread=True)
+        return LaneTools(None, dict, lambda: None, lambda body: (501, {}), local=local, unread=True, keyed=keyed)
     if task is not None and not (keys := native_keys(prefix)).matches(task):
         task = None  # a header that names no task of this board is a session on none
     elif task is not None:
@@ -993,6 +1028,7 @@ def session_tools(
         project=project,
         api_names=lambda: (tool.name for tool in built(True, False)),
         ask_search=ask_search,
+        keyed=keyed,
     )
 
 

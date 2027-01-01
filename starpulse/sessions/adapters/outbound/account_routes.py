@@ -289,7 +289,7 @@ class AccountRoutes:
                 return False
             account, route = found
             env = {**self.env(account), **held_by(engine, session, cwd)}
-            opening = hook_rules.issued(session, command, env)
+            opening = hook_rules.issued(account.harness, session, command, env)
             route.start(session_name(engine, session), opening, cwd)
             return True
 

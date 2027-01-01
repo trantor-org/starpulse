@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from starpulse.contracts.requests import agent_key
 from starpulse.runtime.config.loading import AccountFile
 from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags, claude_code_inbox_hook
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
@@ -112,6 +113,7 @@ def _cursor_files(server: str) -> dict[str, dict[str, Any]]:
         return (
             f'curl -sSf -m {limit_s} -H "Content-Type: application/json" '
             f'-H "{SESSION_HEADER}: ${TOOL_HEADERS[SESSION_HEADER]}" '
+            f'-H "{agent_key.HEADER}: ${agent_key.VARIABLE}" '
             f'--data-binary @- "{hook_address}/api/v1/sessions:hook?harness=cursor"'
         )
 

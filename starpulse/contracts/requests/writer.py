@@ -10,6 +10,7 @@ __all__ = [
     "CLOUD_TOKEN_ENV",
     "CLOUD_TOKEN_HEADER",
     "HEADER",
+    "agent_writer",
     "harness_of",
     "name_writer",
     "writer",
@@ -27,6 +28,7 @@ CLOUD_TOKEN_ENV: Final = "STARPULSE_REMOTE_MCP_TOKEN"
 CLOUD_TOKEN_HEADER: Final = "X-StarPulse-Cloud-Token"
 _REQUEST: ContextVar[str] = ContextVar("request_writer", default="")
 _WRITER: ContextVar[str] = ContextVar("writer", default="")
+_AGENT: ContextVar[str | None] = ContextVar("agent_writer", default=None)
 
 
 def writer_name(session: str, harness: str) -> str:
@@ -43,14 +45,21 @@ def harness_of(name: str) -> str:
 
 
 @contextmanager
-def writing_as(name: str) -> Generator[None]:
-    """Name `name` as who makes the writes inside."""
-    asked, token = _REQUEST.set(name), _WRITER.set(name)
+def writing_as(name: str, *, agent: str | None = None) -> Generator[None]:
+    """Name `name` as who makes the writes inside. `agent` is what the request's key names: None for a request with no
+    key, else its `<harness>:<session>`."""
+    asked, token, keyed = _REQUEST.set(name), _WRITER.set(name), _AGENT.set(agent)
     try:
         yield
     finally:
         _REQUEST.reset(asked)
         _WRITER.reset(token)
+        _AGENT.reset(keyed)
+
+
+def agent_writer() -> str | None:
+    """What `writing_as` was given as the request's `agent`."""
+    return _AGENT.get()
 
 
 def name_writer(name: str) -> None:

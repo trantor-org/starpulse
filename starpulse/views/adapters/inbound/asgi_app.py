@@ -51,6 +51,7 @@ from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
+from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import intake, metrics
 from starpulse.views.adapters.inbound.api.answering import (
     PLACE,
@@ -70,7 +71,14 @@ from starpulse.views.adapters.inbound.api.openapi import INTRODUCTION, swagger
 from starpulse.views.adapters.inbound.api.prime import prime
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, refuse_unknown, write_guard
+from starpulse.views.adapters.inbound.api.writing import (
+    key_guard,
+    keyed_writer,
+    refuse,
+    refuse_locked,
+    refuse_unknown,
+    write_guard,
+)
 from starpulse.views.adapters.inbound.compression import MIN_BYTES, Gzip, accepts_gzip, gzipped_file
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
@@ -671,7 +679,8 @@ class PageApp:
 
     async def _agents(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
         """The agent sessions' MCP: its tools run commands in a checkout, so a caller off this host, the remote listener's
-        forward aside, and a page another site served (as `write_guard` refuses for a write) are refused before it."""
+        forward aside, and a page another site served (as `write_guard` refuses for a write) are refused before it, as is
+        one whose agent key is bad or names another session than it says it is."""
         request = Incoming(scope)
         source = client(request)
         refused: Reply | None = None
@@ -684,6 +693,8 @@ class PageApp:
             )
         ):
             refused = PlainTextResponse(found.model.error, found.status)
+        if refused is None:
+            refused = _other_session(request)
         if refused is not None:
             await refused(scope, receive, send)
             return
@@ -758,7 +769,7 @@ class PageApp:
     def _route(self, route: ApiRoute, prefix: str) -> FastRoute:
         """`route` as a FastAPI route at its own path; each request but a stream's is a span, and a read is observed
         in the request-duration histogram, under `prefix` and its path template. A write under `/api` has the one write
-        guard; the token-guarded intakes beside it answer to their own."""
+        guard, and a read under it refuses a bad agent key; the token-guarded intakes beside it answer to their own."""
         at = route.path
         traced = Middleware(_Traced, route=prefix + at, workers=self._workers, streams=self._streams)
         match route:
@@ -773,6 +784,7 @@ class PageApp:
                     handler,
                     op=declared,
                     methods=["GET"],
+                    dependencies=[Depends(key_guard)] if prefix else [],
                     middleware=[observed, traced],
                     include_in_schema=listed,
                 )
@@ -807,6 +819,18 @@ class PageApp:
 
     async def _file(self, request: Incoming) -> Reply:
         return await self._files.get_response(request.path_params["path"], request.scope)
+
+
+def _other_session(request: Incoming) -> Reply | None:
+    """The refusal of an MCP request whose agent key is bad, or names a session its session header does not."""
+    try:
+        key = keyed_writer(request)
+    except Refusal as refusal:
+        return PlainTextResponse(refusal.model.error, refusal.status)
+    named = request.headers.get(hook_rules.SESSION_HEADER, "").strip()
+    if key and named and not named.startswith("${env:") and named != key.rpartition(":")[2]:
+        return PlainTextResponse("The agent key names another session than the one this call says it is", 403)
+    return None
 
 
 def _named(scope: MutableMapping[str, Any]) -> str:

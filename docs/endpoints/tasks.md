@@ -114,7 +114,7 @@ DELETE /api/v1/tasks/{id}, POST /api/v1/tasks/{id}:undelete
                    answer the `BASIC` view. Having no body, they name the writer in the `X-StarPulse-Writer` header
                    (`operator` or `<harness>:<session>`), and like every write they say `Content-Type: application/json`.
                    An agent's DELETE of a task that is not Done needs its `reason`, asks the task actor and answers 202; a
-                   DELETE with no header is anonymous and archives at once
+                   DELETE with no header and no agent key is the operator's and archives at once
 POST /api/v1/tasks/{id}:finishPhase
                    `{phase, outcome}`: end the phase a working task is in with the outcome that phase declares in the
                    phase machine, and answer 202: the next phase of the task's kind is entered. A task not in `phase`,

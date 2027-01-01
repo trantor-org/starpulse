@@ -112,7 +112,6 @@ from starpulse.contracts.api.dto.v1.tasks import (
 from starpulse.contracts.api.dto.v1.workspace import WorkspaceV1
 from starpulse.contracts.requests.filters import COMPARISONS, EQUALS, ORDERS, Takes, Term, holds, read_filter
 from starpulse.contracts.requests.writer import CLOUD
-from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.asks import link_events, start_intents
@@ -148,6 +147,7 @@ from starpulse.views.adapters.inbound.api.tasks import (
 )
 from starpulse.views.adapters.inbound.api.v1_records import kinds_of, viewed
 from starpulse.views.adapters.inbound.api.writing import (
+    declared_writer,
     encoded,
     etagged,
     recorded,
@@ -718,13 +718,13 @@ def routes(api: Api) -> list[ApiRoute]:
         return _Wrote(202, task)
 
     def archive(request: Request) -> _Wrote:
-        task, writer = feed.locate(request.path_params["id"])[0], request.headers.get(WRITER_HEADER, "").strip()
+        task, writer = feed.locate(request.path_params["id"])[0], declared_writer(request)
         reason = query(request).get("reason", [None])[-1]
         return _Wrote(archive_task_v1(writer, reason, task, onto), task)
 
     def undelete(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
-        restore_task_v1(request.headers.get(WRITER_HEADER, "").strip(), task, onto)
+        restore_task_v1(declared_writer(request), task, onto)
         return _Wrote(200, task)
 
     def viewed_task(made: _Wrote) -> Answer:

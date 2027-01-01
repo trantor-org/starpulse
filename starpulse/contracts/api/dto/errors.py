@@ -207,6 +207,15 @@ class Unauthorized(ApiError):
     code: Literal["unauthorized"] = "unauthorized"
 
 
+class BadAgentKey(Unauthorized):
+    """A request whose `X-StarPulse-Agent-Key` this server did not sign."""
+
+    code: Literal["bad_agent_key"] = "bad_agent_key"
+
+    def _message(self) -> str:
+        return "The session's agent key is not one this server signed"
+
+
 class Forbidden(ApiError):
     """A 403: a write from a source that may not write, or another web page."""
 
@@ -1697,7 +1706,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         HarnessesUsage,
         SelectedCannotStart,
     ),
-    401: (Unauthorized,),
+    401: (Unauthorized, BadAgentKey),
     403: (Forbidden, MoveRequestRefused, SourceRefused, ForeignOrigin),
     404: (
         NotFound,

@@ -15,6 +15,7 @@ from typing import Any, NamedTuple
 
 lazy import httpx2
 
+from starpulse.contracts.requests import agent_key
 from starpulse.contracts.requests.writer import HEADER, writer_name
 from starpulse.event_log.schema.stamps import epochs
 from starpulse.sessions.ports.harness import SessionHarness
@@ -150,11 +151,13 @@ def _checkout_commit() -> str:
 def auth(base: str, environ: Mapping[str, str] = os.environ) -> dict[str, str]:
     """The headers every request to `base` carries: the `cli` client name, which the server's latency metric labels as
     its caller, the commit it runs from, by which a server that refuses a field it does not take names the client
-    stale (a server that knows no such header ignores it), the session `environ` names as the writer, if any, and the
-    Authorization bearer token, if any."""
+    stale (a server that knows no such header ignores it), the session `environ` names as the writer and its agent key,
+    if any, and the Authorization bearer token, if any."""
     named = {"X-StarPulse-Client": "cli", **({"X-StarPulse-Client-Commit": c} if (c := _checkout_commit()) else {})}
     if writer := writer_name(environ.get("STARPULSE_SESSION", ""), environ.get("STARPULSE_HARNESS", "")):
         named[HEADER] = writer
+    if key := environ.get(agent_key.VARIABLE):
+        named[agent_key.HEADER] = key
     return {**named, "Authorization": f"Bearer {base.token}"} if isinstance(base, Server) and base.token else named
 
 

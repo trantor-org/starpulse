@@ -12,7 +12,7 @@ from starpulse.contracts.values.task_values import CriteriaKind
 
 def writer(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, str]:
     """Who a task write names as its writer: the agent, with the session and harness `--session` and `--harness` give,
-    else `STARPULSE_SESSION` and `STARPULSE_HARNESS`; one neither gives is left out, and the server records it anonymous."""
+    else `STARPULSE_SESSION` and `STARPULSE_HARNESS`; one neither gives is left out, and the write is still an agent's."""
     named = {
         "session": args.session or environ.get("STARPULSE_SESSION", ""),
         "harness": args.harness or environ.get("STARPULSE_HARNESS", ""),

@@ -491,7 +491,7 @@ def account_starter(
                     closing()
                 works_in = chosen.worktree_folder(opens_in, worktree) if worktree else opens_in
                 env = {**routes.env(account), **hook_rules.held(task, str(works_in or ""))}
-                route.start(name, hook_rules.issued(session, launch, env), PurePosixPath(opens_in))
+                route.start(name, hook_rules.issued(chosen.name, session, launch, env), PurePosixPath(opens_in))
             except MultiplexerError, StartFailedError:
                 held_lines.drop(lines, session)
                 raise

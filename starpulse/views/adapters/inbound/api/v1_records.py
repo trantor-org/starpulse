@@ -69,13 +69,12 @@ from starpulse.contracts.api.dto.v1.transitions import (
     TransitionsRequestV1,
     TransitionV1,
 )
-from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.machines import held_drawing, held_record, held_records, unchanged_record
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import onto_of, stream_position
-from starpulse.views.adapters.inbound.api.writing import encoded, model_body, returned
+from starpulse.views.adapters.inbound.api.writing import declared_writer, encoded, model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.docs import create_doc_v1, delete_doc, edit_doc_v1, restore_doc
 from starpulse.views.application.commands.guard import checked_query
@@ -373,7 +372,7 @@ def kinds_of(api: Api) -> Kinds:
 def machine_transitions(request: Request) -> AllowedTransitionsV1:
     """A page of the moves; its token holds only while the thing stays where it was."""
     api, asked = seams(request), checked_query(TransitionsRequestV1, query(request))
-    writer = request.headers.get(WRITER_HEADER, "").strip()
+    writer = declared_writer(request)
     at, moves = allowed_transitions(asked.key, request.path_params["name"], writer, api.feed, kinds_of(api))
     placed = [((place, move.event), move) for place, move in enumerate(moves)]
     size = records.size_of(MAX_TRANSITIONS, asked.pageSize)
@@ -385,7 +384,7 @@ def _transition_route(api: Api) -> WriteRoute:
     onto, kinds = onto_of(api), kinds_of(api)
 
     def moved(request: Request) -> TransitionV1:
-        body, writer = model_body(request, TransitionRequestV1), request.headers.get(WRITER_HEADER, "").strip()
+        body, writer = model_body(request, TransitionRequestV1), declared_writer(request)
         name, record = request.path_params["name"], api.services.record_move
         return transition(body, name, writer, onto, record=record, kinds=kinds, clock=api.clock)
 

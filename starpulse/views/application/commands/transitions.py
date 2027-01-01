@@ -289,6 +289,7 @@ def _judged(
 
 def _closes(thing: _Thing, edge: _Edge, writer: str, feed: BoardFeed) -> bool:
     """Whether the move is a close that the machine lets the session `writer` names, by its role, make with a reason."""
+    session = "" if writer == AGENT else writer.rpartition(":")[2]  # `agent` is an agent with no session
     allowed, session = feed.roles.policy.get("close_with_reason", ()), named_by(writer).get("session", "")
     if edge.to != feed.roles.resting_end:
         return False

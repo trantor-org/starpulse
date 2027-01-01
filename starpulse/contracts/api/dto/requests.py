@@ -29,6 +29,7 @@ from starpulse.contracts.api.dto.task.fields import (
 from starpulse.contracts.api.dto.task.relations import Relations, TaskRelationInputV1
 from starpulse.contracts.documents.doc_types import TYPES
 from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
+from starpulse.contracts.requests.writer import agent_writer
 from starpulse.contracts.sessions.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.tasks.classification import CHECKED, Effort, Model, Priority, Size, refuse_shape
 from starpulse.contracts.tasks.routing import Level
@@ -100,7 +101,8 @@ NonBlank = Annotated[str, AfterValidator(_nonblank)]
 
 class _Writer(_Request):
     """The writer a board write names: `actor` is `operator` from the page and `agent` from a session, or
-    `quoted-by-agent` on a session's comment that records a person's words; a write naming neither is `anonymous`. The
+    `quoted-by-agent` on a session's comment that records a person's words; a write naming no one is the operator's. An
+    agent key names the writer over all of these. The
     `session` and `harness` it names land on the change's `board:lanes` row."""
 
     actor: NonBlank | None = None
@@ -364,7 +366,7 @@ class CreateRequest(_Writer, CreateSpec):
 
     @model_validator(mode="after")
     def _claim_names_its_session(self) -> CreateRequest:
-        if self.claim and not self.session:
+        if self.claim and not (self.session or agent_writer()):  # an agent's key names it
             raise ValueError("a claim names the `session` that takes the task")
         return self
 

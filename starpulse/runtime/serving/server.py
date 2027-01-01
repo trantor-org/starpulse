@@ -15,7 +15,8 @@ import threading
 from _thread import interrupt_main
 from pathlib import Path
 
-from starpulse.event_log.database.location import database_url, sqlite_file, writer_socket_path
+from starpulse.contracts.requests import agent_key
+from starpulse.event_log.database.location import agent_secret_path, database_url, sqlite_file, writer_socket_path
 from starpulse.runtime.collaborators import wiring
 from starpulse.runtime.config.loading import Config, discover
 from starpulse.runtime.github_listen import listener as github_listen
@@ -152,6 +153,8 @@ def main(argv: list[str] | None = None) -> None:
     # the writer's socket is held here too, so a write sent while the writer is replaced waits in its backlog
     store = database_url(config.database_url, path.parent if path else Path.cwd())
     writer_path = writer_socket_path(sqlite_file(store))
+    # every child inherits the secret's name: a launch mints a session's key with it, and the API checks one
+    agent_key.keep_secret(agent_secret_path(sqlite_file(store)))
     writes = writer_socket(os.environ, WRITER_FD_ENV, writer_path)
     writer_path = Path(writes.getsockname())  # its own path while another `serve` of this store holds the store's
     held["writer"] = {WRITER_FD_ENV: writes}
