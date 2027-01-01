@@ -71,7 +71,7 @@ class DispatchMixin:
         it waits for that session to start."""
         if ask.get("switch"):
             if switch := self._answer_switch:
-                answering = partial(switch, pin=partial(self._dispatch_now, switching=True))
+                answering = partial(switch, pin=self.pin_switched)
                 name = str(ask["task"])
 
                 def answer_switch() -> None:
@@ -90,6 +90,10 @@ class DispatchMixin:
         if event == start_intents.ADOPTED and (why := self._dispatch_now(task, data["session"])):
             return start_intents.REFUSED, task, {**data, "error": why}
         return event, task, data
+
+    def pin_switched(self: TaskActor, name: str, session: str) -> str:
+        """Give `name` to `session`, the one a switch started, in the lane it stands in; why it did not, else empty."""
+        return self._dispatch_now(name, session, switching=True)
 
     def _dispatch_now(self: TaskActor, name: str, session: str, switching: bool = False) -> str:
         # why the dispatch left the session without the task, else empty; a switch moves no parked or reviewed task

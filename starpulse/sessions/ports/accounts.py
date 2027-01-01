@@ -39,6 +39,10 @@ class AccountDirectory(Protocol):
 class SessionRoutes(Protocol):
     """The adapter that reaches each session's machine."""
 
+    def running(self, engine: Engine, session: str) -> bool | None:
+        """Whether `session` still runs, as its adapter says; None for one opened through none."""
+        ...
+
     def reaching(
         self, engine: Engine, accounts: Sequence[Account], session: str, config_dir: str | None
     ) -> tuple[Account, Multiplexer]:

@@ -171,8 +171,18 @@ class CursorAgentSessions:
     def transcript_written(self, session: str) -> float | None:
         return self._written(session)
 
-    def turn_over(self, session: str) -> bool:
-        return cursor_sessions.turn_over(self.transcripts, session)
+    def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool:
+        if cursor_sessions.transcript_path(self.transcripts, session) or not (machine := reach(session)):
+            return cursor_sessions.turn_over(self.transcripts, session)
+        if not cursor_sessions.SESSION_ID.fullmatch(session):
+            return False
+        account, route = machine
+        try:
+            lines = transcript_records.cursor_tail_through(route, account.env, session)
+        except MultiplexerError as error:  # unread is not over: no session is cut off on a guess
+            logger.warning("cannot tell whether the turn of session %s is over: %s", session, error)
+            return False
+        return cursor_sessions.closed(lines)
 
     def user_stopped_at(self, session: str) -> float | None:
         return None  # no Cursor session is stopped or resumed on a prompt here

@@ -109,7 +109,11 @@ POST /api/v1/tasks/{id}:start, :restart
                    session's settle with no background task running, and refuses no turn end of that holder meanwhile. It
                    then posts the checkpoint comment, stops the session and resumes it; a session that ended or did not stop
                    is said on the task, and one that did not resume moves it to Needs attention, or is said on the task in a
-                   lane that parks no failed start
+                   lane that parks no failed start. A `:start` naming another harness than that of the Task's running
+                   session moves the Task to it ("Moving a Task to another harness" in `serving.md`). 409
+                   (`SWITCH_REFUSED`, with why) when that session is at work, another running session or no session of the
+                   Task holds it, no account's adapter opened the session, or the lane takes no dispatch and no usage
+                   limit stopped it
 POST /api/v1/tasks/{id}:link, :unlink
                    Link a pull request to the task, or remove the link
 POST /api/v1/tasks/{id}:take

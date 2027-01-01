@@ -43,6 +43,7 @@ lazy from starpulse.runtime.serving import events as serve_events
 lazy from starpulse.runtime.serving.readiness import readiness
 lazy from starpulse.runtime.sessions.cursor_spend import binds as cursor_spend
 lazy from starpulse.runtime.sessions.mail import collectors
+lazy from starpulse.runtime.sessions.opening import harness_move
 lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.workers import metrics_listen
 lazy from starpulse.runtime.workers.contexts import contexts_of
@@ -166,6 +167,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             state_bucket=buckets.state,
             account_seams=capacity.account_seams,
             inbox_registration=capacity.inbox_registration,
+            harness_move=harness_move,
             collectors=collectors,
             stored_pulls=StoredPulls,
             restater=restater,

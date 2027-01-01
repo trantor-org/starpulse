@@ -23,6 +23,7 @@ from starpulse.contracts.api.dto.errors import (
     StartAwaitsEvent,
     StartBlocked,
     StartHeld,
+    SwitchRefused,
     TaskFrozen,
     UnknownHarness,
     UnknownStartMode,
@@ -164,15 +165,17 @@ def dispatch_task(
     return Dispatched(task=task, session=session)
 
 
-def _start_refusal(feed: BoardFeed, task: str, task_row: dict[str, Any], live: Live | None) -> Refusal | None:
+def _start_refusal(
+    feed: BoardFeed, task: str, task_row: dict[str, Any], live: Live | None, moving: bool
+) -> Refusal | None:
     """Why a session cannot start on `task_row`, or None: it is held by a session the harness does not confirm ended
-    (`live`), outside the startable states, a Waiting task on an open dependency or a Start Criterion no event has met,
-    or a Ready task whose dependencies are unresolved, which the task actor returns to Waiting, where the reaper ends
-    the session."""
+    (`live`), which the start does not judge as a move off its harness (`moving`), outside the startable states, a
+    Waiting task on an open dependency or a Start Criterion no event has met, or a Ready task whose dependencies are
+    unresolved, which the task actor returns to Waiting, where the reaper ends the session."""
     startable = feed.roles.startable
     if task_row["state"] == feed.roles.meant(WORKING):
         holder = str(task_row.get("assignee") or "")
-        if holder and (live is None or any(map(live, conversation(holder, feed.continuation(task))))):
+        if not moving and holder and (live is None or any(map(live, conversation(holder, feed.continuation(task))))):
             return StartHeld(task=task, holder=str(holder)).refused()
         return None
     if task_row["state"] == feed.roles.meant(REVIEW):
@@ -202,6 +205,7 @@ def start_task(
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,
     live: Live | None = None,
+    harness_move: Callable[[str, str], str | None] | None = None,
 ) -> Started:
     """`POST /api/v1/tasks/{id}:start`: hand the task actor the start of a session for `task` on the model, effort and
     harness the request names, and answer at once: the actor launches it outside the request and pins it as the task's
@@ -213,7 +217,8 @@ def start_task(
     claim made after it.
 
     A task In Progress starts only when no live session holds it: its assignee is empty, or the harness confirms its
-    holder's session ended (`live`). A Review task starts a Resume session: it reopens the session the task's pull
+    holder's session ended (`live`), or `harness` is another than that session's (`harness_move`), which is then closed
+    unless it is at work. A Review task starts a Resume session: it reopens the session the task's pull
     request waits on and leaves the task in Review.
     """
     model, effort = request.model, request.effort
@@ -235,8 +240,11 @@ def start_task(
             raise HarnessCannotStart(harness=harness, reason=chosen.reason or "").refused()
     if (task_row := held_task(feed, task)) is None:
         raise not_held(feed, task)
-    if refused := _start_refusal(feed, task, task_row, live):
+    move = harness_move(task, harness) if harness_move is not None and harness is not None else None
+    if refused := _start_refusal(feed, task, task_row, live, moving=move is not None):
         raise refused
+    if move:
+        raise SwitchRefused(why=move).refused()
     at = clock()
     if (model, effort or "") != (task_row["model"], task_row["effort"]):
         taken(assign(task, model, effort, **named))

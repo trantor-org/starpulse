@@ -70,10 +70,13 @@ from starpulse.runtime.sessions.opening import (
     bound_to,
     ended_last,
     followed_harness,
+    harness_move,
     kept,
     new_work,
     opening,
+    still_runs,
     stopped_on_limit,
+    turn_done,
 )
 from starpulse.runtime.sessions.reopen import (
     account_routes,
@@ -428,6 +431,10 @@ def _kept_waiting(
     return waiting
 
 
+#: Moves a held task to a new session (`answer_switch`, its pin bound) and answers as the actor publishes it.
+type Switch = Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]]
+
+
 def _resumer(
     config: Config,
     harness: SessionHarness,
@@ -438,11 +445,13 @@ def _resumer(
     log: EventLog,
     rules: Rules | None = None,
     left: Callable[[str], bool] = lambda session: False,
+    switch: Switch | None = None,
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
     which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
     `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
-    `verb`. A new session, or a reopened one, is on the harness of the session it follows (`_task_harness`)."""
+    `verb`. A new session, or a reopened one, is on the harness of the session it follows (`_task_harness`). A start
+    naming another harness than the running session's moves the task through `switch` (`answer_switch`)."""
     start = _starter(config, harness, base, feed, log, rules)
     # a config that opens no session has none of its own to look for
     routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
@@ -458,9 +467,7 @@ def _resumer(
     def turn_ended_if_inboxless(row: session_tasks.Listed) -> bool | None:
         """Whether `row`'s last turn has ended and left no background helper running, for a session told only by
         reopening it; None for any other."""
-        harnesses = config.session_harnesses()
-        ended = harnesses[row.harness].turn_over(row.runs)
-        return ended and not helpers.Helpers(buckets.state(config), harnesses).running(row.runs)
+        return turn_done(config, buckets.state(config), row)
 
     def takes_no_message(on: str, session: str) -> bool:
         """Whether harness `on` has no inbox, so a session on it reads the start's prompt as its user's turn."""
@@ -500,8 +507,7 @@ def _resumer(
     def reused(routes: AccountRoutes, task: str, bound: session_tasks.Listed, text: str | None, words: str) -> bool:
         """Whether `bound` runs, and so took `text` in its inbox and the pin the board may lack. With no `text`, one whose
         turn has ended is told `words`."""
-        runs = routes.running(log.engine, bound.session)
-        if not (identity.current().live(bound.runs) if runs is None else runs):
+        if not still_runs(log, routes, bound):
             return False
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
@@ -514,6 +520,18 @@ def _resumer(
         if text and not session_lines.publish(log, bound.session, text):
             raise StartFailedError(f"the log did not answer, so {bound.session} was not sent {task}'s lines")
         return True
+
+    def move(task: str, barred: str, asked: dict[str, str], switch: Switch) -> None:
+        """Move `task` off its running session to one the start `asked` opens, unless `barred` says why not."""
+        if not barred:
+            holder = str((feed.task(task, lean=True) or {}).get("assignee") or "")
+            ask: dict[str, Any] = {"task": task, "holder": holder, "request": "", "start": asked}
+            if (bound := bound_to(log, task)) and holder not in (bound.session, bound.runs):
+                ask["bound"] = bound.session  # the session to close, which the board does not show as the holder
+            made, _, told = switch(ask)
+            barred = told["error"] if made == start_intents.REFUSED else ""
+        if barred:
+            raise StartFailedError(barred)
 
     def resume(task: str, text: str | None = None, words: str = "", **asked: str) -> None:
         carry_on(task, text, words, **asked)
@@ -528,6 +546,15 @@ def _resumer(
         replaced: session_tasks.Listed | None = None
         earlier: session_tasks.Listed | None = None
         closing: dict[str, Any] = {}
+        if (
+            routes is not None
+            and switch is not None
+            and "harness" in asked
+            and (barred := harness_move(config, log, routes, buckets.state(config), feed, task, asked["harness"]))
+            is not None
+        ):
+            move(task, barred, asked, switch)
+            return
         if routes is not None and "answer" not in asked:
             if not (bound := bound_to(log, task)):
                 if (last := ended_last(log, task)) and not moved_off(last):
@@ -750,6 +777,19 @@ def start_delivery(
         routes = account_routes(config)
         rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept, state)
         launched = rules.launch if rules else None  # how the built-in starter opens a session
+        switching = partial(
+            answer_switch,
+            feed=feed,
+            dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
+            started=lambda task: started(log.engine, task),
+            start=_starter(config, harness, base or Path.cwd(), feed, log, launched),
+            opened=partial(session_tasks.opened_by, log.engine),
+            restore=partial(session_tasks.taken, log.engine),
+            close=partial(routes.close_switched, state, AccountStates(state)),
+            state=state,
+        )
+
+        acting: TaskActor  # built below, from the resume that pins through it
         # the board's resume, and the start `POST /api/v1/tasks/{id}:start` hands over, which names its own harness and verb
         resume = _resumer(
             config,
@@ -761,11 +801,12 @@ def start_delivery(
             log,
             launched,
             left=partial(switched.left, state),
+            switch=partial(switching, pin=lambda task, session: acting.pin_switched(task, session)),
         )
         died = switched.gone(
             state, routes.gone(log.engine, session_gone(harness, elsewhere(config.accounts, os.environ)))
         )
-        actor = TaskActor(
+        actor = acting = TaskActor(
             feed,
             pulls,
             edit,
@@ -807,17 +848,7 @@ def start_delivery(
                 partial(inbox.entrypoint, registry),
                 row_of=partial(session_tasks.task_of, log.engine),
             ),
-            answer_switch=partial(
-                answer_switch,
-                feed=feed,
-                dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
-                started=lambda task: started(log.engine, task),
-                start=_starter(config, harness, base or Path.cwd(), feed, log, launched),
-                opened=partial(session_tasks.opened_by, log.engine),
-                restore=partial(session_tasks.taken, log.engine),
-                close=partial(routes.close_switched, state, AccountStates(state)),
-                state=state,
-            ),
+            answer_switch=switching,
             latest_sha=lambda subject: last_event_sha(log.engine, subject),
             read=board.read,
             memories=feed.actor_memories,

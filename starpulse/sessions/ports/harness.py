@@ -224,9 +224,10 @@ class SessionHarness(Protocol):
         """When the session's transcript was last written; None for no session or no transcript."""
         ...
 
-    def turn_over(self, session: str) -> bool | None:
+    def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool | None:
         """Whether `session`'s last turn has ended, for a harness whose running session takes no message, so it is told
-        between turns by reopening it; None for a harness that takes them."""
+        between turns by reopening it; None for a harness that takes them. A session with no transcript on this disk is
+        read where `reach` finds its machine; one that cannot be read has not ended."""
         ...
 
     def user_stopped_at(self, session: str) -> float | None:

@@ -373,6 +373,21 @@ for Claude Code, blocks its prompts. A block reaches only a session that can rea
 runs on. Nothing stops a command already running, a `git push` run by hand or the old session's comments and edits on
 the board, and a new session on the same machine works in the same folder.
 
+### Moving a Task to another harness
+
+A `POST /api/v1/tasks/{id}:start` that names another harness than that of the Task's running session moves the Task: a
+`Resume` session on the harness named takes it, on the account the pick chooses, and the old one is closed as a switch of
+account closes it, with the same limits. The session moved off is the one bound to the Task, which the board may not show
+as its holder yet. A start that names the same harness, or none, goes to the running session.
+
+While that session is at work, in a turn or with a background helper (on Claude Code, a background command too) running,
+the start is a 409 and nothing changes; one stopped on its usage limit is not at work. A Cursor session on another
+machine is judged from its transcript there, and counts as at work while that cannot be read. The start is a 409 too when
+the board shows as the holder another running session, or no session of the Task, as a person, for a session StarPulse
+opened through no account's adapter, and
+for a frozen Task, and in a lane that takes no dispatch, as Waiting, unless the session is stopped on its usage limit,
+which the start then replaces. A move whose new session does not start leaves the Task with its old one.
+
 ### Browser timings
 
 With [`faro_url`](#settings-reference) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings,
