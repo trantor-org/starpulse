@@ -8,7 +8,7 @@ from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.api.dto.requests import CreateSpec, NonBlank
 from starpulse.contracts.api.dto.task.fields import ProposedChanges, TaskState
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, ProposalState
-from starpulse.contracts.values.store_values import LinkRole
+from starpulse.contracts.values.store_values import CheckVerdict, LinkRole
 
 
 class ProposedPull(_Request):
@@ -22,6 +22,9 @@ class ProposedPull(_Request):
     checks: Literal[ChecksVerdict.PENDING, ChecksVerdict.PASSED, ChecksVerdict.FAILED] = ChecksVerdict.PENDING
     settled: bool = Field(False, description="Whether every required check of the head has finished.")
     conflict: Literal[Conflict.UNKNOWN, Conflict.MERGEABLE, Conflict.CONFLICTED] = Conflict.UNKNOWN
+    results: dict[NonBlank, Literal[CheckVerdict.PASS, CheckVerdict.FAIL, CheckVerdict.ERROR]] = Field(
+        {}, description="The verdict that counts at the head of each named result, by name; one left out is missing."
+    )
     threads: int = Field(0, ge=0, description="The unresolved review threads.")
 
 

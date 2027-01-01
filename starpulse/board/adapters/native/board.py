@@ -217,6 +217,19 @@ def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
     return read
 
 
+def _result_of(store: _Store) -> Callable[[str, str, int, str], str | None]:
+    """A lookup of the verdict that counts of a named result of a task on a pull request, none while there is no store."""
+
+    def read(uuid: str, repo: str, number: int, name: str) -> str | None:
+        if store.engine is None:
+            return None
+        from starpulse.event_log.store.check_results import CheckResults  # noqa: PLC0415 -- a board loads no pydantic
+
+        return CheckResults(store.engine).current_of(uuid, repo, number, name)
+
+    return read
+
+
 def _trail_of(store: _Store) -> Callable[[str, str], list[dict[str, Any]]]:
     """A lookup of every step (`state` and `event`, oldest first) a machine recorded for the task of a key, none when
     the board has not started."""
@@ -371,6 +384,7 @@ class NativeBoard:
             _state_from(view),
             archived=_archived_from(view),
             pull_of=_pull_of(store),
+            result_of=_result_of(store),
             trail_of=_trail_of(store),
             linked=_linked(store),
             listed=_listed(store),

@@ -42,7 +42,7 @@ from starpulse.contracts.tasks.risk import risk_state
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.record import REASON_CAP
 from starpulse.contracts.values.state_values import LaunchState
-from starpulse.contracts.values.store_values import SessionState
+from starpulse.contracts.values.store_values import RESULT_FIELD, CheckVerdict, SessionState
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import changes, events
 from starpulse.event_log.log.event_log import Entry, EventLog
@@ -220,6 +220,21 @@ def _born_ended(engine: Engine, session: str) -> bool:
         return False
     row = found[1]
     return row.ended_on is not None and row.ended_on == row.dispatched_on
+
+
+def _result_fields(reads: Sequence[tuple[str, str]], subject: str) -> list[str]:
+    """The fields of `subject` in `reads` that read a named result."""
+    return [field for named, field in reads if named == subject and field.startswith(RESULT_FIELD)]
+
+
+def _overall(verdicts: Sequence[str | None]) -> str | None:
+    """One verdict of a result over several pull requests: `FAIL` if any is, else `ERROR` if any is, else `PASS` where
+    there is one and every one passes, else None."""
+    for worst in (CheckVerdict.FAIL, CheckVerdict.ERROR):
+        if worst in verdicts:
+            return worst
+    passed = bool(verdicts) and all(verdict == CheckVerdict.PASS for verdict in verdicts)
+    return CheckVerdict.PASS if passed else None
 
 
 class PolicyActions:
@@ -786,6 +801,7 @@ class PolicyActions:
         found = self._runs.waiting_but(resent)
         held = dict(self._held_runs)
         self._end([run for run in found if run not in held], "cut off by a restart")
+        check_results.close_cut_off(self._checks)
         return {task for run, task in found.items() if task and held.get(run) == ""}
 
     def _end(self, runs: Sequence[str], failed: str | None, note: str | None = None) -> None:
@@ -822,7 +838,8 @@ class PolicyActions:
             lane = (
                 {"status": self._feed.roles.keyed(record["status"])} if "status" in record else {}
             )  # a policy names a state by key
-            facts["task"] = [{**record, **lane, "risk_state": risk_state(task.get("risks"))}]
+            results = self._task_results(task, _result_fields(reads, "task"))
+            facts["task"] = [{**record, **lane, "risk_state": risk_state(task.get("risks")), **results}]
         if "session" in subjects:
             held = self._read_model.machine_task("harness", task["uuid"])
             facts["session"] = [] if held is None else [held]
@@ -839,21 +856,48 @@ class PolicyActions:
             facts["milestone"] = [] if held is None else [held]
         if "pull_request" in subjects:
             listed = ("pull_request", "paths") in reads
+            results = _result_fields(reads, "pull_request")
             facts["pull_request"] = [  # a policy names a pull request's fields as its card does, and its `paths`
                 {**record, **card(record, pull_url(self._feed.changes, record["repo"], record["number"]))}
                 | ({"paths": self._state.changed_paths(dict(record))} if listed and self._state else {})
+                | self._results(task, record, results)
                 for record in self._pulls_of(task, pull)
             ]
         return facts
 
+    def _results(
+        self, task: Mapping[str, Any], pull: Mapping[str, Any], fields: Sequence[str]
+    ) -> dict[str, str | None]:
+        """The verdict that counts on `pull` of each result `fields` names."""
+        if not (uuid := task.get("uuid")):
+            return {}
+        return {
+            field: self._checks.current_of(uuid, pull["repo"], pull["number"], field.removeprefix(RESULT_FIELD))
+            for field in fields
+        }
+
+    def _task_results(self, task: Mapping[str, Any], fields: Sequence[str]) -> dict[str, str | None]:
+        """The verdict of each result `fields` names over the pull requests `task` delivers, as `_overall` reads them.
+        A closed one is left out while another is not closed."""
+        if not (fields and (uuid := task.get("uuid"))):
+            return {}
+        keys = self._delivered(uuid)
+        stored = self._pulls.cited(keys)  # one the store does not hold is not closed, and holds no result
+        counted = [key for key in keys if stored.get(key, {}).get("state") != "CLOSED"] or keys
+        return {
+            field: _overall([self._checks.current_of(uuid, *key, field.removeprefix(RESULT_FIELD)) for key in counted])
+            for field in fields
+        }
+
+    def _delivered(self, uuid: str) -> list[tuple[str, int]]:
+        """The (repository, number) of each pull request the task `uuid` delivers."""
+        keys = [self._pull_of(each.ref) for each in self._links.of(uuid, TaskLinkRole.DELIVERS)]
+        return [key for key in keys if key]
+
     def _pulls_of(self, task: Mapping[str, Any], pull: tuple[str, int] | None) -> list[Mapping[str, Any]]:
         """The stored pull request the hook point names, else those `task` delivers."""
-        keys = (
-            [pull]
-            if pull
-            else [self._pull_of(each.ref) for each in self._links.of(task["uuid"], TaskLinkRole.DELIVERS)]
-        )
-        return list(self._pulls.cited([key for key in keys if key]).values())
+        keys = [pull] if pull else self._delivered(task["uuid"])
+        return list(self._pulls.cited(keys).values())
 
     @staticmethod
     def _pull_of(ref: str) -> tuple[str, int] | None:

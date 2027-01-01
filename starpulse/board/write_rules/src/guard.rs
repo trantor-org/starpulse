@@ -182,6 +182,11 @@ impl Board for Unread<'_> {
         Vec::new()
     }
 
+    fn result_of(&self, _uuid: &str, _repo: &str, _number: i64, _name: &str) -> Option<String> {
+        self.note();
+        None
+    }
+
     fn pull_of(&self, _repo: &str, _number: i64) -> Option<Value> {
         self.note();
         None

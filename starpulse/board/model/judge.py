@@ -101,6 +101,12 @@ class _Reads:
     def pull_of(self, repo: str, number: int) -> str | None:
         return None if (pull := self._judge.pull_of(repo, number)) is None else _sent(dict(pull))
 
+    def result_of(self, uuid: str, repo: str, number: int, name: str) -> str | None:
+        if self._judge.result_of is not None:
+            return self._judge.result_of(uuid, repo, number, name)
+        pull = self._judge.pull_of(repo, number)
+        return None if pull is None else pull.get("results", {}).get(name)
+
     def trail_of(self, machine: str, task: str) -> str:
         return _sent([dict(step) for step in self._judge.trail_of(machine, task)])
 
@@ -116,6 +122,9 @@ class Judge:
     archived: Callable[[str], bool] = lambda _: False
     #: The verdict record of the pull request of `(repository, number)`, or None when the board has none.
     pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
+    #: The verdict that counts of a result by `(task UUID, repository, number, name)`; None reads the `results` by name
+    #: of the `pull_of` record, which a caller that states its pull requests gives.
+    result_of: Callable[[str, str, int, str], str | None] | None = None
     #: Every step a machine recorded for a task, none when it recorded none.
     trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
     #: The keys of the owner's list a task's `kind` or `type` takes; none accepts any.

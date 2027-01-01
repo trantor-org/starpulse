@@ -112,6 +112,10 @@ impl Board for Reads<'_, '_> {
         found.and_then(|text| self.kept(parsed(&text).map(Some)))
     }
 
+    fn result_of(&self, uuid: &str, repo: &str, number: i64, name: &str) -> Option<String> {
+        self.read("result_of", (uuid, repo, number, name))
+    }
+
     fn listed(&self, field: &str) -> Vec<String> {
         self.read("listed", (field,))
     }

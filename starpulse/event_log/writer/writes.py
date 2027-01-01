@@ -780,6 +780,8 @@ class KeepCheckResults(Write):
     repeatable: ClassVar[bool] = True
     rows: list[CheckResultRow]
     dropped: list[str]
+    #: The policy actions behind a recorded result; None while the run has yet to report, which raises no moment.
+    depth: int | None
 
     def apply(self, db: Connection) -> None:
         _starpulse_board.keep_check_results(db, self.model_dump_json())

@@ -28,6 +28,7 @@ __all__ = [
     "LinkRole",
     "PolicyEnd",
     "PullState",
+    "RESULT_FIELD",
     "RunStatus",
     "START_MODES",
     "SessionReport",
@@ -159,6 +160,10 @@ class ActionOutcome(_FieldSet):
     WAITING = "waiting"
     DONE = "done"
     FAILED = "failed"
+
+
+#: Before a result's name, the pull request field a condition reads its verdict from (`checkResult.lint`).
+RESULT_FIELD = "checkResult."
 
 
 class CheckVerdict(_FieldSet):

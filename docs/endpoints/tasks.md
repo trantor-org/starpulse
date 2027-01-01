@@ -83,9 +83,10 @@ POST /api/v1/tasks:judge
                    `comment`. `createdBy` is the writer a create records. An edit by `starpulse/task-actor` is judged
                    as the task actor judges its own before writing, though the write itself never refuses it; its
                    create is judged by no rule. Every fact a rule reads is in the body: `tasks` (the other tasks, `archived` marking an
-                   archived one), `pulls` (the written task's pull requests) and `trails` (its machine steps, by
-                   machine). No stored task, link or pull request is read, so a fact left out is empty. It judges the
-                   board's rules and moves alone: not an `etag`, nor the moves a session may only ask the task actor for
+                   archived one), `pulls` (the written task's pull requests, each with the `results` that count at its
+                   head, by name) and `trails` (its machine steps, by machine). No stored task, link or pull request is
+                   read, so a fact left out is empty. It judges the board's rules and moves alone: not an `etag`, nor the
+                   moves a session may only ask the task actor for
 POST /api/v1/tasks:batchCreate, :batchUpdate
                    `{requests, requestId}`, at most 25 requests, answering `{tasks}` (201 and 200, or 202 while the task
                    actor still has to act on any of them), each task's `BASIC` view in order. A create request is the body

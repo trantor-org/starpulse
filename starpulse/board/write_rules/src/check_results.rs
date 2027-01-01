@@ -1,10 +1,11 @@
 //! What a policy command printed, one row per run and pull request, written before it runs and again after.
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use starpulse_engine::time::stored;
-use starpulse_engine::{Stop, Store, bound};
+use starpulse_engine::{Stop, Store, bound, outbox};
 
+use crate::create::policies_on;
 use crate::task_write::now;
 
 #[derive(Deserialize)]
@@ -27,10 +28,13 @@ pub struct KeepCheckResults {
     rows: Vec<CheckResultRow>,
     /// Rows written before the run for a pull request the result turned out not to be for.
     dropped: Vec<String>,
+    /// The policy actions behind a recorded result; none while the run has yet to report.
+    depth: Option<u64>,
 }
 
 impl KeepCheckResults {
-    /// Write each row under its id, replacing what it said, and delete the `dropped` ones.
+    /// Write each row under its id, replacing what it said, and delete the `dropped` ones. A recorded result raises,
+    /// while a policy is on, the moment its task's policies are judged again on.
     ///
     /// # Errors
     /// When the store refuses a statement.
@@ -61,6 +65,36 @@ impl KeepCheckResults {
                 ],
             )?;
         }
+        self.raise(db)?;
         Ok(Value::Null)
+    }
+
+    /// Queue the moment of the result the rows record, which are all of one task and name.
+    fn raise(&self, db: &dyn Store) -> Result<(), Stop> {
+        let (Some(depth), Some(row)) = (self.depth, self.rows.first()) else {
+            return Ok(());
+        };
+        if !policies_on(db)? {
+            return Ok(());
+        }
+        let version: i64 = db.query_row(
+            "SELECT version FROM tasks WHERE id = ?1",
+            bound![row.task_id],
+            |held| held.get(0),
+        )?;
+        let fields = json!({
+            "task": row.task_id,
+            "type": "CheckResultRecorded",
+            "payload": { "name": row.name },
+            "version": version,
+            "depth": depth,
+        });
+        outbox::queue(
+            db,
+            "task:moments",
+            &format!("moment:check:{}", row.id),
+            &fields,
+        )?;
+        Ok(())
     }
 }
