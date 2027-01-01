@@ -14,6 +14,7 @@ from starpulse.board.adapters.native.board import board_folder
 from starpulse.board.adapters.native.doc_index import DocIndex
 from starpulse.bridge.following import down_incidents
 from starpulse.bridge.following.requests import metrics_of as bridge_metrics_of
+from starpulse.bridge.publishing.publisher import Unavailable, unanswered, wait_budget
 from starpulse.event_log.database.opening import database_url
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.metrics.child_cpu import metrics_of as child_cpu_metrics_of
@@ -32,6 +33,10 @@ from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S, He
 __all__ = ["figures"]
 
 logger = logging.getLogger(__name__)
+
+#: How long the figures of one scrape may together wait for the NATS server, the bridge's aside: it asks on 2 s of its
+#: own, over its own connection. Prometheus gives up at 10 s, and the local figures need the rest.
+_NATS_S = 5.0
 
 
 def _board_text(config: Config, feed: Any, store: Any) -> str:
@@ -52,6 +57,30 @@ def _board_text(config: Config, feed: Any, store: Any) -> str:
         + board_flow.open_asks(cards, roles)
         + incident_hold_exposition(feed, ready_lane)
     )
+
+
+def _read(figure: Callable[[], str]) -> tuple[str, bool]:
+    """`figure`'s text, and whether NATS left any of it out, whether the figure raised that or swallowed it."""
+    before = unanswered()
+    try:
+        text = figure()
+    except Unavailable as exc:
+        logger.warning("StarPulse: a figure is left out of this scrape: %s", exc)
+        return "", True
+    return text, unanswered() > before
+
+
+def _answered(bridge: Callable[[], str]) -> str:
+    """The `bridge` figure asks on a connection of its own and answers nothing, not `Unavailable`, when none answers it."""
+    if not (text := bridge()):
+        raise Unavailable("the bridge did not answer")
+    return text
+
+
+def _left_out_exposition(count: int) -> str:
+    name = "starpulse_scrape_figures_left_out"
+    header = f"# HELP {name} Figures this scrape left out, whole or in part, as NATS did not answer\n"
+    return header + f"# TYPE {name} gauge\n{name} {count}\n"
 
 
 def figures(
@@ -79,25 +108,37 @@ def figures(
         storage.current()  # read before the contexts start: beside them its thousands of stats hold a scrape for seconds
     except Exception:  # a gauge that fails fails its scrape, never the worker's start
         logger.exception("StarPulse: the first storage read failed")
-    drawn: list[Callable[[], str]] = [
+    before_intake: list[Callable[[], str]] = [
         flow_aggregates_metrics_of(state),
         partial(autopilot_exposition, log, state),
         storage.current,
-        bridge_metrics_of(url, config.bridge.board),
+        partial(_answered, bridge_metrics_of(url, config.bridge.board)),
         follower_lag_metrics_of(log, state, others=lags),
         partial(slice_outliers.goal_exposition, config.analytics.size_goal_wte),
         child_cpu_metrics_of(state),
         partial(outbox_depth, log),
-        Held(intake_metrics(config), SCRAPE_CACHE_S),
-        partial(open_pulls_exposition, pulls.open_counts),
+    ]
+    # held with whether it was left out: a later read runs on a thread of the holder's own, which no scrape sees
+    intake = Held(partial(_read, intake_metrics(config)), SCRAPE_CACHE_S)
+    open_pulls = partial(open_pulls_exposition, pulls.open_counts)
+
+    def board_text() -> str:
+        if not (board_and_feed := built()):
+            return ""
+        _, feed = board_and_feed
+        return _board_text(config, feed, history(config, base, feed.machines))
+
+    reads = [
+        *(partial(_read, figure) for figure in before_intake),
+        intake,
+        partial(_read, open_pulls),
+        partial(_read, board_text),
     ]
 
     def text() -> str:
-        parts = [figure() for figure in drawn]
-        if board_and_feed := built():
-            _, feed = board_and_feed
-            parts.append(_board_text(config, feed, history(config, base, feed.machines)))
+        with wait_budget(_NATS_S):
+            parts = [read() for read in reads]
         storage.refresh_if_due()  # last: its walk, started earlier, slows every figure drawn beside it
-        return "".join(parts)
+        return "".join(part for part, _ in parts) + _left_out_exposition(sum(left_out for _, left_out in parts))
 
     return text

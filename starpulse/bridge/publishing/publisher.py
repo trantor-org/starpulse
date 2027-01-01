@@ -11,8 +11,10 @@ import collections
 import concurrent.futures
 import contextlib
 import logging
+import math
 import threading
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+import time
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from typing import Any, TypeVar
 
 import nats
@@ -23,7 +25,7 @@ from nats.js.errors import BadRequestError, NoStreamResponseError, NotFoundError
 
 from starpulse.event_log.outbox.stream import Unavailable
 
-__all__ = ["Publisher", "Unavailable"]
+__all__ = ["Publisher", "Unavailable", "unanswered", "wait_budget"]
 
 #: Messages kept per subject: the newest events of a task or pull request, which is what a late subscriber starts from.
 PER_SUBJECT = 100
@@ -32,6 +34,27 @@ TOPIC_MAX_AGE_S = 90 * 24 * 3600.0
 _TIMEOUT_S = 5.0
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
+#: This thread's own, so no task or callback inherits it: `left`, the seconds its `wait_budget` has not yet waited, and
+#: `unanswered`, its count of calls that raised `Unavailable`.
+_waits = threading.local()
+
+
+@contextlib.contextmanager
+def wait_budget(seconds: float) -> Generator[None]:
+    """Every `Publisher.run` this thread makes inside the block, a bucket's reads too, draws on one budget of `seconds`
+    of waiting for the server: a call waits no longer than what is left, spends what it waited and raises `Unavailable`
+    once that is gone, and one made after it reaches no server. Time between calls spends nothing."""
+    _waits.left = seconds
+    try:
+        yield
+    finally:
+        del _waits.left
+
+
+def unanswered() -> int:
+    """How many `Publisher.run` calls of this thread have raised `Unavailable`: one read before and after a piece of work
+    tells of a call whose failure the work swallowed."""
+    return getattr(_waits, "unanswered", 0)
 
 
 async def log_nats_error(exc: Exception) -> None:
@@ -154,16 +177,25 @@ class Publisher:
 
         A `MaxPayloadError` is permanent, not an outage: it reaches the caller as it is, and the connection stays.
         """
+        left = min(getattr(_waits, "left", math.inf), _TIMEOUT_S * 3)
+        if left <= 0:  # no request, so a healthy connection is not dropped for a call nothing waits on
+            _waits.unanswered = unanswered() + 1
+            raise Unavailable("TimeoutError: the caller's wait budget is spent")
+        started = time.monotonic()
         future = asyncio.run_coroutine_threadsafe(self._run(operation), self._loop)
         waited = [future] if give_up is None else [future, give_up]
         try:
-            concurrent.futures.wait(waited, _TIMEOUT_S * 3, concurrent.futures.FIRST_COMPLETED)
+            concurrent.futures.wait(waited, left, concurrent.futures.FIRST_COMPLETED)
             return future.result(timeout=give_up.result() if give_up is not None and give_up.done() else 0)
         except MaxPayloadError:
             raise
         except (NatsError, OSError, TimeoutError) as exc:
             future.cancel()
+            _waits.unanswered = unanswered() + 1
             raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
+        finally:
+            if hasattr(_waits, "left"):
+                _waits.left -= time.monotonic() - started
 
     def spawn(self, work: Awaitable[T]) -> concurrent.futures.Future[T]:
         """Run `work` on the loop beside the operations `run` serializes; the caller cancels it or ignores its result."""

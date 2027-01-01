@@ -510,6 +510,12 @@ durations, garbage collections, process, page and stream gauges, and what it cou
 its views work, with nothing scraping it. Anything older than 30 days lives only in a metrics backend that reads
 `/metrics`, since StarPulse keeps no record of a Done task past 30 days, and its views show the last 24 hours.
 
+A scrape of the `contexts` child answers when the NATS server does not. The figures that read it together wait at most
+5 s for it, counting only that waiting, so slow local work leaves none of them out. The bridge's figure is asked of the
+bridge outside those 5 s, on 2 s of its own. Each figure the scrape could not read is left out, whole or in part, and
+`starpulse_scrape_figures_left_out` counts them (0 when all were read). The scrape still succeeds, so alert on that
+gauge: `up` does not show a NATS server that is down or hung.
+
 ## Event store
 
 `starpulse/event_log/store` writes a task's Events onto its row. It keeps no stream: a task's row in `tasks` is its
