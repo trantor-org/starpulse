@@ -28,11 +28,9 @@ _HARNESSES_USAGE = 'harnesses takes {"tiers": [<name>, ...]} and/or {"selected":
 
 
 class SkillRefusal(ApiError):
-    """A refusal a skill satisfies: the skill that produces what the guard needs. A refused create the server searched
-    for duplicates also carries that search's record, which names the open candidates."""
+    """A refusal a skill satisfies: the skill that produces what the guard needs."""
 
     skill: str
-    duplicateSearch: str | None = None
     #: The key of the board rule the write broke, "" when no rule refused it; no response carries it.
     rule: SkipJsonSchema[str] = Field("", exclude=True)
 

@@ -131,9 +131,6 @@ class TaskDetail(TaskFields):
     references: list[str]
     documentation: list[str]
     modifiedFiles: list[str]
-    adrNeeded: str
-    duplicateSearch: str
-    duplicateResolution: str
     causedBy: str
     dependencyNeeds: list[str]
     seed: TaskSeed | None = Field(..., description="The red run that reopened the task; null for none. Read only.")

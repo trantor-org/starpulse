@@ -68,10 +68,9 @@ GET /api/v1/taskRelations
 POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
                    Create and edit a Task, answered with its `BASIC` view: 201 for a create and 200 for an edit, or 202
                    while the task actor still has to act, with the record not yet moved. An edit of a field sends the `etag`
-                   it read: without it the edit is a 400 (`NO_ETAG`), a stale one a 409 (`STALE_EDIT`). `adrNeeded`,
-                   `duplicateSearch` and `duplicateResolution` are deprecated: taken and ignored. A wait named alone
-                   with no `etag` parks the task on it. An operator's move that breaks a lane rule adds `warnings`, and a
-                   create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. A task filed
+                   it read: without it the edit is a 400 (`NO_ETAG`), a stale one a 409 (`STALE_EDIT`). A wait named
+                   alone with no `etag` parks the task on it. An operator's move that breaks a lane rule adds `warnings`,
+                   and a create whose `blocks` or `claim` could not be done names it in `unblocked` or `unheld`. A task filed
                    Ready with an unfinished dependency adds `lane`, the Waiting lane the task actor moves it to, and
                    `waitsOn`, those dependencies; it is dispatched to no session while it is still Ready. `requestId` is
                    the retry key: a send repeated under it answers the first send's answer

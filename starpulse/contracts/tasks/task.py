@@ -63,9 +63,6 @@ class Task(BaseModel):
     start_criteria: StartCriteria
     milestone: str | None
     source: str | None
-    adr_needed: str
-    duplicate_search: str
-    duplicate_resolution: str
     follows: str | None
     created_by: str | None
     caused_by: str | None
@@ -112,11 +109,8 @@ class TaskWait(BaseModel):
 _WRITE = {
     "finalSummary": "final_summary",
     "needsAttention": "needs_attention",
-    "adrNeeded": "adr_needed",
     "causedBy": "caused_by",
     "lensNotes": "lens_notes",
-    "duplicateSearch": "duplicate_search",
-    "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",
     "modifiedFiles": "modified_files",
     "acceptanceCriteria": "acceptance_criteria",

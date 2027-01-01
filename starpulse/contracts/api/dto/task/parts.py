@@ -233,16 +233,6 @@ class RawTask(_Api):
         default=None,
         description="The key the producer filed a Board task under (`task create --source`); empty or absent when none.",
     )
-    adr_needed: str | None = Field(
-        default=None, description="Why a Board task needs an ADR; empty or absent when it needs none."
-    )
-    duplicate_search: str | None = Field(
-        default=None, description="The queries a Board task's duplicate search ran; empty or absent when none."
-    )
-    duplicate_resolution: str | None = Field(
-        default=None,
-        description="How a Board task's duplicate search resolved its candidates; empty or absent when none.",
-    )
     follows: str | None = Field(
         default=None, description="The id of the finished task a Board task follows up; empty or absent when none."
     )

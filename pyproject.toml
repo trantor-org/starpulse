@@ -195,7 +195,7 @@ starpulse = ["release-commit", "static/**/*", "contracts/schemas/*.schema.json",
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
-# without the fields the new source adds (a stale `CreateRequest` rejected `duplicateSearch`). The keys mirror what
+# without the fields the new source adds (a stale `CreateRequest` rejected a field the new source takes). The keys mirror what
 # the wheel ships.
 [tool.uv]
 cache-keys = [

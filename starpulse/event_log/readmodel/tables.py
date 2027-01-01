@@ -87,10 +87,7 @@ tasks = Table(
     #: A short note per review lens and round (`starpulse.contracts.tasks.lens_note.LensNote`).
     Column("lens_notes", JSON(none_as_null=True), nullable=True),
     Column("frozen", JSON, nullable=True),
-    #: A Task's creation answers, its actor's memory and its aliases.
-    Column("adr_needed", Text, nullable=False, server_default=""),
-    Column("duplicate_search", Text, nullable=False, server_default=""),
-    Column("duplicate_resolution", Text, nullable=False, server_default=""),
+    #: A Task's actor's memory and its aliases.
     Column("actor_memory", JSON, nullable=False, server_default="{}"),
     Column("aliases", JSON, nullable=False, server_default="[]"),
     #: How many times a plan was rewritten after work began: each `PlanRevised` takes the next number.
