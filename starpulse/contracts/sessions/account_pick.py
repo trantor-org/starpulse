@@ -27,6 +27,10 @@ class Kept(NamedTuple):
     session: str
     #: Why a start of the task waits; "" once the account has usage again.
     waits: str
+    #: The epoch at which the account has usage again; 0 once it has.
+    resets: float = 0.0
+    #: What the task's card says it awaits, the account and when it resets; "" once it has usage again.
+    chip: str = ""
 
 
 class AccountChoice(NamedTuple):

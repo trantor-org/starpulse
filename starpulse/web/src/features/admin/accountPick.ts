@@ -10,14 +10,20 @@ const ROUTE = "/api/v1/accountPick";
 /** How long a save may go unanswered: the next one waits for it, so one never answered would hold every later choice. */
 const SAVE_TIMEOUT_MS = 30_000;
 
-type Patch = Partial<Pick<AccountPickV1, "rule" | "highWaterPercent" | "target">>;
+type Patch = Partial<Pick<AccountPickV1, "rule" | "highWaterPercent" | "target" | "outOfUsage">>;
+
+/** The card's two rows, each of which says what its own saves came to. */
+type Row = "next" | "usage";
+const rowOf = (patch: Patch): Row => ("outOfUsage" in patch ? "usage" : "next");
+const IDLE: Record<Row, Saved> = { next: { kind: "idle" }, usage: { kind: "idle" } };
 
 /** The pick, read each time the view opens; null until the server has answered. */
 export function useAccountPick(active: boolean) {
   const [kept, setKept] = useState<AccountPickV1 | null>(null);
   /** Manual target is chosen but no account yet: the server takes the rule only with its account. */
   const [choosing, setChoosing] = useState(false);
-  const [outcome, setOutcome] = useState<Saved>({ kind: "idle" });
+  const [outcomes, setOutcomes] = useState(IDLE);
+  const say = (row: Row, saved: Saved) => setOutcomes((all) => ({ ...all, [row]: saved }));
   const [saving, setSaving] = useState(false);
   /** How many saves were made, so a read that one overtook is dropped. */
   const saves = useRef(0);
@@ -50,10 +56,10 @@ export function useAccountPick(active: boolean) {
         if (patch.target && saves.current === made) setChoosing(false);
       } else {
         const reason = (await refusalOf(response)).message ?? `the server answered ${response.status}`;
-        setOutcome({ kind: "refused", reason });
+        say(rowOf(patch), { kind: "refused", reason });
       }
     } catch {
-      setOutcome({ kind: "refused", reason: "the server did not answer" });
+      say(rowOf(patch), { kind: "refused", reason: "the server did not answer" });
     }
   };
 
@@ -61,7 +67,7 @@ export function useAccountPick(active: boolean) {
   const save = (patch: Patch) => {
     const made = (saves.current += 1);
     setSaving(true);
-    setOutcome({ kind: "idle" });
+    say(rowOf(patch), { kind: "idle" });
     last.current = last.current
       .then(() => send(patch, made))
       .then(() => {
@@ -73,12 +79,13 @@ export function useAccountPick(active: boolean) {
     rule: choosing ? "manualTarget" : (kept?.rule ?? ""),
     target: choosing ? "" : (kept?.target ?? ""),
     mark: kept?.highWaterPercent,
-    outcome,
+    outOfUsage: kept?.outOfUsage ?? "",
+    outcomes,
     saving,
     /** Keeps `rule`; a manual target with none of `names` kept as its account waits for one to be picked. */
     pick: (rule: string, names: string[]) => {
       if (upper(rule) === "MANUALTARGET" && !names.includes(kept?.target ?? "")) {
-        setOutcome({ kind: "idle" });
+        say("next", { kind: "idle" });
         setChoosing(true);
       } else {
         setChoosing(false);
@@ -87,5 +94,6 @@ export function useAccountPick(active: boolean) {
     },
     aim: (target: string) => save({ rule: "manualTarget" as Patch["rule"], target }),
     setMark: (highWaterPercent: number) => save({ highWaterPercent }),
+    setOutOfUsage: (outOfUsage: string) => save({ outOfUsage: outOfUsage as Patch["outOfUsage"] }),
   };
 }

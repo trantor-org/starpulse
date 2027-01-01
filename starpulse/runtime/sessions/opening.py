@@ -71,10 +71,11 @@ def kept(
         return None
     usage = usage_of(config, state, lambda: feed, account.harness, task)
     if not has_usage(log, state, [account], usage):
-        at = datetime.fromtimestamp(_resets(state, account, usage(account))).astimezone()
-        until = f"{at:%a} {at.day} {at:%b %H:%M %Z}"
-        waits = f"account {account.name} is out of usage until {until}, and the board pauses such a task"
-        return Kept(account.harness, account.name, row.session, waits)
+        resets = _resets(state, account, usage(account))
+        at = datetime.fromtimestamp(resets).astimezone()
+        until = f"{at:%a} {at.day} {at:%b %H:%M}"
+        waits = f"account {account.name} is out of usage until {until} {at:%Z}, and the board pauses such a task"
+        return Kept(account.harness, account.name, row.session, waits, resets, f"{account.name} reset · {until}")
     if stopped_on_limit(state, task, row) or usage_limits.paused_session(state, task) == row.session:
         return Kept(account.harness, account.name, row.session, "")
     return None

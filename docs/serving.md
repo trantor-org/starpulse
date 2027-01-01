@@ -1677,6 +1677,8 @@ The fields:
 - A park the task actor makes by itself stores a `stuck` mark, not an `ask`: the ask the operator reads and `lifted_by`,
   what lifts it with no answer (`pull_request` a ready pull request, `wait` a wait or a finished task, `sign_off` the sign-off given, `work` the holder at
   work). Reads show the mark's ask as `ask`, so the card is the same; an agent's `ask` in the same words stays a question.
+  A mark `wait` lifts is on a holder that made no progress: its holder withdraws it, as it does its own ask. Only the
+  operator answers any other.
 - `closed_pulls`: every pull request that proves the task's work is closed and none merged, and the task is not
   finished. It moves the task to Needs attention, asking whether to redeliver or archive it.
   A task whose operator has recorded a typed answer to an ask is not parked on that ask again (`past_deadline`, `failing_pulls`,

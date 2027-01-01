@@ -565,8 +565,8 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS, "etag"})  # `page` answers `etag` apa
 CardRow = namedtuple(
     "CardRow", "card id lane ask assignee kind size model effort awaited resume_held slot_wanted refused skill substate"
 )
-#: The members of the task actor's memory a row part answers.
-_REMEMBERED = ("awaited", "resume_held", "slot_wanted", "refused")
+#: The members of the task actor's memory the row parts after `awaited` answer.
+_REMEMBERED = ("resume_held", "slot_wanted", "refused")
 
 
 def card_row(shape: Shape) -> tuple[str, list[str]]:
@@ -586,6 +586,8 @@ def card_row(shape: Shape) -> tuple[str, list[str]]:
         _column("size"),
         _column("model"),
         _column("effort"),
+        # `awaited`: a paused task's card names its account's reset over any event it also awaits
+        f"coalesce({_at(_column('actor_memory'), '$.paused')}, {_at(_column('actor_memory'), '$.awaited')}) || ''",
         *(f"({_at(_column('actor_memory'), f'$.{name}')}) || ''" for name in _REMEMBERED),
         f"CASE WHEN {live} THEN {_skill_of(_column('skill_id'))} END",
         _key_of(_column("substate_id")),

@@ -87,6 +87,7 @@ from starpulse.actor.ports.board_reads import LaneRequestReads
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
+from starpulse.contracts.sessions.account_pick import Kept
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.deadlines import Deadlines
@@ -209,7 +210,7 @@ class TaskActor(
         idle: Callable[[str, str], bool | None] | Literal["in-process"] | None = None,
         resume: Callable[..., None] | None = None,
         session_gone: Callable[[str], bool] = lambda _session: False,
-        kept_waiting: Callable[[str, str], str] = lambda _task, _verb: "",
+        kept_waiting: Callable[[str, str], Kept | None] = lambda _task, _verb: None,
         background_at: Callable[[str], float | None] = lambda _task: None,
         helpers_running: Callable[[str], bool] = lambda _session: False,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
@@ -272,7 +273,7 @@ class TaskActor(
         if advance and (phases := feed.phase_machine) in feed.machines:  # pull requests end phases that link no machine
             self._links.setdefault(str(phases), [])
         self._feed = feed
-        self._init_until_event(pins, board_repo, latest, latest_sha, bus_board)
+        self._init_until_event(pins, board_repo, repos, latest, latest_sha, bus_board)
         self._init_phases(advance, sequences)
         self._open = Index(store.rev)
         self._init_pull_reads(store, awaits, owner_source)
@@ -333,8 +334,9 @@ class TaskActor(
         self._ask_start = ask_start  # the start `POST /api/v1/tasks/{id}:start` handed over: the actor launches it
         self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
-        #: Why a board that pauses a task out of usage keeps its `verb` start waiting, "" when it does not.
+        #: The account a board that pauses a task out of usage keeps its `verb` start waiting for, None when it does not.
         self._kept_waiting = kept_waiting
+        self._paused_tasks: set[str] = set()  # those whose card names that account, each judged again as room changes
         self._adopt({lane: dict(facts) for lane, facts in waits.items()})
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
         #: derivation.

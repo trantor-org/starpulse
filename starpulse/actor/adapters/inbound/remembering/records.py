@@ -186,6 +186,8 @@ class RecordsMixin:
                 roles = self._feed.roles
                 if now[0] not in (working, roles.attention):  # a parked settle is still held on what it awaits
                     kept["awaited"] = None
+                if now[0] not in (working, roles.attention, self._review):  # no stop of these lanes waits for usage
+                    self._end_paused(name)
                 if before and before[0] == roles.attention and (spent := derivation.answer_key(agent)) is not None:
                     kept["spent_answer"] = spent
                 elif now[0] == roles.attention and derivation.answer_key(agent) is None:
@@ -322,6 +324,7 @@ class RecordsMixin:
         self._deadlines.cancel(_STARTED + name)
         self._deadlines.cancel(_RETRY + name)
         self._retries.owed.pop(name, None)
+        self._end_paused(name)
         self._end_unmade(name, gone=True)  # no retry or restart is left to start it
         self._open.dates.pop(name, None)
         self._open.memories.pop(name, None)

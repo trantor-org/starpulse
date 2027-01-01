@@ -63,7 +63,7 @@ class GitHub:
 
     def _read(self, endpoint: str, field: str, missing: str | None = None) -> str | None:
         """`field` of the endpoint's answer, None when the call fails; `missing` when GitHub answers 404, which is an
-        answer and not a read to try again. A failed call is named by `failing` until a later read of it answers."""
+        answer and not a failed call. A failed call is named by `failing` until a later read of it answers."""
         try:
             status, body = self._transport("GET", endpoint, None)
         except OSError as exc:
@@ -104,8 +104,8 @@ class GitHub:
         self._restored()
         key = (repo, sha, pointer)
         if key not in self._reaches and self._retry(("reaches", *key)):
-            status = self._read(f"/repos/{repo}/compare/{sha}...{pointer}", "status")
-            if status:
+            status = self._read(f"/repos/{repo}/compare/{sha}...{pointer}", "status", missing=_MISSING)
+            if status and status != _MISSING:  # a 404 is no failed call, but a later push can answer it
                 self._reaches[key] = status in _CONTAINS
             else:
                 self._unreadable[("reaches", *key)] = time.monotonic()

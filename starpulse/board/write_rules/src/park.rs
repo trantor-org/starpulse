@@ -134,6 +134,14 @@ fn ask_key(ask: &Value) -> (String, Vec<String>) {
     (squash(text(ask, "blocker")), options.collect())
 }
 
+/// Whether the stuck mark is the actor's on a holder that made no progress, which puts no question to the operator.
+fn no_progress(stuck: &Value) -> bool {
+    let lifted = stuck["lifted_by"].as_array().into_iter().flatten();
+    lifted
+        .filter_map(Value::as_str)
+        .any(|lift| lift == lift_name::WAIT)
+}
+
 /// The met `operator_answer` criterion that answered `ask`.
 fn answer_of<'a>(record: &'a Map<String, Value>, ask: &Value) -> Option<&'a Value> {
     items(record, "startCriteria").iter().find(|entry| {
@@ -457,8 +465,18 @@ impl Park {
                 json!({ "refused": "no_park_lane", "task": key, "reason": "operator" }),
             ));
         };
-        let open = truthy_field(parking.record, "ask")
-            .filter(|stored| answer_of(parking.record, stored).is_none());
+        // the actor's stuck mark holds its own ask; only one for a holder that made no progress is its holder's to drop
+        let stuck = truthy_field(parking.record, "stuck");
+        let asked = stuck.map_or_else(
+            || truthy_field(parking.record, "ask"),
+            |mark| Some(&mark["ask"]),
+        );
+        let open = asked.filter(|ask| answer_of(parking.record, ask).is_none());
+        if open.is_some() && stuck.is_some_and(|mark| !no_progress(mark)) {
+            return Err(not_withdrawn(
+                "the task actor raised its question, which only the operator answers".to_owned(),
+            ));
+        }
         if open.is_none() {
             return Err(not_withdrawn(
                 "it holds no open ask: none is stored, or the operator answered it".to_owned(),
@@ -519,11 +537,7 @@ impl Park {
         let Some(stuck) = truthy_field(parking.record, "stuck") else {
             return Ok(true);
         };
-        let lifted = stuck["lifted_by"].as_array().into_iter().flatten();
-        if lifted
-            .filter_map(Value::as_str)
-            .any(|lift| lift == lift_name::WAIT)
-        {
+        if no_progress(stuck) {
             return Ok(true);
         }
         if matches!(self.reason, Reason::Until) {
