@@ -60,6 +60,25 @@ pub const HELD_ELSEWHERE: &str = "SELECT coalesce((SELECT key FROM tasks WHERE i
      WHERE value = ?2))) AND NOT EXISTS (SELECT 1 FROM session_tasks o WHERE o.task_id = ?1 AND (o.session = ?2 \
      OR (o.harness_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(o.harness_ids) WHERE value = ?2))))";
 
+/// The store's clock, as a session row keeps a time.
+pub const NOW: &str = "strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'";
+
+/// The SQL of the end time of a session row of the task `?1` ending at the time `at`: `at`, or a millisecond after the
+/// task's latest end when that is not earlier, so the order of the ends never rests on the clock having moved.
+#[must_use]
+pub fn end_sql(at: &str) -> String {
+    end_after_sql(at, "e.task_id = ?1")
+}
+
+/// `end_sql` with the task's rows named by `ends`, a condition on the session row `e`.
+#[must_use]
+pub fn end_after_sql(at: &str, ends: &str) -> String {
+    format!(
+        "max({at}, coalesce((SELECT strftime('%Y-%m-%d %H:%M:%f', max(e.ended_on), '+0.001 seconds') || '000' \
+         FROM session_tasks e WHERE {ends}), ''))"
+    )
+}
+
 fn text(value: &str) -> Value {
     Value::Text(value.to_owned())
 }
@@ -91,8 +110,9 @@ pub fn hold<S: SessionStore>(
         store.run(
             &format!(
                 "UPDATE session_tasks SET state = '{ENDED}', \
-                 ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
-                 WHERE task_id = ?1 AND claimed_on IS NOT NULL AND state <> '{ENDED}'"
+                 ended_on = coalesce(ended_on, {end}) \
+                 WHERE task_id = ?1 AND claimed_on IS NOT NULL AND state <> '{ENDED}'",
+                end = end_sql(NOW)
             ),
             std::slice::from_ref(&uuid),
         )?;
@@ -118,8 +138,9 @@ pub fn hold<S: SessionStore>(
     store.run(
         &format!(
             "UPDATE session_tasks SET state = '{ENDED}', \
-             ended_on = coalesce(ended_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
-             WHERE task_id = ?1 AND state <> '{ENDED}' AND id IS NOT ?2"
+             ended_on = coalesce(ended_on, {end}) \
+             WHERE task_id = ?1 AND state <> '{ENDED}' AND id IS NOT ?2",
+            end = end_sql(NOW)
         ),
         &[uuid.clone(), own.clone().into()],
     )?;
@@ -129,16 +150,16 @@ pub fn hold<S: SessionStore>(
             &[Value::Text(row.clone())],
         )?;
         store.run(
-            "UPDATE session_tasks SET claimed_on = coalesce(claimed_on, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000') \
-             WHERE id = ?1",
+            &format!(
+                "UPDATE session_tasks SET claimed_on = coalesce(claimed_on, {NOW}) WHERE id = ?1"
+            ),
             &[Value::Text(row)],
         )?;
     } else {
         store.run(
             &format!(
                 "INSERT INTO session_tasks (id, harness, session, task_id, at, state, claimed_on) \
-                 VALUES (?1, 'claude-code', ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now') || '000', '{WORKING}', \
-                 strftime('%Y-%m-%d %H:%M:%f', 'now') || '000')"
+                 VALUES (?1, 'claude-code', ?2, ?3, {NOW}, '{WORKING}', {NOW})"
             ),
             &[Value::Text(Uuid::now_v7().to_string()), text(session), uuid],
         )?;
