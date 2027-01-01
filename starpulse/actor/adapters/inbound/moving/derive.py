@@ -473,7 +473,9 @@ class DeriveMixin:
             return _Choice.HELD
         (evidence, comment), ask_fields = pick.held
         # with no rule to wake it no session starts, so the release needs no slot
-        released = target == roles.working and agent["state"] == roles.waiting and self._port.has_wake_rule()
+        released = (
+            target == roles.working and agent["state"] == roles.waiting and self._port.wakes_release(agent, target)
+        )
         reserved = released and not reads_field(
             fact, *_OWN_ENTRIES
         )  # only this pass's own reservation is its to give back

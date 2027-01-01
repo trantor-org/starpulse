@@ -99,7 +99,8 @@ class WriteMixin:
         begun = self._clock()
         # an answer's wake is the one line its holder is sent; one it cites (`session`) or a start tells hears the move
         told_by_wake = bool(answer) and self._holder(name) != session and self._wakes_answered(name)
-        lane_mark = lane_events.quieted() if told_by_wake else nullcontext()
+        passed_over = self._pass_over_release(name, source, target)
+        lane_mark = lane_events.quieted() if told_by_wake or passed_over else nullcontext()
         with moved_by(event), lane_mark:  # two events may share an edge, so the History records the one that moved it
             written = (
                 refusal

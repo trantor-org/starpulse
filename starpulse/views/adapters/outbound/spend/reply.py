@@ -214,6 +214,8 @@ _PHASE = "(sum(steps) > 0 OR (sum(steps) = 0 AND max(sum(input), sum(output), su
 #: `spend.whole_turns`.
 _WHOLE_TURNS = "(steps = 0 AND wte > 0)"
 
+#: `built`: the profile that spent the most building `wte` in the board machine's Stays (`spend._built_profile`), no
+#: row for no building spend.
 #: `report`: each phase with a step, a compaction or tokens, with the profile that spent the most `wte` in it.
 _REPORT = f"""
 {PHASE_ORDER},
@@ -221,6 +223,10 @@ opened AS (
     SELECT noted.*, held.*,
         noted.ready_i IS NOT NULL OR max(noted.machine = 'board' AND held.opening_steps <> 0) OVER () AS setup_on
     FROM noted JOIN held ON held.i = noted.i),
+built AS (
+    SELECT coalesce(nullif(model, ''), 'unknown') || '-' || coalesce(nullif(effort, ''), 'unknown') AS profile
+    FROM opened WHERE machine = 'board' GROUP BY model, effort HAVING round(total(building_wte), 6) > 0
+    ORDER BY round(total(building_wte), 6) DESC, model, effort LIMIT 1),
 signed AS (
     SELECT phase, ord, model, effort, {", ".join(_SUMMED)},
         {", ".join(f"opening_{name}, building_{name}" for name in spend.OPENED)},
@@ -268,7 +274,8 @@ weighed AS (
     {_NORM.format(name="mixed", profile="''")}),
 totalled AS (
     SELECT *, {_TASK_WTE} AS task_wte,
-        first_value(profile) OVER (ORDER BY profile_wte DESC, profile_ord) AS main,
+        coalesce(
+            (SELECT profile FROM built), first_value(profile) OVER (ORDER BY profile_wte DESC, profile_ord)) AS main,
         max(phase IN ({_listed(spend.REVIEWED)}) AND NOT {_WHOLE_TURNS}) OVER () AS reviewed,
         sum(phase_norm) OVER every AS norm_sum, count(phase_norm) OVER every AS normed, count(*) OVER every AS phases
     FROM weighed WINDOW every AS (ORDER BY ord ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)),

@@ -875,7 +875,7 @@ session_tasks = Table(
 )
 
 #: Each finished task's spend per phase as its cell's norm counts it: the cell and the moment it finished then, the
-#: phase's main profile, its weighted tokens and its steps. Replaced whole when the task finishes again or spends more,
+#: phase's main profile, its weighted tokens and its steps, and the task's building profile (`built`, '' for none). Replaced whole when the task finishes again or spends more,
 #: and gone with the task's row.
 spend_weights = Table(
     "spend_weights",
@@ -889,6 +889,7 @@ spend_weights = Table(
     Column("profile", String, nullable=False),
     Column("wte", Float, nullable=False),
     Column("steps", Integer, nullable=False),
+    Column("built", String, nullable=False, server_default=""),
     UniqueConstraint("task_id", "phase", name="uq_spend_weights_task_phase"),
     Index("ix_spend_weights_cell", "kind", "size", "finished_on"),
 )

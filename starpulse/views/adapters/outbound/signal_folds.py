@@ -168,7 +168,7 @@ class SpendNorm:
         spent = {uuid: spend.phases(taken[key], self._phase_machine) for key, uuid in keys.items()}
         rows: list[dict[str, Any]] = [
             {"task_id": uuid, "phase": phase, "kind": kind, "size": size, "profile": row["profile"]}
-            | {"finished_on": finished_on, "wte": row["wte"], "steps": row["steps"]}
+            | {"finished_on": finished_on, "wte": row["wte"], "steps": row["steps"], "built": row["built"]}
             for key, (uuid, finished_on, (kind, size)) in finished.items()
             for phase, row in spent[uuid].items()
             if not spend.holds_turn(taken[key])
@@ -208,9 +208,10 @@ def _medians(touched: Collection[tuple[str, int]], rows: list[dict[str, Any]]) -
             for row in cell
             if row["finished_on"] >= newest - spend.PEER_HOURS * 3600
         }
+        built = {row["task_id"]: row["built"] for row in cell}
         found += [
             SpendMedian(kind=kind, size=size, phase=phase, profile=profile or "", finished_on=newest, median=value)
-            for (phase, profile), value in spend.norms(peers).items()
+            for (phase, profile), value in spend.norms(peers, built).items()
         ]
     return found
 

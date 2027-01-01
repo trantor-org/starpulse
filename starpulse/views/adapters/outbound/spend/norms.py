@@ -49,24 +49,29 @@ _NORMS = (
     "SELECT json_group_array(json_array(norm.kind, norm.size, phase, profile, "
     f"{hot_sql.float_json('median')})) FROM {_ASKED}"
 )
-#: Each task in an asked cell's norm, by profile: the cell's tasks finished in the window before its newest.
+#: Each task in an asked cell's norm, by profile, its building profile standing for every one where it has one: the cell's tasks finished in the window before its newest.
 _PEERS = (
-    "SELECT json_group_array(json_array(held.kind, held.size, task.key, held.profile, held.wte, held.steps)) "
-    "FROM (SELECT peer.kind, peer.size, peer.task_id, peer.profile, total(peer.wte) AS wte, sum(peer.steps) AS steps "
+    "SELECT json_group_array(json_array(held.kind, held.size, task.key, held.main, held.wte, held.steps)) "
+    "FROM (SELECT peer.kind, peer.size, peer.task_id, coalesce(nullif(peer.built, ''), peer.profile) AS main, "
+    "total(peer.wte) AS wte, sum(peer.steps) AS steps "
     f"FROM {_ASKED} AND norm.phase = '{spend.WHOLE}' AND norm.profile = '' "
     "CROSS JOIN spend_weights AS peer ON peer.kind = norm.kind AND peer.size = norm.size AND peer.finished_on >= "
     f"strftime('%Y-%m-%d %H:%M:%f', norm.finished_on, '-{int(spend.PEER_HOURS)} hours') "
-    "GROUP BY peer.task_id, peer.profile) AS held CROSS JOIN tasks AS task ON task.id = held.task_id"
+    "GROUP BY peer.task_id, main) AS held CROSS JOIN tasks AS task ON task.id = held.task_id"
 )
 
 
-#: The finished tasks with stored weights or phases and no record, or no phases of one. A task with a turn has phases only.
+#: The finished tasks with stored weights or phases and no record, or no phases of one, and those whose record counts
+#: another finish than their row holds, which is how a migration marks one with no weights stale. A task with a turn has
+#: phases only. The half second is past what storing a finish rounds off.
 _UNRECORDED = (
     "SELECT task.id FROM tasks AS task WHERE task.completed_on IS NOT NULL "
-    f"AND (NOT EXISTS (SELECT 1 FROM {spend_records.name} AS record WHERE record.task_id = task.id) "
+    f"AND (((NOT EXISTS (SELECT 1 FROM {spend_records.name} AS record WHERE record.task_id = task.id) "
     f"OR NOT EXISTS (SELECT 1 FROM {spend_record_phases.name} AS held WHERE held.task_id = task.id)) "
     f"AND (EXISTS (SELECT 1 FROM {spend_weights.name} AS weight WHERE weight.task_id = task.id) "
-    f"OR EXISTS (SELECT 1 FROM {spend_record_phases.name} AS held WHERE held.task_id = task.id))"
+    f"OR EXISTS (SELECT 1 FROM {spend_record_phases.name} AS held WHERE held.task_id = task.id))) "
+    f"OR EXISTS (SELECT 1 FROM {spend_records.name} AS record WHERE record.task_id = task.id "
+    "AND abs(julianday(record.finished_on) - julianday(task.completed_on)) * 86400 > 0.5))"
 )
 
 
@@ -140,7 +145,7 @@ def weights_of(engine: Engine, uuids: Collection[str] = (), cells: Collection[Ce
 
 
 def unrecorded(engine: Engine) -> set[str]:
-    """The UUID of each finished task `_UNRECORDED` names: new, edited, or weighed before records were kept."""
+    """The UUID of each finished task `_UNRECORDED` names: new, edited, marked stale, or weighed before records were kept."""
     with engine.connect() as db:
         return set(db.exec_driver_sql(_UNRECORDED).scalars())
 

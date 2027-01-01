@@ -17,6 +17,8 @@ struct SpendWeight {
     finished_on: String,
     wte: f64,
     steps: i64,
+    #[serde(default)]
+    built: String,
 }
 
 #[derive(Deserialize)]
@@ -96,8 +98,8 @@ impl KeepSpendNorm {
             unnorm.execute(params![kind, size])?;
         }
         let mut weigh = transaction.prepare_cached(
-            "INSERT INTO spend_weights (id, task_id, phase, kind, size, finished_on, profile, wte, steps) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO spend_weights (id, task_id, phase, kind, size, finished_on, profile, wte, steps, built) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         for row in &self.weights {
             weigh.execute(params![
@@ -110,6 +112,7 @@ impl KeepSpendNorm {
                 row.profile,
                 row.wte,
                 row.steps,
+                row.built,
             ])?;
         }
         let mut norm = transaction.prepare_cached(

@@ -59,7 +59,7 @@ from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
 from starpulse.pulls.model.decision import LAUNCH_STEPS, Running, Skip, compiled, decide, matching, told
-from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, task_hooks, transition
+from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, task_hooks, transition, unwaiting_hooks
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.pulls.ports.stored_pulls import CitedPulls
@@ -456,9 +456,23 @@ class PolicyActions:
                 removed = self._workspace("remove_workspace", task)
             self._end(removals, removed)
 
-    def has_wake_rule(self) -> bool:
-        """Whether a running policy wakes a session: with none, a task's release from waiting starts no session."""
-        return self._policies_on().has_wake_rule
+    def wakes_release(self, task: Mapping[str, Any], source: str, target: str) -> bool:
+        """Whether a rule wakes the session of `task`, released from `source` into `target`: a `wake` on its leaving the
+        wait, or on that move, whose condition holds. With none, its release starts no session and needs no room."""
+        moved = {**task, "state": target, "previous": source}
+        return any(
+            binding["action"]["kind"] == "wake"
+            for hook in unwaiting_hooks(edges_of(self._machines.get(BOARD, {})), source, target)
+            for *_, binding in self._bound(hook, moved)
+        )
+
+    def passes_over(self, task: Mapping[str, Any], source: str, target: str) -> bool:
+        """Whether the board binds a `wake` to the release of `task` from `source` into `target`, and none takes it."""
+        running = self._policies_on()
+        hooks = unwaiting_hooks(edges_of(self._machines.get(BOARD, {})), source, target)
+        bound = (binding for hook in hooks for _, binding, _ in matching(running, hook))
+        wakes = any(binding["action"]["kind"] == "wake" for binding in bound)
+        return wakes and not self.wakes_release(task, source, target)
 
     def _sleep_and_wake(
         self,

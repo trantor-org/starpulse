@@ -885,6 +885,7 @@ class SpendWeight(_Finished):
     task_id: str
     wte: float
     steps: int
+    built: str = ""
 
 
 class SpendMedian(_Finished):

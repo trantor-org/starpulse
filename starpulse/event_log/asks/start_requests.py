@@ -27,8 +27,8 @@ RESTARTS = "restarts.asked"
 #: the task actor hears that stop. The checkpoint comment is for display only.
 CHECKPOINTS = "restarts.checkpoint"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
-#: for, their `lines` and the `reason` a session started with them is bound with, and `held` once `hold_handed` kept
-#: them for the task.
+#: for, their `lines` and the `reason` a session started with them is bound with, and `held`, the lines `hold_handed` kept
+#: for the task.
 HANDED = "starts.handed"
 #: The waiting runs of a start's actions that a refusal holds up, between tries: by run id, the moment whose retry takes
 #: it, empty for a launch's step, which the next try of its start takes.
@@ -149,7 +149,9 @@ def hand_events(
 
 def hold_handed(state: Bucket, task: str) -> None:
     """Keep `task`'s handed events for whichever session works it next, which may not be the one they were handed for."""
-    kept.swap_entry(state, HANDED, task, lambda row: {**row, "held": True} if isinstance(row, dict) else row)
+    kept.swap_entry(
+        state, HANDED, task, lambda row: {**row, "held": dict(row["lines"])} if isinstance(row, dict) else row
+    )
 
 
 def handed(state: Bucket) -> dict[str, dict[str, Any]]:

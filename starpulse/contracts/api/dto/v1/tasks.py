@@ -721,8 +721,8 @@ class TaskSpendRecordV1(_Api):
     size: int | None = Field(..., description="The task's size in points; null when it was never sized.")
     profile: str | None = Field(
         ...,
-        description="The model and effort whose phases spent the most, as `<model>-<effort>`; null when none was "
-        "recorded.",
+        description="The model and effort that spent the most building `wte` (not its reviewers'), else, with no "
+        "building spend, the one whose phases sum the most, as `<model>-<effort>`; null when none was recorded.",
     )
     completedOn: AwareDatetime | None = Field(..., description="When the task was completed; null while it is open.")
     sessions: int = Field(..., description="The sessions bound to the Task.")

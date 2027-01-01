@@ -108,8 +108,10 @@ class HolderIdleMixin:
         """Make the one session start for the events of `name`'s ended session, which `_start_session_of` prompts it
         with. A task not worked or reviewed holds them for whichever session works it next. A frozen or finished task's
         are dropped, as are a former holder's never held so, while another session runs the task or it is not worked or
-        reviewed. A restart under way is waited out, and a start that failed keeps them for the next. Those in a prompt
-        stay until its session reports a start; one that ended first is sent them once more."""
+        reviewed. Lines held so are no news: a holder still asleep once its task is worked or reviewed again, its release
+        passed over, gets them at its next wake or with a newer one. A restart under way is waited out, and a start that
+        failed keeps them for the next. Those in a prompt stay until its session reports a start; one that ended first
+        is sent them once more."""
         self._take_back_question(name)
         if self._state is None or (row := start_requests.handed_of(self._state, name)) is None:
             return  # sent with a start made since this call was queued
@@ -132,7 +134,7 @@ class HolderIdleMixin:
             start_requests.handed_sent(self._state, name, row["lines"])
             prompted.keep(self._state, name, None)
         elif not staffed:  # its session stays closed, or is given nothing to read
-            if not held:  # written once: each write of the row is heard back here
+            if held != row["lines"]:  # written once for each change: each write of the row is heard back here
                 start_requests.hold_handed(self._state, name)
         elif restarting:
             self._retry_later(name, lambda: self._send_handed(name))
@@ -145,7 +147,9 @@ class HolderIdleMixin:
         else:
             # a running session only takes its lines: that is a delivery, and no restart
             due = None if self._port.alive(name) is True else "events"
-            self._resume(name, lambda: self._send_handed(name), cause=row["reason"], due=due)
+            waited = isinstance(held, dict) and row["lines"].items() <= held.items()
+            if not (due and waited and self._memory.of(name).get("passed_over") == holder):
+                self._resume(name, lambda: self._send_handed(name), cause=row["reason"], due=due)
 
     def _in_prompt(self: TaskActor, name: str, prompt: Mapping[str, Any] | None, lines: Mapping[str, str]) -> bool:
         """Whether a session that runs holds `lines` of `name` in its prompt: the holder the prompt names, not ended."""
@@ -238,6 +242,18 @@ class HolderIdleMixin:
         """Whether an answered task's open holder hears the answer with no line for its move: by the answer's wake, or,
         when its user stopped it, by the prompt that submits the answer."""
         return self._idle is None or self._port.alive(name) is not False
+
+    def _pass_over_release(self: TaskActor, name: str, source: str, target: str) -> bool:
+        """Whether the move releases `name` from waiting and no wake rule takes it: its holder then hears no line for the
+        move, its session stays as the wait left it, and it is remembered so no held lines restart it."""
+        roles = self._feed.roles
+        if source != roles.waiting or not roles.staffed(target):
+            return False
+        released = self._feed.task(name, lean=True)
+        if released is None or not self._port.passes_over(released, target):
+            return False
+        self._memory.keep(name, passed_over=released.get("assignee"))
+        return True
 
     def _stopped(self: TaskActor, name: str) -> str:
         """The session holding `name` that its user stopped, empty when none did or none can be started."""

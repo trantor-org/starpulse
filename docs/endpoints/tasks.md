@@ -177,7 +177,8 @@ GET /api/v1/spend
                    What each finished Task spent beside its norm: `{spend, nextPageToken, totalSize}`, oldest finish
                    first, a record per finished Task with stored spend, each `{taskId, key,
                    title, kind, size, profile, completedOn, sessions, steps, wte, normWte, normRatio, stepsRatio,
-                   wtePerStepRatio}`. The totals cover every phase; `profile` is the model and effort that spent the most.
+                   wtePerStepRatio}`. The totals cover every phase; `profile` is the model and effort that spent the most
+                   building `wte` (not its reviewers'), else, with no building spend, the one whose phases sum the most.
                    The norm is the one its kind and size have now: `normWte` and the ratios are null for a Task with no
                    kind or size, or with no norm to weigh it against. `view` is `BASIC` (default), those fields, or
                    `FULL`, which adds `phases` as `/tasks/{id}/spend` answers them. It takes `pageSize` (default 50, at most

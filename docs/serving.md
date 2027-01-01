@@ -1844,9 +1844,11 @@ the board's guards, so the comment lands) and the actor retries when the lint re
 A policy's `sleep` and `wake` actions put a waiting task's session to sleep and wake it: `sleep` stops each of the task's
 sessions once none is working and keeps the workspace, and `wake` reuses or resumes the kept session of a task in Review or
 the working lane, after a pending stop. A move into or out of the waiting lane is the `task_change` of `waiting`. The
-actor makes no release wake of its own: with no running policy that binds `wake`, a released task wakes and starts no
-session, and its release waits for no session room. A task moved out of the waiting lane is no `idle_settle` holder to
-nudge for that move. The end of a session heard while its task waits is no lost session. Nor is the end of the session a
+actor makes no release wake of its own: with no `wake` binding on the release whose condition holds, on `waiting` or the
+board move, a released task wakes and starts no session and its release waits for no session room; the event lines held
+for it wait for its next wake, or go with a newer one. Where `wake` bindings on the release exist and none takes it, the
+task actor's move is also `quiet`, so no session is sent a line for it. A task moved out of the waiting lane is no
+`idle_settle` holder to nudge for that move. The end of a session heard while its task waits is no lost session. Nor is the end of the session a
 `sleep` stopped, however late it is heard, unless that session started or took a prompt since.
 
 A message the user typed in a session keeps it for 30 minutes: a `sleep`, a `stop`, a `remove_workspace` and the
