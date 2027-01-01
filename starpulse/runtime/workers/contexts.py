@@ -34,6 +34,7 @@ from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
 lazy from starpulse.contracts.values.store_values import Harness
+lazy from starpulse.event_log.asks.usage_limits import stopped_among
 lazy from starpulse.event_log.database.location import project_folder
 lazy from starpulse.event_log.store.workspaces import WorkspaceRecords
 lazy from starpulse.harness.adapters.inbound.telemetry import exported_telemetry
@@ -446,7 +447,10 @@ def default_starters(
             task_of,
             state=state,
             halted=lambda names: (
-                inboxless.busy(names) | (halted(built[1], names) if (built := shared.peek()) else set())
+                inboxless.busy(names)
+                | (halted(built[1], names) if (built := shared.peek()) else set())
+                # only the actor answers a stop, so with none a held line would wait for ever
+                | (stopped_among(state, set(names)) if config.task_actor and config.start_sessions else set())
             ),
         )
 

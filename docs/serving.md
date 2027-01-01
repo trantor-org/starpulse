@@ -1285,7 +1285,8 @@ is reached. Admin's `fullAccounts` lets one that is full by its posted usage tak
 target, else one only when no account has room. A task that has had a session takes such an account only as the
 `manualTarget` target. An account that is down takes none under any rule, whatever
 `fullAccounts` says. A `rule` that is none of the four, a mark out of range, a manual target that names no account or a
-`target` that names none is a 422 that changes nothing. A session already running keeps its account.
+`target` that names none is a 422 that changes nothing. A change of rule or target moves no running session; running
+out of usage does ("A task out of usage", below).
 
 #### A task out of usage
 
@@ -1300,6 +1301,14 @@ model draws on is spent.
   task actor comments the account and reset once, whichever refused. After the reset, until a resume of the task goes
   through, it still takes that account alone and carries the conversation it waited for on, however long it waited: a
   session stopped on the limit is closed and reopened there, and `[session] fresh_after_s` starts none anew.
+
+A session at work when posted usage fills its account is treated as stopped on that limit once its turn ends, as one
+on usage credits is never stopped by it. Its stop at that turn end is not refused for a missing exit. A session whose
+background command or helper still runs, by its turn end's list or by what StarPulse reads of the session, is left until
+a later turn ends without one, so a running command is never cut off. The `manualTarget` target keeps its sessions,
+whatever `fullAccounts` says. A full Cursor pool moves nothing. While a task session's usage-limit stop is unanswered,
+the lines the board holds for it are not delivered, so none starts a turn on it. StarPulse acts on the posted usage and
+the turn's end, and polls neither.
 
 A change to `SWITCH` frees a paused task at its next try. `:switchAccount` and a start that names another harness move a
 task whatever the choice, as does a policy's or the scheduler's start of a Ready task while another harness is selected.

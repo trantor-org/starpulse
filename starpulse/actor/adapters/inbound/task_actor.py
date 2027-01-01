@@ -211,6 +211,7 @@ class TaskActor(
         resume: Callable[..., None] | None = None,
         session_gone: Callable[[str], bool] = lambda _session: False,
         kept_waiting: Callable[[str, str], Kept | None] = lambda _task, _verb: None,
+        ran_out: Callable[[str, str], tuple[str, float] | None] = lambda _task, _session: None,
         background_at: Callable[[str], float | None] = lambda _task: None,
         helpers_running: Callable[[str], bool] = lambda _session: False,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
@@ -339,6 +340,9 @@ class TaskActor(
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: The account a board that pauses a task out of usage keeps its `verb` start waiting for, None when it does not.
         self._kept_waiting = kept_waiting
+        #: The session of a task, narrowed to the one named, that posted usage says is to leave its account, and when
+        #: that account has usage again; None while it may stay.
+        self._ran_out = ran_out
         self._paused_tasks: set[str] = set()  # those whose card names that account, each judged again as room changes
         self._adopt({lane: dict(facts) for lane, facts in waits.items()})
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
