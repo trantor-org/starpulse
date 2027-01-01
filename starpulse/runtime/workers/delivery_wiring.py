@@ -63,6 +63,7 @@ from starpulse.pulls.model.pins import LiveBuild, running_commit
 from starpulse.runs.adapters.inbound.log_ingest import LogIngest
 from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
+from starpulse.runtime.sessions.brief import task_brief
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
 from starpulse.runtime.sessions.delivery import elsewhere, session_gone
 from starpulse.runtime.sessions.long_pause import outlived
@@ -372,9 +373,11 @@ def _launcher(
     feed: BoardFeed,
     log: EventLog,
     rules: Rules | None = None,
+    *,
+    brief: Callable[[str], str],
 ) -> Callable[[str], Any]:
     """Start a task's session on the harness of its last one, else the selected one (`_task_harness`)."""
-    start = _starter(config, harness, base, feed, log, rules)
+    start = _starter(config, harness, base, feed, log, rules, brief=brief)
     return lambda task: start(task, harness=_task_harness(config, log, feed, selected, task))
 
 
@@ -385,6 +388,8 @@ def _starter(
     feed: BoardFeed,
     log: EventLog,
     rules: Rules | None = None,
+    *,
+    brief: Callable[[str], str],
 ) -> Callable[..., str]:
     """What starts a task's session on this board's accounts; it refuses every start while `start_sessions` is off."""
     if not config.start_sessions:
@@ -411,6 +416,7 @@ def _starter(
         shown=shown(lambda: feed),
         keeps=lambda task: kept(config, log, buckets.state(config), feed, task),
         finished=lambda task: bool(feed.finished([task])),
+        brief=brief,
     )
 
 
@@ -453,13 +459,15 @@ def _resumer(
     rules: Rules | None = None,
     left: Callable[[str], bool] = lambda session: False,
     switch: Switch | None = None,
+    *,
+    brief: Callable[[str], str],
 ) -> Callable[..., str | None]:
     """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
     which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
     `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
     `verb`. A new session, or a reopened one, is on the harness of the session it follows (`_task_harness`). A start
     naming another harness than the running session's moves the task through `switch` (`answer_switch`)."""
-    start = _starter(config, harness, base, feed, log, rules)
+    start = _starter(config, harness, base, feed, log, rules, brief=brief)
     # a config that opens no session has none of its own to look for
     routes = account_routes(config) if config.start_sessions and opens_sessions(config) else None
     halted = halts(config, log.engine)
@@ -691,11 +699,13 @@ def _policy_session(
     feed: BoardFeed,
     log: EventLog,
     rules: Rules | None = None,
+    *,
+    brief: Callable[[str], str],
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder. A Ready task is new work, so it starts on the selected harness, as the scheduler admits it;
     any other on its own (`_task_harness`)."""
-    start = _starter(config, harness, base, feed, log, rules)
+    start = _starter(config, harness, base, feed, log, rules, brief=brief)
     dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
@@ -806,6 +816,7 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
+        briefed = partial(task_brief, feed, board)
         registry = inbox.registry_in(folder, config.bridge.sessions_dir)
         routes = account_routes(config)
         commands = commands_in or project_folder(folder)
@@ -816,7 +827,7 @@ def start_delivery(
             feed=feed,
             dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
             started=lambda task: started(log.engine, task),
-            start=_starter(config, harness, folder, feed, log, launched),
+            start=_starter(config, harness, folder, feed, log, launched, brief=briefed),
             opened=partial(session_tasks.opened_by, log.engine),
             restore=partial(session_tasks.taken, log.engine),
             close=partial(routes.close_switched, state, AccountStates(state)),
@@ -836,6 +847,7 @@ def start_delivery(
             launched,
             left=partial(switched.left, state),
             switch=partial(switching, pin=lambda task, session: acting.pin_switched(task, session)),
+            brief=briefed,
         )
         died = switched.gone(
             state, routes.gone(log.engine, session_gone(harness, elsewhere(config.accounts, os.environ)))
@@ -954,8 +966,10 @@ def start_delivery(
                 feed,
                 account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
             ),
-            launch=_launcher(config, harness, folder, HarnessSetting(log).get, feed, log, launched),
-            session_start=_policy_session(config, harness, folder, HarnessSetting(log).get, feed, log, launched),
+            launch=_launcher(config, harness, folder, HarnessSetting(log).get, feed, log, launched, brief=briefed),
+            session_start=_policy_session(
+                config, harness, folder, HarnessSetting(log).get, feed, log, launched, brief=briefed
+            ),
             ask_start=resume,
             restarts=restarts(config, harness, log, folder, lambda: feed) if config.start_sessions else None,
             policy=rules,

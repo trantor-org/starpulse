@@ -65,6 +65,7 @@ from starpulse.contracts.api.dto.v1.shared import (
     SessionV1,
 )
 from starpulse.contracts.api.dto.v1.tasks import (
+    CheckResultsV1,
     CommentsV1,
     MachineTaskPageV1,
     TaskDetailV1,
@@ -123,6 +124,7 @@ BODIES: dict[str, Any] = {
     "v1_task": TaskDetailV1 | TaskSummaryV1,
     "v1_task_rows": MachineTaskPageV1,
     "v1_task_comments": CommentsV1,
+    "v1_task_check_results": CheckResultsV1,
     "v1_task_spend": TaskSpendV1,
     "v1_task_record": TaskRecordV1,
     "v1_task_workspace": WorkspaceV1,

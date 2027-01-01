@@ -38,6 +38,7 @@ from starpulse.contracts.sessions.account_pick import AccountRule, OutOfUsage
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.store_values import (
     ActionOutcome,
+    CheckVerdict,
     Density,
     Effort,
     KeepMode,
@@ -659,6 +660,24 @@ task_links = Table(
     Index("ix_task_links_ref", "ref", "role"),
     Index("ix_task_links_pull_request", "pull_request_id"),
     Index("ux_task_links_delivers", "ref", unique=True, sqlite_where=text(f"role = '{TaskLinkRole.DELIVERS}'")),
+)
+
+#: What each run of a policy command that names a `result` printed for a pull request of its task, written as `ERROR`
+#: before it runs. The newest of a name for a pull request counts, while `head_sha` is that request's head. A task's rows
+#: go with it; `pull_request_id` is no key, since a pull request may be pruned first.
+check_results = Table(
+    "check_results",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("pull_request_id", String),
+    Column("name", String, nullable=False),
+    Column("verdict", String, nullable=False),
+    Column("head_sha", String),
+    Column("details", String),
+    Column("recorded_on", UtcDateTime, nullable=False),
+    one_of("check_results", "verdict", map(str, CheckVerdict)),
+    Index("ix_check_results_task", "task_id", "id"),
 )
 
 #: One row per action the task actor ran, `waiting` until it ends, and per failure of its own, which names no policy.

@@ -145,6 +145,13 @@ GET /api/v1/tasks/{id}/comments
                    `{comments, nextPageToken, totalSize}`, oldest first, each `{n, at, actor, text}`. It takes `pageSize`
                    (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which compares
                    `actor` with `=` or `!=`
+GET /api/v1/tasks/{id}/checkResults
+                   `{checkResults, nextPageToken, totalSize}`: what `run_command` actions naming a `result` recorded for
+                   the Task, oldest first, each `{id, taskId, pullRequestId, name, verdict, headSha, current,
+                   recordedOn}`, and `details` in the `FULL` view. `verdict` is `PASS`, `FAIL` or `ERROR`. `current`
+                   marks the one that counts: the newest of its `name` for its pull request, while `headSha` is that
+                   request's head. It takes `pageSize` (default 50, at most 250, or 100 in `FULL`), `pageToken` (of the
+                   same task) and `view` (`BASIC`, the default, or `FULL`). Read only
 GET /api/v1/tasks/{id}/moves
                    Deprecated: `GET /api/v1/machines/board/transitions?key={id}` replaces it.
                    {items}: the verdict on each column the Task may move to, judged now. Rules that ask about a pull request,

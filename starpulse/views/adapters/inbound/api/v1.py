@@ -10,6 +10,7 @@
 - `GET /api/v1/tasks/{id}/rows` (`pageSize`, `pageToken`, `filter`), `/moves` and `/spend`: its machine rows with their
   trails a page at a time, the verdict on each move and its spend by phase.
 - `GET /api/v1/tasks/{id}/comments` (`pageSize`, `pageToken`, `filter`): a page of its comments, oldest first.
+- `GET /api/v1/tasks/{id}/checkResults` (`pageSize`, `pageToken`, `view`): a page of what policy commands printed for it.
 - `POST /api/v1/tasks` creates a task and `PATCH /api/v1/tasks/{id}` edits one, over the `etag` read; each answers the
   task's `BASIC` view, 202 while the task actor still has to act, and lands once per `requestId`.
 - `POST /api/v1/tasks:judge` answers what the board's rules say of a proposed create, edit or move, reading the task
@@ -88,6 +89,8 @@ from starpulse.contracts.api.dto.v1.shared import (
 from starpulse.contracts.api.dto.v1.tasks import (
     BatchCreateRequestV1,
     BatchUpdateRequestV1,
+    CheckResultListRequestV1,
+    CheckResultsV1,
     CommentListRequestV1,
     CommentsV1,
     CreateRequestV1,
@@ -120,6 +123,7 @@ from starpulse.contracts.values.store_values import ActionOutcome
 from starpulse.event_log.asks import link_events, start_intents
 from starpulse.event_log.database.pinned import pin
 from starpulse.event_log.store.actor_history import ACTOR_FAULT, ActorHistory
+from starpulse.event_log.store.check_results import CheckResults
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.sessions import hook_rules
 from starpulse.views.adapters.inbound.api import (
@@ -179,7 +183,12 @@ from starpulse.views.application.commands.tasks_v1 import (
 from starpulse.views.application.queries.list_filter import RULES, TAKES
 from starpulse.views.application.queries.machine_rows import task_rows, v1_rows
 from starpulse.views.application.queries.page_tokens import NAMED, page_place, page_token
-from starpulse.views.application.queries.record_reads_v1 import MAX_COMMENTS, list_comments
+from starpulse.views.application.queries.record_reads_v1 import (
+    MAX_COMMENTS,
+    MAX_SIZE,
+    list_check_results,
+    list_comments,
+)
 from starpulse.views.application.queries.task import filter as task_filter
 from starpulse.views.application.queries.task.list_v1 import MAX_TASKS, TaskChangesV1, TaskViews
 from starpulse.views.application.queries.task.relations import MAX_RELATIONS, task_relations
@@ -298,6 +307,16 @@ def task_comments_read(request: Request) -> CommentsV1:
     with api.feed.one_answer():
         key = located(api.feed, request.path_params["id"])[0]
         return list_comments(asked, api.board, api.feed.uuids([key])[key])
+
+
+@answers("v1_task_check_results")
+def task_check_results_read(request: Request) -> CheckResultsV1:
+    api = seams(request)
+    asked = checked_query(CheckResultListRequestV1, viewed(request))
+    with api.feed.one_answer():
+        key = located(api.feed, request.path_params["id"])[0]
+        uuid = api.feed.uuids([key])[key]
+    return list_check_results(asked, CheckResults(api.history.engine), uuid)
 
 
 @answers("v1_task_record")
@@ -978,6 +997,18 @@ def routes(api: Api) -> list[ApiRoute]:
                 description="A page of a task's comments, oldest first",
                 takes=TAKES["comments"],
                 most=MAX_COMMENTS,
+            ),
+        ),
+        ReadRoute(
+            "/v1/tasks/{id}/checkResults",
+            task_check_results_read,
+            frozenset(CheckResultListRequestV1.model_fields),
+            op=Op(
+                "List task check results",
+                BODIES["v1_task_check_results"],
+                description="A page of what policy commands printed for a task, oldest first, each saying whether it "
+                "counts for its pull request's current head",
+                most=MAX_SIZE["checkResults"],
             ),
         ),
         ReadRoute(

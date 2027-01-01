@@ -54,6 +54,7 @@ TIME_FIELDS = frozenset(
         "occurredOn",
         "openedOn",
         "readyOn",
+        "recordedOn",
         "removedOn",
         "sampledAt",
         "sampledOn",

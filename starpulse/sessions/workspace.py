@@ -6,6 +6,7 @@ closes with the harness's own remove, and `none` keeps no record at all. Each ru
 account, through its adapter, and none on StarPulse's own.
 """
 
+import secrets
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
@@ -32,8 +33,9 @@ __all__ = [
 _COMMAND_S = 60.0
 #: How long a `[workspace]` command may take: a new checkout's setup can compile for minutes.
 _WORKSPACE_COMMAND_S = 600.0
-# A route merges the two outputs, so what the command printed is held back until its errors are out
-_PRINTED_LAST = """out=$("$@"); code=$?; printf '%s\\n' "$out"; exit "$code" """
+# A route merges the two outputs, so what the command printed is held back until its errors are out, after a line `$1`
+# names
+_PRINTED_LAST = """mark=$1; shift; out=$("$@"); code=$?; printf '\\n%s\\n%s\\n' "$mark" "$out"; exit "$code" """
 # Runs the argv where the folder `$0` names is, so a retry, or a machine that never held it, is no failure
 _WHERE_HELD = """[ ! -d "$0" ] || exec "$@" """
 
@@ -83,18 +85,21 @@ def command_run(cwd: Path | None) -> Run:
 
 
 def route_run(route: Multiplexer, cwd: Path, limit: float = _COMMAND_S) -> Run:
-    """A `Run` in `cwd` on the machine `route` reaches, printing errors first and the command's own output last, which
+    """A `Run` in `cwd` on the machine `route` reaches, which answers the command's own output apart from its errors and
     gives a command `limit` seconds."""
 
     def ran(argv: Sequence[str]) -> tuple[str | None, str]:
         try:
-            wrapped = ["sh", "-c", _PRINTED_LAST, "sh", *argv]
+            mark = secrets.token_hex(16)  # no error the command writes can name it
+            wrapped = ["sh", "-c", _PRINTED_LAST, "sh", mark, *argv]
             done = route.run(wrapped, PurePosixPath(cwd), timeout=limit)
         except MultiplexerError as exc:
             return str(exc)[:REASON_CAP], ""
+        errors, marked, printed = done.output.partition(f"\n{mark}\n")
+        said = errors + printed  # with no line named, all of it is errors
         if done.exit_code == 0:
-            return None, done.output
-        return f"exit {done.exit_code}: {done.output.strip()[-REASON_CAP:]}", done.output
+            return None, printed if marked else said
+        return f"exit {done.exit_code}: {said.strip()[-REASON_CAP:]}", printed
 
     return ran
 

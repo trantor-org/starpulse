@@ -333,6 +333,11 @@ class MergePullRequestsAction(_Request):
 class RunCommandAction(_Request):
     kind: Literal["run_command"] = _kind("runs a command")
     command: list[str] = Field(min_length=1, description="The program and its arguments, each its own item.")
+    result: Text | None = Field(
+        None,
+        description="The name of the check result the command prints on stdout, as one JSON object with `name`, `verdict` "
+        "(`PASS` or `FAIL`), `headSha` and optional `details`; any other end records `ERROR`. Null records none.",
+    )
 
 
 class CreateTaskAction(_Request):

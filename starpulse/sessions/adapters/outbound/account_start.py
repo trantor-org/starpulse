@@ -182,11 +182,14 @@ def account_starter(
     shown: Callable[[str], tuple[str | None, str | None]] = lambda task: (None, None),
     keeps: Callable[[str], Kept | None] = lambda task: None,
     finished: Callable[[str], bool] = lambda task: False,
+    brief: Callable[[str], str] = lambda task: "",
 ) -> Callable[..., str]:
     """Start a task's session through its account's multiplexer adapter, in the workspace a rule made for it else `cwd`,
     and answer the new session's id. The session's row in `log`'s store names its task from the start. A start this config
     can make is opened through `rules`, which records the launch's facts and opens it only as the policy's rules on them
-    say. Its first line is held in `lines` until it registers its inbox.
+    say. Its first message is held in `lines` until it registers its inbox, where the harness takes one there.
+    A new session's message ends with what `brief` says of the task, whole or, past the harness's
+    `start_message_limit`, not at all; a reopened conversation holds it already.
 
     A start that names a `harness` other than `adapter`'s runs on the adapter `others` holds for it.
     Of the `accounts` of the harness it runs on that `routes` maps to an adapter, the session runs on the one
@@ -406,6 +409,9 @@ def account_starter(
         if said[0] == f"{verb} {task}":  # a new session's launch prompt already opens with this line
             said = said[1:]
         text = "\n".join(filter(None, (answer, "\n".join(said))))
+        briefed = "\n".join(filter(None, (text, brief(task))))
+        if len(f"{verb} {task}\n{briefed}".encode()) <= chosen.start_message_limit:
+            text = briefed
         try:
             session = chosen.new_session(runner(account), opens_in)
             if switching:  # the old session may still hold the task's name on the same machine

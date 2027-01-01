@@ -129,6 +129,8 @@ class SessionHarness(Protocol):
     """What this harness can do, in the order the session read lists them."""
     reports_open: bool
     """Whether a session `launch` starts says itself that it opened; the built-in starter records it where not."""
+    start_message_limit: int
+    """The most bytes `launch` hands a new session as its first message; a task's brief that does not fit is left out."""
     transcripts: Path
     """The directory the harness writes each session's transcript under."""
     skills_dir: str
