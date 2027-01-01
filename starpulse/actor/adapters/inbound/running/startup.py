@@ -15,6 +15,7 @@ from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.derivation import SESSION_DISPATCHED, SESSION_SETTLED, SessionEvent, held_answer
 from starpulse.actor.model.session_memory import AT_WORK, STOPPED
 from starpulse.contracts.pulls.pull_urls import pull_url
+from starpulse.contracts.sessions.account_pick import OutWarning
 from starpulse.contracts.sessions.signals import waiting
 from starpulse.event_log.log import changes as fact_streams
 from starpulse.event_log.readers import readers
@@ -217,6 +218,8 @@ class StartupMixin:
                 pending = self._memory.of(name, read_of_many).get("turning_away") or {}
                 for session, taken in pending.items():  # those not done before this start
                     self._turn_away(name, session, taken)
+                if owed := self._memory.of(name, read_of_many).get("out_owed"):  # a stop left the comment unwritten
+                    self.queued(name, partial(self._say_out, name, OutWarning(*owed)))
                 if agent["state"] in self._timed_lanes:
                     self._rearm(name, self._memory.of(name, read_of_many))
                 self._arm_phase(name, agent)  # its deadline is in memory, and no fact need come to derive it

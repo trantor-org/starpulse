@@ -126,7 +126,7 @@ class Runtime:
         selected = self.harness.get()
         by = self.loop.sessions_by_harness() if self.loop is not None else {}  # one pass: it reads every open task
         # what a refusal judges; with no sample read there is no dimension to judge, and `loop.readings` would sample one
-        gate = {r.name: r for r in self.loop.readings()} if self.loop is not None and readings else {}
+        gate = {r.name: r for r in self.loop.readings(selected)} if self.loop is not None and readings else {}
         dimensions = []
         for reading in readings:
             judged = gate.get(reading.name, reading)
@@ -215,6 +215,7 @@ def build(
     transcript: Callable[[str], float | None] = lambda session: None,
     end: Callable[[str], None] = lambda task: None,
     room: Callable[[], bool] = lambda: True,
+    opens: Callable[[], str] | None = None,
 ) -> Runtime:
     """The switch kept in `log`'s store and a sampler of `policy`'s limits over `feed` and what `probe` reads of the host;
     what a restart restores is kept in `state` (`SchedulerState`).
@@ -226,7 +227,7 @@ def build(
 
     def crossed(crossing: Crossing) -> None:
         if loop is not None and crossing.dimension == Dimension.SESSIONS:
-            selected = loop.selected_harness()  # the count admission and the card use, not the all-harness total
+            selected = loop.selected_harness()  # the count the card shows, not the all-harness total
             row = loop.sessions_by_harness().get(selected, {"use": 0.0, "limit": policy.session_limit(selected)})
             crossing = replace(crossing, use=row["use"], limit=row["limit"], full=row["use"] >= row["limit"])
         on_crossing(crossing)
@@ -264,6 +265,7 @@ def build(
     harness = HarnessSetting(log)
     full_accounts = FullAccountsSetting(log)
     if start is not None:
+        opening = opens or harness.get
         loop = Loop(
             feed=feed,
             policy=policy,
@@ -280,8 +282,9 @@ def build(
             harness=harness,
             transcript=transcript,
             end=end,
-            # a pick opens on the selected harness, which the account-room alert may not speak for
-            room=lambda: harness.get() != ROOM_ALERTED or full_accounts.get() or room(),
+            opens=opening,
+            # the account-room alert may not speak for the harness a pick opens on
+            room=lambda: opening() != ROOM_ALERTED or full_accounts.get() or room(),
         )
     return Runtime(
         toggle,

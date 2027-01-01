@@ -25,6 +25,8 @@ SAMPLE_KEY = "scheduler.sample"
 HARNESS_HOLDS_KEY = "scheduler.harness_pauses"
 #: Seconds a start record blocks another admission when in-flight restore missed.
 START_COOLDOWN = 15 * 60
+#: The `reason` of a hold for want of usage.
+USAGE_LIMIT = "usage limit"
 
 
 def holds_of(raw: Any) -> dict[str, dict[str, Any]]:
@@ -32,7 +34,7 @@ def holds_of(raw: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, dict):
         return {}
     return {
-        name: {"until": float(row["until"]), "reason": str(row.get("reason") or "usage limit")}
+        name: {"until": float(row["until"]), "reason": str(row.get("reason") or USAGE_LIMIT)}
         for name, row in raw.items()
         if isinstance(name, str) and isinstance(row, dict) and isinstance(row.get("until"), (int, float))
     }

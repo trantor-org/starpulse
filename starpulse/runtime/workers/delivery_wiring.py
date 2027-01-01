@@ -74,7 +74,9 @@ from starpulse.runtime.sessions.opening import (
     harness_move,
     kept,
     new_work,
+    new_work_harness,
     opening,
+    out_warning,
     still_runs,
     stopped_on_limit,
     turn_done,
@@ -360,9 +362,10 @@ def _task_harness(
     row: session_tasks.Listed | None = None,
 ) -> str:
     """The harness a session of `task` opens on: the one it follows (`followed_harness`), else the selected one."""
+    chosen = selected()
     if not opens_sessions(config):  # it opens none, so there is none to follow
-        return selected()
-    return followed_harness(config, log, buckets.state(config), feed, task, row) or selected()
+        return chosen
+    return followed_harness(config, log, buckets.state(config), feed, task, chosen, row) or chosen
 
 
 def _launcher(
@@ -703,13 +706,16 @@ def _policy_session(
     brief: Callable[[str], str],
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
-    replaces a dead holder. A Ready task is new work, so it starts on the selected harness, as the scheduler admits it;
-    any other on its own (`_task_harness`)."""
+    replaces a dead holder. A Ready task is new work, so it starts where new work opens (`new_work_harness`), as the
+    scheduler admits it; any other on its own (`_task_harness`)."""
     start = _starter(config, harness, base, feed, log, rules, brief=brief)
     dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
-        chosen = selected() if new_work(feed, task) else _task_harness(config, log, feed, selected, task)
+        if new_work(feed, task):
+            chosen = new_work_harness(config, log, buckets.state(config), feed, task, selected)
+        else:
+            chosen = _task_harness(config, log, feed, selected, task)
         session = start(task, harness=chosen, verb=verb)
         if not dispatch(task, session, holder, False, chosen):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
@@ -865,6 +871,7 @@ def start_delivery(
             config.board_repo,
             merge_label=config.merge_label,
             kept_waiting=_kept_waiting(config, log, feed, HarnessSetting(log).get),
+            out_warning=partial(out_warning, config, log, state, feed, HarnessSetting(log).get),
             ran_out=partial(ran_out, config, log, state, feed),
             latest=lambda subject, since: last_event_is(log.engine, subject, since),
             started=lambda task: started(log.engine, task),

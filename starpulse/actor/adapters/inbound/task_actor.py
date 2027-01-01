@@ -87,7 +87,7 @@ from starpulse.actor.ports.board_reads import LaneRequestReads
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
-from starpulse.contracts.sessions.account_pick import Kept
+from starpulse.contracts.sessions.account_pick import Kept, OutWarning, Unopened
 from starpulse.event_log.sessions import switched
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.deadlines import Deadlines
@@ -211,6 +211,7 @@ class TaskActor(
         resume: Callable[..., object] | None = None,
         session_gone: Callable[[str], bool] = lambda _session: False,
         kept_waiting: Callable[[str, str], Kept | None] = lambda _task, _verb: None,
+        out_warning: Callable[[str, Unopened], OutWarning | None] = lambda _task, _start: None,
         ran_out: Callable[[str, str], tuple[str, float] | None] = lambda _task, _session: None,
         background_at: Callable[[str], float | None] = lambda _task: None,
         helpers_running: Callable[[str], bool] = lambda _session: False,
@@ -340,6 +341,8 @@ class TaskActor(
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: The account a board that pauses a task out of usage keeps its `verb` start waiting for, None when it does not.
         self._kept_waiting = kept_waiting
+        #: What a paused board says of a start of new work kept on a harness out of usage, None for any other.
+        self._out_warning = out_warning
         #: The session of a task, narrowed to the one named, that posted usage says is to leave its account, and when
         #: that account has usage again; None while it may stay.
         self._ran_out = ran_out

@@ -63,7 +63,13 @@ from starpulse.scheduler.model.inputs import STALE_S, points
 from starpulse.scheduler.model.quiet_hours import QuietHours
 from starpulse.scheduler.model.sampler import Reading, Sampler
 from starpulse.scheduler.model.start_failure import permanent, session_counts, sessions_full
-from starpulse.scheduler.model.state import HARNESS_HOLDS_KEY, START_COOLDOWN, SchedulerState, holds_of
+from starpulse.scheduler.model.state import (
+    HARNESS_HOLDS_KEY,
+    START_COOLDOWN,
+    USAGE_LIMIT,
+    SchedulerState,
+    holds_of,
+)
 from starpulse.scheduler.model.toggle import Toggle
 from starpulse.scheduler.model.usage_limit import until as usage_until
 
@@ -178,6 +184,7 @@ class Loop:
         quiet_hours: Callable[[], QuietHours | None] = lambda: None,
         room: Callable[[], bool] = lambda: True,
         harness: HarnessSetting | None = None,
+        opens: Callable[[], str] = lambda: DEFAULT_HARNESS,
         transcript: Callable[[str], float | None] = lambda session: None,
         end: Callable[[str], None] = lambda task: None,
     ) -> None:
@@ -193,6 +200,7 @@ class Loop:
         self._quiet_hours = quiet_hours
         self._room = room
         self._harness = harness
+        self._opens = opens
         self._transcript = transcript
         self._end = end
         self._log = log
@@ -234,6 +242,10 @@ class Loop:
     def selected_harness(self) -> str:
         """The harness this loop starts on: the setting when one is wired, else Claude."""
         return self._harness.get() if self._harness is not None else DEFAULT_HARNESS
+
+    def _opening_harness(self) -> str:
+        """The harness a pick opens on: the selected one, unless `opens` says another takes new work for now."""
+        return self._once("opens", self._opens)
 
     def sessions_by_harness(self) -> dict[str, dict[str, float]]:
         """Each harness's in-flight count against its session cap, for the capacity strip's hint."""
@@ -474,7 +486,7 @@ class Loop:
 
     def _learn_failed(self, now: float) -> None:
         """A start the task actor could not make teaches the loop what a refused start did: a usage limit or a failure only a
-        host change cures pauses the harness that start named, else the selected one."""
+        host change cures pauses the harness that start ran on, else, with none kept, the selected one."""
         while not self._unlearned.empty():
             reason, named = self._unlearned.get_nowait()
             self._note_limit(reason, now, named or self.selected_harness())
@@ -496,7 +508,7 @@ class Loop:
             return "the switch is off"
         if self._quiet(now):
             return "inside quiet hours"
-        if paused := self._selected_paused(now):
+        if paused := self._opening_paused(now):
             return f"{paused} is paused"
         if not self._room():
             return "no account has room"
@@ -744,11 +756,11 @@ class Loop:
         seen = self._session(task)
         return seen is not None and seen["state"] == "active"
 
-    def readings(self) -> list[Reading]:
+    def readings(self, harness: str = "") -> list[Reading]:
         """The sampler's readings with the demand of each run the sampler does not yet count added; none without a sample.
 
-        The sessions dimension is the selected harness only: its own in-flight count and the slots spoken for against its
-        session cap.
+        The sessions dimension is one harness's, `harness` or else the one a pick opens on: its own in-flight count and the
+        slots spoken for against its session cap.
         """
         readings, _ = self._sampler.readings()
         if not readings:
@@ -760,9 +772,9 @@ class Loop:
             if not self._counted(task):
                 for name, need in needs.items():
                     if name == Dimension.SESSIONS:
-                        continue  # sessions is the selected harness's own count, below
+                        continue  # sessions is one harness's own count, below
                     taken[name] = taken.get(name, 0.0) + need
-        harness = self.selected_harness()
+        harness = harness or self._opening_harness()
         sessions_use = self._sessions_used().get(harness, 0.0) + self._spoken_for(harness)
         sessions_limit = self._policy.session_limit(harness)
         out: list[Reading] = []
@@ -867,7 +879,7 @@ class Loop:
     def _pick(self, tasks: list[dict[str, Any]], top: Decision) -> dict[str, Any]:
         agent = next(a for a in tasks if a["id"] == top.task)
         now = self._clock()
-        pause = self._selected_paused(now)
+        pause = self._opening_paused(now)
         full = self._full[1] > now
         roomless = not self._room()
         waits = not top.admitted or self._quiet(now) or pause is not None or full or roomless
@@ -945,7 +957,7 @@ class Loop:
             if (picked := next((d for d in decisions if d.admitted), None)) is None:
                 break
             agent = next(a for a in tasks if a["id"] == picked.task)
-            harness = self.selected_harness()
+            harness = self._opening_harness()
             # kept before the start, so a restart while its session still launches finds the task cooling
             self._starts[picked.task] = now
             self._remember()
@@ -959,7 +971,7 @@ class Loop:
                     self._remember()
                 if self._refused_start(picked.task, exc, now, harness):
                     break
-                if self._selected_paused(now):
+                if self._opening_paused(now):
                     break
                 skipped.add(picked.task)
                 if not (start_requests.transient(str(exc)) or start_requests.refused_finished(str(exc))):
@@ -1054,7 +1066,7 @@ class Loop:
             harness=harness,
             selected=harness == self.selected_harness(),
         )
-        self._paused[harness] = {"until": resume, "reason": "usage limit"}
+        self._paused[harness] = {"until": resume, "reason": USAGE_LIMIT}
         self._save_pauses()
 
     def _note_halt(self, text: str, now: float, harness: str) -> None:
@@ -1074,10 +1086,10 @@ class Loop:
             now + min(START_BACKOFF * 2 ** min(refusals - 1, BACKOFF_EXPONENT_MAX), SESSIONS_FULL_BACKOFF_MAX),
         )
 
-    def _selected_paused(self, now: float) -> str | None:
-        """The selected harness when its credit pause is still live; other harnesses keep admitting."""
+    def _opening_paused(self, now: float) -> str | None:
+        """The harness a pick opens on when its credit pause is still live; other harnesses keep admitting."""
         self._drop_expired(now)
-        harness = self.selected_harness()
+        harness = self._opening_harness()
         return harness if harness in self._paused else None
 
     def _drop_expired(self, now: float) -> None:

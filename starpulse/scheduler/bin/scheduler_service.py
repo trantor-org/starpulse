@@ -39,14 +39,15 @@ def start_scheduler(
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
     ends: Callable[..., Callable[[str, str], bool] | None] = lambda *_: None,
+    opens: Callable[..., Callable[[], str] | None] = lambda *_: None,
     clock: Callable[[], float] = time.time,
 ) -> Runtime:
     """The scheduler's runtime with its sampler and dispatch loop running on daemon threads until `stop` is set.
 
     The loop admits from the lane `[scheduler] lane` names (else the board's initial lane) and hands each pick to the
     task actor, which starts the session once Sessions has room; the scheduler starts none itself.
-    `runtime` passes `probe` (the host's CPU and memory use), `delivered`, `rooms` (the check that an account has room, which wakes the loop when room frees) and
-    `ends` (what ends a gone session), as no context imports them.
+    `runtime` passes `probe` (the host's CPU and memory use), `delivered`, `rooms` (the check that an account has room, which wakes the loop when room frees),
+    `ends` (what ends a gone session) and `opens` (the harness the next pick opens on), as no context imports them.
     """
 
     def merged(agent: Mapping[str, Any]) -> bool:
@@ -82,6 +83,7 @@ def start_scheduler(
         transcript=harness.transcript_written,
         end=_aside(ends(config, log)),
         room=rooms(log, config.bridge.board, config.account_room_alert, wake, stop),
+        opens=opens(config, log, state, feed),
     )
     started.append(runtime)
     runtime.wire_status(publish or feed.publish)
