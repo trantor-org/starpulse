@@ -87,8 +87,10 @@ class SessionStates:
         harnesses: Mapping[str, SessionHarness],
         planned: Callable[[], Mapping[str, float]] = lambda: {},
         accounts: Sequence[Account] = (),
+        unreachable: Callable[[], Mapping[str, str]] = lambda: {},
     ) -> None:
         self._engine, self._harnesses, self._planned = engine, harnesses, planned
+        self._unreachable = unreachable
         self._reached = frozenset((account.harness, account.name) for account in accounts if account.adapter)
 
     def task_of(self, session: str) -> str | None:
@@ -100,7 +102,7 @@ class SessionStates:
         """The sessions bound to `task` (a key or a UUID), or to any open task, oldest binding first; with no `task`,
         then those of each ended task whose session is still to be stopped."""
         now = time.time()
-        planned = self._planned()
+        planned, unreachable = self._planned(), self._unreachable()
         listed = session_tasks.listed(self._engine, task)
         if task is None:
             held = {bound.key for bound in listed}
@@ -111,9 +113,14 @@ class SessionStates:
             name: iter(harness.last_turns([_asked(bound, now) for bound in listed if bound.harness == name], now))
             for name, harness in self._harnesses.items()
         }
-        return [self._row(bound, next(turns[bound.harness]), planned.get(bound.key)) for bound in listed]
+        return [
+            self._row(bound, next(turns[bound.harness]), planned.get(bound.key), unreachable.get(bound.session))
+            for bound in listed
+        ]
 
-    def _row(self, bound: Any, last_turn_at: str | None, stops_at: float | None) -> dict[str, Any]:
+    def _row(
+        self, bound: Any, last_turn_at: str | None, stops_at: float | None, unreachable: str | None
+    ) -> dict[str, Any]:
         if (bound.harness, bound.account) in self._reached:  # a copy of its transcript on this disk may be stale
             working = bound.state == SessionState.WORKING
             started = _last_start(self._engine, bound.key, {bound.session, bound.runs, None}) if working else None
@@ -135,19 +142,24 @@ class SessionStates:
             else None,
             "account": bound.account,
             "terminal": bound.terminal,
+            "unreachable": unreachable,
         }
 
 
+def _shown(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    return row["state"], row["stopsOn"], row["unreachable"]
+
+
 class SessionChanges:
-    """Publishes a `session` change when a harness event finds a session of its task in another state, or its
-    planned stop changes, and none for a turn that leaves both. It reads each open task's sessions once as it starts, so
-    a restart sends none of them again."""
+    """Publishes a `session` change when a harness event finds a session of its task in another state, when its planned
+    stop changes, and when it is marked unreachable or reached again, and none for a turn that leaves all three. It reads
+    each open task's sessions once as it starts, so a restart sends none of them again."""
 
     def __init__(self, states: SessionStates, log: EventLog, publish: Callable[[str, dict], None]) -> None:
         self._states, self._publish_change = states, publish
         self._reader = log.read("session-states", [STREAM], live=True)
         self._sending = threading.Lock()  # held from the read to the send, so an older read is never sent last
-        self._sent = {(row["harness"], row["session"]): (row["state"], row["stopsOn"]) for row in states.rows()}
+        self._sent = {(row["harness"], row["session"]): _shown(row) for row in states.rows()}
 
     def publish_changes(self) -> None:
         """Publish what the events that have arrived changed."""
@@ -179,10 +191,15 @@ class SessionChanges:
         for task in tasks:
             self._send_changed(task)
 
+    def reached(self, sessions: Collection[str]) -> None:
+        """Publish each session of the tasks of `sessions`, whose unreachable marks changed."""
+        for task in {task for session in sessions if (task := self._states.task_of(session))}:
+            self._send_changed(task)
+
     def _send_changed(self, task: str) -> None:
         with self._sending:
             for row in self._states.rows(task):
-                key, shown = (row["harness"], row["session"]), (row["state"], row["stopsOn"])
+                key, shown = (row["harness"], row["session"]), _shown(row)
                 if self._sent.get(key) != shown:
                     self._sent[key] = shown
                     self._publish_change("session", row)

@@ -38,6 +38,7 @@ from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiple
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows, unreset
 from starpulse.sessions.ports.multiplexer import (
+    AccountUntold,
     Completed,
     Multiplexer,
     MultiplexerError,
@@ -65,9 +66,9 @@ def session_name(engine: Engine, session: str) -> str:
 
 def signed_in(accounts: Sequence[Account], config_dir: str | None) -> Account:
     """The Claude Code account whose sessions run under the settings folder `config_dir`, empty for the harness's default,
-    None for a session that did not say; `MultiplexerError` when settings do not tell which it is."""
+    None for a session that did not say; `AccountUntold` when that and settings do not tell which it is."""
     if config_dir is None:
-        raise MultiplexerError(
+        raise AccountUntold(
             "the session does not say which Claude Code settings folder it runs under, so its account is not known: "
             f"send {hook_rules.CONFIG_DIR_HEADER}, empty for the default folder"
         )
@@ -78,9 +79,9 @@ def signed_in(accounts: Sequence[Account], config_dir: str | None) -> Account:
         return found[0]
     names = f"sets {_CONFIG_DIR} to {config_dir}" if config_dir else f"leaves {_CONFIG_DIR} unset"
     if not found:
-        raise MultiplexerError(f"no {CLAUDE_CODE} account under [[accounts]] {names}, as the session does")
+        raise AccountUntold(f"no {CLAUDE_CODE} account under [[accounts]] {names}, as the session does")
     several = ", ".join(account.name for account in found)
-    raise MultiplexerError(f"more than one account {names}, so the session's is not known: {several}")
+    raise AccountUntold(f"more than one account {names}, so the session's is not known: {several}")
 
 
 def told(accounts: Sequence[Account], config_dir: str | None) -> Account | None:
@@ -174,7 +175,7 @@ class AccountRoutes:
         elif harness in ("", CLAUDE_CODE):
             account = signed_in(accounts, config_dir)
         else:
-            raise MultiplexerError(f"the {harness} session names no account, so the machine it runs on is not known")
+            raise AccountUntold(f"the {harness} session names no account, so the machine it runs on is not known")
         if (route := self.of(account)) is None:
             raise MultiplexerError(f"the {account.harness} account {account.name} names no multiplexer adapter")
         return account, route

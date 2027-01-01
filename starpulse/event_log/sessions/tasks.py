@@ -298,6 +298,12 @@ def session_row(engine: Engine, session: str) -> tuple[str, Any] | None:
     return None
 
 
+def row_id(engine: Engine, session: str) -> str:
+    """The id of the row of the session `session` names under any of its ids; `session` for one with no row."""
+    found = session_row(engine, session)
+    return found[1].session if found else session
+
+
 def is_open(row: Any) -> bool:
     """Whether the session of `row` has told no end."""
     return row.state in (SessionState.WORKING, SessionState.SETTLED)

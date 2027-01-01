@@ -31,6 +31,10 @@ class MultiplexerError(Exception):
     """An adapter could not do what was asked; its message is the route's reason."""
 
 
+class AccountUntold(MultiplexerError):
+    """What the session said, its row and settings do not tell its account, so asking again answers the same."""
+
+
 @dataclass(frozen=True)
 class Completed:
     """A command that ran to its end."""

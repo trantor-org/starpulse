@@ -316,6 +316,11 @@ class SessionV1(_Api):
         None, description="The name of the harness account it runs on; null when none was recorded."
     )
     terminal: str | None = Field(None, description="The terminal adapter and its handle; null in a harness's own app.")
+    unreachable: str | None = Field(
+        None,
+        description="Why StarPulse cannot tell the account the session runs on, so no event reaches it; null while one can, "
+        "as far as is known.",
+    )
     abilities: list[Ability] = Field(
         [],
         description="What StarPulse can do with a session of its harness: `launch` opens one, `stop` ends it, `freeze` "
