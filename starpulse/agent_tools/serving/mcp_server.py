@@ -59,6 +59,7 @@ lazy from starpulse.agent_tools.client import api_client
 lazy from starpulse.agent_tools.serving.native_scope import scope_through
 lazy from starpulse.agent_tools.serving.openapi_tools import ApiTool, api_tools, missed, send, writer_of
 lazy from starpulse.agent_tools.serving.stopping import STOPPING
+lazy from starpulse.agent_tools.serving.task_replies import ReadMemory
 lazy from starpulse.agent_tools.steps import command_steps
 lazy from starpulse.agent_tools.steps.project import Project
 lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
@@ -841,13 +842,15 @@ class Reads:
     """What every session of one server reads or builds alike, done once however many ask together and, unless asked not
     to, kept until the service restarts. The Board machine changes without one, so what is read off it is kept under
     `activation`'s value, which moves at each activation of it. Callers that ask while a read is under way share its
-    outcome; one that fails or comes back empty is not kept, so the next caller reads again."""
+    outcome; one that fails or comes back empty is not kept, so the next caller reads again. `memory` is what every
+    reader of the server has read of each task."""
 
     def __init__(self, activation: Callable[[], Hashable] | None = None) -> None:
         self._kept: dict[Hashable, Future[Any]] = {}
         self._finding = threading.Lock()
         self.cut_off = threading.Event()  # a session was served the stopgap tools since the board was last read
         self.activation = activation  # None: an activation goes unnoticed, so the Board machine's lanes are not kept
+        self.memory = ReadMemory()
 
     def once[T](self, key: Hashable, read: Callable[[], T], *, keep: bool = True) -> T:
         with self._finding:
@@ -986,7 +989,7 @@ def session_tools(
         exited,
         scoped,
         lane_api,
-        lambda tool, arguments: send(server, tool, arguments, environ),
+        lambda tool, arguments: send(server, tool, arguments, environ, reads.memory),
         local,
         project=project,
         api_names=lambda: (tool.name for tool in built(True, False)),

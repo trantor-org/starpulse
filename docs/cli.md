@@ -49,7 +49,9 @@ starpulse session take <task>                    # in the session's own shell
 `CURSOR_CONVERSATION_ID`). The `board_take` tool is the other way. No harness tells a tool server which session calls
 it, so a hook before the call posts it to `POST /api/v1/sessions:hook`, whose answer writes the calling session into
 the tool's input; an agent is never asked for its id. A session the board launched holds its task already and needs
-neither. The line `starpulse init` prints registers these hooks for Claude Code, and its Cursor files for Cursor. By
+neither. In Claude Code the same hook before `board_task` also writes in who reads, so a later read of a task there
+answers only what changed. The line `starpulse init` prints registers both hooks for Claude Code; its Cursor files
+register the `board_take` one alone, so in Cursor each read of a task answers all of it. By
 hand, in Claude Code's settings, with StarPulse's address:
 
 ```json
@@ -59,7 +61,7 @@ hand, in Claude Code's settings, with StarPulse's address:
            "Stop": [{"hooks": [
              {"type": "http", "timeout": 45, "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"},
              {"type": "command", "command": "[ -n \"$CLAUDE_CODE_MESSAGING_SOCKET\" ] && [ -n \"$CLAUDE_CODE_MESSAGING_TOKEN\" ] || exit 0\ncurl -q -sSf --noproxy '*' -m 10 -o /dev/null -H 'Content-Type: application/json' -H @/dev/fd/3 --data-binary @- 'http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code' 3<<END || exit 1\nX-Starpulse-Inbox: $CLAUDE_CODE_MESSAGING_SOCKET\nX-Starpulse-Inbox-Token: $CLAUDE_CODE_MESSAGING_TOKEN\nX-Starpulse-Entrypoint: $CLAUDE_CODE_ENTRYPOINT\nEND", "timeout": 15}]}],
-           "PreToolUse": [{"matcher": "mcp__starpulse__board_take",
+           "PreToolUse": [{"matcher": "mcp__starpulse__board_take|mcp__starpulse__board_task",
                            "hooks": [{"type": "http",
                                       "url": "http://127.0.0.1:8766/api/v1/sessions:hook?harness=claude-code"}]}]}}
 ```
@@ -206,6 +208,15 @@ session wrote (it relays a person's words), the latest park note and the 5 newes
 what a person said passes `quotesPerson: true` to `board_comment`, which writes the comment as `quoted-by-agent`. A
 `decide` task's comments all come back. `commentsOmitted` counts those left out, and `allComments: true` returns every
 one. A recorded answer is read from the task's `startCriteria` whichever is asked. The HTTP API returns every comment.
+
+A session keeps each tool reply in its history, so the tools repeat little; the HTTP API's replies are whole. A write of
+a task answers its key, state, new `etag` and `changed`, the fields the write named; a create answers the key, title and
+state; `board_move` and `board_take` answer their own record, of the move and of the session. A refusal is answered
+whole. A reader's later `board_task` of a task answers its key, state, `etag`, open criteria and what changed since its
+last read, every comment added or changed since then among it; `view: FULL` or `allComments: true` answers all of it, as
+a session needs once its history is summarized. A hook before `board_task` names the reader, the session and any helper
+agent inside it: Claude Code's `PreToolUse` hook below. With no hook, and after the server restarts, each read is
+answered whole.
 
 `board_briefs(ids)` answers the key, title, state, description and criteria of at most 25 tasks, archived ones too,
 from every page of `GET /api/v1/tasks?view=FULL`, and is listed with `readOnlyHint`. It leaves out a key that names no task. It

@@ -103,7 +103,8 @@ chooses `claude-code` or `cursor`, and `init` says so when no account names a mu
 there: a policy that names the board's roles, launches a session once a start finds room, nudges a settled or silent
 session, resumes a lost one, moves a task to Needs attention when its agent asks, a session could not be started or the
 task actor faulted, archives a task an agent asked to archive and, once a task has ended and its sessions have settled, stops them
-and removes its workspace. The policy, and the store's role, kind and type lists, are then yours to change through the API.
+and removes its workspace. A Backlog task a session takes moves to In Progress.
+The policy, and the store's role, kind and type lists, are then yours to change through the API.
 
 At a terminal `init` asks for your accounts and how StarPulse reaches each; every answer is also a flag. It writes no
 Claude Code settings file: a session StarPulse starts takes its hooks and tools on its start command, and `init` prints

@@ -338,6 +338,17 @@
         ]
       },
       "action": { "kind": "post_event", "machine": "board", "event": "RESUME" }
+    },
+    {
+      "name": "backlog-dispatch_in",
+      "hook": { "point": "condition", "lane": "backlog" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "dispatch_in", "op": "set" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "START" }
     }
   ],
   "roles": {

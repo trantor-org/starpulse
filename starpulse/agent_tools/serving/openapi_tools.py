@@ -18,6 +18,7 @@ from starpulse.agent_tools.client import api_client
 from starpulse.contracts.requests.writer import CLOUD
 from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.scheduler.model.admission import needs_operator
+lazy from starpulse.agent_tools.serving.task_replies import ReadMemory, written
 lazy from starpulse.agent_tools.serving.task_verbs import verb_tools
 
 __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
@@ -76,6 +77,13 @@ _TASK = "board_task"
 _COMMENT_PAGE = 250
 #: How many of the comments nothing else keeps a `board_task` read returns: the newest ones.
 _NEWEST_KEPT = 5
+#: The argument of `board_task` that names who reads, which the session's hook fills.
+_READER = "reader"
+_VIEW = (
+    "Leave it out: where StarPulse can name who reads, a read after your first of a task then answers only what changed "
+    "since your last one, with the open criteria, and elsewhere each read answers all of it. `FULL` answers all of it, "
+    "which you need once your history is summarized; `BASIC` answers the card alone."
+)
 _ALL_COMMENTS = "allComments"
 _ALL_COMMENTS_SCHEMA = {
     "type": "boolean",
@@ -231,6 +239,10 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         properties["reason"] = {**properties["reason"], "description": _ARCHIVE_REASON}
     if name == _TASK:
         properties[_ALL_COMMENTS] = _ALL_COMMENTS_SCHEMA
+        properties[_READER] = {"type": "string", "description": _NAMED_FOR_YOU}
+        if view := properties.get("view"):  # a default is one a caller may fill in, which asks for the whole task
+            properties["view"] = {key: value for key, value in view.items() if key != "default"}
+            properties["view"]["description"] = _VIEW
     if name == _TAKE:
         required.remove("session")
         properties["session"] = {"type": "string", "description": _NAMED_FOR_YOU}
@@ -326,33 +338,50 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
     )
 
 
-def send(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
-    """The status and JSON body the server answers `tool`'s call with; the text of a body that is no JSON."""
+def send(
+    base: str,
+    tool: ApiTool,
+    arguments: Mapping[str, Any],
+    environ: Mapping[str, str],
+    memory: ReadMemory | None = None,
+) -> tuple[int, Any]:
+    """The status and JSON body the server answers `tool`'s call with, a task write's and read's as `task_replies` cuts
+    them; the text of a body that is no JSON. With no `memory`, every read of a task is answered whole."""
     if tool.parts:
         return _send_batch(base, tool, arguments, environ)
     changes = arguments.get("changes")
     if tool.name == _EDIT and isinstance(changes, Mapping) and "archived" in changes:
         return _send_archive(base, tool, arguments, environ)
     if tool.name == _TASK:
-        return _read_task(base, tool, arguments, environ)
+        return _read_task(base, tool, arguments, environ, memory)
     return _exchange(base, tool, arguments, environ)
 
 
-def _read_task(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
-    """The task `arguments` name, in the `FULL` view with the comments worth reading, or all of them when asked."""
-    asked = {name: value for name, value in arguments.items() if name != _ALL_COMMENTS}
+def _read_task(
+    base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str], memory: ReadMemory | None
+) -> tuple[int, Any]:
+    """The task `arguments` name. A reader's later read answers what is new or changed since its last one, every such
+    comment among it. A first read, and one naming a `view` or all the comments, answers that view, the `FULL` one with
+    the comments worth reading or all of them when asked."""
+    asked = {name: value for name, value in arguments.items() if name not in (_ALL_COMMENTS, _READER)}
     status, task = _exchange(base, tool, asked, environ)
     if status != 200 or asked.get("view", "FULL") != "FULL":
         return status, task
-    status, reply = _with_comments(base, tool, task, environ)
-    if status != 200 or arguments.get(_ALL_COMMENTS):
-        return status, reply
-    kept = _worth_reading(task, reply["comments"])
-    return status, {**reply, "comments": kept, "commentsOmitted": len(reply["comments"]) - len(kept)}
+    status, full = _with_comments(base, tool, task, environ)
+    if status != 200:
+        return status, full
+    # against every comment, so one the trim below would drop is still news to a reader who has not had it
+    since = memory.since(reader, full) if memory and (reader := arguments.get(_READER)) else None
+    if arguments.get(_ALL_COMMENTS):
+        return status, full
+    if since is not None and "view" not in asked:
+        return status, since
+    kept = _worth_reading(task, full["comments"])
+    return status, {**full, "comments": kept, "commentsOmitted": len(full["comments"]) - len(kept)}
 
 
 def _worth_reading(task: Mapping[str, Any], said: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The comments of `said` a read of `task` returns unasked, in order. Those with a person's words are kept at any
+    """The comments of `said` a whole read of `task` returns unasked, in order. Those with a person's words are kept at any
     age: a person's own, one a session marks `quotesPerson`, a cloud session's, which relays them, and every one of a
     task that asks a person to decide."""
     if needs_operator(task):
@@ -445,6 +474,10 @@ def _exchange(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: M
         follow_redirects=True,
     )
     try:
-        return response.status_code, response.json()
+        status, reply = response.status_code, response.json()
     except ValueError:
         return response.status_code, response.text
+    # the tool's own path: the request's also holds whatever path the server's address does
+    if status < 400 and tool.method != "GET" and tool.path.startswith("/api/v1/tasks"):
+        reply = written(request, reply)
+    return status, reply

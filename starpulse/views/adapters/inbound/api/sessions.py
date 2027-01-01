@@ -122,6 +122,8 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
     if secret := request.headers.get(hook_rules.INBOX_TOKEN_HEADER):
         return _plain(_registered(request, payload, secret))  # this post records no turn: the harness's HTTP hook does
     if event in hook_rules.BEFORE_TOOL:
+        if read := hook_rules.read_answer(payload):  # a read names its reader, whatever the launch named
+            return _plain(SessionHookAnswerV1(read))
         # a take is answered and not noted: two hooks post it, and its one finish would leave a call open
         answer = hook_rules.take_answer(payload)
         if answer is not None or event != "preToolUse":  # Claude Code's own export records its calls
