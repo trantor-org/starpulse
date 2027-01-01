@@ -1160,8 +1160,9 @@ plus the settings the Autopilot card writes:
 
 `timezone` is `[board] timezone`, the zone the board's day starts at midnight in; like `pauses` it is read-only, and a
 `PATCH` naming it is a 400. `autopilot` is the switch. `fullAccounts` (default `false`, kept in the history store so it survives a restart) lets a
-Claude session start on an account at its usage cap when no account is under it; a live rate-limit hold still marks an
-account full, and each start reads it. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
+Claude session start on an account at its usage cap when no account is under it, except for a task that has had a
+session, which takes one only as the `manualTarget` target; a live rate-limit hold still marks an account full, and each
+start reads it. `sessionCap`, `cpuLimit` and `memoryLimit` are the Admin overrides, `null` when
 `starpulse.toml` sets the value. `pauses` maps each paused harness to when its pause ends; it is read-only, and a `PATCH`
 naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the one row of the
 history store's `ui_preferences` table, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
@@ -1293,18 +1294,22 @@ and `outOfUsage` ("A task out of usage", below), and `PATCH` changes what it nam
 - `manualTarget`: `target`, and no other. When it cannot take the session the start is refused.
 
 The rule picks for a new session. A resume that reopens a task's conversation keeps the account it ran on, whatever the
-rule, `manualTarget` included.
+rule, `manualTarget` included, while that account has usage. When it is out, a new session starts on the account the
+rule picks, and with no account having room the resume waits for one. A restart or an event's wake of a session whose
+account is out opens nothing and stops nothing.
 
 An account is full when a window of its posted usage is at 99%, a usage-limit stop still holds it, or its `session_limit`
 is reached. Admin's `fullAccounts` lets one that is full by its posted usage take a session: under `manualTarget` the
-target, else one only when no account has room. An account that is down takes none under any rule, whatever
+target, else one only when no account has room. A task that has had a session takes such an account only as the
+`manualTarget` target. An account that is down takes none under any rule, whatever
 `fullAccounts` says. A `rule` that is none of the four, a mark out of range, a manual target that names no account or a
 `target` that names none is a 422 that changes nothing. A session already running keeps its account.
 
 #### A task out of usage
 
 `outOfUsage` says what a task that has had a session does when that session's account runs out: it stopped on a usage
-limit, it is full by its posted usage while `fullAccounts` is off, or the pool its model draws on is spent.
+limit, it is full by its posted usage (unless it is the `manualTarget` target and `fullAccounts` is on), or the pool its
+model draws on is spent.
 
 - `SWITCH`, the default: the next account of its own harness with room takes it, as `rule` picks, and an account of the
   selected harness when its own has none.

@@ -243,7 +243,14 @@ class AccountRoutes:
             return True
 
     def sessions(
-        self, engine: Engine, harness: str, accounts: Sequence[Account], *, starts: bool, state: Bucket | None = None
+        self,
+        engine: Engine,
+        harness: str,
+        accounts: Sequence[Account],
+        *,
+        starts: bool,
+        state: Bucket | None = None,
+        usable: Callable[[Account, str], bool] | None = None,
     ) -> SessionReach:
         """What reaches each session of `harness` on its account's machine, as `reaching` tells it, which starts one on the
         account its row records only where `starts`. A reopen is held in `state`, for the watch of the session's end."""
@@ -270,7 +277,11 @@ class AccountRoutes:
             if found := starting(session):
                 found[1].close(session_name(engine, session))
 
-        reach = SessionReach(of, partial(self.running, engine), start, close)
+        def has_usage(session: str) -> bool:
+            found = starting(session) if usable else None
+            return not (usable and found) or usable(found[0], session)
+
+        reach = SessionReach(of, partial(self.running, engine), start, close, usable=has_usage)
         return reach if state is None else replace(reach, reopening=partial(reopened.reopening, state))
 
     def holding(

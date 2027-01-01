@@ -116,6 +116,8 @@ class SessionReach:
     close: Callable[[str], None] = _closing_none
     #: Held around a `close` and the `start` that reopens the session, so that close is not read as its end.
     reopening: Callable[[str], AbstractContextManager[None]] = _reopening_none
+    #: Whether the account a session `start` starts has usage left for it to be resumed on.
+    usable: Callable[[str], bool] = lambda session: True
 
     def reaches(self, session: str, config_dir: str | None) -> bool:
         """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""

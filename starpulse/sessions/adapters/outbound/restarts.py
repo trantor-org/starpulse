@@ -47,15 +47,24 @@ def _runs_on(
     return runs_on
 
 
+def _any_account(account: Account, session: str) -> bool:
+    return True
+
+
 def account_reopens(
-    harness: SessionHarness, engine: Engine, accounts: Sequence[Account], routes: AccountRoutes
+    harness: SessionHarness,
+    engine: Engine,
+    accounts: Sequence[Account],
+    routes: AccountRoutes,
+    usable: Callable[[Account, str], bool] = _any_account,
 ) -> Callable[[Registration], bool]:
-    """Whether a session runs on an account an adapter reopens it through."""
+    """Whether a session runs on an account an adapter reopens it through, and `usable` says it may be resumed on."""
     runs_on = _runs_on(harness, engine, accounts)
 
     def reopens(registration: Registration) -> bool:
         with suppress(StartFailedError, OSError):  # a transcript that cannot be read: `OSError`
-            return routes.of(runs_on(registration)) is not None
+            account = runs_on(registration)
+            return bool(account and routes.of(account)) and usable(account, registration.session)
         return False
 
     return reopens
@@ -71,10 +80,12 @@ def account_reopen(
     *,
     typed: bool = False,
     agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
+    usable: Callable[[Account, str], bool] = _any_account,
 ) -> Callable[[Registration, str], bool]:
     """A resume that reopens the session's conversation through its account's adapter, in its folder and on the account
     its row records, else the one it registered from or its conversation belongs to, and has `line`, kept in `lines`
-    until then, handed to its inbox; False when nothing opened, as on an account that names no adapter. The session
+    until then, handed to its inbox; False when nothing opened, as on an account that names no adapter or that
+    `usable` refuses the session. The session
     reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`,
     `line` is submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
     conversation is reopened on."""
@@ -84,7 +95,7 @@ def account_reopen(
         session = registration.session
         try:
             account = runs_on(registration)
-            if not account or not (route := routes.of(account)):
+            if not account or not (route := routes.of(account)) or not usable(account, session):
                 return False
             # a harness with no inbox is given the line as its prompt, the one way it reads it
             prompted = typed or harness.turn_over(session) is not None
@@ -173,7 +184,9 @@ class HarnessRestarts:
         if not self.reopen:  # a stopped session nothing reopens would be lost
             raise SessionRefused("no account names a multiplexer adapter, so nothing would reopen it")
         if not self.reopens(_registration(session)):
-            raise SessionRefused("no multiplexer adapter reaches the session's account, so nothing would reopen it")
+            raise SessionRefused(
+                "no multiplexer adapter reaches the session's account, or it is out of usage, so nothing would reopen it"
+            )
         if session.pid or self.engine is None:
             self.harness.stop(session)
         elif held := self.routes.opened(self.engine, session.session):

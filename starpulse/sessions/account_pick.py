@@ -9,6 +9,18 @@ from starpulse.sessions.ports.harness import Account, AccountUsage
 _PREFERRED_UNDER = 95.0
 
 
+def own_choice(stored: AccountChoice, account: str) -> AccountChoice:
+    """The choice a task kept to `account` is judged by: the stored one when it is a manual target naming it, else the
+    default, which takes no round robin turn."""
+    named = stored.rule is AccountRule.MANUAL_TARGET and stored.target == account
+    return stored if named else AccountChoice()
+
+
+def resume_takes_full(choice: AccountChoice, allow_full: bool) -> bool:
+    """Whether a task that has had a session may take an account out of usage: only a manual target may be one."""
+    return allow_full and choice.rule is AccountRule.MANUAL_TARGET
+
+
 def pick_account(
     accounts: Sequence[Account],
     refusing: Collection[str],
