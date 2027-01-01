@@ -150,7 +150,7 @@ receives no telemetry answers 501. Its columns:
   edit; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states; `implement` is the rest of
   what the board machine's Stays hold, rework after review included, all of a task with no WORKTREE_READY, and the fixes
   a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine first
-  moves to a state after `start`, its first gate. A phase with no step and no compaction is not reported.
+  moves to a state after `start`, its first gate. A phase with no step, no compaction and no tokens is not reported.
   In the `qa` Stays, `qa` keeps the reviewers' steps and the main session's work of running a round; building is
   `implement`. A round runs from a subagent launch until the next edit, so the main session's steps before the first
   launch, and from an edit until the next launch, are building, and a rejected call is no edit. So are all the steps of
@@ -162,8 +162,8 @@ receives no telemetry answers 501. Its columns:
 - `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
-  against one uncached input token of the model that used them: an output token 5; a cache read 0.025 on Fable and
-  Mythos 5.1 and 5.2, 0.05 on Opus and Sonnet 5.5 and 5.6, else 0.1; a cache write 2 from the main thread, which keeps it
+  against one uncached input token of the model that used them: an output token 5, or 3 on Grok 4.7; a cache read 0.025 on Fable and
+  Mythos 5.1 and 5.2, 0.05 on Opus and Sonnet 5.5 and 5.6, 0.25 on Grok 4.7, 0.4 on Composer 2.5, else 0.1; a cache write 2 from the main thread, which keeps it
   one hour, and 1.25 from a subagent or a background call, which keeps it five minutes. An export names no lifetime, so
   a main thread whose cache is kept five minutes reads high. Past figures are estimates: migrating a store infers how
   long its earlier cache writes were kept. An opening step's writes count as one hour. A stored row's other writes count
@@ -175,7 +175,9 @@ receives no telemetry answers 501. Its columns:
   recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there.
   `norm_profile`: the pair of the cell used, `mixed` for the fallback pooling every pair, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
-  peers' qa; a task that ran neither qa nor deliver takes its cell's median whole-task `wte` instead. `above_norm`: `task_wte` is over 3 times `norm_wte`.
+  peers' qa; a task that ran neither qa nor deliver takes its cell's median whole-task `wte` instead. `above_norm`: `task_wte` is over 3 times `norm_wte`. A task
+  holding tokens under no step, as a Cursor turn's are, is in no norm or step median; its own figures hold all of it.
+  A phase of such turns alone is never `phase_above_norm`, and a qa or deliver one leaves `norm_wte` the whole-task median.
 - `overcounted`: true when two of the task's events before `[analytics] counted_once_since` hold spend. Until an
   install reaches that time's fix, a model call is stored once per machine tracking the task, so `steps`, the tokens and
   `wte` read high; the stored rows are left as written. Set the key to when this install upgraded; without it no task is

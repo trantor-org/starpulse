@@ -113,7 +113,9 @@ def detailed(
                     "phaseNormWte": norm,
                     "normProfile": used,
                     "noNormReason": None if norm is not None else spend.why_no_norm(cell),
-                    "phaseAboveNorm": norm is not None and phase["wte"] > spend.FLAG_RATIO * norm,
+                    "phaseAboveNorm": norm is not None
+                    and not spend.whole_turns(phase["steps"], phase["wte"])
+                    and phase["wte"] > spend.FLAG_RATIO * norm,
                 }
             )
         found.append({**record, "phases": phases})
@@ -174,6 +176,16 @@ def recomputed(
     phased: defaultdict[str, dict[str, tuple[str, float, int]]] = defaultdict(dict)
     for row in rows:
         phased[row["task_id"]][row["phase"]] = (row["profile"], row["wte"], row["steps"])
+    # a task with a turn stores no weights: its record is of the phases this pass read, or else of those stored
+    stored_phases = norm_reads.phases_of(engine, owed)
+    unweighted = {
+        uuid: {row["phase"]: row for row in json.loads(held_as)}
+        for uuid, held_as in stored_phases.items()
+        if uuid not in spent and uuid not in phased
+    }
+    for uuid, own in (unweighted | dict(spent)).items():
+        if own:
+            phased[uuid] = {name: (row["profile"], row["wte"], row["steps"]) for name, row in own.items()}
     passed: defaultdict[Cell, dict[tuple[str, str | None], float]] = defaultdict(dict)
     for median in norms:
         passed[median.kind, median.size][median.phase, median.profile or None] = median.median
@@ -185,7 +197,6 @@ def recomputed(
     medians = {key: pair for key, pair in medians.items() if pair != (None, None)}
     stored_medians = norm_reads.step_medians_of(engine, needed)
     stepped = sorted({key[:2] for key, _ in medians.items() ^ stored_medians.items()})
-    stored_phases = norm_reads.phases_of(engine, owed)
     phases = {uuid: _stored_phases(rows) for uuid, rows in spent.items() if uuid in found}
     phases = {uuid: held_as for uuid, held_as in phases.items() if stored_phases.get(uuid) != held_as}
     reopened = stored_phases.keys() - found.keys()

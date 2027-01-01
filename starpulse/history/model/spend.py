@@ -9,17 +9,19 @@ step, its first main-thread request, whenever it ran; `discovery` is the build m
 an `advised` qa round and before delivery's first gate and, in `qa`, the building: the main session's steps before a
 subagent launch, or from an edit until the next one, and those of a subagent that is no QA lens or judge; `implement` is
 the rest of what the board machine's Stays hold, those fixes and that building with it, and all of a task with no
-WORKTREE_READY. A phase with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
+WORKTREE_READY. A phase with no step, no compaction and no tokens is not reported, and a Stay of unknown spend counts for
+nothing.
 
 `wte` weighs a step's tokens as the provider prices them against one uncached input token of the step's model: an
-output token 5, a cache read at the model's multiplier (`_CHEAP_READS`), and a cache write 2 when the main thread made
+output token 5, or 3 on Grok 4.7, a cache read at the model's multiplier (`_PRICES`), and a cache write 2 when the main thread made
 it, which keeps it one hour, else 1.25, the five minutes a subagent keeps it. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
 has, per phase, a `phase_norm_wte`, the median `wte` of that phase over the cell's tasks that ran it; a row whose
 profile cell is under `MIN_N` falls back to the mixed kind x size cell, and its `norm_profile` says which cell it
 took (its own profile, `mixed`, or null with no norm). A phase over `FLAG_RATIO` times it is `phase_above_norm`. A task's `norm_wte` sums the norms of the phases it ran, so a qa round
 is weighed against peers' qa; a task that ran neither `qa` nor `deliver` (typically one closed with no PR, all its spend
 in `implement`) takes instead its cell's whole-task median, the median of the peers' summed phase `wte` (their main
-profile's cell with `MIN_N` of them, else the mixed one). A task over `FLAG_RATIO` times its `norm_wte` is `above_norm`.
+profile's cell with `MIN_N` of them, else the mixed one). A task over `FLAG_RATIO` times its `norm_wte` is `above_norm`. A phase
+of turns alone (`whole_turns`) is never `phase_above_norm`, nor makes its task reviewed.
 
 A phase's `background_models` are the `models` every step of which was a background call (a side request with no
 subagent: the harness's own prompt suggestion or session title), still counted in its steps, tokens and `wte`.
@@ -82,15 +84,17 @@ PHASES = ("setup", MachineState.DISCOVERY, *TIMED_PHASES)
 READY = (MachineState.DISCOVERY, "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
-#: A cache write's and a cache read's published price against one uncached input token of the same model: a write by
-#: how long it is kept, a read by model id, `_ANY_READ` for any model not listed.
+#: A model's output and cache-read price against one uncached input token: `_ANY_PRICE` for any model not listed.
+#: A cache write is priced by how long it is kept, not by model.
 _HOUR_WRITE = 2.0
 _FIVE_MINUTE_WRITE = 1.25
-_CHEAP_READS = (
-    (re.compile(r"(?:fable|mythos)-5-[12](?!\d)"), 0.025),
-    (re.compile(r"(?:opus|sonnet)-5-[56](?!\d)"), 0.05),
+_PRICES = (
+    (re.compile(r"(?:fable|mythos)-5-[12](?!\d)"), 5.0, 0.025),
+    (re.compile(r"(?:opus|sonnet)-5-[56](?!\d)"), 5.0, 0.05),
+    (re.compile(r"grok-4\.7"), 3.0, 0.25),
+    (re.compile(r"composer-2\.5"), 5.0, 0.4),
 )
-_ANY_READ = 0.1
+_ANY_PRICE = (5.0, 0.1)
 #: What a pair counts apart, as `opening_<name>`, for the opening steps among its own.
 OPENED = ("steps", *CLASSES, "wte")
 
@@ -100,8 +104,8 @@ def wte(step: Mapping[str, Any]) -> float:
     tokens = step["tokens"]
     write = _HOUR_WRITE if step.get("origin") == "main" else _FIVE_MINUTE_WRITE
     model = step.get("model") or ""
-    read = next((price for named, price in _CHEAP_READS if named.search(model)), _ANY_READ)
-    return tokens["input"] + write * tokens["cache_write"] + read * tokens["cache_read"] + 5 * tokens["output"]
+    output, read = next(((out, cached) for named, out, cached in _PRICES if named.search(model)), _ANY_PRICE)
+    return tokens["input"] + write * tokens["cache_write"] + read * tokens["cache_read"] + output * tokens["output"]
 
 
 _FIELDS = (*CLASSES, "steps", "compactions", "wte")
@@ -274,13 +278,28 @@ def _inside(stay: Mapping[str, Any], held: list[dict[str, Any]]) -> bool:
     )
 
 
+def _turn(row: Mapping[str, float]) -> bool:
+    """Whether `row` holds tokens and no step, as a Cursor turn not yet split into its calls does."""
+    return row["steps"] == 0 and any(row[name] > 0 for name in CLASSES)
+
+
+def _counts(row: Mapping[str, float]) -> bool:
+    return row["steps"] > 0 or _turn(row)
+
+
+def holds_turn(held: list[dict[str, Any]]) -> bool:
+    """Whether any of a task's Stays holds a turn: such a task's figures are no sample of a norm or a step median."""
+    return any(_turn(row) for stay in held if stay["spend"] is not None for row in _totals([stay]).values())
+
+
 def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
     """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the board machine's
     less the build machine's from WORKTREE_READY on and less what `qa`, `deliver` or `review_fix` Stays hold from before
     it, with every opening step, which no other phase counts; `discovery` the build machine's `discovery`, `qa`,
     `deliver` and `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement`
     the rest of the board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts
-    for nothing; a phase with no step and no compaction is left out, and no step or token count is below zero."""
+    for nothing; a phase with no step, no compaction and no tokens is left out, and no step or token count is below
+    zero."""
     board = [stay for stay in held if stay["spend"] is not None and stay["machine"] == "board"]
     known = [_past_opening(stay) for stay in held if stay["spend"] is not None]
     past = [stay for stay in known if stay["machine"] == "board"]
@@ -315,18 +334,21 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     rows = {}
     for name, pairs in found.items():
         total = {field: round(sum(row[field] for row in pairs.values()), 6) for field in _FIELDS}
-        if total["steps"] <= 0 and total["compactions"] <= 0:
+        if total["compactions"] <= 0 and not _counts(total):
             continue
         # Over-counted inner Stays can take more than the board's hold; `wte` stays signed, so the reported rows still net.
         total |= {field: max(total[field], 0) for field in ("steps", *CLASSES)}
-        spent = {pair: row for pair, row in pairs.items() if row["steps"] > 0}
+        spent = {pair: row for pair, row in pairs.items() if _counts(row)}
         main = max(spent, key=lambda pair: spent[pair]["wte"], default=("", ""))
         unseen = defaultdict[str, float](float)  # a model's steps that were no background call
+        models = set()
         for (model, _), row in spent.items():
-            unseen[model] += row["steps"] - row["background"]
+            models.add(model)
+            if row["steps"] > 0:
+                unseen[model] += row["steps"] - row["background"]
         rows[name] = {
             **total,
-            "models": sorted(unseen),
+            "models": sorted(models),
             "background_models": sorted(model for model, steps in unseen.items() if steps <= 0),
             "profile": profile_of(main[0], main[1] or ""),
         }
@@ -533,6 +555,11 @@ def _task_norm(held: Norms, main: str, reviewed: bool, phase_norms: list[float |
     return None if None in phase_norms else sum(n for n in phase_norms if n is not None)
 
 
+def whole_turns(steps: float, wte: float) -> bool:
+    """Whether a phase holds turns alone, each landed whole in it: no norm of that phase measures what it holds."""
+    return steps == 0 and wte > 0
+
+
 def stored_totals(phased: Mapping[str, tuple[str, float, int]], held: Norms) -> tuple[str, int, float, float | None]:
     """The main profile, steps, `wte` and norm of one task, `phased` its stored phases as (profile, `wte`, steps) and
     `held` its cell's medians, by the rules of `task_spend`."""
@@ -542,7 +569,8 @@ def stored_totals(phased: Mapping[str, tuple[str, float, int]], held: Norms) -> 
     for _, _, wte, _ in ordered:
         total += wte
     values = [phase_norm(held, phase, profile)[0] for phase, profile, _, _ in ordered]
-    norm = _task_norm(held, main, any(phase in REVIEWED for phase in phased), values)
+    reviewed = any(phase in REVIEWED and not whole_turns(steps, wte) for phase, _, wte, steps in ordered)
+    norm = _task_norm(held, main, reviewed, values)
     return main, sum(steps for *_, steps in ordered), total, norm
 
 
@@ -566,7 +594,9 @@ def task_spend(
     phase_norms: dict[str, list[float | None]] = defaultdict(list)
     for (task, _), (value, _) in norm.items():
         phase_norms[task].append(value)
-    reached = {task for task, phase in rows if phase in REVIEWED}
+    reached = {
+        task for (task, phase), row in rows.items() if phase in REVIEWED and not whole_turns(row["steps"], row["wte"])
+    }
     task_norm = {
         task: _task_norm(held[task], main[task], task in reached, values) for task, values in phase_norms.items()
     }
@@ -583,7 +613,9 @@ def task_spend(
             "phase_norm_wte": norm[(task, phase)][0],
             "norm_profile": norm[(task, phase)][1],
             "no_norm_reason": None if norm[(task, phase)][0] is not None else why_no_norm(cells[task]),
-            "phase_above_norm": norm[(task, phase)][0] is not None and row["wte"] > FLAG_RATIO * norm[(task, phase)][0],
+            "phase_above_norm": norm[(task, phase)][0] is not None
+            and not whole_turns(row["steps"], row["wte"])
+            and row["wte"] > FLAG_RATIO * norm[(task, phase)][0],
         }
         for (task, phase), row in sorted(rows.items(), key=lambda kv: (kv[0][0], PHASES.index(kv[0][1])))
     ]

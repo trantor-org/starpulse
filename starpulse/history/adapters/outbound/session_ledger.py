@@ -48,7 +48,7 @@ from starpulse.history.model import ledger
 from starpulse.history.model.ledger import SPENT, Counting
 from starpulse.history.model.steps import profile_of_most, profile_totals, session_totals
 
-__all__ = ["SessionLedger", "decode", "encode", "key_of"]
+__all__ = ["SessionLedger", "SpentTasks", "decode", "encode", "key_of"]
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +60,31 @@ _SPENT_KEPT_S = 7 * 24 * 3600.0
 
 #: How many sessions' raw tails a ledger keeps built between exports.
 _TAILS_KEPT = 128
+
+
+class SpentTasks:
+    """The `SPENT` map of one writer of spend: its entries are read once, at its first write."""
+
+    def __init__(self, state: Bucket) -> None:
+        self._state = state
+        self._at: dict[str, float] | None = None
+
+    def note(self, tasks: set[str]) -> None:
+        """Keep each of `tasks` in the map at now, and drop any entry older than seven days."""
+        if not tasks:
+            return
+        now = time.time()
+        if self._at is None:
+            self._at = load_map(self._state, SPENT)
+        for task in tasks:
+            keep_entry(self._state, SPENT, task, now)
+            self._at[task] = now
+        cutoff = now - _SPENT_KEPT_S
+        # copied: hook requests note from several threads
+        for task in [task for task, at in self._at.copy().items() if at <= cutoff]:
+            # another writer may have refreshed it since this one read it: drop it only while its stored time is old
+            swap_entry(self._state, SPENT, task, lambda at: None if not isinstance(at, float) or at <= cutoff else at)
+            self._at.pop(task, None)
 
 
 def key_of(harness: str, session: str) -> str:
@@ -105,7 +130,7 @@ class SessionLedger:
         self._ledgers = ledgers
         self._state = state
         self._counting = counting
-        self._spent_at: dict[str, float] | None = None  # the `SPENT` entries, read at the first fold
+        self._spent_tasks = SpentTasks(state)
         #: The signals each session's last fold kept raw, so the next export builds only the signals it brings.
         self._tails: dict[str, dict[str, Signal]] = {}
         self._activity = Activity(state)
@@ -192,19 +217,7 @@ class SessionLedger:
         return fold.untaken
 
     def _spent(self, tasks: set[str]) -> None:
-        if not tasks:
-            return
-        now = time.time()
-        if self._spent_at is None:
-            self._spent_at = load_map(self._state, SPENT)
-        for task in tasks:
-            keep_entry(self._state, SPENT, task, now)
-            self._spent_at[task] = now
-        cutoff = now - _SPENT_KEPT_S
-        for task in [task for task, at in self._spent_at.items() if at <= cutoff]:
-            # another ledger may have refreshed it since this one read it: drop it only while its stored time is old
-            swap_entry(self._state, SPENT, task, lambda at: None if not isinstance(at, float) or at <= cutoff else at)
-            del self._spent_at[task]
+        self._spent_tasks.note(tasks)
 
     def _fold(
         self,

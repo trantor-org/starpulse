@@ -54,6 +54,10 @@ class Services:
     """Notes what a task's session did, for a harness that exports no record; raises `Unavailable` as `report_session` does."""
     note_prompt: Callable[[str, str, float], None] | None = None
     """Notes a prompt `(session, prompt, at)` a session's hook reports, for a harness whose transcript names no typist."""
+    record_spend: Callable[..., None] | None = None
+    """Adds a Cursor turn's tokens to its task, once per `generation_id`, and keeps the turn's start and end."""
+    keep_turn_start: Callable[[str], None] | None = None
+    """Keeps when a Cursor turn started, by `generation_id`, for the spend record its `stop` writes."""
     helpers: Helpers | None = None
     """The background helpers of each session, for a harness whose turn end names none."""
     collect_messages: Callable[[str], Collected] | None = None

@@ -30,7 +30,7 @@ class SpendPhase(_Api):
     cache_read: int = Field(description="Tokens sent to the model that it read from its cache.")
     cache_write: int = Field(description="Tokens sent to the model that it wrote to its cache.")
     wte: float = Field(
-        description="Uncached input + 5 x output + cache reads and writes at their model's published price."
+        description="Uncached input + output, cache reads and cache writes at their model's published price, 5 x output except 3 on Grok 4.7."
     )
     compactions: int = Field(description="The compactions that fell in the phase.")
     models: list[str] = Field(description="The ids of the models that made the phase's requests.")
