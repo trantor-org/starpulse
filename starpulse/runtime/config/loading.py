@@ -47,7 +47,7 @@ from starpulse.intake.declaration.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
 from starpulse.runs.model.config import Producer, RunsInstance
 from starpulse.runtime.config.env import overlay
-from starpulse.runtime.config.file import discover, variable
+from starpulse.runtime.config.file import discover, linked_folder, variable
 from starpulse.runtime.config.model import (
     WORKER_MEMORY_MB,
     AccountFile,
@@ -488,16 +488,13 @@ def _file(written: Mapping[str, Any]) -> ConfigFile:
 
 
 def _alert_rules(file: ConfigFile, path: Path | None) -> Path | None:
-    """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park.
-
-    Only the config file's own link is followed: a link above it, which a deploy moves to a new release, is followed again
-    at each read."""
+    """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park. It is read
+    from `linked_folder`, so a link above the config, which a deploy moves to a new release, is followed again at each
+    read."""
     name = file.board.get("alert_rules")
     if not name:
         return None
-    while path and path.is_symlink():
-        path = path.parent / path.readlink()
-    found = (path.absolute().parent if path else Path.cwd()) / name
+    found = (linked_folder(path) if path else Path.cwd()) / name
     if not found.is_file():
         raise ConfigError(f"board: alert_rules {found} does not exist")
     return found

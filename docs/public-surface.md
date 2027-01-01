@@ -167,8 +167,8 @@ library helper refuses one left at the root. With StarPulse stopped, move the fi
 `machine = "board.yaml"` becomes `machine = "../board.yaml"`, and `path = ".starpulse/board"` becomes `path = "board"`.
 An install with no `database_url`, `[bridge] store_dir` or `sessions_dir` also moves `starpulse-history.sqlite` (with its
 `-wal` and `-shm` files), `starpulse-nats` and `starpulse-sessions` into `.starpulse/`; StarPulse refuses to start while
-one is left behind and prints the `mv` command. Sessions, `[workspace]` commands and policy commands still run in the
-project folder. A branch cut before the move gets it by rebasing.
+one is left behind and prints the `mv` command. Sessions and `[workspace]` commands still run in the project folder, as
+do policy commands unless the settings file is itself a link (`serving.md`). A branch cut before the move gets it by rebasing.
 
 ## Board types
 

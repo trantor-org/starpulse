@@ -9,7 +9,7 @@ sends. The task actor keeps a start it could not make as `failed`, which it park
 import json
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log.state import kept
@@ -121,14 +121,28 @@ def restarted(state: Bucket, holder: str) -> None:
     kept.keep_entry(state, RESTARTS, holder, None)
 
 
-def hand_events(state: Bucket, task: str, session: str, lines: Mapping[str, str], reason: str) -> None:
+def hand_events(
+    state: Bucket,
+    task: str,
+    session: str,
+    lines: Mapping[str, str],
+    reason: str,
+    parts: Mapping[str, Sequence[object]] | None = None,
+) -> None:
     """Hand the task actor the event `lines` of `task`, by subject, whose ended `session` the bridge leaves alone,
     beside those it has not sent yet: the newest of a subject replaces the one before. Lines `hold_handed` keeps stay
-    kept."""
+    kept. `parts` are each line's `[payload, asked]`, for its count once a session has it."""
 
     def add(row: object) -> dict[str, Any]:
         before = row if isinstance(row, dict) else {"lines": {}}
-        return {**before, "session": session, "reason": reason, "lines": {**before["lines"], **lines}}
+        kept_parts = {**before.get("parts", {}), **{subject: list(part) for subject, part in (parts or {}).items()}}
+        return {
+            **before,
+            "session": session,
+            "reason": reason,
+            "lines": {**before["lines"], **lines},
+            "parts": kept_parts,
+        }
 
     kept.swap_entry(state, HANDED, task, add)
 

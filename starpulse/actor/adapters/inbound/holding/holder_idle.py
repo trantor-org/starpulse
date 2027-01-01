@@ -26,7 +26,7 @@ from starpulse.board.model.writes import LaneRequest
 from starpulse.contracts.sessions.signals import waiting
 from starpulse.contracts.tasks.operator_ask import chat_line
 from starpulse.contracts.values.task_values import LiftName
-from starpulse.event_log.asks import start_requests, usage_limits
+from starpulse.event_log.asks import prompted, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.sessions import activity as session_activity
 from starpulse.event_log.sessions import lines as session_lines
@@ -45,6 +45,8 @@ if TYPE_CHECKING:  # annotation only
 lazy from starpulse.sessions.identity import held_tasks, holds
 
 _REFUSAL_CHARS = 300
+#: How often lines whose prompt's session ended with no start reported are put in another with nothing else to start it.
+_PROMPTED_AGAIN = 1
 #: The sent row of an answer that kept its task in Needs attention.
 _HELD_ANSWER = "held_answer"
 
@@ -78,7 +80,7 @@ _NUDGE_ANSWER_S = 1200.0
 class HolderIdleMixin:
     def _init_holder_idle(
         self,
-        resume: Callable[..., None] | None,
+        resume: Callable[..., object] | None,
         background_at: Callable[[str], float | None],
         helpers_running: Callable[[str], bool],
         log: EventLog | None,
@@ -106,17 +108,20 @@ class HolderIdleMixin:
         """Make the one session start for the events of `name`'s ended session, which `_start_session_of` prompts it
         with. A task not worked or reviewed holds them for whichever session works it next. A frozen or finished task's
         are dropped, as are a former holder's never held so, while another session runs the task or it is not worked or
-        reviewed. A restart under way is waited out, and a start that failed keeps them for the next."""
+        reviewed. A restart under way is waited out, and a start that failed keeps them for the next. Those in a prompt
+        stay until its session reports a start; one that ended first is sent them once more."""
         self._take_back_question(name)
         if self._state is None or (row := start_requests.handed_of(self._state, name)) is None:
             return  # sent with a start made since this call was queued
+        prompt = prompted.of(self._state, name)
         with self._lock:
             agent = self._feed.task(name, lean=True)
             restarting = self._under_restart(name)
         roles = self._feed.roles
         holder = agent.get("assignee") if agent else None
         held = row.get("held")
-        former = not held and not holds(holder, row["session"], self._feed.continuation(name))
+        # lines put in a prompt are the task's, whichever session its start made
+        former = not held and not prompt and not holds(holder, row["session"], self._feed.continuation(name))
         staffed = agent is not None and roles.staffed(agent["state"])
         if (
             agent is None
@@ -125,15 +130,32 @@ class HolderIdleMixin:
             or (former and (not staffed or self._alive(name)))
         ):
             start_requests.handed_sent(self._state, name, row["lines"])
+            prompted.keep(self._state, name, None)
         elif not staffed:  # its session stays closed, or is given nothing to read
             if not held:  # written once: each write of the row is heard back here
                 start_requests.hold_handed(self._state, name)
         elif restarting:
             self._retry_later(name, lambda: self._send_handed(name))
+        elif (
+            prompt
+            and prompted.carries(prompt, row["lines"])
+            and (prompt["tries"] > _PROMPTED_AGAIN or self._in_prompt(name, prompt, row["lines"]))
+        ):
+            return  # in a live prompt, or sent again already: the task's next start carries them
         else:
             # a running session only takes its lines: that is a delivery, and no restart
             due = None if self._port.alive(name) is True else "events"
             self._resume(name, lambda: self._send_handed(name), cause=row["reason"], due=due)
+
+    def _in_prompt(self: TaskActor, name: str, prompt: Mapping[str, Any] | None, lines: Mapping[str, str]) -> bool:
+        """Whether a session that runs holds `lines` of `name` in its prompt: the holder the prompt names, not ended."""
+        if prompt is None or not prompted.carries(prompt, lines) or self._port.alive(name) is not True:
+            return False
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        holder = agent.get("assignee") if agent else None
+        session = prompt.get("session", "")
+        return session not in prompt.get("ended", {}) and holds(holder, session, self._feed.continuation(name))
 
     def _wake_answered(self: TaskActor, name: str) -> None:
         at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime(
@@ -273,7 +295,7 @@ class HolderIdleMixin:
 
         resume()
 
-    def _send_answer(self: TaskActor, name: str, start: Callable[..., None]) -> bool:
+    def _send_answer(self: TaskActor, name: str, start: Callable[..., object]) -> bool:
         """Have `start` submit the answer owed to `name`'s stopped session, its words as the user's prompt, led by the
         task so none reads as a command. False when none is owed, or its user has written to it since, when the answer
         goes to its inbox after that start."""
@@ -610,16 +632,49 @@ class HolderIdleMixin:
         refusal = refusal_of(self._memory.of(name))  # an unheld task's resume is told why its Review move was refused
         self._take_back_question(name)
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
-        lines = handed["lines"] if handed else {}
         steps = [_refusal_step(refusal)] if refusal else []
         if woken and not any(woken in step for step in steps):  # a refusal's wake says what its step already does
             steps.append(woken)
-        text = " ".join([*steps, *lines.values()])
-        self._resumer(name, **said, **({"text": text} if text else {}))
-        if self._state is not None and lines:
-            start_requests.handed_sent(self._state, name, lines)
+        self._start_with_handed(name, self._resumer, steps, handed, said)
         if parked and woken:
             self.queued(name, partial(self._tell_question, name))  # the stopped session's question, if still open
+
+    def _start_with_handed(
+        self: TaskActor,
+        name: str,
+        resumer: Callable[..., object],
+        steps: list[str],
+        handed: Mapping[str, Any] | None,
+        said: Mapping[str, str],
+    ) -> None:
+        """Start the session of `name` with `steps` and the lines `handed` to it, which stay handed until it has them."""
+        if self._state is None or handed is None:
+            text = " ".join(steps)
+            resumer(name, **said, **({"text": text} if text else {}))
+            return
+        before = prompted.of(self._state, name)
+        lines = handed["lines"]
+        if self._in_prompt(name, before, lines):
+            lines = {}  # the prompt of the session that runs holds them
+        text = " ".join([*steps, *lines.values()])
+        parts = handed.get("parts", {})
+        sending = {subject: [line, *parts.get(subject, ("", False))] for subject, line in lines.items()}
+        if sending:  # kept before the start, whose session may report while it is still being made
+            prompted.sent(self._state, name, sending, self._wall())
+        try:
+            went = resumer(name, **said, **({"text": text} if text else {}))
+        except Exception:
+            if sending:
+                prompted.keep(self._state, name, before)
+            raise
+        if not sending:
+            return
+        if went == prompted.SESSION_LINE:  # counted as the running session is given it
+            prompted.forwarded(self._state, name, sending)
+        elif isinstance(went, str):  # the session whose prompt holds them, counted once it reports a start
+            prompted.named(self._state, name, went)
+        else:
+            prompted.took(self._state, name, self._holder(name) or handed["session"], sending)
 
     @contextmanager
     def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:

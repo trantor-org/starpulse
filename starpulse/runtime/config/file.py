@@ -55,6 +55,16 @@ def discover(path: Path | None) -> Path | None:
     return path.resolve() if path.parent.name == PROJECT_DIRECTORY else path
 
 
+def linked_folder(named: Path | None) -> Path:
+    """The folder of the settings file `named`, or the working directory's, links to. Only the file's own links are
+    followed, so the path keeps each folder link above it that `named` spells, and a later use follows one that moved.
+    The working directory a relative path starts from has its links resolved already."""
+    path = (named or SETTINGS).absolute()
+    while path.is_symlink():
+        path = path.parent / path.readlink()
+    return path.parent
+
+
 def variable(*path: str) -> str:
     """The environment variable of the setting at `path`, its tables then its key."""
     return PREFIX + "_".join(path).upper()

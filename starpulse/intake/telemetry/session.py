@@ -57,7 +57,8 @@ class SessionAdapter:
     """The adapter port's `session`: no `/ingest` route (the API publishes, `publisher`) and no table of its own.
 
     `bound` names the harness and the task of a session, `halted` the moment a harness's session halted for good when its
-    last turn is one: a turn that ends in a halt ends the session, and `closed` is told so."""
+    last turn is one: a turn that ends in a halt ends the session, and `closed` is told so. `started` is told of each
+    session that reported a start, with its task and the time."""
 
     name = NAME
     consumers: Mapping[str, Sequence[str]] = {"harness": [REPORT]}
@@ -79,8 +80,10 @@ class SessionAdapter:
         bound: Callable[[str], tuple[str, str | None]],
         halted: Callable[[str, str], float | None],
         closed: Callable[[str, str], None],
+        started: Callable[[str, str | None, float], None] = lambda _session, _task, _at: None,
     ) -> None:
         self._log, self._bound, self._halted, self._closed = log, bound, halted, closed
+        self._started = started
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
         return Refusal(404, "no_route")
@@ -124,6 +127,8 @@ class SessionAdapter:
         logger.info("session report: session=%s at=%s event=%s", session, event.data["at"], event.data["event"])
         # a repeat appends nothing and still looks for the halt: the report may be a retry that failed after its append
         repeat = said == SessionReport.SETTLED and not extra["blocked"] and _just_settled(store, session, at)
+        if name == "SESSION_STARTED":  # ahead of the event, so its reader finds the prompt's lines taken
+            self._started(session, task, at)
         if not (halt_check or repeat):
             append(name, event.id, extra)
         if name != "SESSION_SETTLED" or (halt := self._halted(harness, session)) is None or halt > at:

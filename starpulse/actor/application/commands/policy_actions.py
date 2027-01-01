@@ -232,6 +232,7 @@ class PolicyActions:
         bucket: Bucket,
         state: ForgeState | None = None,
         cwd: Path | None = None,
+        commands_in: Path | None = None,
         forge: Forge | None = None,
         sessions: SessionHost | None = None,
         create: Callable[..., Written] | None = None,
@@ -248,7 +249,9 @@ class PolicyActions:
         self._read_model = ReadModel(log.engine)
         self._pulls = pulls
         self._state = state
-        self._cwd = (cwd or Path.cwd()).absolute()  # unresolved, so a link a release moves is followed at each run
+        self._cwd = (
+            commands_in or cwd or Path.cwd()
+        ).absolute()  # unresolved, so a link a release moves is followed at each run
         self._adapters = adapters or {}
         self._forge = forge
         self._sessions = sessions

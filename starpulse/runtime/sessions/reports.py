@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.bridge.following.intake import Intake
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
+from starpulse.event_log.asks import prompted
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import claude_sessions
@@ -84,7 +85,11 @@ def start(config: Any, log: EventLog, stop: StopEvent, ledger: Callable[[], Sess
         return config.harness, None
 
     adapter = session_intake.SessionAdapter(
-        log, bound, halts(config, log.engine), lambda harness, session: telemetry_log(ledger()).close(harness, session)
+        log,
+        bound,
+        halts(config, log.engine),
+        lambda harness, session: telemetry_log(ledger()).close(harness, session),
+        partial(prompted.reported, buckets.state(config)),
     )
     url = buckets.url(config)
     consume(url, Intake(url), adapter, log.engine, dead_letters(url), Metrics(), stop)

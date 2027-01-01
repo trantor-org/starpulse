@@ -18,7 +18,9 @@ from starpulse.bridge.publishing.publisher import Publisher
 from starpulse.bridge.subjects.naming import stream_subjects
 from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.contracts.values.store_values import Harness
+from starpulse.event_log.asks import prompted
 from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.tasks.incident_scope import token
 from starpulse.pulls.adapters.outbound.pulls import stored_head
@@ -149,9 +151,18 @@ def collectors(
             delivered()
             return "", _nothing
 
+        uncounted = {
+            line.subject: (line.text, line.payload, line.asked)
+            for event, line in zip(sent, map(line_for, sent), strict=True)
+            if session_lines.MACHINE in event.origins  # no notifier posts it, so it is counted from here
+        }
+
         def told() -> None:
             delivered()
             keep_told(state, name, sent)
+            if uncounted:
+                prompted.had(state, session, uncounted)
+                uncounted.clear()  # a repeated answer marks them again
             logger.info("session %s: %s given in its turn", session, ", ".join(lines))
 
         return automated("\n".join(lines.values())), told

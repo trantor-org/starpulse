@@ -34,6 +34,7 @@ from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
 lazy from starpulse.contracts.values.store_values import Harness
+lazy from starpulse.event_log.asks import prompted
 lazy from starpulse.event_log.asks.usage_limits import stopped_among
 lazy from starpulse.event_log.database.location import project_folder
 lazy from starpulse.event_log.store.workspaces import WorkspaceRecords
@@ -47,6 +48,7 @@ lazy from starpulse.runtime.sessions.inboxless import Inboxless
 lazy from starpulse.runtime.workers import board_figures
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.identity import halted
+lazy from starpulse.sessions.ports.notify import Line
 
 if TYPE_CHECKING:
     from starpulse.history.adapters.outbound.session_ledger import SessionLedger
@@ -370,14 +372,17 @@ def default_starters(
             cursor_routes,
             state,
             cursor.notifier(
-                wakes,
+                lambda _session, _lines: None,  # counted once the session reports the start
                 routes=cursor_routes,
                 agent=session_reopen.session_model(config, cursor.name, log, lambda: shared()[1]),
             ),
             held_by,
             folder,
             reads.keeps_lines,
-        )
+        ).awaiting_reports(state)
+        prompted.follow_had(
+            lambda session, rows: wakes(session, [Line(*row) for row in rows]), state, own
+        )  # the lines a task actor's start or a reopened chat has
         check_ends, unwatched = end_watcher(
             log,
             registry,
@@ -429,7 +434,7 @@ def default_starters(
                 waiting=only_waiting(lambda: built[1] if (built := shared.peek()) else None),
                 quiet_checks=config.bridge.quiet_checks,
                 # with no task actor to start it, a task session is resumed here like any other
-                hand_over=handing(state, lambda: built[1] if (built := shared.peek()) else None, wakes)
+                hand_over=handing(state, lambda: built[1] if (built := shared.peek()) else None)
                 if config.task_actor and config.start_sessions
                 else None,
                 continuation=continuation_of(lambda: built[1] if (built := shared.peek()) else None),

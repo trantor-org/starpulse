@@ -68,7 +68,7 @@ from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subjects.subscriptions import EXPLICIT
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
 from starpulse.contracts.values.store_values import Harness
-from starpulse.event_log.asks import start_requests
+from starpulse.event_log.asks import prompted, start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.outbox.stream import Unavailable
@@ -593,14 +593,11 @@ def _inherited(events: Sequence[Event], task: str) -> list[Event]:
     ]
 
 
-def handing(
-    state: Bucket,
-    feed: Callable[[], BoardFeed | None],
-    delivered: Callable[[str, Sequence[Line]], None],
-) -> HandOver:
+def handing(state: Bucket, feed: Callable[[], BoardFeed | None]) -> HandOver:
     """The `hand_over` of `route`: the events of an ended session go to the task actor under the task it holds, else
     under a task it subscribed as that task's holder and no longer is. None for a session with neither, which the bridge
-    resumes itself, and False while the board is not built, so the events are delivered again."""
+    resumes itself, and False while the board is not built, so the events are delivered again. None counts as delivered
+    here: the task actor may still drop it."""
 
     def hand(session: str, origins: Collection[str], lines: Sequence[Line], reason: str) -> bool | None:
         if (board := feed()) is None:
@@ -613,11 +610,9 @@ def handing(
         if task is None:
             return None
         newest = {line.subject: line for line in lines}  # as a notifier posts them: what is counted is what is handed
-        unsent = (start_requests.handed_of(state, task) or {}).get("lines", {})
-        start_requests.hand_events(
-            state, task, session, {subject: line.text for subject, line in newest.items()}, reason
-        )
-        delivered(session, [line for subject, line in newest.items() if unsent.get(subject) != line.text])
+        texts = {subject: line.text for subject, line in newest.items()}
+        parts = {subject: (line.payload, line.asked) for subject, line in newest.items()}
+        start_requests.hand_events(state, task, session, texts, reason, parts)
         return True
 
     return hand
@@ -844,6 +839,8 @@ def route(
                 if held
                 else "quieted, nothing sent"
                 if not lines
+                else "handed to the task actor"
+                if taken
                 else "delivered"
                 if delivered
                 else "not delivered"
@@ -937,6 +934,8 @@ def end_watcher(
         return found is not None and not session_tasks.is_open(found[1])
 
     def ended(session: str, pid: int | None) -> None:
+        if state is not None:  # no later report of it is of the prompt the bridge reopened it with
+            prompted.ended(state, session, session, time.time())
         task = holds(session)
         once = ended_id(session, str(pid)) if pid is not None else gone_id(log.engine, task, session) if task else None
         row = session_tasks.session_row(log.engine, session)

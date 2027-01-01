@@ -700,6 +700,12 @@ directory is read when it exists. A `starpulse.toml` left at the root is refused
 file is read from the file's own folder. In `.starpulse/`, the default Board and machine folders stay `.starpulse/board`
 and `.starpulse/machines`, and sessions and `[workspace]` commands run in the project folder.
 
+A policy's `run_command` runs in the folder the file links to, or in the project folder when that is `.starpulse/`.
+The file's own links are followed once, at start. A folder link above it, such as one naming the deployed version, is
+followed at each command when `--config` is an absolute path through that link, so the next command runs from where it
+points then. A relative path, or none, starts from the working directory with its links already resolved, so moving one
+of those changes nothing until a restart.
+
 The default SQLite store must be on a local disk because WAL mode does not work on network filesystems such as NFS
 or SMB. When the project or config lives on network storage, set `database_url` to a SQLite file on a local disk instead.
 

@@ -21,9 +21,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from starpulse.event_log.database.location import project_folder
 from starpulse.event_log.log.event_log import use_pool_role
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client
+from starpulse.runtime.config.file import linked_folder
 from starpulse.runtime.serving.listen import listen_options
 from starpulse.runtime.supervising.memory import watch
 lazy from starpulse.board.adapters.holder_idle import dispatcher, teller
@@ -316,7 +318,11 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         **loader,
         worker_board=worker_board,
         history_store=history_store,
-        start_delivery=partial(start_delivery, base=path.parent if path else Path.cwd()),
+        start_delivery=partial(
+            start_delivery,
+            base=path.parent if path else Path.cwd(),
+            commands_in=project_folder(linked_folder(args.config)),
+        ),
         intake_receiver=partial(intake_receiver.start, listening=handed_socket(GITHUB_FD_ENV)),
         intake_check=intake_receiver.check,
         pins_of=GitHub,

@@ -24,7 +24,7 @@ from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import Ability, SessionState
-from starpulse.event_log.asks import link_events, start_intents, usage_limits
+from starpulse.event_log.asks import link_events, prompted, start_intents, usage_limits
 from starpulse.event_log.asks.incident_requests import follow_requested
 from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
 from starpulse.event_log.asks.usage_limits import follow as follow_limits
@@ -453,7 +453,7 @@ def _resumer(
     rules: Rules | None = None,
     left: Callable[[str], bool] = lambda session: False,
     switch: Switch | None = None,
-) -> Callable[..., None]:
+) -> Callable[..., str | None]:
     """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
     which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
     `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
@@ -549,14 +549,17 @@ def _resumer(
         if barred:
             raise StartFailedError(barred)
 
-    def resume(task: str, text: str | None = None, words: str = "", **asked: str) -> None:
-        carry_on(task, text, words, **asked)
+    def resume(task: str, text: str | None = None, words: str = "", **asked: str) -> str | None:
+        """Where `text` went: the session with no inbox whose prompt holds it, which has it once it reports a start, or
+        `prompted.SESSION_LINE` for a running one it was published to; None otherwise."""
+        went = carry_on(task, text, words, **asked)
         try:  # it went through, so a later long pause starts fresh again
             usage_limits.forget_paused(buckets.state(config), task)
         except Unavailable:  # the session started: a raise would report it unstarted
             logger.warning("cannot forget that %s waited for its account", task, exc_info=True)
+        return went
 
-    def carry_on(task: str, text: str | None = None, words: str = "", **asked: str) -> None:
+    def carry_on(task: str, text: str | None = None, words: str = "", **asked: str) -> str | None:
         # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
         # its user's own prompt, which no inbox line is
         replaced: session_tasks.Listed | None = None
@@ -570,7 +573,8 @@ def _resumer(
             is not None
         ):
             move(task, barred, asked, switch)
-            return
+            return None
+        given = bool(text)  # the caller's own lines, apart from the rule's words
         if routes is not None and "answer" not in asked:
             if not (bound := bound_to(log, task)):
                 if (last := ended_last(log, task)) and not moved_off(last):
@@ -589,7 +593,7 @@ def _resumer(
                 words = ""  # a running session's delivery, not its restart: the lines alone, as `reused` sends them
             # a start someone asked for names its verb and runs no rule, so no rule has words for its idle session
             elif reused(routes, task, bound, text, "" if asked.get("quiet") else words or _carry_on_line(task, asked)):
-                return
+                return prompted.SESSION_LINE if given else None
             elif not moved_off(bound):
                 earlier = bound
         # a start the operator asked for names its own verb, and opens a new session; a quiet one only holds the
@@ -635,21 +639,23 @@ def _resumer(
             session = start(task, **query, **closing)
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
+        went = session if given and takes_no_message(query["harness"], session) else None
         if holder == session and undispatched(session):
             # the starter bound the session it opened, so the board already shows it as the holder
             pin(task, session, before if before != session else "", agent.get("state"), query["harness"])
-            return
+            return went
         if holder == session or (earlier and (session, holder) == (earlier.session, earlier.runs)):
-            return  # the start reused the holder's session
+            return went  # the start reused the holder's session
         closed = replaced is not None and holder in (replaced.session, replaced.runs)
         try:
             if not closed and holds_already(task, holder, session):
-                return  # reused too, under its harness id
+                return went  # reused too, under its harness id
         except StartFailedError:
             if routes is not None:  # another running session took the task while this one opened
                 close_opened(routes, task, session)
             raise
         pin(task, session, holder, agent.get("state"), query["harness"])
+        return went
 
     return resume
 
@@ -736,6 +742,7 @@ def policy_actions(
     base: Path,
     cursors: Cursors,
     bucket: Bucket,
+    commands_in: Path,
 ) -> PolicyActions | None:
     """What the task actor does for a policy's moment, over the log's policies; None for a start with no event log."""
     if log is None:
@@ -756,6 +763,7 @@ def policy_actions(
         bucket=bucket,
         state=GitHubState(pulls, reads),
         cwd=project_folder(base),
+        commands_in=commands_in,
         forge=_forge(pulls),
         sessions=host,
         create=board.create,
@@ -779,14 +787,17 @@ def start_delivery(
     state: Bucket,
     after_project: Callable[[], None] | None = None,
     base: Path | None = None,
+    commands_in: Path | None = None,
 ) -> tuple[TaskActor | None, Callable[[], None] | None]:
     """Start the Pulls context: the task actor, the projection of the pull store to the Board,
     and the unblock of dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store
     changed), each None when not started.
 
     The actor records the lane of each write it makes on `feed` (`BoardFeed.record_written`); `after_project` runs
-    after each set of pull request rows reaches the feed. Raises `ValueError` naming a table the board cannot serve.
+    after each set of pull request rows reaches the feed. A policy's command runs in `commands_in`, else in `base`'s
+    project folder. Raises `ValueError` naming a table the board cannot serve.
     """
+    folder = base or Path.cwd()
     # a config can turn the store off, and a task then carries no PR state
     release = config.release
     reads_kept = KvCursors(buckets.github_reads(config))
@@ -795,16 +806,17 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
-        registry = inbox.registry_in(base or Path.cwd(), config.bridge.sessions_dir)
+        registry = inbox.registry_in(folder, config.bridge.sessions_dir)
         routes = account_routes(config)
-        rules = policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd(), reads_kept, state)
+        commands = commands_in or project_folder(folder)
+        rules = policy_actions(config, board, feed, edit, log, pulls, harness, folder, reads_kept, state, commands)
         launched = rules.launch if rules else None  # how the built-in starter opens a session
         switching = partial(
             answer_switch,
             feed=feed,
             dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
             started=lambda task: started(log.engine, task),
-            start=_starter(config, harness, base or Path.cwd(), feed, log, launched),
+            start=_starter(config, harness, folder, feed, log, launched),
             opened=partial(session_tasks.opened_by, log.engine),
             restore=partial(session_tasks.taken, log.engine),
             close=partial(routes.close_switched, state, AccountStates(state)),
@@ -816,7 +828,7 @@ def start_delivery(
         resume = _resumer(
             config,
             harness,
-            base or Path.cwd(),
+            folder,
             HarnessSetting(log).get,
             feed,
             dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config)),
@@ -942,14 +954,10 @@ def start_delivery(
                 feed,
                 account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
             ),
-            launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched),
-            session_start=_policy_session(
-                config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, log, launched
-            ),
+            launch=_launcher(config, harness, folder, HarnessSetting(log).get, feed, log, launched),
+            session_start=_policy_session(config, harness, folder, HarnessSetting(log).get, feed, log, launched),
             ask_start=resume,
-            restarts=restarts(config, harness, log, base or Path.cwd(), lambda: feed)
-            if config.start_sessions
-            else None,
+            restarts=restarts(config, harness, log, folder, lambda: feed) if config.start_sessions else None,
             policy=rules,
             alert_prefix=config.alert_owner_prefix,
             limits=config.session,
