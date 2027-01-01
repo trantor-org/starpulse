@@ -122,7 +122,7 @@ lazy from starpulse.github.application.commands.ci_trail import CiTrail
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.runtime.sessions.reports import halts
 lazy from starpulse.sessions import identity
-lazy from starpulse.sessions.ports.harness import NO_MACHINE
+lazy from starpulse.sessions.ports.harness import NO_MACHINE, without_inbox
 lazy from starpulse.sessions.ports.multiplexer import MultiplexerError
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
@@ -929,7 +929,9 @@ def start_delivery(
             ),
             background_at=background_active_at(harness, feed, reaching_machine(config, log.engine)),
             helpers_running=helpers.Helpers(
-                state, config.session_harnesses(), reaching_machine(config, log.engine, Harness.CURSOR)
+                state,
+                config.session_harnesses(),
+                reaching_machine(config, log.engine, without_inbox(config.session_harnesses())),
             ).running,
             live=live,
             main_green=_main_green(config, pins, reads_kept),

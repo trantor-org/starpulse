@@ -14,7 +14,7 @@ again. Nothing retries it on a timer: the next call, or a person's Reconnect, fi
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -235,15 +235,15 @@ class AccountRoutes:
         session: str,
         accounts: Sequence[Account],
         config_dir: str | None = None,
-        harness: str = CLAUDE_CODE,
+        harness: str | Collection[str] = CLAUDE_CODE,
     ) -> tuple[Account, Multiplexer] | None:
-        """The account of `harness` that `session` runs on and its adapter, told as `reaching` tells them, however the
+        """The account of `harness`, or of one of them, that `session` runs on and its adapter, told as `reaching` tells them, however the
         session was opened; None when neither is known or the account names no adapter."""
         if not self.adapters:
             return None
         with suppress(MultiplexerError):
             account, route = self.reaching(engine, accounts, session, config_dir)
-            if account.harness == harness:
+            if account.harness in ((harness,) if isinstance(harness, str) else harness):
                 return account, route
         return None
 

@@ -88,6 +88,7 @@ class ResumedSessions(ABC):
     #: session, and stops as the account's adapter that opened it closes it.
     abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.PUSH)
     reports_open = False  # no hook rides its launch command
+    has_inbox = False
     #: Its message is on its command, and tmux refuses a command over 16 KiB, which the rest of the command shares.
     start_message_limit = 12_000
 

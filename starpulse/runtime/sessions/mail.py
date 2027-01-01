@@ -17,10 +17,10 @@ from starpulse.bridge.following.delivery import Event, JetStreamMailbox
 from starpulse.bridge.publishing.publisher import Publisher
 from starpulse.bridge.subjects.naming import stream_subjects
 from starpulse.contracts.tasks.operator_ask import automated
-from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import prompted
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import lines as session_lines
+from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.tasks.incident_scope import token
 from starpulse.pulls.adapters.outbound.pulls import stored_head
@@ -112,7 +112,7 @@ def collectors(
     while the task actor holds lines for it or a freeze halts it, which leaves its events waiting."""
     waits, take = _waiting(config, frozen)
     reads = TaskReads(lambda: feed)
-    harness = config.session_harnesses()[Harness.CURSOR]
+    harnesses = config.session_harnesses()
     waiting = only_waiting(lambda: feed)
 
     def collect(session: str) -> Collected:
@@ -134,7 +134,8 @@ def collectors(
             events,
             told_to(state, name),
             session,
-            harness,
+            # a session with no row yet is told as the configured harness's
+            harnesses[session_tasks.harness_bound(engine, session) or config.harness],
             feed.roles,
             quiet=config.bridge.quiet_moves,
             quiet_checks=config.bridge.quiet_checks,
