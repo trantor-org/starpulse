@@ -13,6 +13,7 @@ __all__ = [
     "Activity",
     "BlockName",
     "CheckStatus",
+    "CheckVerdict",
     "ENTRY_WAITS",
     "CriterionKind",
     "Deed",
@@ -158,6 +159,14 @@ class ActionOutcome(_FieldSet):
     WAITING = "waiting"
     DONE = "done"
     FAILED = "failed"
+
+
+class CheckVerdict(_FieldSet):
+    """What a check result says: the command's `PASS` or `FAIL`, or `ERROR` for a run that gave neither."""
+
+    PASS = "PASS"
+    FAIL = "FAIL"
+    ERROR = "ERROR"
 
 
 #: The end of a binding's Transition hook a policy state names.

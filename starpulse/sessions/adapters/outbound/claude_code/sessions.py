@@ -65,6 +65,9 @@ class ClaudeCodeSessions:
     skills_dir = ClaudeHarness.skills_dir
     abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.FREEZE, Ability.WATCH, Ability.PUSH)
     reports_open = True
+    #: Its line goes into the inbox, which drops one whose JSON frame passes 1 MiB, and that JSON writes a byte as up to
+    #: six.
+    start_message_limit = 150_000
 
     def __init__(
         self, environ: Mapping[str, str], transcripts: str | None = None, freezer: CgroupFreezer | None = None

@@ -55,6 +55,8 @@ class CursorAgentSessions:
     #: session, and stops as the account's adapter that opened it closes it.
     abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.PUSH)
     reports_open = False  # no hook rides its launch command
+    #: Its message is on its command, and tmux refuses a command over 16 KiB, which the rest of the command shares.
+    start_message_limit = 12_000
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()

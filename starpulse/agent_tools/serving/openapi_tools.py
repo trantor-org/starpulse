@@ -376,11 +376,11 @@ def _read_task(
         return status, full
     if since is not None and "view" not in asked:
         return status, since
-    kept = _worth_reading(task, full["comments"])
+    kept = worth_reading(task, full["comments"])
     return status, {**full, "comments": kept, "commentsOmitted": len(full["comments"]) - len(kept)}
 
 
-def _worth_reading(task: Mapping[str, Any], said: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def worth_reading(task: Mapping[str, Any], said: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The comments of `said` a whole read of `task` returns unasked, in order. Those with a person's words are kept at any
     age: a person's own, one a session marks `quotesPerson`, a cloud session's, which relays them, and every one of a
     task that asks a person to decide."""

@@ -28,7 +28,9 @@ refusal names the one item that was refused.
    `AND milestoneId=<m-N>`. Each item names its `key`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
    has not completed: `board_task` names its `dependencies`, which a listed task leaves out.
-3. Read the task with `board_task` for its `description`, `criteria` and `rel.pullRequests` before starting.
+3. Read the task with `board_task` for its `description`, `criteria` and `rel.pullRequests` before starting. When your
+   start message carries the task's brief, that is this read of `description` and `criteria`. The brief names no pull
+   request, so read `rel.pullRequests` only when its comments show earlier work.
 
 Done when you can name the task and why nothing it depends on is open.
 

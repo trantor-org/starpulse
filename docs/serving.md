@@ -1470,10 +1470,16 @@ the harness has to be on `PATH` on that account's machine. With no account that 
 server asks of the starter is refused, saying so. A shell in the pane sets `STARPULSE_LAUNCH` to the new session id and appends `starpulse.session=<id>` to any
 `OTEL_RESOURCE_ATTRIBUTES` the pane inherits. Every start, restart and resume of a task's session also sets
 `STARPULSE_TASK` to the task and `STARPULSE_WORKTREE` to the folder it works in, which the tool server's headers are
-filled from; where Cursor makes its own worktree, a shell on the session's machine names the folder Cursor puts it in. The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
-`cursor-agent create-chat` makes, which the launch then resumes. The session is handed one line, `Start <task>`: Claude
-Code's through its inbox, which the `SessionStart` hook in `--settings` registers: StarPulse writes the line there
-through the account's adapter and records the session `opened`; Cursor's on the launch command, its opening recorded by the starter.
+filled from; where Cursor makes its own worktree, a shell on the session's machine names the folder Cursor puts it in.
+The task is held by that new session id, and its spend bills there; for Cursor the id is the chat
+`cursor-agent create-chat` makes, which the launch then resumes. A new session's first message is the line
+`Start <task>`, then any lines the start carries, then the task's brief as plain text: its title, size and `etag`,
+description, open criteria, notes and the comments a `board_task` read returns unasked, read as that tool reads them.
+A brief that takes the message past what the harness takes (150,000 bytes for Claude Code, 12,000 for Cursor, whose
+message is on its command) is left out whole, and the session reads the task. A reopened conversation holds its brief, so
+it is handed only the lines. Claude Code's message goes through its inbox, which the `SessionStart` hook in
+`--settings` registers: StarPulse writes it there through the account's adapter and records the session `opened`;
+Cursor's is on the launch command, its opening recorded by the starter.
 
 A task that has had a session stays on that session's harness, whichever one Autopilot is set to: its resume, its start
 when moved to In Progress and a policy's start of it all take it, as does a `POST /api/v1/tasks/{id}:start` that names no

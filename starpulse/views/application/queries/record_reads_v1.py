@@ -27,9 +27,17 @@ from starpulse.contracts.api.dto.v1.records import (
     RecordsRequestV1,
 )
 from starpulse.contracts.api.dto.v1.shared import InvalidPageToken
-from starpulse.contracts.api.dto.v1.tasks import CommentListRequestV1, CommentsV1
+from starpulse.contracts.api.dto.v1.tasks import (
+    CheckResultDetailV1,
+    CheckResultListRequestV1,
+    CheckResultsV1,
+    CheckResultV1,
+    CommentListRequestV1,
+    CommentsV1,
+)
 from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.machines.machine_store import MachineStore
+from starpulse.event_log.store.check_results import CheckResults
 from starpulse.event_log.store.machine_registry import active_versions
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.views.application.queries.list_filter import list_filter, matches, scoped
@@ -45,6 +53,7 @@ MAX_SIZE = {
     "milestones": {"BASIC": 250, "FULL": 250},
     "machines": {"BASIC": 250, "FULL": 25},
     "policies": {"BASIC": 250, "FULL": 250},
+    "checkResults": {"BASIC": 250, "FULL": 100},  # a row's `details` may hold 64 KiB
 }
 MAX_COMMENTS = 250
 #: `to_camel` once a name: its regexes on every record were a seventh of a milestone list's CPU.
@@ -107,6 +116,20 @@ def list_milestones(asked: RecordsRequestV1, board: NativeBoard) -> MilestonesV1
     records, token, total = _numbered(board.milestones_page, "milestones", asked)
     found = [milestone_view(record) for record in records]
     return MilestonesV1(milestones=found, nextPageToken=token, totalSize=total)
+
+
+def list_check_results(asked: CheckResultListRequestV1, results: CheckResults, uuid: str) -> CheckResultsV1:
+    """The page `asked` for of the check results of the Task `uuid`, oldest first."""
+    # the list takes no filter, so a token is tied to its task where another list's is tied to its filter
+    after = page_place(asked.pageToken, uuid, NAMED)[0] if asked.pageToken else ""
+    size = size_of(MAX_SIZE["checkResults"][asked.view], asked.pageSize)
+    full = asked.view == "FULL"
+    rows, total = results.page(uuid, after, size + 1, detailed=full)  # one past: whether another follows
+    page = rows[:size]
+    token = page_token((page[-1]["id"],), uuid) if len(rows) > size else ""
+    model = CheckResultDetailV1 if full else CheckResultV1
+    found = [model.model_validate({_camel(field): value for field, value in row.items()}) for row in page]
+    return CheckResultsV1(checkResults=found, nextPageToken=token, totalSize=total)
 
 
 def list_comments(asked: CommentListRequestV1, board: NativeBoard, uuid: str) -> CommentsV1:

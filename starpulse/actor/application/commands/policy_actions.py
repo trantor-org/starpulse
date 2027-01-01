@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 from uuid import uuid4
@@ -25,6 +26,7 @@ from uuid import uuid4
 from prometheus_client import Counter, generate_latest
 from sqlalchemy import Engine, select
 
+from starpulse.actor.application.commands import check_results
 from starpulse.actor.model import derivation
 from starpulse.actor.ports.board_reads import TaskLinkReads
 from starpulse.board.model.acceptance import ADD_CRITERION
@@ -52,6 +54,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store.actor_history import HELD_KINDS, SETTLE_KINDS, ActorHistory
+from starpulse.event_log.store.check_results import CheckResults
 from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import LAUNCH
@@ -260,6 +263,7 @@ class PolicyActions:
         self._links = links
         self._policies = PolicyRegistry(log.engine)
         self._runs = ActorHistory(log.engine)
+        self._checks = CheckResults(log.engine)
         project = (cwd or Path.cwd()).resolve()
         self._workspaces = Workspaces(WorkspaceRecords(log.engine), workspace, project, adapters)
         self._held = held  # each session of a task, by UUID, as its workspace reaches it
@@ -858,7 +862,7 @@ class PolicyActions:
         """Run `action` on `task`, `by` the policy and binding; why it failed, or None."""
         match action["kind"]:
             case "run_command":
-                return self._command(action["command"], task)
+                return self._command(action, task, pull)
             case "make_workspace" | "remove_workspace":
                 # a rule outside a launch has no account picked: the task's latest route is where its sessions run
                 held = self._held(task.get("uuid") or "")
@@ -1052,16 +1056,28 @@ class PolicyActions:
         ended = bool(self._feed.finished([task["id"]]))
         return self._workspaces.remove(uuid, task["id"], ended=ended, sessions=self._held(uuid))
 
-    def _command(self, command: Sequence[str], task: Mapping[str, Any]) -> str | None:
+    def _command(self, action: Mapping[str, Any], task: Mapping[str, Any], pull: tuple[str, int] | None) -> str | None:
+        """Run the action's command, keeping what it prints where it names a `result`; why it failed, or None."""
+        command, ran = action["command"], partial(self._printed, task=task)
+        if not (name := action.get("result")):
+            return ran(command)[0]
+        if not (uuid := task.get("uuid")):
+            return "the moment has no task"
+        named = self._pulls_of(task, pull) if pull else []
+        # the command is told the task alone, so it may judge any of its pull requests, not only the one the hook names
+        return check_results.judge(self._checks, uuid, name, [*self._pulls_of(task, None), *named], command, ran)
+
+    def _printed(self, command: Sequence[str], task: Mapping[str, Any]) -> tuple[str | None, str]:
         """Run `command` through the adapter of the account of the task's newest session that records one, else on this
-        machine. A session opened through an adapter its account no longer has fails it."""
+        machine, and answer why it failed, or None, with its stdout. A session opened through an adapter its account no
+        longer has fails it."""
         bound = session_tasks.listed(self._log.engine, uuid) if (uuid := task.get("uuid")) else []
         newest = next((row for row in reversed(bound) if row.account), None)
         route = self._adapters.get((newest.harness, newest.account)) if newest else None
         if newest and newest.terminal and not route:
-            return f"no adapter reaches the {newest.harness} account {newest.account}"
+            return f"no adapter reaches the {newest.harness} account {newest.account}", ""
         run = route_run(route, self._cwd) if route else command_run(self._cwd)
-        return run([part.replace("{id}", task["id"]) for part in command])[0]
+        return run([part.replace("{id}", task["id"]) for part in command])
 
     def _edit(self, task: str, changes: Mapping[str, Any]) -> str | None:
         if self._editor is None:

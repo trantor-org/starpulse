@@ -16,7 +16,7 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.keys import TaskKeys
-from starpulse.contracts.values.store_values import ActionOutcome
+from starpulse.contracts.values.store_values import ActionOutcome, CheckVerdict
 from starpulse.event_log.schema.tables import (
     UtcDateTime,
     adapter_config,
@@ -40,6 +40,7 @@ __all__ = [
     "BindSession",
     "CloseRuns",
     "DiscardRun",
+    "KeepCheckResults",
     "EndWorkspace",
     "KeepWorkspace",
     "SpendMedian",
@@ -758,6 +759,30 @@ class KeepFailedRun(Write):
 
     def apply(self, db: Connection) -> None:
         _starpulse_board.keep_failed_run(db, self.model_dump_json())
+
+
+class CheckResultRow(BaseModel):
+    """A `check_results` row: `pull` names its pull request by (repository, number), None where none was bound."""
+
+    id: str
+    task_id: str
+    pull: tuple[str, int] | None
+    name: str
+    verdict: CheckVerdict
+    head_sha: str | None
+    details: str | None
+
+
+class KeepCheckResults(Write):
+    """Write each of `rows` under its id, replacing what it said, and delete the `dropped` ones."""
+
+    name: ClassVar[str] = "keep_check_results"
+    repeatable: ClassVar[bool] = True
+    rows: list[CheckResultRow]
+    dropped: list[str]
+
+    def apply(self, db: Connection) -> None:
+        _starpulse_board.keep_check_results(db, self.model_dump_json())
 
 
 class KeepWorkspace(Write):

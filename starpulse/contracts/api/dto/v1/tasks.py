@@ -32,7 +32,7 @@ from starpulse.contracts.tasks.risk import Risk, RiskState
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.tiers import Tier
 from starpulse.contracts.values.pull_values import TaskLinkRole
-from starpulse.contracts.values.store_values import LinkRole
+from starpulse.contracts.values.store_values import CheckVerdict, LinkRole
 
 View = Literal["BASIC", "FULL"]
 #: The mark of a field the server sets: no write takes it.
@@ -278,6 +278,60 @@ class CommentsV1(_Api):
     comments: list[TaskCommentV1] = Field(..., description="This page's comments; empty when the filter keeps none.")
     nextPageToken: str = Field(description="Empty on the last page.")
     totalSize: int = Field(..., description="How many comments the filter keeps, over every page.")
+
+
+class CheckResultListRequestV1(_Request):
+    """The query of `GET /api/v1/tasks/{id}/checkResults`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    view: View = "BASIC"
+
+
+class CheckResultV1(_Api):
+    """The `BASIC` view of what one run of a policy command recorded for a pull request of a Task."""
+
+    id: UUID = Field(..., description="The result's UUID. Output only.", json_schema_extra=_SET)
+    taskId: UUID = Field(..., description="The Task it was recorded on. Output only.", json_schema_extra=_SET)
+    pullRequestId: UUID | None = Field(
+        ...,
+        description="The pull request it is for; null while the Task has none it can be bound to. Output only.",
+        json_schema_extra=_SET,
+    )
+    name: str = Field(..., description="The name the policy action records under. Output only.", json_schema_extra=_SET)
+    verdict: CheckVerdict = Field(
+        ...,
+        description="`ERROR` for a run that gave neither `PASS` nor `FAIL` for the pull request. Output only.",
+        json_schema_extra=_SET,
+    )
+    headSha: str | None = Field(
+        ..., description="The head commit it judged; null where none is known. Output only.", json_schema_extra=_SET
+    )
+    current: bool = Field(
+        ...,
+        description="Whether it counts: the newest of its name for its pull request, and for that request's current "
+        "head. Output only.",
+        json_schema_extra=_SET,
+    )
+    recordedOn: AwareDatetime = Field(..., description="When it was recorded. Output only.", json_schema_extra=_SET)
+
+
+class CheckResultDetailV1(CheckResultV1):
+    """The `FULL` view of a check result."""
+
+    details: str | None = Field(
+        ..., description="What the command said of it, or why it is `ERROR`. Output only.", json_schema_extra=_SET
+    )
+
+
+class CheckResultsV1(_Api):
+    """A page of a Task's check results, oldest first."""
+
+    checkResults: list[CheckResultV1 | CheckResultDetailV1] = Field(
+        ..., description="This page's results, each with `details` in the `FULL` view."
+    )
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int = Field(..., description="How many results the Task has, over every page.")
 
 
 class SessionLinkV1(_Api):

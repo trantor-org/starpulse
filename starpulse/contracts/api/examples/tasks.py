@@ -71,6 +71,17 @@ _COMMENT = {
     "parkNote": False,
     "harness": "",
 }
+_CHECK_RESULT = {
+    "id": s.EARLIER_TASK_ID,
+    "taskId": s.TASK_ID,
+    "pullRequestId": s.DOC_ID,
+    "name": "license",
+    "verdict": "FAIL",
+    "headSha": "0f1e2d3c4b5a69788796a5b4c3d2e1f001122334",
+    "current": True,
+    "details": "One new dependency has no license.",
+    "recordedOn": s.UPDATED,
+}
 _DETAIL = _SUMMARY | {
     "impact": Rating.MEDIUM,
     "urgency": Rating.LOW,
@@ -185,6 +196,13 @@ VIEWS: dict[str, dict[str, Any]] = {
     "TasksV1": {
         view: {"tasks": [task], "nextPageToken": "", "totalSize": 1, "position": s.POSITION}
         for view, task in (("BASIC", _LISTED), ("FULL", _DETAIL | {"comments": [_COMMENT]}))
+    },
+    "CheckResultsV1": {
+        view: {"checkResults": [result], "nextPageToken": "", "totalSize": 1}
+        for view, result in (
+            ("BASIC", {name: value for name, value in _CHECK_RESULT.items() if name != "details"}),
+            ("FULL", _CHECK_RESULT),
+        )
     },
     "TaskSpendRecordListV1": {
         view: {"spend": [record], "nextPageToken": "", "totalSize": 1}
