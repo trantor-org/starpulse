@@ -1,5 +1,5 @@
 """A session's Claude Code transcript records, split by the task each belongs to, and what else is read of a session's
-files on its account's machine, a Cursor helper's transcript among them.
+files on its account's machine, Cursor's and Grok Build's among them.
 
 The signals StarPulse stores keep no tool arguments and no message text, so a consumer that needs a tool call's input
 and result reads the transcript: `<transcripts>/<project>/<session>.jsonl`, in `[board] transcripts`, or on the machine
@@ -21,7 +21,7 @@ from typing import Any
 
 from starpulse.contracts.events.adapter_records import TaskKeys
 from starpulse.contracts.sessions.signals import CLAUDE_CODE, Signal, claimed
-from starpulse.event_log.sessions import claude_sessions, cursor_sessions
+from starpulse.event_log.sessions import claude_sessions, cursor_sessions, grok_sessions
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
 from starpulse.harness.model.analytics import Analytics
 from starpulse.history.model.session_health import attributed
@@ -35,6 +35,9 @@ __all__ = [
     "cursor_helper_through",
     "cursor_written_through",
     "cursor_tail_through",
+    "grok_helper_through",
+    "grok_over_through",
+    "grok_written_through",
     "last_turn",
     "owner_through",
     "records_by_task",
@@ -93,13 +96,9 @@ file="${1:-${CLAUDE_CONFIG_DIR:-${2:-$HOME}}}/.claude.json"
 named='"oauthAccount"[[:space:]]*:[[:space:]]*{[^{}]*"accountUuid"[[:space:]]*:[[:space:]]*"[^"]*"'
 grep -a -A20 '"oauthAccount"' "$file" | tr -d '\\n' | LC_ALL=C grep -a -o "$named" | head -n 1
 """
-#: Of the Cursor session `$2` under the home `$1`, else that machine's own: how many seconds ago the transcript of its
-#: helper `$3` was written, an empty line for one not written, then that transcript's last `$4` bytes. Of two copies of
-#: the session's transcript, its helper is the one beside the copy written last. Nothing for a session with none there.
-_CURSOR_HELPER = """
-parent=$(ls -tL "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl 2>/dev/null | head -n 1)
-[ -n "$parent" ] || exit 0
-file=${parent%/*}/subagents/$3.jsonl
+#: Of the helper transcript `$file`: how many seconds ago it was written, an empty line for one not written, then its
+#: last `$4` bytes.
+_HELPER_END = """
 at=$(stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null)
 if [ -n "$at" ]; then
     echo "$(($(date +%s) - at))"
@@ -108,6 +107,42 @@ else
     echo
 fi
 """
+#: `_HELPER_END` of the helper `$3` of the Cursor session `$2` under the home `$1`, else that machine's own. Of two copies
+#: of the session's transcript, its helper is the one beside the copy written last. Nothing for a session with none there.
+_CURSOR_HELPER = (
+    """
+parent=$(ls -tL "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl 2>/dev/null | head -n 1)
+[ -n "$parent" ] || exit 0
+file=${parent%/*}/subagents/$3.jsonl
+"""
+    + _HELPER_END
+)
+#: Sets `agents` to Grok Build's folder under its home `$1`, else that machine's own.
+_GROK = 'agents="${1:-${GROK_HOME:-$HOME/.grok}}/agent-host"\n'
+#: `_AGE` of the newest file of the folder of the Grok session `$2`.
+_GROK_WRITTEN_AGO = (
+    _GROK
+    + """file=$(ls -tL "$agents"/sessions/"$2"/* 2>/dev/null | head -n 1)
+[ -n "$file" ] || exit 0
+"""
+    + _AGE
+)
+#: Prints `over` where the Grok session `$2` has begun a turn and none runs (`grok_sessions.turn_over`).
+_GROK_OVER = (
+    _GROK
+    + f"""folder="$agents/sessions/$2"
+[ -f "$folder/{grok_sessions.STARTED}" ] && [ ! -e "$folder/{grok_sessions.RUNNING}" ] && echo over
+exit 0
+"""
+)
+#: `_HELPER_END` of the helper `$3` of the Grok session `$2`. Nothing for a session with no folder there.
+_GROK_HELPER = (
+    _GROK
+    + """[ -d "$agents/sessions/$2" ] || exit 0
+file=$(ls -tL "$agents"/projects/*/agent-transcripts/"$2"/subagents/"$3".jsonl 2>/dev/null | head -n 1)
+"""
+    + _HELPER_END
+)
 #: The last `$3` bytes of the newest copy of the transcript of the Cursor session `$2` under the home `$1`, else that
 #: machine's own. Nothing for a session with none there.
 _CURSOR_TAIL = """
@@ -298,8 +333,40 @@ def cursor_helper_through(
     account's `env` names, else that machine's own: the seconds since it was written, None for one not written, and the
     lines of its end. None when `session` has no transcript there. Raises `MultiplexerError` when that machine cannot be
     read."""
-    size = str(cursor_sessions.TAIL_BYTES)
-    output = _ran(route, _CURSOR_HELPER, env.get("HOME", ""), session, helper, size)
+    return _helper(route, _CURSOR_HELPER, env.get("HOME", ""), session, helper)
+
+
+def grok_written_through(route: Multiplexer, env: Mapping[str, str], session: str) -> int | None:
+    """How many seconds ago the folder of the Grok `session` on the machine `route` reaches was written, None when it has
+    none there. Raises `MultiplexerError` when that machine cannot be read."""
+    if not _names_a_file(session):
+        return None
+    return _seconds(_ran(route, _GROK_WRITTEN_AGO, _grok_home(env), session))
+
+
+def grok_over_through(route: Multiplexer, env: Mapping[str, str], session: str) -> bool:
+    """`grok_sessions.turn_over` of the machine `route` reaches. Raises `MultiplexerError` when it cannot be read."""
+    return _ran(route, _GROK_OVER, _grok_home(env), session).strip() == "over"
+
+
+def grok_helper_through(
+    route: Multiplexer, env: Mapping[str, str], session: str, helper: str
+) -> tuple[int | None, list[str]] | None:
+    """`cursor_helper_through` of a Grok session, None when it has no folder there."""
+    return _helper(route, _GROK_HELPER, _grok_home(env), session, helper)
+
+
+def _grok_home(env: Mapping[str, str]) -> str:
+    """The Grok home the account's `env` names; empty for the machine's own."""
+    if home := env.get("GROK_HOME"):
+        return home
+    return f"{env['HOME']}/.grok" if env.get("HOME") else ""
+
+
+def _helper(
+    route: Multiplexer, script: str, home: str, session: str, helper: str
+) -> tuple[int | None, list[str]] | None:
+    output = _ran(route, script, home, session, helper, str(cursor_sessions.TAIL_BYTES))
     if not output:
         return None
     age, _, end = output.partition("\n")
