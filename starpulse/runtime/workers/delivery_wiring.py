@@ -408,6 +408,7 @@ def _starter(
         others=config.session_harnesses(),
         shown=shown(lambda: feed),
         keeps=lambda task: kept(config, log, buckets.state(config), feed, task),
+        finished=lambda task: bool(feed.finished([task])),
     )
 
 

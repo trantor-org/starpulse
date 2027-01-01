@@ -805,7 +805,7 @@ class StartMixin:
     ) -> bool:
         """Run `start`; whether it is over, which ends the runs waiting on it. A refusal `held` takes leaves them waiting
         and runs `again` once the start bound passes; any other failure fails them and is kept for `touch_failed_starts`
-        to park."""
+        to park. A `moot` refusal fails none of them, and one for a finished task is not kept."""
         if self._feed.is_archived(name):  # an archive can land while an earlier try of this start is in flight
             self._end_unmade(name)
             self._give_back(name)
@@ -825,12 +825,15 @@ class StartMixin:
                 self._retry_later(name, again)
                 self._say_refused(name, str(error), (row or {}).get("verb", ""))
                 return False
-            logger.warning("task actor: no session could be started for %s: %s", name, error)
-            if self._state is not None:  # `touch_failed_starts` parks it with the reason
-                named = (row or {}).get("start", {}).get("harness") or ""  # an asked start alone names one
-                start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False), named)
-            # a running session holds the task: nothing failed
-            self._policy_ran(name, None if start_requests.held_elsewhere(str(error)) else str(error))
+            if start_requests.refused_finished(str(error)):  # no failed start: a reopened task is not parked on it
+                logger.info("task actor: %s's session is not started: %s", name, error)
+            else:
+                logger.warning("task actor: no session could be started for %s: %s", name, error)
+                if self._state is not None:  # `touch_failed_starts` parks it with the reason
+                    named = (row or {}).get("start", {}).get("harness") or ""  # an asked start alone names one
+                    start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False), named)
+            # a running session holds the task, or it finished: nothing failed
+            self._policy_ran(name, None if start_requests.moot(str(error)) else str(error))
             self._give_back(name)
         else:
             self._policy_ran(name, None)

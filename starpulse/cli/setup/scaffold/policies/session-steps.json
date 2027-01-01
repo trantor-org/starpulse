@@ -206,6 +206,7 @@
       "condition": {
         "all": [
           { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "ask" }] },
           { "subject": "task", "field": "ready_pulls", "op": "unset" },
           { "subject": "task", "field": "open_turn", "op": "unset" },
           { "subject": "task", "field": "failed_start", "op": "set" }
@@ -303,6 +304,18 @@
         ]
       },
       "action": { "kind": "post_event", "machine": "board", "event": "RESUME" }
+    },
+    {
+      "name": "in_progress-ask_requested",
+      "hook": { "point": "condition", "lane": "in_progress" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "open_turn", "op": "unset" },
+          { "subject": "task", "field": "requests", "op": "has", "value": "ask" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "DEFER" }
     },
     {
       "name": "in_progress-ready_pulls",

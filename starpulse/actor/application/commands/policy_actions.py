@@ -331,7 +331,11 @@ class PolicyActions:
 
     def _end_start(self, runs: Sequence[str], refusal: str | None, note: str | None = None) -> None:
         """End the runs of a start: done, or failed with `refusal`. One that only holds the start up leaves them
-        waiting, held for its next try, so a held answer is never written as a failure."""
+        waiting, held for its next try, so a held answer is never written as a failure. One for a finished task ends them
+        done, with the refusal as their note."""
+        if refusal is not None and start_requests.refused_finished(refusal):
+            self._end(runs, None, refusal)
+            return
         if refusal is None or not start_requests.held_up(refusal):
             self._end(runs, refusal, note)
             return

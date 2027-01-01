@@ -1515,6 +1515,9 @@ launches on `WORKSPACE_READY`. A start the config cannot make records nothing.
 The session opens in the workspace, else in the config directory, and the `harness` machine records `SESSION_STARTED`.
 A failed workspace records `WORKSPACE_FAILED` and launches nothing. With no `launch` rule no session starts, and the
 task says so as any failed start does. The Start button waits for room here.
+A task that finishes while its start is on the way gets no session: the starter asks before the workspace is made and
+again before the session opens, and that refusal counts as no failure. A restart asks too, before it resumes the
+session it stopped.
 
 Every session is started, watched, reopened and closed through the `adapter` (`herdr` or `ssh`) of its account's
 `[[accounts]]` row, on that account's machine as `starpulse-<task>`. StarPulse starts and reaches no session on its own
@@ -2101,7 +2104,10 @@ workspace and launch the session of a start that found room, nudge a settled or 
 stop a waiting task's session once it has settled and wake it when the task returns to work or review, and, once a task
 has ended and its sessions have settled, stop them and remove its workspace. They also archive a Backlog, In Progress
 or Review task an agent asked to archive, into the board's `archived` State; a State you draw needs its own `ARCHIVE`
-move and watch. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
+move and watch. An agent's ask on an In Progress task moves it to Needs attention once its turn ends; an install whose
+`board.yaml` has no `DEFER` move adds `DEFER: [{from: in_progress, to: needs_attention}]` and the
+`in_progress-ask_requested` binding of a new install's `session-steps` policy, since running `init` again changes
+neither. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
 `role: waiting`. The scheduler, which alone starts a task unasked,
 is off until it is switched on. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
 change or remove it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.

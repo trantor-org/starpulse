@@ -962,7 +962,7 @@ class Loop:
                 if self._selected_paused(now):
                     break
                 skipped.add(picked.task)
-                if not start_requests.transient(str(exc)):
+                if not (start_requests.transient(str(exc)) or start_requests.refused_finished(str(exc))):
                     start_requests.fail(self._bucket, picked.task, str(exc), exc.board_fault)
                 continue
             finally:  # a start writes the task's waiting row, which the rest of this pass counts a slot for

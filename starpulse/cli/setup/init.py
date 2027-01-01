@@ -9,7 +9,7 @@ The first run writes `.starpulse/starpulse.toml` (the harness, the `[workspace]`
 `[board]`, a `[scheduler]` table, the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`, and one
 `[[accounts]]` table per account), `board.yaml`, `.starpulse/board/` and `policies/session-steps.json`, whose rules make
 the workspace and launch the session of a start, nudge and resume sessions, stop a waiting task's session and wake it,
-end an ended task's, and archive a task an agent asked to archive. `--workspace commands` also writes the script its
+end an ended task's, and carry out an agent's ask or archive request. `--workspace commands` also writes the script its
 argvs run. It creates the store beside the settings file, stores the policy there and enables each `--adapter`. It
 writes nothing when another of its files exists or an adapter's settings cannot run: it says which on stderr and exits
 1. It never writes a token.
@@ -76,6 +76,7 @@ events:
   CREATE: [{from: new, to: backlog}]
   START: [{from: backlog, to: in_progress}]
   REVIEW: [{from: in_progress, to: review}]
+  DEFER: [{from: in_progress, to: needs_attention}]
   REWORK: [{from: review, to: in_progress}]
   FINISH: [{from: review, to: done}]
   ACTOR_FAULT: [{from: [backlog, in_progress, review, needs_attention], to: needs_attention}]
