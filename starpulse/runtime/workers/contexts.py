@@ -270,7 +270,6 @@ def default_starters(
             feed.titled,
             settled,
             weigh=lambda task, at: folds.weigh(task, time.time() - PEER_HOURS * 3600, before=at),
-            state=state,
             goals=dict(config.analytics.size_goal_wte),
         )
         feed.on_swapped(lambda: slices.settle_in((feed.roles.review, feed.roles.done)))

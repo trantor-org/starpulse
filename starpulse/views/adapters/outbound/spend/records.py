@@ -1,9 +1,9 @@
 """The record of what a task spent beside its norm: `GET /api/v1/spend` lists one per finished task, and
-`GET /api/v1/tasks/{id}/spend` answers one task's.
+filtered by `taskId` it answers one task's.
 
 `SpendNorm` keeps a finished task's record (`spend_records`, its phases in `spend_record_phases`) and each cell's step
-medians (`spend_step_medians`) as the cell's weights move (`recomputed`), so the list weighs nothing per request. A norm is answered only while its cell's
-newest task finished in the window a read takes."""
+medians (`spend_step_medians`) as the cell's weights move (`recomputed`), so the list weighs nothing per request. A norm
+is answered only while its cell's newest task finished in the window a read takes."""
 
 import json
 from collections import defaultdict
@@ -70,7 +70,8 @@ def records(rows: Iterable[Sequence[Any]]) -> list[dict[str, Any]]:
     main profile, median steps, median `wte` per step)."""
     found = []
     for uuid, key, title, kind, size, completed, sessions, steps, wte, norm, main, *medians in rows:
-        weight = Weight(wte, steps, norm, *(medians if main else (None, None)), overcounted=False)
+        steps_median, per_step = medians if main else (None, None)
+        weight = Weight(wte, steps, norm, overcounted=False, steps_median=steps_median, wte_per_step_median=per_step)
         found.append(
             {
                 "taskId": uuid,

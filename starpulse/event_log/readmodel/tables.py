@@ -154,7 +154,7 @@ tasks = Table(
     ),
     #: No query reads it now; the next migration of `tasks` may drop it.
     Index("ix_tasks_cell", "id", "kind", "size", "labels"),
-    #: The list of settled spend counts and orders its tasks from here.
+    #: The spend norm pass scans the finished tasks from it alone, reading no Task row, for those with no record.
     Index("ix_tasks_completion", "uuid", "completed_on"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.

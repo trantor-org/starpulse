@@ -119,6 +119,11 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ve
 
 ### Changes in 0.y
 
+Release note: `GET /api/v1/taskSpend`, `/api/v1/tasks/-/spend` and `/api/v1/tasks/{id}/spend` are removed, the last with
+its `items`. Read `GET /api/v1/spend`, with `filter=taskId=<key or id>` for one task and `view=FULL` for its `phases`.
+The figures each task settled with, which `/api/v1/taskSpend` listed, are dropped with their table: `/api/v1/spend`
+weighs each task against the norm its cell has now.
+
 Release note: `GET /api/v1/tasks/{id}/rows`, `/api/v1/tasks/{id}/moves`, `/api/v1/machines/{name}/rows` and
 `/api/v1/machineRowCounts` are removed. Read `/api/v1/machines/{name}/history`,
 `/api/v1/machines/{name}/transitions` and `/api/v1/machineStateCounts`; a task's rows are in its
@@ -126,8 +131,7 @@ Release note: `GET /api/v1/tasks/{id}/rows`, `/api/v1/tasks/{id}/moves`, `/api/v
 422: move a task with `POST /api/v1/machines/board:transition`, its why as `comment`, and archive one with `DELETE`,
 its why as `reason`.
 
-Release note: `GET /api/v1/spend` takes `filter=taskId=<key or id>`, which answers one task's record, open or finished,
-and `GET /api/v1/tasks/{id}/spend` is deprecated for it.
+Release note: `GET /api/v1/spend` takes `filter=taskId=<key or id>`, which answers one task's record, open or finished.
 
 Release note: `GET /api/v1/actor/history` answers what the task actor did under `history`, each entry naming its
 `action`.
@@ -140,11 +144,11 @@ under their own name alone, not `items`.
 
 Release note: `GET /api/v1/spend` answers one record per finished task, beside its norm, in place of a row per task, model
 and effort: a row's `model`, `effort` and `firstSpendOn` are gone, `pageSize` holds at most 250, and a server with no
-harness telemetry answers 501. `GET /api/v1/tasks/-/spend` answers the same and is deprecated for it.
+harness telemetry answers 501.
 
 Release note: the `filter` of each list describes its fields and comparisons on the parameter, with named `examples`, and
 not in the operation's description, so a list tool tells them on its `filter` argument. A View in a Board file may filter
-`/api/v1/sessions`, `/api/v1/spend` and `/api/v1/taskSpend` by the fields each takes.
+`/api/v1/sessions` and `/api/v1/spend` by the fields each takes.
 
 Release note: Python modules are no longer a public surface. An adapter or consumer that imports StarPulse has no
 compatibility promise: it runs as its own process and uses the command line, the HTTP API, the events and their schema

@@ -33,13 +33,7 @@ rules:
       - /api/v1/taskTypes
       - /api/v1/admin/adapters
       - /api/v1/tasks/{id}/record
-      - /api/v1/tasks/{id}/spend
-  # `kept`: the lists that still answer `items`. A new list takes no entry; a list that gets its name removes its own.
-  v1/records-named:
-    severity: error
-    kept:
-      - /api/v1/taskSpend
-      - /api/v1/tasks/{id}/spend
+  v1/records-named: error
   v1/no-put: error
   v1/refusal-shape: error
   # `kept`: the lowercase sets a fixed value may still be in. A new set takes no entry; a move to uppercase removes its

@@ -114,7 +114,7 @@ results it holds for the series:
   main request that held any.
 - `cost`: one row per task and skill of its model requests: the requests, a subagent's, the wasted ones, the seconds and
   the peak context.
-- `spend`: the running token totals of each Stay of a task and its compactions; `GET /api/v1/tasks/{id}/spend`
+- `spend`: the running token totals of each Stay of a task and its compactions; `GET /api/v1/spend` with `view=FULL`
   groups them by phase.
 
 A turn is the signals that share a Claude Code `prompt.id`. A prompt is labelled `injected` when its opening
@@ -144,12 +144,12 @@ it was and whether to count it, and a third holds a command:
 
 ## Report each task's spend by phase
 
-Each of the `items` of `GET /api/v1/tasks/{id}/spend` is one phase of that task (168 hours), drawn from the running
+Each of the `phases` of `GET /api/v1/spend` (`view=FULL`) is one phase of one task, drawn from the running
 token totals each of the task's Stays holds (a subagent's steps counted to its task, a session billed to a task from its
 first request, an uncaptured session left out); there is none for a task with no spend in the window, and an instance that
-receives no telemetry answers 501. Its columns:
+receives no telemetry answers 501. The record names its task (`taskId`, `key`), `kind` and `size` (the board labels
+`kind-<kind>` and `size-<n>`, null when it has none) and `sessions`, the sessions bound to the task. Each phase holds:
 
-- `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
 - `phase`: `setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is what was spent before the
   WORKTREE_READY of the task's `build` rows, plus each session's opening step (its first main-thread request, which writes its base
   context), a later or fresh session's included, counted in no other phase; `discovery` is those rows' `discovery` Stays (a task with no `build` rows has neither), from WORKTREE_READY to the first
@@ -165,9 +165,8 @@ receives no telemetry answers 501. Its columns:
   listed, every subagent's steps stay `qa`, so review may read too high and is never hidden. An export that hides a
   subagent's name calls it `custom`, and its steps stay `qa`; Claude Code sends the name with `OTEL_LOG_TOOL_DETAILS`
   on.
-- `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.
 - `steps`: model requests, a subagent's included.
-- `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
+- `input`, `output`, `cacheRead`, `cacheWrite`: the phase's tokens. `wte` weighs them as the provider prices them
   against one uncached input token of the model that used them: an output token 5, or 3 on Grok 4.7; a cache read 0.025
   on Fable and Mythos 5.1 and 5.2, 0.05 on Opus and Sonnet 5.5 and 5.6, 0.25 on Grok 4.7, 0.4 on Composer 2.5, else
   0.1; a cache write 1.25 when kept five minutes and 2 when kept one hour. A subagent's and a background call's are kept
@@ -180,17 +179,17 @@ receives no telemetry answers 501. Its columns:
   were kept. An opening step's writes count as one hour. A stored row's other writes count as five minutes when no
   session on the task ran its model and effort, 70% as one hour when one did, and 50% as one hour when no session on the
   task has a recorded model.
-- `compactions`: the compactions that fell in the phase. `models`: the models used. `background_models`: the `models` every request of which was a background call, one Claude Code makes beside the work with no subagent behind it (a prompt suggestion, a session title); they stay counted in `steps`, the tokens and `wte`, and the task view's Spend section names them apart, as `background:`. A request recorded before the count was kept reads as no background call.
-- `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind and size that
+- `compactions`: the compactions that fell in the phase. `models`: the models used. `backgroundModels`: the `models` every request of which was a background call, one Claude Code makes beside the work with no subagent behind it (a prompt suggestion, a session title); they stay counted in `steps`, the tokens and `wte`, and the task view's Spend section names them apart, as `background:`. A request recorded before the count was kept reads as no background call.
+- `phaseNormWte`: the median `wte` of the tasks of its kind and size that
   ran this phase mostly on the same `<model>-<effort>` (the pair that spent the most `wte`, each `unknown` when the harness
   recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there. A task as
   a whole is recorded under the pair that spent the most building `wte` (not its reviewers'), else, with no building
   spend, the one whose phases sum the most.
-  `norm_profile`: the pair of the cell used, `mixed` for the fallback pooling every pair, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
-  of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
-  peers' qa; a task that ran neither qa nor deliver takes its cell's median whole-task `wte` instead. `above_norm`: `task_wte` is over 3 times `norm_wte`. A task
+  `normProfile`: the pair of the cell used, `mixed` for the fallback pooling every pair, null with no norm. `phaseAboveNorm`: `wte` is over 3 times it. The record's `wte` is the sum over its phases, and its `normWte` the sum
+  of `phaseNormWte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
+  peers' qa; a task that ran neither qa nor deliver takes its cell's median whole-task `wte` instead. `normRatio` is `wte` over `normWte`. A task
   holding tokens under no step, as a Cursor turn's are, is in no norm or step median; its own figures hold all of it.
-  A phase of such turns alone is never `phase_above_norm`, and a qa or deliver one leaves `norm_wte` the whole-task median.
+  A phase of such turns alone is never `phaseAboveNorm`, and a qa or deliver one leaves `normWte` the whole-task median.
 - `overcounted`: true when two of the task's events before `[analytics] counted_once_since` hold spend. Until an
   install reaches that time's fix, a model call is stored once per machine tracking the task, so `steps`, the tokens and
   `wte` read high; the stored rows are left as written. Set the key to when this install upgraded; without it no task is
@@ -199,16 +198,16 @@ receives no telemetry answers 501. Its columns:
 The norm ratio and the size goal reach `/metrics` as these series. A task is counted once, at its first settle, with the spend
 and norm it had then, and never revised; an `overcounted` task and a task with no spend add to none of them.
 
-- `starpulse_slice_norm_ratio{profile,kind,size}`: a histogram of `task_wte` ÷ `norm_wte`, buckets 1, 1.5, 2, 3, 5, 10 and +Inf, so
+- `starpulse_slice_norm_ratio{profile,kind,size}`: a histogram of `wte` ÷ `normWte`, buckets 1, 1.5, 2, 3, 5, 10 and +Inf, so
   the share at 2× or 3× is exact. A task with no norm is not observed.
-- `starpulse_slice_goal_ratio{size}`: a histogram of `task_wte` ÷ the size's goal, buckets 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5
+- `starpulse_slice_goal_ratio{size}`: a histogram of `wte` ÷ the size's goal, buckets 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5
   and +Inf; its `le="1"` bucket is the share at or under goal. A size with no goal is not observed.
 - `starpulse_size_goal_wte{size}`: each `[analytics] size_goal_wte` amount (read at start; a fixed amount the operator sets,
   never derived from the norm or a rolling statistic).
 
-No series names a task. `GET /api/v1/taskSpend` answers one task's figures as it settled: its norm ratio, steps ratio
-(steps over the median of its cell's tasks of the same profile), weighted tokens per step ratio, `wte` and steps. A steps
-ratio is absent while the cell holds under 5 peers.
+No series names a task. `GET /api/v1/spend` answers each finished task's record: its norm ratio, steps ratio (steps
+over the median of its cell's tasks of the same profile), weighted tokens per step ratio, `wte` and steps, weighed
+against the norm its cell has now.
 
 ```toml
 [analytics]

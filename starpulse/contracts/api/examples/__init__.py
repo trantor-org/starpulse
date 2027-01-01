@@ -52,11 +52,6 @@ _FILTERS = {
         ("onTask", "What waits on or follows one task", f"relatedTaskId={samples.TASK}"),
     ),
     "/api/v1/spend": (*_SPENT, ("ofTask", "What one task spent, open or finished", f"taskId={samples.TASK}")),
-    "/api/v1/taskSpend": (
-        ("overNorm", "Tasks that cost over half more than the norm", "normRatio>1.5"),
-        ("since", "Tasks finished since a time", f"completedOn>={_SINCE}"),
-    ),
-    "/api/v1/tasks/-/spend": _SPENT,
     "/api/v1/actor/history": (
         ("failed", "Actions that failed", f"outcome={ActionOutcome.FAILED}"),
         ("ofPolicy", "What one policy did", f"policy={samples.POLICY}"),

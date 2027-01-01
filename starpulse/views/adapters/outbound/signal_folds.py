@@ -12,7 +12,6 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -240,30 +239,10 @@ class SignalFolds:
         return self.tasks_spend([task], since, before)[task]
 
     def weigh(self, task: str, since: float, before: float | None = None) -> Weight | None:
-        """`weigh_many` of `task` alone."""
-        return self.weigh_many([task], since, before)[task]
-
-    def weigh_many(self, tasks: Collection[str], since: float, before: float | None = None) -> dict[str, Weight | None]:
-        """`spend.weight` of each of `tasks`' spend (`tasks_spend`, over the Stays it entered before `before` when given)
-        against its cell's norm, with the profile of its board Stays: the stored rows of the tasks in the norms are one
-        read for all. None for a task with no spend."""
-        held = self._stays.of_tasks(self._engine, tasks, live=True)
-        read = self._spend_of(held, since, before)
-        asked = {cell for _, norms, _ in read.values() for cell in norms}
-        peers = spend_norms.peers_of(self._engine, asked, since)
-        weights: dict[str, Weight | None] = {}
-        for task, (rows, norms, labels) in read.items():
-            weight = spend.weight(task, rows, labels, norms, peers.get(cells.cell_of(labels, task), {}))
-            weights[task] = weight and replace(
-                weight,
-                profile=spend.spent_profile(
-                    pair
-                    for stay in held[task]
-                    if stay["machine"] == "board" and (before is None or stay["enteredAt"] < before)
-                    for pair in stay["spend"] or ()
-                ),
-            )
-        return weights
+        """`spend.weight` of `task`'s spend (`task_spend`, over the Stays it entered before `before` when given) against
+        its cell's norm. None for a task with no spend."""
+        rows, norms, labels = self.task_spend(task, since, before)
+        return spend.weight(task, rows, labels, norms)
 
     def over_norm(self, tasks: Collection[str], since: float) -> list[str]:
         """Which of `tasks` have spent over `spend.FLAG_RATIO` times their norm, leaving out spend that reads high."""
@@ -275,7 +254,7 @@ class SignalFolds:
         return found
 
     def spend_reply(self, task: str, since: float, named: Mapping[str, Any]) -> str:
-        """`task`'s spend as `GET /api/v1/tasks/{id}/spend` answers it: its record (`spend_records`) and its phase rows,
+        """`task`'s spend as `GET /api/v1/spend` filtered to it reads it: its record (`spend_records`) and its phase rows,
         assembled by one statement (`spend_reply`); `named` is its kind, size and labels."""
         cell = cells.cell_of({task: named}, task)
         cutoff = self._counted_once_since
@@ -319,15 +298,7 @@ class SignalFolds:
         board (`titled`), no task has a cell and no norm. However many `tasks`, the Stays, the overcounted marks and the
         norms are one read each. With `before`, a task's own rows count only the Stays it entered before then. `named` is
         the kind, size and labels of `tasks`, from a caller that has read their rows, so `titled` is not asked again."""
-        return self._spend_of(self._stays.of_tasks(self._engine, tasks, live=True), since, before, named)
-
-    def _spend_of(
-        self,
-        held: Mapping[str, list[dict[str, Any]]],
-        since: float,
-        before: float | None,
-        named: Mapping[str, Mapping[str, Any]] | None = None,
-    ) -> dict[str, Spend]:
+        held = self._stays.of_tasks(self._engine, tasks, live=True)
         tasks = list(held)
         titled = named if named is not None else (self._titled or (lambda _: {}))(set(tasks))
         cutoff = self._counted_once_since

@@ -664,18 +664,16 @@ def task_spend(
 
 @dataclass(frozen=True)
 class Weight:
-    """What a task's spend weighs against its cell: its `wte` and `steps`, its `norm_wte` (None with no norm), and the
-    medians of its cell's peers of the same profile (`MIN_N` of them, else the cell's): their steps and their `wte` per
-    step, None for a task in no cell and one whose cell is too thin. `overcounted`: a row of it reads high."""
+    """What a task's spend weighs against its cell: its `wte` and `steps`, its `norm_wte` (None with no norm), and, for a
+    record, the medians of its cell's peers of the same profile (`MIN_N` of them, else the cell's): their steps and their
+    `wte` per step, None for a task in no cell and one whose cell is too thin. `overcounted`: a row of it reads high."""
 
     wte: float
     steps: int
     norm_wte: float | None
-    steps_median: float | None
-    wte_per_step_median: float | None
     overcounted: bool
-    profile: str | None = None
-    """`spent_profile` of its spend, when the weighing was told it."""
+    steps_median: float | None = None
+    wte_per_step_median: float | None = None
 
     @property
     def norm_ratio(self) -> float | None:
@@ -761,23 +759,16 @@ def weight(
     rows: dict[tuple[str, str], dict[str, Any]],
     tasks: Mapping[str, Mapping[str, Any]],
     norms: Mapping[tuple[str, int], Norms],
-    peers: Mapping[str, list[tuple[str, int, float]]],
 ) -> Weight | None:
     """The `Weight` of `task` from its phase `rows`, as `task_spend` weighs them against `norms` and the board's labels
-    `tasks`, and the medians of `peers`, each task in its cell's norm as the (profile, steps, wte) of each profile. None
-    for a task with no row."""
+    `tasks`, with no step medians. None for a task with no row."""
     if not rows:
         return None
     first = task_spend(rows, tasks, norms)[0]
-    built = next(iter(rows.values())).get("built", "")
-    mine = _main_profile(((row["profile"], row["wte"]) for row in rows.values()), built)
-    steps_median, wte_per_step_median = peer_medians(task, mine, peer_totals(peers))
     return Weight(
         wte=first["task_wte"],
         steps=sum(row["steps"] for row in rows.values()),
         norm_wte=first["norm_wte"],
-        steps_median=steps_median,
-        wte_per_step_median=wte_per_step_median,
         overcounted=any(row["overcounted"] for row in rows.values()),
     )
 

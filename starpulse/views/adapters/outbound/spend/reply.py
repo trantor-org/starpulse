@@ -294,17 +294,6 @@ _OVERCOUNTED = (
 )
 _OVER = f"> {spend.FLAG_RATIO} *"
 
-_ROW = f"""json_object(
-    'task', :task, 'phase', phase, 'sessions', CASE WHEN phase = 'setup' THEN ({SESSIONS_OF.format(task=_UUID)}) END,
-    'kind', :kind, 'size', :size, 'steps', steps, 'input', input, 'output', output,
-    'cacheRead', cache_read, 'cacheWrite', cache_write, 'wte', {real("wte")}, 'compactions', compactions,
-    'models', json(models), 'backgroundModels', json(background_models),
-    'taskWte', {real("task_wte")}, 'overcounted', {_flag(_OVERCOUNTED)}, 'normWte', {real("task_norm")},
-    'aboveNorm', {_flag(f"task_wte {_OVER} task_norm")},
-    'phaseNormWte', {real("phase_norm")}, 'normProfile', norm_profile,
-    'noNormReason', CASE WHEN phase_norm IS NULL THEN :why END,
-    'phaseAboveNorm', {_flag(f"wte {_OVER} phase_norm AND NOT {_WHOLE_TURNS}")})"""
-
 _PHASE = f"""json_object(
     'phase', phase, 'steps', steps, 'input', input, 'output', output, 'cacheRead', cache_read,
     'cacheWrite', cache_write, 'wte', {real("wte")}, 'compactions', compactions, 'models', json(models),
@@ -329,8 +318,7 @@ medians AS (
 #: `task`: the task's own row. `totals`: what its record counts and weighs (`spend_records`), and `medians`.
 _REPLY = (
     f"WITH {_STAYS},{_BOUNDS},{_FIXES},{_NOTED},{_REPORT},{_WEIGHED},{_MEDIANS} "
-    f"SELECT json_object('items', json_group_array({_ROW} ORDER BY ord), "
-    f"'phases', json_group_array({_PHASE} ORDER BY ord), "
+    f"SELECT json_object('phases', json_group_array({_PHASE} ORDER BY ord), "
     "'task', json((SELECT json_array(id, key, title, nullif(kind, ''), size, completed_on) FROM tasks WHERE key = :task)), "
     f"'medians', json((SELECT json_array(steps, wte_per_step) FROM medians)), "
     f"'totals', json_array(({SESSIONS_OF.format(task=_UUID)}), coalesce(sum(steps), 0), "
@@ -347,7 +335,7 @@ def reply(
     cell: tuple[str, int] | None,
     since: float,
 ) -> str:
-    """The phase rows of `task` (`items`, `phases`), weighed against the medians of `cell` where its newest task finished
+    """The `phases` of `task`, weighed against the medians of `cell` where its newest task finished
     at or after `since`, with its `task` row and `totals`, as JSON. `phase_machine` is the machine whose states are phases,
     and two events from before `cutoff` that hold spend mark the task's figures as reading high."""
     kind, size = cell or (None, None)

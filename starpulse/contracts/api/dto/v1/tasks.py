@@ -6,8 +6,7 @@ record's UUID is `id` beside its `key`, a reference is that of the linked record
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, JsonValue, NonNegativeInt, model_validator
-from pydantic.alias_generators import to_camel
+from pydantic import AfterValidator, AwareDatetime, Field, JsonValue, NonNegativeInt, model_validator
 from pydantic.config import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 
@@ -24,7 +23,6 @@ from starpulse.contracts.api.dto.results import Created
 from starpulse.contracts.api.dto.task.detail import NumberedCriterion
 from starpulse.contracts.api.dto.task.graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.task.parts import Awaiting, Frozen
-from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.sessions.harness import Harness, HolderId, SessionId
 from starpulse.contracts.tasks.classification import Effort, Model
 from starpulse.contracts.tasks.lens_note import LensNote
@@ -674,34 +672,52 @@ class TaskRelationListRequestV1(_Request):
     filter: str = ""
 
 
-class SpendPhaseV1(SpendPhase):
-    """One phase of one task: the tokens its steps burned, and the task's total against its cell's norm."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
-
-
-#: What a `wte` counts, in the words of `SpendPhase.wte`.
+#: What a `wte` counts, as `TaskSpendRecordPhaseV1.wte` words it.
 _WTE = "in weighted tokens: uncached input + output, cache reads and cache writes at their model's published price, 5 x output except 3 on Grok 4.7"
 
 
 class TaskSpendRecordPhaseV1(_Api):
     """One phase of a task's spend."""
 
-    phase: str = _same(SpendPhase, "phase")
-    steps: int = _same(SpendPhase, "steps")
-    input: int = _same(SpendPhase, "input")
-    output: int = _same(SpendPhase, "output")
-    cacheRead: int = _same(SpendPhase, "cache_read")
-    cacheWrite: int = _same(SpendPhase, "cache_write")
-    wte: float = _same(SpendPhase, "wte")
-    compactions: int = _same(SpendPhase, "compactions")
-    models: list[str] = _same(SpendPhase, "models")
-    backgroundModels: list[str] = _same(SpendPhase, "background_models")
-    overcounted: bool = _same(SpendPhase, "overcounted")
-    phaseNormWte: float | None = _same(SpendPhase, "phase_norm_wte")
-    normProfile: str | None = _same(SpendPhase, "norm_profile")
-    noNormReason: str | None = _same(SpendPhase, "no_norm_reason")
-    phaseAboveNorm: bool = _same(SpendPhase, "phase_above_norm")
+    phase: str = Field(
+        description="`setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is what was spent "
+        "before the WORKTREE_READY of the task's `build` rows plus each session's opening step, `discovery` its `discovery` Stays, `qa`, `deliver` and `review_fix` "
+        "the in-progress machine's, and `implement` the rest of the board machine's, with the fixes made after an "
+        "`advised` qa round and before delivery's first gate, the main session's `qa` steps outside a review round "
+        "(before a subagent launch, or from an edit until the next one) and the `qa` steps of a subagent that is no QA "
+        "lens or judge; see `docs/sources.md`."
+    )
+    steps: int = Field(description="Model requests, a subagent's included.")
+    input: int = Field(description="Tokens sent to the model that its cache did not hold.")
+    output: int = Field(description="Tokens the model wrote.")
+    cacheRead: int = Field(description="Tokens sent to the model that it read from its cache.")
+    cacheWrite: int = Field(description="Tokens sent to the model that it wrote to its cache.")
+    wte: float = Field(
+        description="Uncached input + output, cache reads and cache writes at their model's published price, 5 x output except 3 on Grok 4.7."
+    )
+    compactions: int = Field(description="The compactions that fell in the phase.")
+    models: list[str] = Field(description="The ids of the models that made the phase's requests.")
+    backgroundModels: list[str] = Field(
+        description="The `models` every request of which was a background call: one Claude Code makes beside the work, "
+        "with no subagent behind it (a prompt suggestion, a session title). Still counted in `steps`, the tokens and `wte`."
+    )
+    overcounted: bool = Field(
+        description="The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored "
+        "once per machine tracking the task: its steps, tokens and `wte` read high."
+    )
+    phaseNormWte: float | None = Field(
+        description="The median `wte` of this phase over the tasks of the task's kind and size that ran it on the same "
+        "model and effort, or of its kind and size when those have under five; null under five."
+    )
+    normProfile: str | None = Field(
+        description="The `<model>-<effort>` of the cell `phase_norm_wte` came from, or `mixed` for the kind and "
+        "size cell pooling every one; null when there is no norm."
+    )
+    noNormReason: str | None = Field(
+        description="Why `phase_norm_wte` is null: `no kind or size`, or `under 5 peers in kind × size`; "
+        "null when there is a norm."
+    )
+    phaseAboveNorm: bool = Field(description="`wte` is over three times `phase_norm_wte`.")
 
 
 class TaskSpendRecordV1(_Api):
@@ -746,17 +762,6 @@ class TaskSpendRecordDetailV1(TaskSpendRecordV1):
     )
 
 
-class TaskSpendV1(TaskSpendRecordV1):
-    """A Task's spend record, with its tokens by phase."""
-
-    items: list[SpendPhaseV1] = Field(
-        [], description="One row for each phase that spent tokens; empty when the task spent none."
-    )
-    phases: list[TaskSpendRecordPhaseV1] = Field(
-        ..., description="The same phases as `items`, each without the fields of the whole task."
-    )
-
-
 class TaskSpendRecordListV1(_Api):
     """A page of what finished Tasks spent, oldest finish first, or what the one Task a filter names did."""
 
@@ -773,47 +778,6 @@ class TaskSpendRecordListRequestV1(_Request):
     """The query of `GET /api/v1/spend`."""
 
     view: View = "BASIC"
-    pageSize: int | None = Field(None, ge=1)
-    pageToken: str = ""
-    filter: str = ""
-
-
-class TaskSpendV1Row(_Api):
-    """A completed Task's spend against the norm of its kind and size, as it stood when the Task settled."""
-
-    taskId: UUID = Field(..., description="The task that was completed.")
-    key: str = Field(..., description="The task's key, such as `PROJ-45`.")
-    title: str = Field(..., description="The task's title.")
-    kind: str = Field(..., description="The task's kind, such as `execute`; `(none)` when it has none.")
-    size: int | None = Field(..., description="The task's size in points; null when it was never sized.")
-    profile: str | None = Field(
-        ..., description="The model and effort the task ran on, as `<model>-<effort>`; null when none was recorded."
-    )
-    completedOn: AwareDatetime = Field(..., description="When the task was completed.")
-    steps: int = Field(..., description="How many requests were made to the model, a subagent's included.")
-    wte: float = Field(..., description=f"What the whole task spent, {_WTE}.")
-    normWte: float | None = Field(..., description="The norm of the Task's cell; null for a Task that spent nothing.")
-    normRatio: float | None = Field(..., description="The Task's spend over its cell's norm; null without one.")
-    stepsRatio: float | None = Field(..., description="The Task's steps over its cell's median; null without one.")
-    wtePerStepRatio: float | None = Field(
-        ..., description="The Task's spend per step over its cell's median; null without one."
-    )
-
-
-class TaskSpendListV1(_Api):
-    """A page of the spend completed Tasks settled with against the norm, oldest completion first. It holds the Tasks
-    that settled with a norm in the last 30 days."""
-
-    items: list[TaskSpendV1Row] = Field(
-        ..., description="This page's rows, one for each task; empty when the filter keeps none."
-    )
-    nextPageToken: str = Field(description="Empty on the last page.")
-    totalSize: int = Field(..., description="How many tasks the filter keeps, over every page.")
-
-
-class TaskSpendListRequestV1(_Request):
-    """The query of `GET /api/v1/taskSpend`."""
-
     pageSize: int | None = Field(None, ge=1)
     pageToken: str = ""
     filter: str = ""

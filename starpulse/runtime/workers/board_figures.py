@@ -26,7 +26,7 @@ from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.collaborators.assembly import intake_metrics
 from starpulse.runtime.config.loading import Config
 from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
-from starpulse.views.adapters.outbound import board_flow, slice_outliers
+from starpulse.views.adapters.outbound import board_flow, slice_metrics
 from starpulse.views.adapters.outbound.pull_metrics import open_pulls_exposition
 from starpulse.views.adapters.outbound.storage_metrics import SCRAPE_CACHE_S, Held, docs_exposition, storage_exposition
 
@@ -114,7 +114,7 @@ def figures(
         storage.current,
         partial(_answered, bridge_metrics_of(url, config.bridge.board)),
         follower_lag_metrics_of(log, state, others=lags),
-        partial(slice_outliers.goal_exposition, config.analytics.size_goal_wte),
+        partial(slice_metrics.goal_exposition, config.analytics.size_goal_wte),
         child_cpu_metrics_of(state),
         partial(outbox_depth, log),
     ]
