@@ -232,6 +232,7 @@ BODIES: dict[str, Any] = {
         "actor": "operator",
     },
     "TaskRestartRequest": {"requestId": "3b9f6a0e-58c4-4f1b-a2d7-9e1c0b7a6f42"},
+    "SessionChangeProfileRequest": {"model": ModelClass.DEEP, "effort": EffortLevel.HIGH, "reason": "a hard diagnosis"},
     "TaskFinishPhaseRequest": {"phase": "build", "outcome": "passed"},
     "TaskSwitchRequestV1": {"account": "spare"},
     "TaskTakeRequestV1": {"session": s.SESSION, "harness": "claude-code"},

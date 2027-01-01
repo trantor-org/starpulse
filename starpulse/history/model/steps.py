@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 from starpulse.contracts.sessions.signals import Signal
 from starpulse.history.model.spend import wte
 
-__all__ = ["NO_SKILL", "Owned", "owned_of", "profile_of_most", "profile_totals", "session_increase", "session_totals"]
+__all__ = ["NO_SKILL", "Owned", "owned_of", "profile_totals", "session_increase", "session_totals"]
 
 #: The skill of a step taken before the session loaded any.
 NO_SKILL = "none"
@@ -120,15 +120,6 @@ def profile_totals(steps: list[dict[str, Any]], before: dict[str, float] | None 
             pair = f"{step['model']} {step['effort']}"
             held[pair] = held.get(pair, 0.0) + wte(step)
     return held
-
-
-def profile_of_most(totals: dict[str, float]) -> tuple[str, str | None] | None:
-    """The `(model, effort)` that did most of the work `totals` holds, None when it holds none; an unrecorded effort
-    reads as None."""
-    if not totals:
-        return None
-    model, _, effort = max(totals, key=totals.__getitem__).partition(" ")
-    return model, effort or None
 
 
 def session_increase(before: dict[str, Any] | None, after: dict[str, Any]) -> tuple[dict[str, int], int | None]:

@@ -377,6 +377,24 @@ for Claude Code, blocks its prompts. A block reaches only a session that can rea
 runs on. Nothing stops a command already running, a `git push` run by hand or the old session's comments and edits on
 the board, and a new session on the same machine works in the same folder.
 
+### The model and effort a session runs on
+
+Each session records the model and effort it runs on and why it started; `GET /api/v1/sessions?filter=taskId="<uuid>"`
+lists every session of a Task, ended ones too, with `reason`, `replacesId` and `profileChanges`, oldest change first. A
+session that replaces or reopens another keeps that one's model and effort unless the start names them, mapped through
+the tier on another harness; a reopened session has the start's reason appended to its `profileChanges`. Any other
+start takes the Task's own model and effort, else the default of its kind and size, which `GET /api/v1/taskKinds` gives
+as `defaultProfiles` by size.
+
+A change inside a running session is read from its events: a main-thread model call, Claude Code's `PostModelSwitch`
+hook and Cursor's hooks. Each is recorded once, with the reason `operator_changed` unless StarPulse asked for it.
+`POST /api/v1/sessions/{id}:changeProfile` asks the task actor to restart a holding session on another model or effort;
+`reason` left out is stored as `unspecified`. The `board_change_profile` tool, and `board_start` naming a model or
+effort, refuse a call with no reason.
+
+A session's `offDefault` says whether it runs another model or effort than the default of its Task's kind and size now
+gives on its harness. It is computed on each read, so a change of the defaults or of the Task's size can change it.
+
 ### Moving a Task to another harness
 
 A `POST /api/v1/tasks/{id}:start` that names another harness than that of the Task's running session moves the Task: a

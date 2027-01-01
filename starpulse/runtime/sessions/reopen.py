@@ -29,6 +29,7 @@ from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts, accou
 from starpulse.sessions.ports.harness import NO_MACHINE, Account, AccountUsage, Reach, SessionHarness
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Registration
+from starpulse.sessions.profile import Default, Launch, launch_of
 
 
 def served(config: Config) -> str:
@@ -108,35 +109,69 @@ def opens_sessions(config: Config) -> bool:
     return any(account.adapter for account in config.accounts)
 
 
-def shown(feed: Callable[[], BoardFeed]) -> Callable[[str], tuple[str | None, str | None]]:
-    """The model and effort the board shows for a task, its own or its matrix cell's; neither for no such task."""
+def defaults_of(feed: Callable[[], BoardFeed]) -> Callable[[str], Default]:
+    """The default tier and effort of a task's kind and size, as the board holds them; neither for no such task."""
 
-    def read(task: str) -> tuple[str | None, str | None]:
-        row = feed().task(task, lean=True) or {}
-        return row.get("model") or None, row.get("effort") or None
+    def read(task: str) -> Default:
+        return Default(*feed().launch_default(task))
 
     return read
 
 
+def next_launch(config: Config, log: EventLog, feed: Callable[[], BoardFeed], harness: str, task: str) -> Launch:
+    """What a session of `harness` that replaces `task`'s last one starts on, the task's default with none."""
+    previous = session_tasks.last_ran(log.engine, task) if task else None
+    return launch_of(config.harnesses, harness, (None, None), previous, defaults_of(feed)(task))
+
+
+def _asked(config: Config, harness: str, log: EventLog, session: str) -> tuple[str, start_requests.Profile] | None:
+    """The change of pair asked for `session`, and its task; None for none."""
+    if not (task := session_tasks.task_of(log.engine, session)):
+        return None
+    wanted = start_requests.asked_profile(buckets.state(config), task)
+    row = session_tasks.row_of(log.engine, harness, session) if wanted else None
+    return (task, wanted) if wanted and row and row.id == wanted.record else None
+
+
 def session_model(
-    config: Config, harness: str, log: EventLog, feed: Callable[[], BoardFeed]
+    config: Config, harness: str, log: EventLog, feed: Callable[[], BoardFeed], *, restarting: bool = False
 ) -> Callable[[str], tuple[str, str | None] | None]:
-    """The `(model, effort)` `harness` runs a session on, as the board shows them for the task the session holds."""
-    read = shown(feed)
+    """The `--model` and `--effort` `harness` reopens a session on: the pair its row holds, else its task's default. With
+    `restarting`, a change of pair asked for it comes first, as only its restart applies one."""
 
     def of(session: str) -> tuple[str, str | None] | None:
         if not config.harnesses or not (task := session_tasks.task_of(log.engine, session)):
             return None
-        return config.harnesses.runs_on(harness, *read(task))
+        known = config.harnesses.harnesses.get(harness)
+        if restarting and (found := _asked(config, harness, log, session)):
+            return known.launched(found[1].model, found[1].effort) if known else None
+        row = session_tasks.row_of(log.engine, harness, session)
+        if row and row.model:
+            return known.launched(row.model, row.effort) if known else None
+        return next_launch(config, log, feed, harness, task).agent
 
     return of
 
 
+def profile_applied(config: Config, harness: str, log: EventLog) -> Callable[[str, float], None]:
+    """Record the change of pair asked for a session that a restart reopened, and drop it."""
+
+    def applied(session: str, at: float) -> None:
+        if not (found := _asked(config, harness, log, session)):
+            return
+        task, wanted = found
+        pair = (wanted.model, wanted.effort)
+        session_tasks.change_profile(log.engine, harness, session, *pair, wanted.reason, at, asked=True)
+        start_requests.ask_profile(buckets.state(config), task, None)
+
+    return applied
+
+
 def usage_of(
-    config: Config, state: Bucket, feed: Callable[[], BoardFeed], harness: str, task: str
+    config: Config, log: EventLog, state: Bucket, feed: Callable[[], BoardFeed], harness: str, task: str
 ) -> Callable[[Account], AccountUsage]:
-    """What an account of `harness` reports for the model `task` runs on."""
-    runs = config.harnesses.runs_on(harness, *shown(feed)(task)) if config.harnesses else None
+    """What an account of `harness` reports for the model `task`'s next session runs on."""
+    runs = next_launch(config, log, feed, harness, task).agent
     return partial(
         config.session_harnesses()[harness].account_usage,
         usage=usage_limits.usage(state),
@@ -174,7 +209,7 @@ def usable_account(config: Config, log: EventLog, feed: Callable[[], BoardFeed])
 
     def usable(account: Account, session: str) -> bool:
         task = session_tasks.task_of(log.engine, session) or ""
-        return has_usage(log, state, [account], usage_of(config, state, feed, account.harness, task))
+        return has_usage(log, state, [account], usage_of(config, log, state, feed, account.harness, task))
 
     return usable
 
@@ -194,10 +229,16 @@ def session_reach(
 
 
 def reopener(
-    config: Config, harness: SessionHarness, log: EventLog, base: Path, feed: Callable[[], BoardFeed]
+    config: Config,
+    harness: SessionHarness,
+    log: EventLog,
+    base: Path,
+    feed: Callable[[], BoardFeed],
+    *,
+    restarting: bool = False,
 ) -> Callable[[Registration, str], bool] | None:
-    """What reopens an ended session's conversation on its task's model and effort, as `feed`'s board shows them;
-    None when the config opens no session by itself."""
+    """What reopens an ended session's conversation on the model and effort its row holds, or with `restarting` on the
+    ones asked for it; None when the config opens no session by itself."""
     if not (config.start_sessions and opens_sessions(config)):
         return None
     lines = directory(base, config.bridge.sessions_dir)
@@ -208,7 +249,8 @@ def reopener(
         served(config),
         lines,
         account_routes(config),
-        agent=session_model(config, harness.name, log, feed),
+        agent=session_model(config, harness.name, log, feed, restarting=restarting),
+        applied=profile_applied(config, harness.name, log) if restarting else lambda session, at: None,
         usable=usable_account(config, log, feed),
     )
 
@@ -216,7 +258,7 @@ def reopener(
 def restarts(
     config: Config, harness: SessionHarness, log: EventLog, base: Path, feed: Callable[[], BoardFeed]
 ) -> HarnessRestarts:
-    """What restarts a session on its account, on its task's model and effort; it stops none its account's adapter
+    """What restarts a session on its account, on the model and effort its row holds; it stops none its account's adapter
     cannot reopen, or whose account is out of usage."""
     routes = account_routes(config)
     registry = Registry(directory(base, config.bridge.sessions_dir))
@@ -226,7 +268,7 @@ def restarts(
 
     return HarnessRestarts(
         harness,
-        reopener(config, harness, log, base, feed),
+        reopener(config, harness, log, base, feed, restarting=True),
         opens_sessions(config),
         account_reopens(harness, log.engine, config.accounts, routes, usable_account(config, log, feed)),
         log.engine,

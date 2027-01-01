@@ -105,6 +105,7 @@ class SessionTaskRow(_Row):
     terminal: str | None
     harness_ids: list[str] | None
     claimed_on: AwareDatetime | None
+    profile_seq: int | None
 
 
 class SpendRow(_Row):

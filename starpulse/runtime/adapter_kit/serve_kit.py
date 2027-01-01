@@ -50,7 +50,7 @@ def _refused(*_: Any, **__: Any) -> Written:
 
 #: What each board part of a `NullBoard` answers: the writes refuse, the reads find nothing, the rest is empty.
 _NULL = {
-    **dict.fromkeys(("writer", "assign", "edit", "judge", "archive", "restore", "reopen"), _refused),
+    **dict.fromkeys(("writer", "edit", "judge", "archive", "restore", "reopen"), _refused),
     **dict.fromkeys(("create_milestone", "edit_milestone", "archive_milestone", "restore_milestone"), _refused),
     **dict.fromkeys(("create_doc", "edit_doc", "archive_doc", "restore_doc", "move_doc"), _refused),
     **dict.fromkeys(("read", "read_archived", "read_milestone", "read_doc", "comment", "read_pulls_with"), _nothing),

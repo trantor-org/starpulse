@@ -37,7 +37,6 @@ from starpulse.board.adapters.native.reads import (
     _statuses,
 )
 from starpulse.board.adapters.native.record import (
-    _column_values,
     _Spelled,
     listed_comment,
 )
@@ -52,7 +51,6 @@ from starpulse.board.adapters.native.writes import (
     _archiver,
     _commenter,
     _doc_linker,
-    _edited,
     _editor,
     _reopener,
     _restorer,
@@ -412,10 +410,6 @@ class NativeBoard:
             statuses=dict(spelled),
         )
 
-        def assign(task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
-            values = _column_values({"model": model, "effort": effort}, spelled)
-            return _edited(shelf, history, task, lambda _: {"actor": actor, "changes": values}, gate)
-
         reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
 
         def keep_milestone_open(task: str) -> None:
@@ -484,7 +478,6 @@ class NativeBoard:
         self._opened, self._doc_titles = _opened(stored), docs_index.titled
         self._full, self._full_listed = _full(stored), _full_listed(stored)
         self._writer = reopening(history.recorded(_writer(shelf, history, roles, gate)))
-        self._assign = history.recorded(assign)
         cohort = bool(settings.get("cohort_milestone"))
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
         history.judged_by(self._filing.board)
@@ -573,10 +566,6 @@ class NativeBoard:
     def writer(self, task: str, status: str, actor: str) -> Written:
         """Set a task's status for `actor` when the page moves it, and say what it did."""
         return self._writer(task, status, actor)
-
-    def assign(self, task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
-        """Set a task's `model` and `effort` for `actor`, as the page does when starting a task's session."""
-        return self._assign(task, model, effort, actor=actor)
 
     def read(self, task: str, /) -> Mapping[str, Any] | None:
         """A task's full record keyed by its editable fields, or None when the board has no such task."""

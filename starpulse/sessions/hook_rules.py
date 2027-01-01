@@ -89,6 +89,7 @@ def claude_code_flags(
         "UserPromptSubmit": [{"hooks": [post, *on_turn]}],
         "Stop": [{"hooks": [post, *on_turn]}],
         "PreToolUse": [{"matcher": "mcp__starpulse__board_take|mcp__starpulse__board_task", "hooks": [post]}],
+        "PostModelSwitch": [{"hooks": [post]}],  # from Claude Code 2.1.251; an older one fires no such event
     }
     tools = {"mcpServers": {"starpulse": claude_code_tool_server(f"{server}/mcp")}}
     settings = {"env": dict(env), "hooks": hooks} if env else {"hooks": hooks}
@@ -187,6 +188,24 @@ def turn_end(payload: Mapping[str, Any]) -> str:
     jobs = payload.get("background_tasks") or ()
     running = any(isinstance(job, dict) and job.get("status") == "running" for job in jobs)
     return SessionReport.ACTIVE if running else SessionReport.SETTLED
+
+
+def switched_model(payload: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """The model and effort a `PostModelSwitch` says the session runs from then on, a part it names not as None."""
+    effort = payload.get("effort")
+    effort = effort.get("level") if isinstance(effort, Mapping) else effort
+    model = payload.get("to_model")
+    return (str(model) if model else None), (str(effort) if effort in _EFFORTS else None)
+
+
+def cursor_model(payload: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """The model and effort a Cursor hook's input names, a model id that ends in an effort split into the two; neither
+    for one that names no model, or names only that Cursor picks it."""
+    named = str(payload.get("model") or payload.get("model_id") or "")
+    if named in ("", "default"):
+        return None, None
+    model, effort = _model_effort(named)
+    return model, effort or None
 
 
 _EFFORTS = frozenset(EffortLevel)

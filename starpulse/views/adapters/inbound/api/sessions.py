@@ -153,11 +153,18 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
             reported = SessionReport.ENDED
         case "preToolUse" | "postToolUse" | "postToolUseFailure":  # Cursor's, which exports no record of the call
             reported = None
+        case "PostModelSwitch":
+            reported = None
         case _:
             return _plain()
     if not isinstance(session := payload.get("session_id"), str) or not session:
         return _plain(_unreadable())
     api = seams(request)
+    if event == "PostModelSwitch":  # says nothing of a turn, only what the session runs on from here
+        _note_pair(api, harness, session, hook_rules.switched_model(payload))
+        return _plain()
+    if harness == "cursor":
+        _note_pair(api, harness, session, hook_rules.cursor_model(payload))
     ids = (request.headers.get(hook_rules.SESSION_HEADER) or "", session)
     if mark := next(filter(None, (_or_refused(api.services.switched, each) for each in ids)), None):
         # its task moved to another session: Claude Code's prompt is refused, and no turn of it says anything of the task
@@ -203,6 +210,17 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
             reported = SessionReport.ACTIVE
     _or_refused(api.services.report_session, session, reported, datetime.now(UTC), blocked)
     return told
+
+
+def _note_pair(api: Any, harness: str, session: str, pair: tuple[str | None, str | None]) -> None:
+    """Keep a model or effort a hook saw `session` on; a write that fails is left unrecorded, as a hook never fails the
+    harness's turn."""
+    if pair == (None, None):
+        return
+    try:
+        session_tasks.change_profile(api.feed.engine, harness, session, *pair, "operator_changed")
+    except Exception:  # noqa: BLE001 - the turn goes on
+        hook_posts.unrecorded("profile")
 
 
 def _plain(answer: SessionHookAnswerV1 | None = None) -> tuple[SessionHookAnswerV1, Callable[[], None]]:

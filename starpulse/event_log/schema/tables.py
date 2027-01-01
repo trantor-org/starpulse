@@ -819,9 +819,9 @@ spend_writes = Table(
 #: the name of its harness, one that has an adapter: its spend bills to it. One row per session, written by
 #: `event_log.sessions.tasks` as the dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_on` are the
 #: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
-#: when; null for a session no dispatch bound. `model` and `effort` did most of the session's main-thread work, as the
-#: session ledger folds its telemetry; null before any. `reason` is why the session started: `claim` for a dispatch nothing
-#: woke, else what woke the task; null for a session the board drove no start of.
+#: when; null for a session no dispatch bound. `model` and `effort` are the pair the session runs on now, in its harness's
+#: terms: the launch's, then each change its harness reports; null until either is known. `reason` is why the session
+#: started: `claim` for a dispatch nothing woke, else what woke the task; null for a session the board drove no start of.
 #: A session link's recency in SQL, over the table or alias `{0}`: its newest dispatch, else when it was bound.
 SESSION_LINKED = """coalesce({0}."dispatched_on", {0}."at", '')"""
 
@@ -849,12 +849,30 @@ session_tasks = Table(
     Column("harness_ids", JSON),  # the harness's own ids of this session, oldest first; `session` is the issued one
     # the task's recorded holder: a claim marks it, its release clears it. A dispatch's row is live before its claim
     Column("claimed_on", UtcDateTime),
+    Column("profile_seq", Integer),  # rises with each change of the row's pair, which wakes the session stream
     one_of("session_tasks", "state", list(map(str, SessionState))),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_on"),
     Index("uq_session_tasks_live_task", "task_id", unique=True, sqlite_where=text(f"state <> '{SessionState.ENDED}'")),
     Index("uq_session_tasks_claimed_task", "task_id", unique=True, sqlite_where=text("claimed_on IS NOT NULL")),
     Index("ix_session_tasks_harness_ids", "harness", sqlite_where=text("harness_ids IS NOT NULL")),
+    Index("ix_session_tasks_profile_seq", "profile_seq"),
+)
+
+#: Each change of a session's model or effort, appended and never rewritten: the pair before and after, when and why. A
+#: start that reopens a session's own row with its reason is one too, whose pair may not differ.
+session_profile_history = Table(
+    "session_profile_history",
+    metadata,
+    uuid_id(),
+    Column("session_id", String, ForeignKey("session_tasks.id", ondelete="CASCADE"), nullable=False),
+    Column("previous_model", String),
+    Column("previous_effort", String),
+    Column("model", String),
+    Column("effort", String),
+    Column("at", UtcDateTime, nullable=False),
+    Column("reason", String, nullable=False),
+    Index("ix_session_profile_history_session_id", "session_id", "at"),
 )
 
 #: Each finished task's spend per phase as its cell's norm counts it: the cell and the moment it finished then, the

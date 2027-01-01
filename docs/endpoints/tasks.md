@@ -47,14 +47,14 @@ GET /api/v1/tasks/{id}
                    where the board sets none) and an
                    `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
                    pull requests and, in `FULL`, `rel.sessions` the harness sessions bound to it, oldest first, each
-                   `{id, session, harness, boundOn, replaces, model, effort, reason}`: `id` is the session's UUID, `replaces`
-                   the UUID of the session it took over from, and `reason` is why it started (`claim` for a
+                   `{id, session, harness, boundOn, replaces, model, effort, reason, offDefault}`: `id` is the session's UUID,
+                   `replaces` the UUID of the session it took over from, and `reason` is why it started (`claim` for a
                    dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
                    `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`,
                    `restart`, `usage_limit` or `policy`; null for a session the board drove no start of), and `model` and
-                   `effort` the pair that did most of its main-thread work. It carries no comments (`/comments`), moves
-                   (`/api/v1/machines/board/transitions?key={id}`), spend or machine rows (their own routes and
-                   `/record`); 404 for a task the board does not hold
+                   `effort` the pair it runs on now (`offDefault` as `GET /api/v1/sessions` says it). It carries no comments
+                   (`/comments`), moves (`/api/v1/machines/board/transitions?key={id}`), spend or machine rows (their own
+                   routes and `/record`); 404 for a task the board does not hold
 GET /api/v1/taskRelations
                    {taskRelations, nextPageToken, totalSize, position}: how tasks wait on and follow each other, one row
                    for each pair and type, in the task key's order, its followed task first and then its waits as they were

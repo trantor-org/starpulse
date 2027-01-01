@@ -52,6 +52,7 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "get_api_v1_jobs": ("board_runs", False),
     "post_api_v1_tasks_id_start": ("board_start", True),
     "post_api_v1_tasks_id_take": ("board_take", True),
+    "post_api_v1_sessions_id_changeProfile": ("board_change_profile", True),
 }
 #: The argument of `board_batch` whose items each batch operation's `requests` takes.
 _PARTS = {"post_api_v1_tasks_batchCreate": "creates", "post_api_v1_tasks_batchUpdate": "patches"}
@@ -96,6 +97,10 @@ _BODY = "body"
 _QUERY_TYPES = {"string": StrictStr, "integer": StrictInt, "boolean": StrictBool}
 _TIMEOUT_S = 10.0
 _START = "board_start"
+_CHANGE_PROFILE = "board_change_profile"
+#: The tools that choose a session's model and effort, which an agent says its reason for.
+_CHOOSES = (_START, _CHANGE_PROFILE)
+_PROFILE_REASON = "Why this model or effort: kept on the session. Required when either is named."
 _TAKE = "board_take"
 #: The tools that answer late: a start only once the session is open, a take once the task actor has it.
 _SLOW_S = {_START: 80.0, _TAKE: 15.0}
@@ -237,6 +242,10 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
     if name == _EDIT and "changes" in properties:
         properties["changes"]["properties"]["archived"] = _ARCHIVED
         properties["reason"] = {"type": "string", "description": _ARCHIVE_REASON}
+    if name in _CHOOSES and "reason" in properties:
+        properties["reason"] = {"type": "string", "description": _PROFILE_REASON}
+        if name == _CHANGE_PROFILE:
+            required.append("reason")
     if name == _TASK:
         properties[_ALL_COMMENTS] = _ALL_COMMENTS_SCHEMA
         properties[_READER] = {"type": "string", "description": _NAMED_FOR_YOU}
@@ -344,6 +353,10 @@ def send(
 ) -> tuple[int, Any]:
     """The status and JSON body the server answers `tool`'s call with, a task write's and read's as `task_replies` cuts
     them; the text of a body that is no JSON. With no `memory`, every read of a task is answered whole."""
+    chooses = tool.name == _CHANGE_PROFILE or arguments.get("model") or arguments.get("effort")
+    if tool.name in _CHOOSES and chooses and not str(arguments.get("reason") or "").strip():
+        # refused here, before any write
+        raise api_client.CliError("usage", "`reason` says why this model or effort, and is not blank")
     if tool.parts:
         return _send_batch(base, tool, arguments, environ)
     changes = arguments.get("changes")

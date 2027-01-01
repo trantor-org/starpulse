@@ -1,6 +1,7 @@
 """A restart over the harness's own seams: its listing of what runs, and what reopens its conversation."""
 
 import logging
+import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -86,6 +87,7 @@ def account_reopen(
     *,
     typed: bool = False,
     agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
+    applied: Callable[[str, float], None] = lambda session, at: None,
     usable: Callable[[Account, str], bool] = _any_account,
 ) -> Callable[[Registration, str], bool]:
     """A resume that reopens the session's conversation through its account's adapter, in its folder and on the account
@@ -95,7 +97,7 @@ def account_reopen(
     when that folder is gone from the account's machine, which no retry mends. The session
     reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`,
     `line` is submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
-    conversation is reopened on."""
+    conversation is reopened on, and `applied` is told of each session that did reopen and when its reopen began."""
     runs_on = _runs_on(harness, engine, accounts, routes)
 
     def reopen(registration: Registration, line: str) -> bool:
@@ -121,6 +123,7 @@ def account_reopen(
             typed_prompts.sent(lines, session, harness.command_prompt(command))
             env = {**routes.env(account), **held_by(engine, session, registration.cwd)}
             issued = hook_rules.issued(session, command, env)
+            at = time.time()
             try:
                 route.start(name, issued, folder)
             except MultiplexerError:
@@ -132,6 +135,11 @@ def account_reopen(
         except (StartFailedError, MultiplexerError, OSError) as exc:  # a line that cannot be held: `OSError`
             logger.warning("cannot reopen session %s: %s", session, exc)
             return False
+        try:
+            applied(session, at)
+        except Exception:
+            # the session runs: a raise would report it unstarted
+            logger.warning("cannot record what session %s was reopened on", session, exc_info=True)
         return True
 
     return reopen

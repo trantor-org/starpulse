@@ -347,10 +347,16 @@ class SessionLinkV1(_Api):
         "StarPulse keeps no session of.",
     )
     model: str | None = Field(
-        ..., description="The model that did most of its main-thread work; null before its telemetry named one."
+        ..., description="The model it runs on now, as its harness names it; null before either is known."
     )
-    effort: Effort | None = Field(..., description="The effort that model ran at; null when the harness recorded none.")
+    effort: Effort | None = Field(..., description="The effort it runs at now; null when its harness recorded none.")
     reason: str | None = Field(..., description="Why it started; null for a session the board drove no start of.")
+    offDefault: bool = Field(
+        False,
+        description="Whether it runs another model or effort than today's default for the task's kind and size, as its "
+        "harness maps that default; false with no default. The current matrix, kind and size decide it.",
+        json_schema_extra={"readOnly": True},
+    )
 
 
 class IncidentV1(_Api):

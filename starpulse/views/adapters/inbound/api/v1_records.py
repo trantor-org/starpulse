@@ -255,7 +255,7 @@ def _role_routes(api: Api) -> list[ApiRoute]:
 @answers("v1_task_kinds")
 def kind_list(request: Request) -> TaskKindListV1:
     api = seams(request)
-    return read_kinds(api.services.policy_registry, api.feed.time_budgets)
+    return read_kinds(api.services.policy_registry, api.feed.time_budgets, api.feed.default_profiles)
 
 
 @answers("v1_task_types")
@@ -270,7 +270,15 @@ def _list_routes(api: Api) -> list[ApiRoute]:
     def kinds(request: Request) -> object:
         body = model_body(request, TaskKindListWriteV1)
         feed, registry = api.feed, services.policy_registry
-        return apply_kinds(body, services.documents, services.machines, feed.phase_machine, registry, feed.time_budgets)
+        return apply_kinds(
+            body,
+            services.documents,
+            services.machines,
+            feed.phase_machine,
+            registry,
+            feed.time_budgets,
+            feed.default_profiles,
+        )
 
     def types(request: Request) -> object:
         return apply_types(model_body(request, TaskTypeListWriteV1), services.policy_registry)

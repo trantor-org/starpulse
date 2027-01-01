@@ -24,7 +24,7 @@ from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import Ability, SessionState
-from starpulse.event_log.asks import link_events, prompted, start_intents, usage_limits
+from starpulse.event_log.asks import link_events, prompted, start_intents, start_requests, usage_limits
 from starpulse.event_log.asks.incident_requests import follow_requested
 from starpulse.event_log.asks.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
 from starpulse.event_log.asks.usage_limits import follow as follow_limits
@@ -83,6 +83,7 @@ from starpulse.runtime.sessions.opening import (
 )
 from starpulse.runtime.sessions.reopen import (
     account_routes,
+    defaults_of,
     finding_machine,
     opens_sessions,
     reaching_machine,
@@ -91,7 +92,6 @@ from starpulse.runtime.sessions.reopen import (
     served,
     session_model,
     session_reach,
-    shown,
 )
 from starpulse.runtime.sessions.running_out import follow_filled, ran_out
 from starpulse.runtime.workers.incident_owner import owner_creator
@@ -403,7 +403,11 @@ def _starter(
         harness,
         config.harnesses,
         accounts=config.accounts,
-        woken=_woken(config),
+        woken=lambda task: session_tasks.wakes(buckets.state(config), task, config.session.attach_s),
+        used=_woken(config),
+        holder=lambda task: str((feed.task(task, lean=True) or {}).get("assignee") or ""),
+        asks=lambda task: start_requests.asked_profile(buckets.state(config), task),
+        asked_done=lambda task: start_requests.ask_profile(buckets.state(config), task, None),
         held=_held(config),
         allow_full=FullAccountsSetting(log).get,
         log=log,
@@ -417,7 +421,7 @@ def _starter(
         choice=AccountPickSetting(log).get,
         took=AccountPickSetting(log).took,
         others=config.session_harnesses(),
-        shown=shown(lambda: feed),
+        defaults=defaults_of(lambda: feed),
         keeps=lambda task: kept(config, log, buckets.state(config), feed, task),
         finished=lambda task: bool(feed.finished([task])),
         brief=brief,
@@ -466,8 +470,8 @@ def _resumer(
     *,
     brief: Callable[[str], str],
 ) -> Callable[..., str | None]:
-    """The task actor's `Resume` of a task's session: it reuses the live session, else one starts on the task's model,
-    which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
+    """The task actor's `Resume` of a task's session: it reuses the live session, else one starts, on the pair of the
+    session it replaces or reopens (`account_starter`), which the actor pins in place of a holder that is not running (a task in the operator's lanes stays there). The start
     `POST /api/v1/tasks/{id}:start` handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and
     `verb`. A new session, or a reopened one, is on the harness of the session it follows (`_task_harness`). A start
     naming another harness than the running session's moves the task through `switch` (`answer_switch`)."""
@@ -823,7 +827,7 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
-        briefed = partial(task_brief, feed, board)
+        briefed = partial(task_brief, feed, board, config.harnesses)
         registry = inbox.registry_in(folder, config.bridge.sessions_dir)
         routes = account_routes(config)
         commands = commands_in or project_folder(folder)

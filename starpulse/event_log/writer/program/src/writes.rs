@@ -62,6 +62,7 @@ pub(crate) enum Write {
     StoreCardPulls(StoreCardPulls),
     BindSession(starpulse_sessions::Binding),
     MarkSession(starpulse_sessions::Mark),
+    ChangeProfile(starpulse_sessions::Change),
     AddSpend(starpulse_sessions::Spend),
     KeepSpendNorm(KeepSpendNorm),
     PutTaskLink(links::Put),
@@ -173,6 +174,7 @@ impl Write {
             "store_card_pulls" => typed(record).map(Self::StoreCardPulls),
             "bind_session" => typed(record).map(Self::BindSession),
             "mark_session" => typed(record).map(Self::MarkSession),
+            "change_profile" => typed(record).map(Self::ChangeProfile),
             "add_spend" => typed(record).map(Self::AddSpend),
             "keep_spend_norm" => typed(record).map(Self::KeepSpendNorm),
             "put_task_link" => typed(record).map(Self::PutTaskLink),
@@ -318,6 +320,10 @@ impl Write {
             Self::StoreCardPulls(record) => pulls::store_cards(transaction, &record.prs),
             Self::BindSession(record) => starpulse_sessions::bind(transaction, record),
             Self::MarkSession(record) => starpulse_sessions::mark(transaction, record),
+            Self::ChangeProfile(record) => {
+                return starpulse_sessions::change(transaction, record)
+                    .map(|task| serde_json::json!({"task": task}));
+            }
             Self::AddSpend(record) => {
                 return starpulse_sessions::spend(transaction, record).map(Value::Bool);
             }

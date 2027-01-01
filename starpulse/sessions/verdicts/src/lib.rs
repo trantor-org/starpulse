@@ -90,6 +90,21 @@ fn bind(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<()> {
     )?)
 }
 
+/// `starpulse_sessions::change`.
+#[pyfunction]
+fn change(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<Option<String>> {
+    Ok(starpulse_sessions::change(
+        &Caller(connection),
+        &parsed(record)?,
+    )?)
+}
+
+/// `starpulse_sessions::same_model`.
+#[pyfunction]
+fn same_model(one: &str, other: &str) -> bool {
+    starpulse_sessions::same_model(one, other)
+}
+
 /// `starpulse_sessions::add`.
 #[pyfunction]
 fn add(connection: &Bound<'_, PyAny>, record: &str) -> PyResult<()> {
@@ -129,7 +144,9 @@ fn stats(py: Python<'_>, paths: Vec<PathBuf>) -> Vec<Option<(u64, u64)>> {
 #[pymodule(name = "_starpulse_sessions")]
 fn sessions_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(bind, module)?)?;
+    module.add_function(wrap_pyfunction!(change, module)?)?;
     module.add_function(wrap_pyfunction!(mark, module)?)?;
     module.add_function(wrap_pyfunction!(add, module)?)?;
+    module.add_function(wrap_pyfunction!(same_model, module)?)?;
     module.add_function(wrap_pyfunction!(stats, module)?)
 }

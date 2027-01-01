@@ -13,7 +13,8 @@ GET /api/v1/scheduler
                    `next` event for each status published after it; 422 for no usable `from`, and 410 (reason `REREAD`) when
                    the position is no longer held, on which the client reads the status again
 GET /api/v1/taskKinds
-                   `{taskKinds, version}`: the owner's task kinds, each `{key, label, retired, path, timeBudgets}`, the
+                   `{taskKinds, version}`: the owner's task kinds, each `{key, label, retired, path, timeBudgets,
+                   defaultProfiles}` (the last the default `{model, effort}` by size, from `[board.default_profiles]`), the
                    listed ones in their order, then the dropped ones (`retired`). `path` is the phases the kind's tasks
                    take, in order. `timeBudgets` is the seconds they are meant to take in the working lane by size
                    (`{"3": 1200}`), from the config's `[board.time_budgets]`; empty for a kind with none
@@ -28,8 +29,12 @@ PATCH /api/v1/taskTypes
                    The task types, read and applied as the kinds are but under `taskTypes`, each `{key, label}` with no path
 GET /api/v1/sessions
                    `{sessions, nextPageToken, totalSize, position}`: each harness's sessions bound to an open Task, as
-                   `{id, session, harness, taskId, state, lastTurnOn}`, `id` the session's UUID and `session` the id its
-                   harness gives it, a value external to StarPulse; `state` the session row's: `working`, `settled`,
+                   `{id, session, harness, taskId, state, lastTurnOn, replacesId, dispatchedOn, model, effort, reason,
+                   profileChanges, offDefault}`: `id` the session's UUID and `session` the id its harness gives it, a
+                   value external to StarPulse; `model` and `effort` the pair it runs on, `reason` why it started,
+                   `profileChanges` each `{previousModel, previousEffort, model, effort, changedOn, reason}` oldest first,
+                   and `offDefault` whether the pair is not the one the kind and size default gives on its harness today
+                   (false with no task or no default). `state` is the session row's: `working`, `settled`,
                    `stopped` (ended while its Task kept it) or `ended`, which the harness's session events set. It takes
                    `pageSize` (default 50, at most 250), `pageToken` and `filter`, which compares `session`, `harness`,
                    `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's
@@ -43,6 +48,12 @@ GET /api/v1/sessions
                    state its end or another session's binding last gave it
 GET /api/v1/sessions/{id}
                    The session with that UUID, an ended one's and an archived task's too; 404 for an unknown one
+POST /api/v1/sessions/{id}:changeProfile
+                   `{model, effort, reason, requestId}`, naming a `model`, an `effort` or both: the task actor restarts the
+                   holding session on that pair, the other one kept. `reason` left out is stored as `unspecified`. Answers
+                   202 with the session as it stands, as the actor has still to restart it; 404 for a session the board
+                   holds no record of, 409 for one that holds no running task, 422 for neither field or a pair its
+                   harness does not offer. A start that replaces the session before then runs on the pair instead
 POST /api/v1/sessions/{id}:report
                    `{id}` is the session's UUID, here and for `:collect`; only a session bound to a task has one.
                    `{event, at, requestId}`, `event` one of `opened`, `settled`, `ended` or `active` (still at work after
@@ -63,7 +74,8 @@ POST /api/v1/sessions:hook?harness=<name>
                    task. Without `X-Starpulse-Inbox-Token`: `UserPromptSubmit` (Cursor's `beforeSubmitPrompt`) records
                    `opened`, and a `beforeSubmitPrompt` whose `prompt` opens with no automated notice of the board and
                    that StarPulse put on no command of the session is kept as the operator's, a row or none; `Stop` (`stop`) records `active` while a background task of the session runs, else
-                   `settled`; Cursor's `sessionEnd` records `ended`. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
+                   `settled`; Cursor's `sessionEnd` records `ended`. `PostModelSwitch` records the session's change to `to_model`, and a
+                   Cursor hook that names another model the change to it. Cursor's `preToolUse`, `postToolUse` and `postToolUseFailure` note a call opening or closing,
                    and its `duration`, on the task of the session, or of the launch `X-Starpulse-Session` names (a
                    subagent posts an id of its own), and answer `{}`, on no task too. Cursor's `postToolUse` answers
                    `{additional_context}` when messages wait for the session or a line of text is due from it

@@ -110,16 +110,34 @@ class _Writer(_Request):
 
 
 class TaskStartRequest(_Request):
-    """`POST /api/v1/tasks/{id}:start`: start a session for the task on `model` at `effort`; with no `harness`, on that of
-    the task's last session, else the selected one."""
+    """`POST /api/v1/tasks/{id}:start`: start a session for the task on `model` at `effort`, and with neither, on those of
+    the session it replaces, else the task's kind and size default; with no `harness`, on that of the task's last session,
+    else the selected one. `reason` is why that pair was chosen, kept on the session."""
 
-    model: Model
+    model: Model | None = None
+    reason: NonBlank | None = None
     effort: Effort | None = None
     harness: Harness | None = None
     mode: Annotated[str, AfterValidator(partial(spelled, declared=START_MODES))] | None = None
     actor: NonBlank | None = None
     session: SessionId | None = None
     requestId: RequestId = None
+
+
+class SessionChangeProfileRequest(_Request):
+    """`POST /api/v1/sessions/{id}:changeProfile`: restart a holding session on another tier or effort, naming at least
+    one; the other stays. `reason` is why, `unspecified` when left out."""
+
+    model: Model | None = None
+    effort: Effort | None = None
+    reason: NonBlank | None = None
+    requestId: RequestId = None
+
+    @model_validator(mode="after")
+    def _named(self) -> Self:
+        if not (self.model or self.effort):
+            raise ValueError("name a model, an effort or both")
+        return self
 
 
 class TaskRestartRequest(_Request):

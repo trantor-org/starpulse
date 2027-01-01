@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine
 
+from starpulse.board.model.cells import default_cell
 from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
@@ -76,6 +77,32 @@ class ReadMethods:
         """
         key, row = self._found(task_id)
         return None if row is None else self._read_model_task(key, lean, row)
+
+    def default_profile(self, task_id: str) -> tuple[str | None, str | None, bool]:
+        """The default tier and effort of the kind and size of the stored task `task_id`, archived or not, and whether a
+        render approval among its criteria lifted them; neither for no such task or a cell `default_profiles` lacks."""
+        row = self._row(task_id) or {}
+        read = {name: row.get(name) for name in ("kind", "size")}
+        read["acceptance_criteria"] = [each["text"] for each in row.get("criteria") or []]
+        cell = default_cell(read, self._default_profiles)
+        lifted = cell != default_cell(read | {"acceptance_criteria": []}, self._default_profiles)
+        return cell.get("model"), cell.get("effort"), lifted
+
+    def default_of_sizing(self, sizing: Sequence[Any] | None) -> tuple[str | None, str | None]:
+        """The default tier and effort of a Task of the kind, size and criterion texts `sizing` holds, as
+        `default_profile` gives them; neither for None."""
+        if sizing is None:
+            return None, None
+        kind, size, texts = sizing
+        cell = default_cell({"kind": kind, "size": size, "acceptance_criteria": texts}, self._default_profiles)
+        return cell.get("model"), cell.get("effort")
+
+    def launch_default(self, task_id: str) -> tuple[str | None, str | None, bool]:
+        """What a session of `task_id` starts on when nothing else is asked and it replaces none: the model and effort the
+        task names, else `default_profile`."""
+        if (row := self._row(task_id)) and row.get("model"):
+            return row["model"], row.get("effort"), False
+        return self.default_profile(task_id)
 
     @property
     def engine(self) -> Engine:

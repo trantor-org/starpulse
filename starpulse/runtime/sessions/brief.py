@@ -13,15 +13,16 @@ from starpulse.board import NativeBoard
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.v1.tasks import CommentListRequestV1
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.application.queries.record_reads_v1 import list_comments
 from starpulse.views.application.queries.task.list_v1 import TaskViews
 
 
-def task_brief(feed: BoardFeed, board: NativeBoard, task: str) -> str:
+def task_brief(feed: BoardFeed, board: NativeBoard, harnesses: Harnesses | None, task: str) -> str:
     """The brief of `task`: its title, size and `etag`, description, open criteria, notes and comments."""
     said: list[dict[str, Any]] = []
     with feed.pinned():
-        found = from_json(TaskViews(feed, board.read_listed, board.read_full).one(task, "FULL"))
+        found = from_json(TaskViews(feed, board.read_listed, board.read_full, lambda: harnesses).one(task, "FULL"))
         uuid, token = feed.uuids([task])[task], ""
         while True:
             page = list_comments(CommentListRequestV1(pageToken=token), board, uuid)

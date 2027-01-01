@@ -8,18 +8,20 @@ accounts names an adapter refuses every such start. A start that names no model 
 import logging
 import subprocess
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import Engine, select
 
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule, Kept
+from starpulse.contracts.sessions.harness import holder_id
 from starpulse.contracts.values.store_values import Ability
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events
@@ -29,7 +31,7 @@ from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions import typed_prompts
 from starpulse.event_log.store.workspaces import WorkspaceRecords
 from starpulse.harness.model.harness import HARNESS
-from starpulse.harness.model.harnesses import Harnesses
+from starpulse.harness.model.harnesses import Harnesses, concrete
 from starpulse.sessions import hook_rules
 from starpulse.sessions.account_pick import own_choice, pick_account, resume_takes_full
 from starpulse.sessions.adapters.outbound import held_lines
@@ -38,6 +40,7 @@ from starpulse.sessions.adapters.outbound.restarts import account_reopen
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
 from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError, called_for
 from starpulse.sessions.ports.notify import Registration
+from starpulse.sessions.profile import Default, Launch, differs, launch_of, mapped
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +162,17 @@ def _claim_account(
     return account
 
 
+class _Opening(NamedTuple):
+    #: The `--model` and `--effort` the session is started with; None passes neither.
+    agent: tuple[str, str | None] | None
+    #: The pair its start records: the one it follows or begins on, before a change asked for.
+    pair: tuple[str | None, str | None]
+    #: Why it starts, None when nothing names a reason.
+    reason: str | None
+    #: The model, effort and reason of a change asked for, recorded once it runs.
+    asked: tuple[str, str | None, str] | None
+
+
 def account_starter(
     cwd: Path,
     adapter: SessionHarness,
@@ -167,6 +181,10 @@ def account_starter(
     lines: Path,
     accounts: Sequence[Account] = (),
     woken: Callable[[str], str | None] | None = None,
+    used: Callable[[str], object] = lambda task: None,
+    holder: Callable[[str], str] = lambda task: "",
+    asks: Callable[[str], start_requests.Profile | None] = lambda task: None,
+    asked_done: Callable[[str], object] = lambda task: None,
     held: Callable[[str], Collection[str]] = lambda harness: (),
     allow_full: Callable[[], bool] = lambda: False,
     log: EventLog | None = None,
@@ -179,7 +197,7 @@ def account_starter(
     choice: Callable[[], AccountChoice] = AccountChoice,
     took: Callable[[str], None] = lambda account: None,
     others: Mapping[str, SessionHarness] = MappingProxyType({}),
-    shown: Callable[[str], tuple[str | None, str | None]] = lambda task: (None, None),
+    defaults: Callable[[str], Default] = lambda task: Default(),
     keeps: Callable[[str], Kept | None] = lambda task: None,
     finished: Callable[[str], bool] = lambda task: False,
     brief: Callable[[str], str] = lambda task: "",
@@ -219,8 +237,15 @@ def account_starter(
     session opens, as a task can finish while its start is on the way.
     `mode`, which `POST /api/v1/tasks/{id}:start` may name, is ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass
-    `--model` and `--effort` as `harnesses` maps them; a start that names no model takes the pair `shown` answers for
-    the task. A pair `harnesses` does not offer passes neither.
+    `--model` and `--effort` as `harnesses` maps them; a start that names no model takes the pair of the session it
+    replaces (one `leaving` an account, `beside` or reopening a session, closing one, taking a task a session holds by
+    `holder`, woken to resume one, or following one still open), else the pair `defaults` answers for the task
+    (`sessions.profile`). The scheduler's pick and a policy's launch replace none by what woke them. A pair `harnesses`
+    does not offer passes neither. The row holds the pair from the start, and its reason is `reason`, else `switch`,
+    else what woke the task, else what chose the pair; a reopened row has it appended to its history.
+    `woken` answers what woke the task and `used` drops it, once the session's row holds it. A change of pair `asks`
+    holds for the task runs on a start that follows a session and names no pair of its own, and is recorded after it;
+    `asked_done` drops it once a session of the task has started.
     """
 
     def folder(task: str) -> tuple[Path, str]:
@@ -244,10 +269,10 @@ def account_starter(
         return run_through(routes.adapters[account.harness, account.name], account.env)
 
     def ended(
-        chosen: SessionHarness, task: str, session: str, agent: tuple[str, str | None] | None
-    ) -> tuple[list[Account], Reopen] | None:
-        """The account of `task`'s ended `session`, if any, and what reopens its conversation there; None when it cannot
-        be reopened, as when `chosen` did not run it. An account that is down is not asked."""
+        chosen: SessionHarness, task: str, session: str
+    ) -> tuple[list[Account], session_tasks.Listed, Path] | None:
+        """The account of `task`'s ended `session`, its row and where its conversation began; None when it cannot be
+        reopened, as when `chosen` did not run it. An account that is down is not asked."""
         if log is None:
             return None
         rows = (row for row in session_tasks.listed(log.engine, task) if row.harness == chosen.name)
@@ -262,7 +287,7 @@ def account_starter(
         except (MultiplexerError, OSError, subprocess.SubprocessError) as error:
             logger.warning("cannot tell whether session %s can be reopened: %s", row.runs, error)
             return None
-        return (own, partial(reopened, chosen, log.engine, lines, task, row, found, agent)) if found else None
+        return (own, row, found) if found else None
 
     def reopened(
         chosen: SessionHarness,
@@ -271,14 +296,15 @@ def account_starter(
         task: str,
         row: session_tasks.Listed,
         began_in: Path,
-        agent: tuple[str, str | None] | None,
+        opening: _Opening,
         line: str,
         typed: bool,
     ) -> str:
         """The id of `row`, whose conversation was reopened with `line` and so holds `task` again."""
         reopen = account_reopen(
-            chosen, engine, accounts, server, kept, routes, typed=typed, agent=lambda session: agent
+            chosen, engine, accounts, server, kept, routes, typed=typed, agent=lambda session: opening.agent
         )
+        at = time.time()  # a report of the reopened process is newer than its start's record
         try:
             opened = reopen(Registration(row.runs, "", "", str(began_in)), line)
         except FolderGone as gone:  # removed since its folder was read
@@ -287,10 +313,22 @@ def account_starter(
             raise _ReopenRefusedError(f"the account's adapter did not reopen session {row.runs}")
         try:
             session_tasks.taken(engine, task, row.session)  # a row its task had let go of is its live one again
+            # its row is there already, so what this start says of it is appended
+            if opening.reason or differs(opening.pair, (row.model, row.effort)):
+                reason = opening.reason or "claim"
+                session_tasks.change_profile(engine, chosen.name, row.session, *opening.pair, reason, at, started=True)
+            settle(engine, chosen.name, task, row.session, opening)
         except Exception:
             # the session runs: a raise would report it unstarted and start another
             logger.warning("cannot record that %s runs %s", row.session, task, exc_info=True)
         return row.session
+
+    def settle(engine: Engine, harness: str, task: str, session: str, opening: _Opening) -> None:
+        """Record the change of pair asked for on `session`, which now runs `task`, and drop what its start used."""
+        if opening.asked:
+            session_tasks.change_profile(engine, harness, session, *opening.asked, asked=True)
+        used(task)
+        asked_done(task)
 
     def start(
         task: str,
@@ -308,6 +346,7 @@ def account_starter(
         answer: str | None = None,
         reopen: str | None = None,
         beside: bool = False,
+        reason: str | None = None,
     ) -> str:
         _ = mode
         if quiet:  # every session opened here is given something to read
@@ -317,10 +356,29 @@ def account_starter(
             raise StartFailedError(f"the built-in starter has no adapter for {harness}")
         if Ability.LAUNCH not in chosen.abilities:
             raise StartFailedError(f"{chosen.name} cannot start a session: it has no launch ability")
-        if not model:
-            model, own = shown(task)
-            effort = effort or own
-        agent = harnesses.runs_on(chosen.name, model, effort) if harnesses else None
+        # read and left kept: a start that fails, or whose session's row is not written, leaves it for the next to read
+        cause = woken(task) if woken else None
+        previous = session_tasks.last_ran(log.engine, task) if log else None
+        follows = (
+            leaving is not None
+            or beside
+            or reopen is not None
+            or closing is not None
+            or cause not in (None, "autopilot", "policy")
+            or holder_id(holder(task)) is not None
+            or (previous is not None and previous.live)
+        )
+        default = defaults(task)
+        launch = launch_of(harnesses, chosen.name, (model, effort), previous if follows else None, default)
+        ask = asks(task) if follows and not (model or effort) else None
+        switched = "switch" if leaving is not None or beside else None
+
+        def opening(launched: Launch) -> _Opening:
+            why = reason or switched or (cause if cause != "autopilot" else None) or launched.reason or cause
+            if ask and (wanted := mapped(harnesses, chosen.name, ask.harness, ask.model, ask.effort)):
+                return _Opening(wanted, launched.pair, why, (*concrete(*wanted), ask.reason))
+            return _Opening(launched.agent, launched.pair, why, None)
+
         pool = accounts
         if leaving is not None:  # a switch: another account than the task's session is on, and `to` when it names one
             if to == leaving:
@@ -341,8 +399,8 @@ def account_starter(
         # read only when an account is picked, so a start refused before that asks the history store for nothing
         resumed = cache(lambda: reopen is not None or bool(log and session_tasks.listed(log.engine, task)))
 
-        def claim(among: Sequence[Account], by: Callable[[], AccountChoice]) -> Account:
-            model_id = agent[0] if agent else None
+        def claim(among: Sequence[Account], by: Callable[[], AccountChoice], runs: _Opening) -> Account:
+            model_id = runs.agent[0] if runs.agent else None
 
             def full() -> bool:
                 return resume_takes_full(by(), allow_full()) if resumed() else allow_full()
@@ -350,14 +408,14 @@ def account_starter(
             pick = partial(_next_account, chosen, among, held, full, routes, down, usage, by, took, any_other, model_id)
             return _claim_account(task, chosen.name, pick, counted)
 
-        def open_on(account: Account, reopens: Reopen | None = None) -> str:
+        def open_on(account: Account, runs: _Opening, reopens: Reopen | None = None) -> str:
             opened = partial(
                 open_session,
                 chosen,
                 task,
                 verb,
                 text or "",
-                agent,
+                runs,
                 account,
                 beside or leaving is not None,
                 closing,
@@ -371,27 +429,32 @@ def account_starter(
             finally:
                 _OPENING.pop(task, None)  # its row, written as it opened, names its account from here
 
+        new = opening(launch)
         with called_for(task, "start"):
-            if reopen and (earlier := ended(chosen, task, reopen, agent)):
-                own, reopens = earlier
+            if reopen and log and (earlier := ended(chosen, task, reopen)):
+                own, row, found = earlier
+                # the reopened session is the one it follows, whichever ran last
+                ran = session_tasks.Ran(row.harness, row.model, row.effort, False) if row.model else previous
+                again = opening(launch_of(harnesses, chosen.name, (model, effort), ran, default))
+                reopens = partial(reopened, chosen, log.engine, lines, task, row, found, again)
                 try:
                     # no new pick: round robin's turn stays, and a manual target naming another account is not asked
-                    account = claim(own, partial(own_choice, choice(), own[0].name))
+                    account = claim(own, partial(own_choice, choice(), own[0].name), again)
                 except StartFailedError as refused:
                     logger.info("%s starts a new session, as its earlier one cannot be reopened: %s", task, refused)
                 else:
                     try:
-                        return open_on(account, reopens)
+                        return open_on(account, again, reopens)
                     except _ReopenRefusedError as refused:
                         logger.warning("%s starts a new session: %s", task, refused)
-            return open_on(claim(pool, by))
+            return open_on(claim(pool, by, new), new)
 
     def open_session(
         chosen: SessionHarness,
         task: str,
         verb: str,
         text: str,
-        agent: tuple[str, str | None] | None,
+        runs: _Opening,
         account: Account,
         switching: bool,
         closing: Callable[[], None] | None,
@@ -418,7 +481,9 @@ def account_starter(
             if switching:  # the old session may still hold the task's name on the same machine
                 name = f"{name}-{session[-8:]}"
             hold = partial(held_lines.hold, lines, chosen.name, account.name, session)
-            launch = chosen.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
+            launch = chosen.launch(
+                task, verb, runs.agent, session, routes.reached(account, server), hold, worktree, text
+            )
             typed_prompts.sent(lines, session, chosen.command_prompt(launch))
             try:
                 refuse_finished(task)  # the new session's command can take seconds to make
@@ -436,16 +501,18 @@ def account_starter(
             # the session holds its task from here: the row is made now, so its own report adds nothing to it and it
             # takes the start's reason and account
             try:
-                reason = "switch" if switching else (woken(task) if woken else None) or "claim"
                 session_tasks.bind(
                     log.engine,
                     chosen.name,
                     session,
                     task,
-                    reason=reason,
+                    reason=runs.reason or "claim",
                     account=account.name,
                     terminal=f"{account.adapter}:{name}",
+                    model=runs.pair[0],
+                    effort=runs.pair[1],
                 )
+                settle(log.engine, chosen.name, task, session, runs)
             except Exception:
                 # the session runs: a raise would report it unstarted and start another
                 logger.warning("cannot record that %s runs %s", session, task, exc_info=True)
