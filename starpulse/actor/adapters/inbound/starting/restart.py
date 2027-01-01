@@ -173,7 +173,7 @@ class RestartMixin:
     def _lose(self: TaskActor, name: str, **flags: Any) -> None:
         """`name` lost its holder with no end heard, as the `flags` say (a release owed its start, a resume the room held, a
         nudge no session could take): the loss is marked on its record, which a
-        restart keeps, and the task touched; its `lost_session` row answers it."""
+        restart keeps, and the task touched; its `lost_session` row answers it, as the rules for a lost one say."""
         with self._lock:
             self._memory.keep(name, lost=True, **flags)
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])
@@ -214,7 +214,6 @@ class RestartMixin:
                 self._lose(name, unreachable=True if unreachable else None, reopened=None)
 
             verb = "revive" if self._memory.has(name, "revive") else "resume"
-            lane = (self._feed.task(name, lean=True) or {}).get("state", "")
         # a Review task takes no slot, and waits for headroom
         if not self._room(name, verb, slot=not lost.operators, at_once=not lost.operators):
             logger.info("task actor: %s has no live session and its resume waits for room", name)
@@ -234,7 +233,8 @@ class RestartMixin:
             if lost.parked:
                 self._memory.keep(name, reopened=True)  # until a turn runs in it, or the task leaves the lane
         cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
-        if not (resumed := self._resume(name, again, cause=cause)):
+        # a start owed to a release is the `wake` rule's, which already spoke
+        if not (resumed := self._resume(name, again, cause=cause, due=None if lost.owed else "lost")):
             with self._lock:  # refused, nothing was reopened; unanswered (None), the start may still come
                 self._memory.keep(name, reopened="unanswered" if resumed is None and lost.parked else None)
             return
@@ -244,7 +244,6 @@ class RestartMixin:
             self._memory.keep(name, revive=None)
             if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
                 self._count_phase_resume(name)
-        self._ran_watch(name, lane, "lost_session")
 
     def _count_phase_resume(self: TaskActor, name: str) -> None:
         """Count a working holder's resume against the phase it is in: a phase-final event since starts the count anew."""
@@ -267,6 +266,9 @@ class RestartMixin:
         or its stop is heard and no session started. The actor then starts no session of its own."""
         return self._memory.has(name, "restarting") or self._restart_checkpoint(name) is not None
 
+    def _has_due(self: TaskActor, name: str, cause: str) -> bool:
+        return self._due_rules is not None and self._due_rules.has_due(name, cause)
+
     def _resume(
         self: TaskActor,
         name: str,
@@ -274,19 +276,40 @@ class RestartMixin:
         before: str = "",
         *,
         cause: str,
+        due: str | None = None,
         unsent: Callable[[str], None] | None = None,
     ) -> bool | None:
-        """Run the actor's `resume`, one start, and arm the bound on its start. A resume the board or the terminal did
+        """Run the actor's `resume`, one start, and arm the bound on its start. With `due` it is a restart of the actor's
+        own: the rules for that cause say its words, and with none nothing is started; False then. A resume the board or the terminal did
         not answer (`transient`) parks nothing: `again` runs once the start
         bound has passed, unless a session started meanwhile; None then, `unsent` having heard why. One refused because another session holds the
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""
+        raised = None
+        if due is None and cause == "operator_answer":  # an answer is read alone, with no rule's words
+            with self._lock:
+                self._memory.keep(name, words=None)
+        if due is not None:
+            if self._due_rules is not None:
+                raised = self._due_rules.due(name, due, self.policy_start, self.policy_move, self.policy_keeps)
+            if raised is None:
+                logger.info("task actor: %s is not restarted: no rule wakes a session for %s", name, due)
+                with self._lock:
+                    self._memory.keep(name, resumed=None)
+                return False
+            with self._lock:
+                self._memory.keep(name, words=raised.words or None)
         # armed before the call, which can outlast a settle: a start on its way is not one that never came
         self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
         try:
             with self._caused(name, cause):
                 self._idle(name, "resume")
         except Exception as error:
+            if raised is not None:
+                if start_requests.held_elsewhere(str(error)) or start_requests.transient(str(error)):
+                    raised.dropped()
+                else:
+                    raised.ended(str(error))
             if start_requests.held_elsewhere(str(error)):
                 self._deadlines.cancel(_STARTED + name)  # refused, not lost: no start is on its way
                 logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
@@ -323,6 +346,8 @@ class RestartMixin:
                             fault=derivation.RESUME_FAULT,
                         )
             return False
+        if raised is not None:
+            raised.ended(None)
         return True
 
     def _restarted(self: TaskActor, name: str, agent: dict[str, Any], before: str) -> bool:
@@ -352,7 +377,8 @@ class RestartMixin:
             return
         with self._lock:
             self._memory.keep(name, restart=None)
-        if self._resume(name, lambda: self._restart_again(name, before), before, cause="restart") is False:
+        again = partial(self._restart_again, name, before)
+        if self._resume(name, again, before, cause="restart", due="start_unheard") is False:
             # parked: a return to In Progress starts its nudges and restart afresh
             with self._lock:
                 self._memory.keep(name, resumes=None, restarted=None)

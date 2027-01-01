@@ -25,9 +25,16 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    trigger that needs two takes two bindings, each its own run. `sleep` stops each of the task's
                    sessions once none is working, keeping the workspace; `wake` reuses or resumes the kept session of a task
                    in the working or review lane, after that stop. Each run waits until it has acted, a restart
-                   included, and with no running policy that binds `wake`, a released task wakes and starts no session. The
-                   `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state. The
-                   `task_change` of `over_norm` (`true`) is raised when new spend takes a running task, one whose
+                   included, and with no running policy that binds `wake` outside `session_due`, a released task wakes and
+                   starts no session. A `wake` takes an optional `text`, filled as a `send_message` text is: a running
+                   session is sent it and a stopped one is resumed with it; with none a stopped one reopens with nothing
+                   to read. The `task_change` of `session_due` is raised when the task actor would restart a session on
+                   its own, its value the cause: `lost` (the holder has no live session, and no move rule of the lane
+                   holds), `start_unheard` (a started session never reported in), `usage_limit` (a session stopped on its
+                   account's usage limit) or `events` (events arrived for an ended session). With no `wake` binding on a
+                   cause, nothing is started for it.
+                   The `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state.
+                   The `task_change` of `over_norm` (`true`) is raised when new spend takes a running task, one whose
                    holder's session has not ended, past three times its norm (`above_norm` of its spend); a task not
                    running is weighed again when it next spends. A rule's action runs once for a task, and never for a
                    task with no norm or with `overcounted` spend. `make_workspace` makes the workspace `[workspace]` describes, once until

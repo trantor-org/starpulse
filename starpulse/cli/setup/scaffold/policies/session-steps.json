@@ -30,7 +30,28 @@
     {
       "name": "wake-a-released-session",
       "hook": { "point": "task_change", "field": "waiting", "value": false },
-      "action": { "kind": "wake" }
+      "action": { "kind": "wake", "text": "Resume {task}" }
+    },
+    {
+      "name": "resume-a-lost-session",
+      "hook": { "point": "task_change", "field": "session_due", "value": "lost" },
+      "condition": { "all": [{ "subject": "task", "field": "status", "op": "in", "value": ["in_progress", "review"] }] },
+      "action": { "kind": "wake", "text": "Resume {task}" }
+    },
+    {
+      "name": "restart-an-unheard-start",
+      "hook": { "point": "task_change", "field": "session_due", "value": "start_unheard" },
+      "action": { "kind": "wake", "text": "Resume {task}" }
+    },
+    {
+      "name": "resume-after-a-usage-limit",
+      "hook": { "point": "task_change", "field": "session_due", "value": "usage_limit" },
+      "action": { "kind": "wake", "text": "Resume {task}" }
+    },
+    {
+      "name": "resume-a-session-with-new-events",
+      "hook": { "point": "task_change", "field": "session_due", "value": "events" },
+      "action": { "kind": "wake", "text": "Resume {task}" }
     },
     {
       "name": "nudge-a-settled-session",
@@ -43,18 +64,6 @@
       "hook": { "point": "condition", "lane": "in_progress" },
       "condition": { "all": [{ "subject": "task", "field": "silent_session", "op": "set" }] },
       "action": { "kind": "post_event", "machine": "harness", "event": "NUDGE" }
-    },
-    {
-      "name": "resume-a-lost-session",
-      "hook": { "point": "condition", "lane": "in_progress" },
-      "condition": { "all": [{ "subject": "task", "field": "lost_session", "op": "set" }] },
-      "action": { "kind": "post_event", "machine": "harness", "event": "SESSION_RESUMED" }
-    },
-    {
-      "name": "resume-a-lost-review-session",
-      "hook": { "point": "condition", "lane": "review" },
-      "condition": { "all": [{ "subject": "task", "field": "lost_session", "op": "set" }] },
-      "action": { "kind": "post_event", "machine": "harness", "event": "SESSION_RESUMED" }
     },
     {
       "name": "archive-a-backlog-task-on-request",

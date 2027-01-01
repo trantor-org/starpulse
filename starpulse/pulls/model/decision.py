@@ -52,7 +52,9 @@ def compiled(policies: list[PolicyVersion]) -> Running:
         for binding in policy.document["bindings"]:
             if "action" not in binding:
                 continue
-            has_wake_rule = has_wake_rule or binding["action"]["kind"] == "wake"
+            # a wake for a due session restarts one the actor found, and no release is its to tell
+            release = binding["action"]["kind"] == "wake" and binding["hook"].get("field") != "session_due"
+            has_wake_rule = has_wake_rule or release
             try:  # a binding with no condition is an empty group, which holds
                 numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
             except ValueError as error:

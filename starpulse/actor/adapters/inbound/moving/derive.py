@@ -267,7 +267,10 @@ class DeriveMixin:
         # `open_session` cleans up one visit to a lane, which a move ends, and withdraws the start that a release waiting
         # for room is waiting on
         done = {"ended_session"} | ({"open_session"} if choice in (_Choice.MOVED, _Choice.ROOM) else set())
-        self._care_for_session(agent, [fact for fact in waits if session_field(fact) in SESSION_FIELDS - done])
+        cared = SESSION_FIELDS - done - {"lost_session"}
+        # a lost holder is looked after only where no move rule held: its `session_due` rules say what is done
+        lost = ["lost_session"] if choice is None else []
+        self._care_for_session(agent, [fact for fact in waits if session_field(fact) in cared] + lost)
         if choice is None and agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
         return choice is _Choice.MOVED

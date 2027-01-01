@@ -496,9 +496,9 @@ def _resumer(
             f" {holder}, then resume it"
         )
 
-    def reused(routes: AccountRoutes, task: str, bound: session_tasks.Listed, text: str | None, quiet: bool) -> bool:
+    def reused(routes: AccountRoutes, task: str, bound: session_tasks.Listed, text: str | None, words: str) -> bool:
         """Whether `bound` runs, and so took `text` in its inbox and the pin the board may lack. With no `text`, one whose
-        turn has ended is told to resume, unless `quiet`."""
+        turn has ended is told `words`."""
         runs = routes.running(log.engine, bound.session)
         if not (identity.current().live(bound.runs) if runs is None else runs):
             return False
@@ -508,20 +508,20 @@ def _resumer(
             pin(task, bound.session, holder, agent.get("state"), bound.harness)
         elif agent.get("state") == feed.roles.ready and undispatched(bound.session):
             pin(task, bound.session, "", agent.get("state"), bound.harness)  # the start that opened it was cut short
-        if not text and not quiet and bound.state != SessionState.WORKING:
-            text = f"Resume {task}"
+        if not text and bound.state != SessionState.WORKING:
+            text = words
         if text and not session_lines.publish(log, bound.session, text):
             raise StartFailedError(f"the log did not answer, so {bound.session} was not sent {task}'s lines")
         return True
 
-    def resume(task: str, text: str | None = None, **asked: str) -> None:
-        carry_on(task, text, **asked)
+    def resume(task: str, text: str | None = None, words: str = "", **asked: str) -> None:
+        carry_on(task, text, words, **asked)
         try:  # it went through, so a later long pause starts fresh again
             usage_limits.forget_paused(buckets.state(config), task)
         except Unavailable:  # the session started: a raise would report it unstarted
             logger.warning("cannot forget that %s waited for its account", task, exc_info=True)
 
-    def carry_on(task: str, text: str | None = None, **asked: str) -> None:
+    def carry_on(task: str, text: str | None = None, words: str = "", **asked: str) -> None:
         # the board may not show the holder an earlier start bound, so the binding is asked, not the holder. An answer is
         # its user's own prompt, which no inbox line is
         replaced: session_tasks.Listed | None = None
@@ -542,7 +542,8 @@ def _resumer(
             elif text and turn_ended_if_inboxless(bound) and routes.running(log.engine, bound.session):
                 # its process is up but idle: closed, and its chat reopened with `text` as the next turn
                 replaced, earlier, closing = bound, bound, {"closing": partial(close, routes, bound)}
-            elif reused(routes, task, bound, text, bool(asked.get("quiet"))):
+                words = ""  # a running session's delivery, not its restart: the lines alone, as `reused` sends them
+            elif reused(routes, task, bound, text, "" if asked.get("quiet") else words):
                 return
             elif not moved_off(bound):
                 earlier = bound
@@ -575,9 +576,9 @@ def _resumer(
         if routes and earlier and not closing and routes.running(log.engine, earlier.session) is False:
             helpers.cleared(buckets.state(config), earlier.session)
         on = _task_harness(config, log, feed, selected, task, conversation or earlier or replaced)
-        if carried:
-            text = f"{carried}\n{text}" if text else carried
-        elif "verb" not in asked and takes_no_message(on, conversation.runs if conversation else ""):
+        # the rule's words lead: a new session's starter drops a first line that only repeats its own launch line
+        text = "\n".join(filter(None, (words, carried, text))) or None
+        if not carried and "verb" not in asked and takes_no_message(on, conversation.runs if conversation else ""):
             text = automated(text or "")  # its start line alone is a prompt too
         query = {"harness": on, "verb": "Resume", **reopen, **asked, **({"text": text} if text else {})}
         before = str(agent.get("assignee") or "")

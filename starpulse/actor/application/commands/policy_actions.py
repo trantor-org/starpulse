@@ -14,10 +14,10 @@ rules on them make the workspace and launch.
 import logging
 import re
 import threading
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, Protocol
 from uuid import uuid4
 
 from prometheus_client import Counter, generate_latest
@@ -106,6 +106,38 @@ _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
 def _held_by(entry: Entry) -> str:
     """What a run that a pass over `entry` holds up is kept under."""
     return f"{entry.stream}:{entry.event_id}"
+
+
+class Due(NamedTuple):
+    """The `wake` rules a `session_due` change matched: the words they say, and what becomes of their runs."""
+
+    words: str  # empty to reopen with nothing to read
+    ended: Callable[[str | None], None]  # ends each run: done, or failed with the reason given
+    dropped: Callable[[], None]  # takes each back: the try was only held up, and the next raises its own
+
+
+class DueRules(Protocol):
+    """The rules that decide which sessions the task actor restarts on its own, as `PolicyActions` reads them."""
+
+    def has_due(self, name: str, cause: str) -> bool: ...
+
+    def due(
+        self,
+        name: str,
+        cause: str,
+        starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
+        keeps: Keeps,
+    ) -> Due | None: ...
+
+
+def _due(cause: str) -> dict[str, Any]:
+    return {"point": "task_change", "field": "session_due", "value": cause}
+
+
+def _joined(said: Iterable[str]) -> str:
+    """What several `wake` rules say at once, each line said once."""
+    return "\n".join(dict.fromkeys(filter(None, said)))
 
 
 def _filled(text: str, task: str, reason: str) -> str:
@@ -318,13 +350,14 @@ class PolicyActions:
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
         sleeps: Callable[[str, str], None],
-        wakes: Callable[[str, Callable[[], None]], None],
+        wakes: Callable[[str, Callable[[], None], str], None],
         keeps: Keeps,
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
         start is handed on, `moves` how a board event moves a task: (task, from state, to state, event, wake, said),
         `sleeps` hears which session is about to be stopped to sleep: (task, holder), and `wakes` how a task's kept
-        session is woken: (task, what ends the wake). `keeps` says whether the operator's last message holds a stop."""
+        session is woken: (task, what ends the wake, the words it is told). `keeps` says whether the operator's last
+        message holds a stop."""
         running = self._policies_on()
         task, raised, pull = moment
         held_by = _held_by(entry)
@@ -345,7 +378,7 @@ class PolicyActions:
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
         sleeps: Callable[[str, str], None],
-        wakes: Callable[[str, Callable[[], None]], None],
+        wakes: Callable[[str, Callable[[], None], str], None],
         keeps: Keeps,
     ) -> None:
         """Carry out the stop, teardown, sleep and wake the task `name` is still owed, each callback as `run` takes it."""
@@ -387,7 +420,7 @@ class PolicyActions:
         task: Mapping[str, Any],
         starts: Callable[[str, str, str], None],
         sleeps: Callable[[str, str], None],
-        wakes: Callable[[str, Callable[[], None]], None],
+        wakes: Callable[[str, Callable[[], None], str], None],
         keeps: Keeps,
     ) -> None:
         """Carry out `task`'s waiting `sleep` and `wake` runs. A sleep stops the task's sessions once none is working and
@@ -415,8 +448,51 @@ class PolicyActions:
                     sleeps(task["id"], "")
             self._end(due_sleeps, failed)
         if due := [run for run in runs.get("wake", []) if run not in self._waking]:
-            wakes(task["id"], lambda: self._end(due, None))
+            wakes(task["id"], lambda: self._end(due, None), self._words(task["id"], due))
             self._waking.update(due)
+
+    def _words(self, task: str, runs: Sequence[str]) -> str:
+        """What the `wake` rules of `runs` say to `task`'s session."""
+        named = self._runs.rules(runs)
+        said = [
+            _filled(binding["action"].get("text") or "", task, "")
+            for policy in self._policies_on().policies
+            for binding in policy.document["bindings"]
+            if (policy.document["name"], binding["name"]) in named
+        ]
+        return _joined(said)
+
+    def has_due(self, name: str, cause: str) -> bool:
+        """Whether a rule would wake `name`'s session for `cause`, asked before anything is done for that restart."""
+        if not (row := self._row(self._stream(name))):
+            return False
+        return any(binding["action"]["kind"] == "wake" for *_, binding in self._bound(_due(cause), row))
+
+    def due(
+        self,
+        name: str,
+        cause: str,
+        starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str, bool, Said], bool],
+        keeps: Keeps,
+    ) -> Due | None:
+        """Raise `session_due` for `name` with `cause`: each rule on it runs as any other, and its `wake` rules are
+        answered for the caller to carry out; None where none wakes."""
+        if not (row := self._row(self._stream(name))):
+            return None
+        woken: list[tuple[str, str]] = []
+        source, held_by = f"{cause}:{uuid4().hex}", f"due:{name}"
+        self._raise(source, _due(cause), row, self._policies_on(), None, starts, moves, 0, keeps, held_by, woken)
+        if not woken:
+            return None
+        runs = [run for run, _ in woken]
+
+        def dropped() -> None:
+            for run in runs:
+                self._runs.drop(run)
+
+        words = _joined(said for _, said in woken)
+        return Due(words, lambda failed: self._end(runs, failed), dropped)
 
     def _tear_down(
         self,
@@ -530,6 +606,7 @@ class PolicyActions:
         depth: int,
         keeps: Keeps,
         held_by: str,
+        woken: list[tuple[str, str]] | None = None,
     ) -> None:
         conditions = running.conditions
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
@@ -543,7 +620,7 @@ class PolicyActions:
                     self._skipped.labels(name, binding["name"]).inc()
                 continue
             action, meeting = binding["action"], decided.pulls
-            if field := {"send_message": "text", "launch": "prompt"}.get(action["kind"]):
+            if field := {"send_message": "text", "launch": "prompt", "wake": "text"}.get(action["kind"]):
                 why = hook.get("data", {}).get("reason") or task.get("failure_reason", "")
                 action = {**action, field: _filled(action.get(field) or "", task["id"], str(why)[:REASON_CAP])}
             if action["kind"] == "launch" and self._reopened(hook, task):
@@ -563,6 +640,9 @@ class PolicyActions:
                 depth=depth + 1,
             )
             if run is None:  # it ended before this moment was handed again
+                continue
+            if woken is not None and action["kind"] == "wake":  # the caller carries it out and ends its run
+                woken.append((run, action.get("text") or ""))
                 continue
             self._hold(run, None)
             uuid, stops = task.get("uuid"), action["kind"] == "stop"

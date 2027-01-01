@@ -382,11 +382,14 @@ def account_starter(
         opens_in, worktree = folder(task)
         route = routes.adapters[account.harness, account.name]
         name = f"starpulse-{task}"
-        if reopens:
+        if reopens:  # its conversation is the context: with no words it opens with nothing to read
             if closing:
                 closing()
-            return reopens(answer or "\n".join(filter(None, (f"{verb} {task}", text))), bool(answer))
-        text = "\n".join(filter(None, (answer, text)))
+            return reopens(answer or text, bool(answer))
+        said = text.split("\n")
+        if said[0] == f"{verb} {task}":  # a new session's launch prompt already opens with this line
+            said = said[1:]
+        text = "\n".join(filter(None, (answer, "\n".join(said))))
         try:
             session = chosen.new_session(runner(account), opens_in)
             if switching:  # the old session may still hold the task's name on the same machine

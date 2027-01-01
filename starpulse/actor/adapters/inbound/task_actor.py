@@ -97,7 +97,7 @@ from starpulse.pulls.ports.forge import ForgeReads, ForgeState
 from starpulse.pulls.ports.stored_pulls import FollowedPulls
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.actor.application.commands.policy_actions import PolicyActions
+    from starpulse.actor.application.commands.policy_actions import DueRules, PolicyActions
     from starpulse.event_log.log.event_log import EventLog
     from starpulse.sessions.capacity import Capacity
     from starpulse.sessions.ports.harness import SessionRestarts
@@ -236,6 +236,7 @@ class TaskActor(
         create: Callable[[str, str, str], str | None] | None = None,
         remember: Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]] | None = None,
         policy: PolicyActions | None = None,
+        due_rules: DueRules | None = None,
         deployed: str = "",
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
         alert_prefix: str | None = None,
@@ -255,6 +256,8 @@ class TaskActor(
         self._takes_typed = takes_typed
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
+        #: What decides each restart the actor makes on its own; with none, it makes none.
+        self._due_rules = due_rules or policy
         self._read = read_in_pass(read, lambda: self._memory.landed)
         self._idle = self._holder_wake if idle == IN_PROCESS else idle
         #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
