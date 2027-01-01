@@ -11,11 +11,11 @@ from typing import Any
 
 import _starpulse_board
 
-from starpulse.board.model.bindings import Policy, guards_of, write_hooks
+from starpulse.board.model.bindings import Hold, Policy, guards_of, write_hooks
 from starpulse.board.model.cells import Cells, Effect, render_approval_of
 from starpulse.board.model.writes import Written
 
-__all__ = ["Judge", "compiled", "compiled_guards", "unruled"]
+__all__ = ["Judge", "awaits_merge", "compiled", "compiled_guards", "unruled"]
 
 
 def _sent(document: object) -> str:
@@ -47,9 +47,9 @@ def reopen_plan(db: object, write: str, held: Mapping[str, Any]) -> dict[str, An
     return json.loads(_starpulse_board.reopen_plan(db, write, _sent(dict(held))))
 
 
-def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:
-    """The crate's rules for `guards` tables (`{on, condition, reason, skill, unless_actor}`), a ValueError for one it
-    cannot read."""
+def compiled_guards(guards: Sequence[Mapping[str, Any]], holds: Sequence[Hold] = ()) -> _starpulse_board.Rules:
+    """The crate's rules for `guards` tables (`{on, condition, reason, skill, unless_actor}`) and the merge `holds` they
+    read, a ValueError for one it cannot read."""
     bindings = [
         {
             **write_hooks(guard["on"]),
@@ -58,12 +58,18 @@ def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rul
         }
         for guard in guards
     ]
-    return _starpulse_board.Rules(_sent(bindings))
+    held = [{"action": {"kind": "await_merge"}, "condition": json.loads(hold.condition)} for hold in holds]
+    return _starpulse_board.Rules(_sent(bindings + held))
 
 
 def compiled(policy: Policy | None) -> _starpulse_board.Rules:
-    """The crate's rules for the board's stored `board-rules` policy, none with no policy."""
-    return compiled_guards(guards_of(policy) if policy is not None else [])
+    """The crate's rules for the board's stored `board-rules` policy and merge holds, none with no policy."""
+    return compiled_guards([]) if policy is None else compiled_guards(guards_of(policy), policy.holds)
+
+
+def awaits_merge(rules: _starpulse_board.Rules, record: Mapping[str, Any]) -> bool:
+    """Whether a policy in `rules` holds the task of `record` from done until its work merges."""
+    return rules.awaits_merge(_sent(dict(record)))
 
 
 def unruled() -> _starpulse_board.Rules:

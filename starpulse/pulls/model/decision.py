@@ -50,7 +50,7 @@ def compiled(policies: list[PolicyVersion]) -> Running:
     for policy in policies:
         name = policy.document["name"]
         for binding in policy.document["bindings"]:
-            if "action" not in binding:
+            if "action" not in binding or binding["action"]["kind"] == "await_merge":  # a hold is read, never run
                 continue
             try:  # a binding with no condition is an empty group, which holds
                 numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))

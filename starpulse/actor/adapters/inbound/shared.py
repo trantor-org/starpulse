@@ -142,9 +142,9 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 # The sessions an incident's record names as working its fault; an older record names its first finder only.
-def _view(agent: Mapping[str, Any]) -> View:
+def _view(agent: Mapping[str, Any], hold: str | None = None) -> View:
     """The parts of a task's record the actor re-derives on: its lane, dependencies, pull requests, checked criteria,
-    a digest of its final summary, its freeze, its milestone, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
+    a digest of its final summary, its freeze, its milestone, the merge hold that keeps it (`hold`), the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
     ticks = tuple(
         (criterion["checked"], criterion.get("machine"), criterion.get("event"))  # a proof newly named may be met
         for criterion in agent.get("criteria", ())
@@ -156,6 +156,7 @@ def _view(agent: Mapping[str, Any]) -> View:
         ticks,
         hashlib.sha1((agent.get("final_summary") or "").strip().encode(), usedforsecurity=False).hexdigest()[:8],
         tuple(sorted((agent.get("frozen") or {}).items())),
+        hold,  # the merge hold that keeps it, which a change of any field the hold tests may raise or lift
         tuple(agent.get("delivered", ())),
         tuple(agent.get("references", ())),
         tuple((agent.get("ask") or {}).get("fixes", ())),  # their ends touch the task, as a dependency's do

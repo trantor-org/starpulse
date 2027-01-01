@@ -86,7 +86,7 @@ impl Reopening {
 }
 
 /// The state of each pull request that is the work of the task `uuid`, as `Reads::work_pulls` counts them, and that the
-/// store holds: each it delivers, else, where `merges` says a merge criterion stands, each it cites as its own.
+/// store holds: each it delivers, else, where `merges` says a policy holds it for its merge, each it cites as its own.
 pub(crate) fn pull_states(
     db: &dyn Store,
     uuid: &str,

@@ -11,7 +11,7 @@ use starpulse_engine::{Stop, Store, bound};
 
 use crate::ask_rules;
 use crate::board;
-use crate::request::{counts_merge, struck};
+use crate::request::struck;
 use crate::waits::{self, Waits};
 
 #[derive(Clone, Copy, Deserialize)]
@@ -101,6 +101,8 @@ struct Parking<'a> {
     key: &'a str,
     record: &'a Map<String, Value>,
     state: &'a str,
+    /// Whether a policy holds the task from done until its work merges.
+    awaits_merge: bool,
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -189,8 +191,8 @@ impl Park {
         db: &dyn Store,
         key: &str,
         record: &Map<String, Value>,
-        state: &str,
-        holder: &str,
+        (state, holder): (&str, &str),
+        awaits_merge: bool,
     ) -> Result<Planned, Halt> {
         let id = board::found(db, key)?.ok_or_else(|| refused(json!({ "refused": "not_held" })))?;
         let parking = Parking {
@@ -199,6 +201,7 @@ impl Park {
             key,
             record,
             state,
+            awaits_merge,
         };
         let lanes = &self.lanes;
         let (working, attention) = (lanes.working.as_deref(), lanes.attention.as_deref());
@@ -621,8 +624,8 @@ fn blocker(db: &dyn Store, name: &str) -> Result<bool, Halt> {
     Ok(labelled)
 }
 
-/// Refuse a wait on the merge of a pull request that is the task's own work: each it `delivers`, else, with a merge
-/// criterion, each it `cites` that no other open task delivers.
+/// Refuse a wait on the merge of a pull request that is the task's own work: each it `delivers`, else, on a task held
+/// from done until its merge, each it `cites` that no other open task delivers.
 fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
     let mut merges: Vec<u64> = subjects
         .iter()
@@ -644,10 +647,7 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
         )
     };
     let mut work = linked(link_role::DELIVERS)?;
-    let merges_count = items(parking.record, "acceptanceCriteria")
-        .iter()
-        .any(counts_merge);
-    if work.is_empty() && merges_count {
+    if work.is_empty() && parking.awaits_merge {
         let elsewhere = format!(
             "SELECT EXISTS (SELECT 1 FROM task_links l JOIN tasks t ON t.id = l.task_id \
              WHERE l.ref = ?1 AND l.role = '{}' AND t.archived_on IS NULL \

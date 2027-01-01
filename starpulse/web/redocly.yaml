@@ -96,6 +96,6 @@ rules:
          added_dependency, linked_pull_request, added_pull_request, trail, event]
       - [replaced, partly_replaced, open_criteria, hook_blocked]
       - [transition, task_change, condition, write, fact]
-      - [add_criterion, close_pull_requests, create_task, freeze, launch, make_workspace, merge_pull_requests,
+      - [add_criterion, await_merge, close_pull_requests, create_task, freeze, launch, make_workspace, merge_pull_requests,
          open_incident, post_event, post_pull_request_status, remove_workspace, run_command, send_message,
          set_task_field, sleep, stop, thaw, wake]

@@ -9,7 +9,7 @@ from typing import Any
 from starpulse.board.model.acceptance import resolved, worded
 from starpulse.contracts.values.task_values import ProofKind
 
-__all__ = ["PULLS", "awaits", "met", "names_approval", "opened"]
+__all__ = ["PULLS", "awaits", "met", "names_approval", "opened", "unmerged"]
 
 #: The machine whose runs are pull requests, each one a task delivers, else each it cites.
 PULLS = "pull-request"
@@ -92,6 +92,21 @@ def _merges(records: Records, landed: Callable[[dict[str, Any]], bool]) -> dict[
     return {"by": PULLS, "at": _iso(max(merged)), "refs": list(records)} if merged else None
 
 
+def _since(records: Records, since: float, landed: Callable[[dict[str, Any]], bool]) -> Records:
+    """The records that stand for a task's work since it last opened at `since`, replaced ones left out."""
+    # a pull request merged before then delivered an earlier opening: it can post nothing more
+    records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
+    return _without_duplicates(records, landed)
+
+
+def unmerged(records: Records, since: float, landed: Callable[[dict[str, Any]], bool]) -> Records | None:
+    """The pull requests of `records`, a task's work, not merged onto the default branch since it last opened at
+    `since`, by page; None where none of them stands for that opening."""
+    if not (standing := _since(records, since, landed)):
+        return None
+    return {url: record for url, record in standing.items() if _merges({url: record}, landed) is None}
+
+
 def _approved(records: Records, asked: bool) -> bool:
     """Whether every merge approves the render: a person made it, or a bot one the task `asked` for. A merge whose maker
     nothing named approves nothing."""
@@ -135,9 +150,7 @@ def met(
     and `landed` says whether a merge reached the default branch. A task labelled `merge_label` asked for a bot's
     merge."""
     found: dict[int, dict[str, Any]] = {}
-    # a pull request merged before the task last opened delivered an earlier opening: it can post nothing more
-    records = {url: record for url, record in records.items() if (at := _merged_at(record)) is None or at >= since}
-    records = _without_duplicates(records, landed)
+    records = _since(records, since, landed)
     for item in agent.get("criteria", ()):
         if not (by := _met_by(item, approval)) or (
             item.get("proof") != ProofKind.EVENT and not _approved(records, merge_label in agent.get("labels", ()))

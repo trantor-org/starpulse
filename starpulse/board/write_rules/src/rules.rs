@@ -13,6 +13,7 @@ use starpulse_machine::{RESULT_FIELD, Subjects, rules, same, text, texts};
 
 pub(crate) use starpulse_machine::strip;
 
+use crate::holds::Holds;
 use crate::pattern::Pattern;
 use crate::refusal::truthy;
 
@@ -120,6 +121,8 @@ pub(crate) struct Facts<'f, 'r> {
     pub board: &'f dyn Board,
     /// The key of the done state.
     pub done: &'f str,
+    /// Which tasks a policy holds from done until their work merges.
+    pub holds: &'f Holds,
 }
 
 impl Subjects for Facts<'_, '_> {
@@ -400,12 +403,11 @@ impl Facts<'_, '_> {
     }
 
     /// The pull requests that are the work of `record`, the task as the write leaves it or as it was, as `work_pulls` of
-    /// the board feed counts them: each it `delivers`,
-    /// else, with a merge criterion, each it `cites` that no other open task delivers. An open word criterion is the
-    /// lane rules' to refuse.
+    /// the board feed counts them: each it `delivers`, else, on a task held from done until its merge, each it `cites`
+    /// that no other open task delivers. An open word criterion is the lane rules' to refuse.
     fn work_pulls(&self, record: &Record) -> Vec<(String, i64)> {
         let own = self.linked(&[link_role::DELIVERS]);
-        if !own.is_empty() || record.values("merge_criteria").is_empty() {
+        if !own.is_empty() || !self.holds.awaits_merge(record.front) {
             return own;
         }
         self.linked(&[link_role::CITES])

@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine
 
-from starpulse.board.model.acceptance import counts_merge
 from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
@@ -298,6 +297,10 @@ class ReadMethods:
         _, row = self._found(task_id)
         return "" if row is None else row["assignee"]
 
+    def stored_row(self, task_id: str) -> Mapping[str, Any] | None:
+        """The task's row, every field of it, some of which the Task drawn from it leaves out; None where none."""
+        return self._found(task_id)[1]
+
     def held_fields(self, task_id: str) -> dict | None:
         """The `state`, `assignee`, `dependencies` and `archived` of the task's row, None where the Board holds none, read
         from its stub: a walk over other tasks reads no criteria or comments of theirs."""
@@ -390,11 +393,11 @@ class ReadMethods:
         """The pages of the pull requests the task has a `delivers` link to: the ones it ships through."""
         return [url for role, url in self._links(task_id) if role in DELIVERS]
 
-    def work_pulls(self, task_id: str, criteria: Iterable[Mapping[str, Any]]) -> list[str]:
-        """The pages of the pull requests that are the task's work: each it `delivers`, else, with a merge criterion,
-        each it `cites` that no other open task delivers. A cited one moves no lane while a word criterion is open,
-        which the caller judges."""
-        if (own := self.delivered(task_id)) or not self.cited(task_id) or not any(map(counts_merge, criteria)):
+    def work_pulls(self, task_id: str, held: bool) -> list[str]:
+        """The pages of the pull requests that are the task's work: each it `delivers`, else, on a task `held` from Done
+        until its merge, each it `cites` that no other open task delivers. A cited one moves no lane while a word
+        criterion is open, which the caller judges."""
+        if (own := self.delivered(task_id)) or not held or not self.cited(task_id):
             return own
         return [
             url

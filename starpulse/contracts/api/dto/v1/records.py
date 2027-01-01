@@ -22,6 +22,7 @@ from starpulse.contracts.api.dto.machine_definition import (
 from starpulse.contracts.api.dto.pages import MachineRow
 from starpulse.contracts.api.dto.policy_definition import (
     AddCriterionAction,
+    AwaitMergeAction,
     ClosePullRequestsAction,
     Condition,
     ConditionHook,
@@ -260,7 +261,8 @@ class _BindingFieldsV1[Point](_Api):
             | MergePullRequestsAction
             | RunCommandAction
             | CreateTaskActionV1
-            | AddCriterionAction,
+            | AddCriterionAction
+            | AwaitMergeAction,
             Field(discriminator="kind"),
         ]
         | None

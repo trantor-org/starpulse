@@ -11,8 +11,10 @@ use starpulse_machine::guard::{Rule, RuleSet, refusing_and_warned};
 
 use crate::edit::OPERATOR;
 use crate::entry::{self, Effect};
+use crate::holds::Holds;
 use crate::refusal::{quoted, truthy};
 use crate::rules::{BLOCKS, Board, Facts, Record, strip};
+use crate::task_write::front_of;
 
 pub(crate) const TASK_ACTOR: &str = "starpulse/task-actor";
 
@@ -81,12 +83,14 @@ fn facts<'f, 'r>(
     config: &'f Config,
     record: &'f Record<'r>,
     board: &'f dyn Board,
+    holds: &'f Holds,
 ) -> Facts<'f, 'r> {
     let done = config.done.as_deref().unwrap_or_default();
     Facts {
         record,
         board,
         done,
+        holds,
     }
 }
 
@@ -204,12 +208,24 @@ impl Board for Unread<'_> {
 /// Whether each rule that reads no lane breaks for one task, by the rule's address: every lane of it shares the answer.
 type Judged = HashMap<*const Rule, bool>;
 
-/// A board's write rules.
-pub struct Rules(RuleSet);
+/// A board's write rules, and the merge holds its policies declare beside them.
+pub struct Rules {
+    set: RuleSet,
+    holds: Holds,
+}
 
 impl Rules {
     pub fn load(bindings: &[Value]) -> Result<Self, String> {
-        RuleSet::from_bindings(bindings, &BLOCKS).map(Self)
+        Ok(Self {
+            set: RuleSet::from_bindings(bindings, &BLOCKS)?,
+            holds: Holds::load(bindings)?,
+        })
+    }
+
+    /// Whether a policy holds the task of `record` from done until its work merges.
+    #[must_use]
+    pub fn awaits_merge(&self, record: &Map<String, Value>) -> bool {
+        self.holds.awaits_merge(&front_of(record))
     }
 
     /// The rules that judge `actor`'s write of `after` over `before` (none for a create), in binding order.
@@ -222,7 +238,7 @@ impl Rules {
     ) -> impl Iterator<Item = &'rules Rule> + 'read {
         let from = before.map(|before| state(before, board));
         let to = state(after, board);
-        self.0.met(from, to, actor, |name| board.key_of(name))
+        self.set.met(from, to, actor, |name| board.key_of(name))
     }
 
     /// The verdict on the write by `actor` from `earlier` (none for a create) to `after`, whose lane effects have run.
@@ -256,7 +272,7 @@ impl Rules {
             let mut broken = Vec::new();
             for rule in self.met(before.as_ref(), &record, actor, board) {
                 if !(config.leaving && rule.staying)
-                    && rule.breaks(&facts(config, &record, board))?
+                    && rule.breaks(&facts(config, &record, board, &self.holds))?
                 {
                     broken.push(rule);
                 }
@@ -351,7 +367,8 @@ impl Rules {
                 breaks
             } else {
                 unread.read.set(false);
-                let breaks = rule.breaks(&facts(config, &after, &unread))? && !unread.read.get();
+                let breaks = rule.breaks(&facts(config, &after, &unread, &self.holds))?
+                    && !unread.read.get();
                 if let Some(held) = &mut shared {
                     held.insert(ptr::from_ref(rule), breaks);
                 }
@@ -378,7 +395,7 @@ impl Rules {
             // judged once: an actor's verdict differs only by the rules that exempt or warn it
             let (every, _) =
                 self.standing_verdict(config, board, task, lane, "", Some(&mut judged))?;
-            let refused = self.0.move_update(&every, &config.warn_actors);
+            let refused = self.set.move_update(&every, &config.warn_actors);
             Ok((lane.clone(), refused.unwrap_or_default()))
         };
         lanes.iter().map(&mut standing).collect()

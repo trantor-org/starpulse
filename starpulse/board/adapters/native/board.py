@@ -544,8 +544,8 @@ class NativeBoard:
         if isinstance(watched := self.waits, Watches):  # a board with no machine file watches nothing
             watched.read = policy_store.current(
                 log,
-                (dict(watched), watched.words),
-                lambda held: (waits_of(held), words_of(held)) if held is not None else ({}, {}),
+                (dict(watched), watched.words, watched.holds),
+                lambda held: (waits_of(held), words_of(held), held.holds) if held is not None else ({}, {}, ()),
             )
         self._view.attach(log.engine)
 

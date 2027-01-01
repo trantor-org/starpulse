@@ -27,7 +27,6 @@ from starpulse.board.model import start_criteria
 from starpulse.board.model.acceptance import (
     ADD_CRITERION,
     appended,
-    counts_merge,
     evidence_of,
     proof_of,
     proven,
@@ -749,7 +748,6 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "unchecked_criteria": [item["text"] for item in unchecked],
         "unchecked_word_criteria": [item["text"] for item in unchecked if worded(item)],
         "sign_off_criteria": [item["text"] for item in items if signs_off(item)],
-        "merge_criteria": [item["text"] for item in items if counts_merge(item)],
         "risk_names": [risk["name"] for risk in record.get("risks") or []],
         "open_risk_names": [risk["name"] for risk in record.get("risks") or [] if risk["state"] == "OPEN"],
         "comments": [item["text"] for item in record.get("comments") or []],

@@ -18,6 +18,7 @@ class Reads(Protocol):
 
 class Rules:
     def __init__(self, bindings: str) -> None: ...
+    def awaits_merge(self, record: str) -> bool: ...
     def judge(
         self,
         config: str,

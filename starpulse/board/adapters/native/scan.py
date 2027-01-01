@@ -377,7 +377,10 @@ def project_board(
     rows = settings.get("policy_rows")
     if board_file and document is not None:  # the board reads one whenever `machine` is set
         compiled, drawn, cues = _machine(
-            board_file, config, Watches(waits_of(rows), words_of(rows)) if rows is not None else Watches({}), document
+            board_file,
+            config,
+            Watches(waits_of(rows), words_of(rows), rows.holds) if rows is not None else Watches({}),
+            document,
         )
     else:
         compiled, drawn, cues = None, board_machine(config.statuses), []

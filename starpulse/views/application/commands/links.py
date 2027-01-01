@@ -80,7 +80,7 @@ def _stored(named: ChangeRef, pulls: CitedPulls) -> dict[str, Any] | None:
 
 def _require_open(named: ChangeRef, ref: str, pulls: CitedPulls, reads: StandingReads, role: LinkRole) -> None:
     """Raise `LinkRefused` for a pull request that is missing, or merged and asked for as `delivers`: another task's
-    merged one is cited, for this task's `PR_MERGED` criterion to count. The store (webhook deliveries of a linked pull
+    merged one is cited, for this task's merge hold and `PR_MERGED` criteria to count. The store (webhook deliveries of a linked pull
     request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
     links it."""
     repo, _, number = named.id.rpartition(":")

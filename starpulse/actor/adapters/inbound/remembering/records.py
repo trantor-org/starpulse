@@ -27,6 +27,7 @@ from starpulse.board.model.bindings import Watches
 from starpulse.event_log.metrics import sieve
 
 if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.adapters.inbound.remembering.index import View
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.event_log.log.event_log import Entry
 
@@ -42,13 +43,17 @@ def _reading(waits: Mapping[str, Mapping[str, str]], field: str) -> set[str]:
 
 
 class RecordsMixin:
+    def _viewed(self: TaskActor, agent: dict[str, Any]) -> View:
+        """`_view` of `agent` under the board's merge holds, whose answer a change of any field they test may turn."""
+        return _view(agent, self._merge_hold(agent))
+
     def _index(self: TaskActor, agent: dict[str, Any], memory: Mapping[str, Any] | None = None) -> None:
         """Take `agent`'s lane, dependencies, pull requests and checked criteria into the indexes; `memory` is its memory
         when the caller read it with the rest, else it is read here."""
         name = agent["id"]
         for url in self._open.seen.get(name, ("", (), (), ()))[2]:
             self._open.by_pr.get(url, set()).discard(name)
-        self._open.seen[name] = _view(agent)
+        self._open.seen[name] = self._viewed(agent)
         memory = self._memory.of(name) if memory is None else memory
         left = memory.get("lane_entered", [""])[0]
         if left != agent["state"]:
@@ -140,7 +145,7 @@ class RecordsMixin:
             pushable = not remembered and any(
                 reads_field(fact, *_COMMENTED) for fact in waits
             )  # a comment leaves the view as it was
-            if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
+            if before == (now := self._viewed(agent)) and not (repaired or rearmed or regated or pushable):
                 return "quiet"
             unsettled = before == now and (pushable or regated)
             if pushable or regated:
@@ -243,7 +248,7 @@ class RecordsMixin:
         commented = not remembered and any(
             reads_field(fact, *_COMMENTED) for fact in self._waits.get(agent["state"], {})
         )
-        if self._open.seen.get(name) != _view(agent) or commented:
+        if self._open.seen.get(name) != self._viewed(agent) or commented:
             return False
         held = self._memory.of(name).get("lint_held")
         if held is not None and held != digest(_lint_record(agent)):
@@ -286,11 +291,21 @@ class RecordsMixin:
                 self._touch_awaited(name)
             self._settle_busy(data)
             agent = self._feed.task(data["id"], lean=True)
-            if agent and criteria.awaits(agent, data.get("machine"), self._feed.render_approval):
+            if agent and self._proof_awaited(agent, data.get("machine")):
                 self._unsettle([name])  # its event is no digest fact
                 self.touch([TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "criteria")])
             elif agent and (fact := self._raised_fact(agent["state"], data.get("machine"))):
                 self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, fact)])
+
+    def _proof_awaited(self: TaskActor, agent: dict[str, Any], machine: str | None) -> bool:
+        """Whether an event of `machine` may prove the work of `agent`: it meets an open criterion, or it is a pull
+        request's on an open task held from Done until its merge."""
+        if criteria.awaits(agent, machine, self._feed.render_approval):
+            return True
+        roles = self._feed.roles
+        return (
+            machine == criteria.PULLS and agent["state"] not in (roles.done, roles.final) and self._awaits_merge(agent)
+        )
 
     def _raised_fact(self: TaskActor, state: str, machine: str | None) -> str | None:
         """The field of `state`'s rules a move of `machine` can raise: a delivery run's push or end releases a held
@@ -312,7 +327,7 @@ class RecordsMixin:
             return True
         with self._feed.pinned_rows():
             agent = self._feed.task(name, lean=True)
-            if agent and criteria.awaits(agent, machine, self._feed.render_approval):
+            if agent and self._proof_awaited(agent, machine):
                 return True
             return bool(agent and self._raised_fact(agent["state"], machine)) or self._exit_owed(name, memory, agent)
 
@@ -368,7 +383,8 @@ class RecordsMixin:
         if isinstance(self._watches, Watches):
             self._watches.reread()
         waits = {lane: dict(facts) for lane, facts in self._watches.items()}
-        if waits == self._waits and not moved:
+        held, self._holds = self._holds, getattr(self._watches, "holds", ())
+        if waits == self._waits and held == self._holds and not moved:
             return
         self._adopt(waits)
         self._rewatch.update(self._open.seen)

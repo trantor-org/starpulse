@@ -404,12 +404,21 @@ fn resolved(
             }
             for (end, state) in named.states.into_iter().filter(|_| !declared.storeless) {
                 let held = db.query_map(
-                    "SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
+                    "SELECT s.id, s.role FROM machine_states s JOIN machines m ON m.id = s.machine_id \
                      WHERE m.name = ?1 AND s.\"key\" = ?2",
                     bound![machine, state],
-                    |row| row.get::<String>(0),
+                    |row| Ok((row.get::<String>(0)?, row.get::<Option<String>>(1)?)),
                 )?;
-                for machine_state_id in held {
+                let done = |role: &Option<String>| role.as_deref() == Some("done");
+                if binding["action"]["kind"] == "await_merge"
+                    && !held.iter().any(|(_, role)| done(role))
+                {
+                    return Err(unloadable(
+                        binding,
+                        "an await_merge binding names the board's done state",
+                    ));
+                }
+                for (machine_state_id, _) in held {
                     let reference = StateRef {
                         binding: text(&binding["name"]).to_owned(),
                         end: end.to_owned(),

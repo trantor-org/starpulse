@@ -450,11 +450,6 @@ pub(crate) fn struck(item: &Value) -> bool {
     strike_note(item).is_some()
 }
 
-/// Whether `item` is the task's merge criterion: one a merged pull request meets, not struck.
-pub(crate) fn counts_merge(item: &Value) -> bool {
-    item["machine"] == "pull-request" && item["event"] == "PR_MERGED" && !struck(item)
-}
-
 fn resolved(item: &Value) -> bool {
     item["checked"] == true || struck(item)
 }
