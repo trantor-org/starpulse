@@ -94,7 +94,8 @@ class RestartMixin:
 
     def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
         """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended since the
-        request, or does not stop, is said on the task and left alone; one that does not resume parks the task. False
+        request, or does not stop, is said on the task and left alone; one that does not resume parks the task, and one
+        of a task that finished is left stopped. False
         keeps the restart asked: the session is busy, until it settles, or a locked database holds the checkpoint back."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
@@ -134,6 +135,12 @@ class RestartMixin:
             sessions.stop(running)
         except SessionRefused as refused:
             self._not_restarted(name, holder, f"session {running.session} did not stop: {refused}")
+            return True
+        if self._feed.finished([name]):  # it can finish while its session is checkpointed and stopped
+            why = start_requests.finished_refusal(name)
+            self._policy_ran(name, None, why)  # a policy's start the restart stood in for has none left to make
+            self._not_restarted(name, holder, why)
+            self._restart_unstarted(name)  # an end already heard as that stop releases the task
             return True
         resumed = sessions.resume(running, resume_prompt(name, checkpoint))
         if resumed is None:
@@ -283,8 +290,8 @@ class RestartMixin:
         own: the rules for that cause say its words, and with none nothing is started; False then. A resume the board or the terminal did
         not answer (`transient`) parks nothing: `again` runs once the start
         bound has passed, unless a session started meanwhile; None then, `unsent` having heard why, as it does of a
-        failure on a task out of In Progress, which parks nothing. One refused because another session holds the
-        task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
+        failure on a task out of In Progress, which parks nothing. A `moot` refusal, as when another session holds the
+        task, parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
         after `before`; False then. The session it starts names `cause` as why."""
         raised = None
         if due is None and cause == "operator_answer":  # an answer is read alone, with no rule's words
@@ -307,13 +314,13 @@ class RestartMixin:
                 self._idle(name, "resume")
         except Exception as error:
             if raised is not None:
-                if start_requests.held_elsewhere(str(error)) or start_requests.transient(str(error)):
+                if start_requests.moot(str(error)) or start_requests.transient(str(error)):
                     raised.dropped()
                 else:
                     raised.ended(str(error))
-            if start_requests.held_elsewhere(str(error)):
+            if start_requests.moot(str(error)):
                 self._deadlines.cancel(_STARTED + name)  # refused, not lost: no start is on its way
-                logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
+                logger.info("task actor: %s is not resumed (%s): %s", name, cause, error)
                 self._policy_ran(name, None)  # nothing failed
                 with self._lock:
                     self._memory.keep(name, resumed=None)  # no resume of this actor's: the holder's end is a new loss

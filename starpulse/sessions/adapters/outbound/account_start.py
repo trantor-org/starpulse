@@ -21,6 +21,7 @@ from sqlalchemy import Engine, select
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.contracts.sessions.account_pick import AccountChoice, AccountRule, Kept
 from starpulse.contracts.values.store_values import Ability
+from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
@@ -180,6 +181,7 @@ def account_starter(
     others: Mapping[str, SessionHarness] = MappingProxyType({}),
     shown: Callable[[str], tuple[str | None, str | None]] = lambda task: (None, None),
     keeps: Callable[[str], Kept | None] = lambda task: None,
+    finished: Callable[[str], bool] = lambda task: False,
 ) -> Callable[..., str]:
     """Start a task's session through its account's multiplexer adapter, in the workspace a rule made for it else `cwd`,
     and answer the new session's id. The session's row in `log`'s store names its task from the start. A start this config
@@ -209,6 +211,8 @@ def account_starter(
     `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
     row records, and its row's id answered, while that account may be taken and the harness can still resume it; else a new
     session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
+    A task `finished` names gets no session and raises, asked before its workspace is made and again just before its
+    session opens, as a task can finish while its start is on the way.
     `mode`, which `POST /api/v1/tasks/{id}:start` may name, is ignored. `verb` is the prompt's verb (`Start`,
     `Resume`, or a policy's), and `text` what the session is told after it, in the same line. `model` and `effort` pass
     `--model` and `--effort` as `harnesses` maps them; a start that names no model takes the pair `shown` answers for
@@ -226,6 +230,10 @@ def account_starter(
         if not made or made["removedOn"] is not None:
             return cwd, ""
         return Path(made["folder"]), task if made["kind"] == "harness" else ""
+
+    def refuse_finished(task: str) -> None:
+        if finished(task):
+            raise StartFailedError(start_requests.finished_refusal(task))
 
     def runner(account: Account) -> Callable[..., Any]:
         """What runs a harness's own command on `account`'s machine, in its environment."""
@@ -349,6 +357,7 @@ def account_starter(
                 answer,
             )
             try:
+                refuse_finished(task)
                 far = (account.harness, account.name)
                 return opened() if rules is None else rules(task, opened, routes.adapters[far], far)
             finally:
@@ -385,6 +394,7 @@ def account_starter(
         route = routes.adapters[account.harness, account.name]
         name = f"starpulse-{task}"
         if reopens:  # its conversation is the context: with no words it opens with nothing to read
+            refuse_finished(task)
             if closing:
                 closing()
             return reopens(answer or text, bool(answer))
@@ -399,11 +409,12 @@ def account_starter(
             hold = partial(held_lines.hold, lines, chosen.name, account.name, session)
             launch = chosen.launch(task, verb, agent, session, routes.reached(account, server), hold, worktree, text)
             typed_prompts.sent(lines, session, chosen.command_prompt(launch))
-            if closing:
-                closing()
             try:
+                refuse_finished(task)  # the new session's command can take seconds to make
+                if closing:
+                    closing()
                 route.start(name, hook_rules.issued(session, launch, routes.env(account)), PurePosixPath(opens_in))
-            except MultiplexerError:
+            except MultiplexerError, StartFailedError:
                 held_lines.drop(lines, session)
                 raise
         except MultiplexerError as error:

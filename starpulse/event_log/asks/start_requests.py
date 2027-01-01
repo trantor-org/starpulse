@@ -334,6 +334,26 @@ def held_elsewhere(text: str) -> bool:
     return "is held by running session" in text
 
 
+_FINISHED = "is finished, so no session starts for it"
+
+
+def finished_refusal(task: str) -> str:
+    """What refuses a start of `task` once it has finished, which `refused_finished` reads."""
+    return f"{task} {_FINISHED}"
+
+
+def refused_finished(text: str) -> bool:
+    """Whether `text` is a `finished_refusal`: the task finished while its start was on the way, so nothing failed and no
+    failed start is kept."""
+    return _FINISHED in text
+
+
+def moot(text: str) -> bool:
+    """Whether `text` refuses a start there is nothing left to make: another running session holds the task
+    (`held_elsewhere`), or it finished (`refused_finished`)."""
+    return held_elsewhere(text) or refused_finished(text)
+
+
 def follow_failed(failed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
     """Call `failed` at each failed start and once now, for a start that failed while the actor was down."""
     kept.follow(state, f"{FAILED}.>", failed, stop)
