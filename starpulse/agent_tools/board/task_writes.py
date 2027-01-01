@@ -79,6 +79,6 @@ def record_call(
         raise api_client.CliError("not_found" if refusal.cause.lower() in _ABSENT else "unavailable", message)
     if status in (400, 403, 409, 422):
         # A 400 or 422 names the request model and the schema of the field it refused, so the caller sees a valid value.
-        fields = {key: refusal.fields[key] for key in ("model", "schema", "duplicateSearch") if key in refusal.fields}
+        fields = {key: refusal.fields[key] for key in ("model", "schema") if key in refusal.fields}
         raise api_client.CliError("refused", message, **fields)
     raise api_client.CliError("unavailable", f"{base}: {message}")

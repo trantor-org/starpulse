@@ -62,9 +62,6 @@ class Meta(TypedDict, total=False):
     source: str | None
     needsAttention: str | None
     follows: str | None
-    adrNeeded: str | None
-    duplicateSearch: str | None
-    duplicateResolution: str | None
     dependencyNeeds: list[str] | None
     actorMemory: dict[str, JsonValue] | None
     createdBy: str | None
@@ -237,9 +234,6 @@ class TaskFields(TypedDict, total=False):
     risks: list[Risk] | None
     lens_notes: list[LensNote] | None
     frozen: FrozenEdit | None
-    adr_needed: str
-    duplicate_search: str
-    duplicate_resolution: str
     dependency_needs: list[str]
     dependency_kinds: dict[str, DependencyMark]
     actor_memory: dict[str, JsonValue]

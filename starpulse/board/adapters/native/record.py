@@ -216,9 +216,6 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "source": str(frontmatter.get("source") or ""),
         "follows": str(frontmatter.get("follows") or ""),
         "causedBy": str(frontmatter.get("caused_by") or ""),
-        "adrNeeded": str(frontmatter.get("adr_needed") or ""),
-        "duplicateSearch": str(frontmatter.get("duplicate_search") or ""),
-        "duplicateResolution": str(frontmatter.get("duplicate_resolution") or ""),
         "dependencies": list(_strings(frontmatter.get("dependencies"))),
         "dependencyNeeds": list(_strings(frontmatter.get("dependency_needs"))),
         "dependencyKinds": dict(frontmatter.get("dependency_kinds") or {}),
@@ -261,9 +258,6 @@ _CHECKLISTS = {
 }
 #: The creation bookkeeping a detail names in camelCase and the task file keeps under a snake_case front matter key.
 _FRONT_KEYS = {
-    "adrNeeded": "adr_needed",
-    "duplicateSearch": "duplicate_search",
-    "duplicateResolution": "duplicate_resolution",
     "follows": "follows",
     "causedBy": "caused_by",
 }
@@ -682,9 +676,6 @@ def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
         "causedBy": row["caused_by"] or "",
         "risks": row.get("risks"),
         "lensNotes": row.get("lens_notes"),
-        "adrNeeded": row["adr_needed"],
-        "duplicateSearch": row["duplicate_search"],
-        "duplicateResolution": row["duplicate_resolution"],
         "dependencyNeeds": list(row["dependency_needs"]),
         "actorMemory": dict(row["actor_memory"]),
         "seed": row.get("seed"),

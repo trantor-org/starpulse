@@ -131,13 +131,6 @@ class BoardTask(Contract):
         default=DEFAULT_TIER,
         description="`regression` when the task carries that label, else `standard`: the board derives `bug` and `decide` from the task's type and kind.",
     )
-    adr_needed: str = Field(default="", description="Why the task needs an ADR; empty when it needs none.")
-    duplicate_search: str = Field(
-        default="", description="The queries the task's duplicate search ran; empty when none."
-    )
-    duplicate_resolution: str = Field(
-        default="", description="How the task's duplicate search resolved its candidates; empty when none."
-    )
     follows: str = Field(
         default="", description="The id of the finished task this one follows up; empty when it follows none."
     )

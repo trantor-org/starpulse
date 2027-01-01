@@ -44,7 +44,6 @@ from starpulse.contracts.tasks.classification import SHAPE, settled
 from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.machines import held as held_reads
 from starpulse.event_log.readmodel import rows
-from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.write_through import RowWriter
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion
@@ -57,8 +56,6 @@ if TYPE_CHECKING:
 WRITER = "native-board"
 KIND = "task"
 
-#: The creation answers a task's History holds as fields.
-ANSWERS = ("adrNeeded", "duplicateSearch", "duplicateResolution")
 _LISTS = (
     "labels",
     "dependencies",
@@ -356,18 +353,6 @@ class TaskHistory:
         if archived:
             events.append(self._new("Archived", {}, OPERATOR))
         self._saved(task, 0, [replace(event, by="") for event in events])  # an import names no writer
-        return True
-
-    def backfilled(self, task: str, record: Record) -> bool:
-        """Append a `FieldsEdited` of each creation answer `record` holds and `task`'s History lacks; whether it did."""
-        row = self._row(task)
-        if row is None:
-            return False
-        if not (
-            changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not row[IDENTITY[key]]}
-        ):
-            return False
-        self._saved(task, row["version"], [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
         return True
 
     def settle(self, task: str, archived: bool) -> bool:

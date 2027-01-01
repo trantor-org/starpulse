@@ -30,9 +30,6 @@ VALUE_FIELDS = (*SHAPE, "priority", *routing.FIELDS)
 OWN_FIELDS = TEXT_FIELDS + LIST_FIELDS
 #: The identity and actor fields, each by the record key it is read under.
 IDENTITY_KEYS = {
-    "adrNeeded": "adr_needed",
-    "duplicateSearch": "duplicate_search",
-    "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",
     "dependencyKinds": "dependency_kinds",
     "actorMemory": "actor_memory",
@@ -51,6 +48,8 @@ _LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
 _COPIED = ("assignee", "start_criteria", "ask", "stuck", "risks", "lens_notes", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS, "archived"))
+#: The keys an older Event's fields hold that no Task field takes: the fold drops them.
+_UNFOLDED = ("meta", "members", "checkpoint", "adr_needed", "duplicate_search", "duplicate_resolution")
 
 
 class UnknownEvent(ValueError):
@@ -135,7 +134,7 @@ def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any
     stored Event is as it was written. A key set to None clears its field, and a routing value its field refuses is none. A
     `profile` an older Event set, in its payload or its `meta`, is the `model` and `effort` it names."""
     held, routed = (
-        {name: value for name, value in fields.items() if name not in ("meta", "members", "checkpoint")},
+        {name: value for name, value in fields.items() if name not in _UNFOLDED},
         routing.held(meta),
     )
     for key, name in _LEGACY_META.items():

@@ -32,11 +32,8 @@ pub struct TaskWrite {
     conflicts: HashMap<String, String>,
 }
 
-const TEXTS: [&str; 22] = [
+const TEXTS: [&str; 19] = [
     "causedBy",
-    "adrNeeded",
-    "duplicateSearch",
-    "duplicateResolution",
     "id",
     "title",
     "type",
@@ -64,7 +61,7 @@ const LISTS: [&str; 5] = [
     "modifiedFiles",
 ];
 /// Each record field a task file's front matter holds, with the key it holds it under.
-const SCALARS: [(&str, &str); 13] = [
+const SCALARS: [(&str, &str); 10] = [
     ("title", "title"),
     ("assignee", "assignee"),
     ("type", "type"),
@@ -73,9 +70,6 @@ const SCALARS: [(&str, &str); 13] = [
     ("urgency", "urgency"),
     ("milestone", "milestone"),
     ("source", "source"),
-    ("adrNeeded", "adr_needed"),
-    ("duplicateSearch", "duplicate_search"),
-    ("duplicateResolution", "duplicate_resolution"),
     ("follows", "follows"),
     ("causedBy", "caused_by"),
 ];

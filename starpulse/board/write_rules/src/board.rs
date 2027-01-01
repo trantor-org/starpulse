@@ -157,7 +157,7 @@ pub(crate) fn deduplicated<T: PartialEq>(items: impl Iterator<Item = T>) -> Vec<
 }
 
 /// The text fields of a drawn record, each with the column that holds it.
-const RECORD_TEXTS: [(&str, &str); 24] = [
+const RECORD_TEXTS: [(&str, &str); 21] = [
     ("id", "t.\"key\""),
     ("uuid", "t.id"),
     ("title", "t.title"),
@@ -176,9 +176,6 @@ const RECORD_TEXTS: [(&str, &str); 24] = [
     ("source", "t.source"),
     ("follows", "t.follows"),
     ("causedBy", "t.caused_by"),
-    ("adrNeeded", "t.adr_needed"),
-    ("duplicateSearch", "t.duplicate_search"),
-    ("duplicateResolution", "t.duplicate_resolution"),
     ("assignee", CLAIMED),
     ("createdBy", "t.created_by"),
     ("description", "t.description"),

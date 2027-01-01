@@ -278,24 +278,6 @@
       "title": "Tier",
       "type": "string"
     },
-    "adr_needed": {
-      "default": "",
-      "description": "Why the task needs an ADR; empty when it needs none.",
-      "title": "Adr Needed",
-      "type": "string"
-    },
-    "duplicate_search": {
-      "default": "",
-      "description": "The queries the task's duplicate search ran; empty when none.",
-      "title": "Duplicate Search",
-      "type": "string"
-    },
-    "duplicate_resolution": {
-      "default": "",
-      "description": "How the task's duplicate search resolved its candidates; empty when none.",
-      "title": "Duplicate Resolution",
-      "type": "string"
-    },
     "follows": {
       "default": "",
       "description": "The id of the finished task this one follows up; empty when it follows none.",

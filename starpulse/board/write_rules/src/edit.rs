@@ -49,7 +49,7 @@ const CHECKLISTS: [(&str, &str, &str); 2] = [
     ("dod", "definitionOfDone", "Definition of Done"),
 ];
 /// Each record field an edit sets as it is, with the column that holds it.
-const COLUMNS: [(&str, &str); 31] = [
+const COLUMNS: [(&str, &str); 28] = [
     ("title", "title"),
     ("type", "type"),
     ("priority", "priority"),
@@ -66,9 +66,6 @@ const COLUMNS: [(&str, &str); 31] = [
     ("causedBy", "caused_by"),
     ("risks", "risks"),
     ("lensNotes", "lens_notes"),
-    ("adrNeeded", "adr_needed"),
-    ("duplicateSearch", "duplicate_search"),
-    ("duplicateResolution", "duplicate_resolution"),
     ("description", "description"),
     ("plan", "plan"),
     ("notes", "notes"),
