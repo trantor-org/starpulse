@@ -204,16 +204,16 @@ class DeriveMixin:
                 finally:
                     CATCHING.reset(token)
             return False
-        if self._memory.has(name, "lift_owed"):
-            self._lift_start_ask(name)
-            self._feed.repin()
-            agent = self._feed.task(name, lean=True) or agent
-            digest = ""
-        if self._meet_criteria(agent):
-            self._feed.repin()
-            agent = self._feed.task(name, lean=True) or agent
-            digest = ""
-        with one_pass() as this:  # from here the pass reads the task's record once
+        with one_pass() as this:  # the pass reads the task's record once, and again after a write
+            if self._memory.has(name, "lift_owed"):
+                self._lift_start_ask(name)
+                self._feed.repin()
+                agent = self._feed.task(name, lean=True) or agent
+                digest = ""
+            if self._meet_criteria(agent):
+                self._feed.repin()
+                agent = self._feed.task(name, lean=True) or agent
+                digest = ""
             digest = digest or self._digest(agent)
             if (fault := self._memory.of(name).get("fault")) and fault[0] != agent["state"]:
                 self._memory.keep(
