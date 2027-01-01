@@ -1,6 +1,8 @@
 """`starpulse_wakes_delivered_total{event,lane}` and `starpulse_wake_repeats_total{event,lane}`: the event lines a session received.
 
-The notifier reports each line it posted. A line counts by its event and the lane of its task now, a `moved` line by the lane
+The notifier reports each line it posted; one put in a prompt that waits for its session's report, handed to the task
+actor, or a session line given to a session in its turn, counts once a session has it (`event_log.asks.prompted`). One
+the task actor published to a running session counts as that session line, once. A line counts by its event and the lane of its task now, a `moved` line by the lane
 it moved to, since the board's read side lags a move by a moment (`none` for a subject
 no task names, `unknown` when the board's read side is not up yet). A move the session holds only through
 `board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
@@ -15,6 +17,7 @@ line sent again after a restart still counts as a repeat.
 import hashlib
 import logging
 import re
+import threading
 from collections.abc import Callable, Sequence
 
 from prometheus_client import Counter, generate_latest
@@ -59,16 +62,18 @@ class Wakes:
         )
         self._seen: dict[str, None] = dict.fromkeys(kept.load(state, _SEEN_STATE) or ())
         self._kept = set(self._seen)
+        self._counting = threading.Lock()
 
     def __call__(self, session: str, lines: Sequence[Line]) -> None:
         if not lines:
             return
         try:
-            for line in lines:
-                self._record(session, line)
-            if self._seen.keys() != self._kept:
-                kept.keep(self._state, _SEEN_STATE, list(self._seen))
-                self._kept = set(self._seen)
+            with self._counting:  # the bridge's deliveries and its follower of prompts count on their own threads
+                for line in lines:
+                    self._record(session, line)
+                if self._seen.keys() != self._kept:
+                    kept.keep(self._state, _SEEN_STATE, list(self._seen))
+                    self._kept = set(self._seen)
         except Exception:
             logger.warning("session %s: the wakes were not counted", session, exc_info=True)
 

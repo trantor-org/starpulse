@@ -11,7 +11,7 @@ from starpulse.actor.model.move_rules import session_field
 from starpulse.actor.model.session_memory import BLOCKED_STOPS, ROW_EVENTS, STARTED
 from starpulse.board.model import start_criteria
 from starpulse.contracts.values.task_values import AskCase, LiftName
-from starpulse.event_log.asks import usage_limits
+from starpulse.event_log.asks import prompted, usage_limits
 from starpulse.event_log.metrics import sieve
 from starpulse.history.model.liveness import HARNESS
 lazy from starpulse.sessions.identity import conversation, holds
@@ -38,6 +38,8 @@ class SessionRowsMixin:
             sieve.count("harness", "unheard", sieve.DROPPED)
             return
         sieve.count("harness", "unheard", sieve.KEPT)
+        if event == derivation.SESSION_ENDED and self._state is not None:  # no later report of it is of its prompt
+            prompted.ended(self._state, name, session or self._holder(name), at)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
             move = session_memory.moved(kept, event, at, blocked=blocked)
@@ -65,6 +67,8 @@ class SessionRowsMixin:
             holder = self._holder(name) if session else ""
             if not holder or holds(holder, session, self._feed.continuation(name)):
                 self._give_back(name)
+                if self._state is not None and prompted.of(self._state, name):
+                    self.queued(name, partial(self._send_handed, name))  # it ran no prompt a report told of
 
     def _slept(self: TaskActor, name: str, session: str) -> bool:
         """Whether `session` is the one a sleep of `name` stops."""

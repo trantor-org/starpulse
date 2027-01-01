@@ -6,16 +6,17 @@ A consumer whose session is mid-turn, or runs a background helper that reopening
 just woken whose transcript is not written yet. One with no transcript to read here is sent nothing, so its consumer is
 left behind. One whose
 events the task actor was handed keeps them until its start sends them, so a start that cannot be made leaves the
-consumer behind; a parked task's wait for its answer or release is the actor's to hold.
+consumer behind; a parked task's wait for its answer or release is the actor's to hold. With no task actor, a reopened
+chat's events stay on its consumer until the session reports the start, and are sent again if it ended first.
 """
 
 import logging
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from starpulse.event_log.asks import start_requests
+from starpulse.event_log.asks import prompted, start_requests
 from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import helpers
 from starpulse.event_log.sessions import tasks as session_tasks
@@ -23,7 +24,7 @@ from starpulse.event_log.state.bucket import Bucket
 from starpulse.sessions.adapters.outbound.cursor_agent.notify import RESUME_GRACE_S
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.multiplexer import SessionReach
-from starpulse.sessions.ports.notify import Notifier, Registration
+from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
     from sqlalchemy import Engine
@@ -32,10 +33,47 @@ logger = logging.getLogger(__name__)
 
 
 def unsent(state: Bucket, session: str, keeps_lines: Callable[[str], bool]) -> bool:
-    """Whether the task actor holds lines for `session` that it has not sent, for a task whose lines it does not keep."""
+    """Whether the task actor holds lines for `session` that it has not sent, for a task whose lines it does not keep.
+    Those in a prompt whose start is not yet reported are sent."""
     return any(
-        row["session"] == session and not keeps_lines(task) for task, row in start_requests.handed(state).items()
+        row["session"] == session
+        and not keeps_lines(task)
+        and not prompted.carries(prompted.of(state, task), row["lines"])
+        for task, row in start_requests.handed(state).items()
     )
+
+
+@dataclass
+class AwaitingReport:
+    """The `Notifier` of a chat reopened with no task actor: True only once the session reported the start its prompt
+    made, so its events stay on its consumer until then and one whose terminal ended first is sent them again."""
+
+    inner: Notifier
+    state: Bucket
+    running: Callable[[str], bool | None]
+    #: Told of each session sent a prompt, which `notify` answers False for.
+    woke: Callable[[str], None]
+
+    def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
+        session = registration.session
+        newest = {line.subject: line for line in lines}
+        prompt = prompted.of(self.state, session)
+        done = prompt.get("done", {}) if prompt else {}
+        rest = {subject: line for subject, line in newest.items() if done.get(subject) != line.text}
+        if not rest:
+            prompted.keep(self.state, session, None)
+            return True
+        texts = {subject: line.text for subject, line in rest.items()}
+        waits = prompt is not None and prompted.carries(prompt, texts) and session not in prompt.get("ended", {})
+        if waits and self.running(session):
+            return False
+        sending = {subject: (line.text, line.payload, line.asked) for subject, line in rest.items()}
+        prompted.sent(self.state, session, sending, time.time(), done)
+        if self.inner.notify(registration, list(rest.values())):
+            self.woke(session)
+        else:
+            prompted.keep(self.state, session, prompt)
+        return False
 
 
 @dataclass
@@ -56,6 +94,11 @@ class Inboxless:
     def _opened(self, session: str) -> bool:
         row = session_tasks.opened_by(self.engine, session)
         return row is not None and row[0] == self.harness.name
+
+    def awaiting_reports(self, state: Bucket) -> Inboxless:
+        """Have each reopened chat's events wait on its consumer until it reports the start (`AwaitingReport`)."""
+        self.notifier = AwaitingReport(self.notifier, state, self.routes.running, self.woke)
+        return self
 
     def registration(self, session: str) -> Registration | None:
         if not (self._opened(session) and (task := self.held(session))):
