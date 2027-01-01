@@ -181,7 +181,7 @@ def _full(engine: Callable[[], Engine | None]) -> Callable[[str], dict[str, Any]
 
 def _with_sessions(found: dict[str, Any]) -> dict[str, Any]:
     """`_assembled` of a read that also holds the task's session bindings."""
-    links = [link for row in found.pop("sessions") if (link := session_tasks.link_of(row))]
+    links = session_tasks.links_of(found.pop("sessions"))
     return _assembled(found) | {"sessions": links}
 
 

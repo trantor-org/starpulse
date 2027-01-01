@@ -4,7 +4,7 @@ line posts to `/api/v1/accounts/{name}:reportUsage`."""
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -57,11 +57,26 @@ def rows(api: Api, task: str | None) -> list[dict[str, Any]]:
     return api.services.sessions(task and history_key(task, api.feed))
 
 
+def named(api: Api, ids: Sequence[str], sessions: Sequence[str] = ()) -> list[dict[str, Any]]:
+    """The sessions whose row's UUID is one of `ids`, or that their harness calls one of `sessions`, ended ones too."""
+    if api.services.sessions is None:
+        return []
+    return api.services.sessions(None, ids=ids, sessions=sessions)
+
+
+def _issued(request: Request) -> str:
+    """The id the session the path names by its UUID is listed under; 404 for a UUID no session holds."""
+    row = request.path_params["id"]
+    if (session := session_tasks.issued(seams(request).feed.engine, row)) is None:
+        raise NotHere(noun="session", ref=row).refused()
+    return session
+
+
 def report(request: Request) -> None:
     """Record what the session says of itself, answered once the event stream holds it."""
     body = model_body(request, SessionReportV1)
     publish = seams(request).services.report_session
-    _or_refused(publish, request.path_params["id"], body.event, body.at or datetime.now(UTC), body.blocked)
+    _or_refused(publish, _issued(request), body.event, body.at or datetime.now(UTC), body.blocked)
 
 
 def report_usage(request: Request) -> None:
@@ -99,7 +114,7 @@ def _windows(said: ReportedUsage, services: Services, harness: str) -> dict[str,
 
 def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
     """The messages waiting for the session, and the call that marks them delivered, for once the answer is sent."""
-    messages, delivered = _or_refused(seams(request).services.collect_messages, request.path_params["id"])
+    messages, delivered = _or_refused(seams(request).services.collect_messages, _issued(request))
     return SessionMessagesV1.model_validate({"messages": messages}), delivered
 
 

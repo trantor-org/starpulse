@@ -102,6 +102,7 @@ _DETAIL = _SUMMARY | {
     "rel": {
         "sessions": [
             {
+                "id": s.SESSION_ROW,
                 "session": s.SESSION,
                 "harness": "claude-code",
                 "boundOn": s.ENTERED,

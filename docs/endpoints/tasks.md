@@ -47,7 +47,8 @@ GET /api/v1/tasks/{id}
                    where the board sets none) and an
                    `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
                    pull requests and, in `FULL`, `rel.sessions` the harness sessions bound to it, oldest first, each
-                   `{session, harness, boundOn, replaces, model, effort, reason}`: `reason` is why it started (`claim` for a
+                   `{id, session, harness, boundOn, replaces, model, effort, reason}`: `id` is the session's UUID, `replaces`
+                   the UUID of the session it took over from, and `reason` is why it started (`claim` for a
                    dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
                    `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`,
                    `restart`, `usage_limit` or `policy`; null for a session the board drove no start of), and `model` and

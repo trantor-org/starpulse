@@ -8,6 +8,8 @@ TASK_ID = "0199a1c2-7d3e-7b4a-9c1f-2a6b5d8e4f10"
 TASK_TITLE = "Page the orders list"
 EARLIER_TASK = "PROJ-44"
 EARLIER_TASK_ID = "01999f08-1b6c-7a2d-8e43-5c9d0f7a2b61"
+#: The UUID StarPulse gives the row of `SESSION`.
+SESSION_ROW = "0199a1c3-1f4a-7c2d-8b5e-6a9d0e3f7b21"
 EARLIER_TITLE = "Index orders by creation time"
 MILESTONE = "m-3"
 MILESTONE_ID = "01999c51-4a20-7f19-b6d8-0e3c7a9b1d25"

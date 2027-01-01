@@ -34,6 +34,7 @@
 - `GET /api/v1/actor/history` (`pageSize`, `pageToken`, `filter`): a page of what the task actor did, newest first.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
+- `GET /api/v1/sessions/{id}` answers one session by its UUID, ended or not.
 - `POST /api/v1/sessions/{id}:report` records what a session says of itself, 202 once the event stream holds it, and
   `:collect` answers the messages waiting for it and marks them delivered.
 - `POST /api/v1/sessions:hook?harness=` takes a harness's hook input as it wrote it (`sessions.hook`).
@@ -192,7 +193,8 @@ _MAX_SIZE = 250
 _TIMED = (*EQUALS, *ORDERS)
 #: What the filter of each list below takes, by field.
 _SESSION_FIELDS = {
-    "session": Takes(COMPARISONS, "with this id"),
+    "id": Takes(EQUALS, "with this UUID"),
+    "session": Takes(COMPARISONS, "its harness calls this"),
     "harness": Takes(COMPARISONS, "of this harness", (*Harness, CLOUD)),
     "taskId": Takes((*EQUALS, ":"), "holding this task"),
     "state": Takes(COMPARISONS, "in this state", get_args(SessionV1.model_fields["state"].annotation)),
@@ -434,6 +436,14 @@ def scheduler_status(request: Request) -> SchedulerReadV1:
     return SchedulerReadV1.model_validate(scheduler.status_at(api, running))
 
 
+@answers("v1_session")
+def session_record(request: Request) -> SessionV1:
+    asked = request.path_params["id"]
+    if not (found := sessions.named(seams(request), [asked])):
+        raise NotHere(noun="session", ref=asked).refused()
+    return SessionV1.model_validate(_named(found[0]))
+
+
 @answers("v1_sessions")
 def session_page(request: Request) -> SessionsV1:
     api = seams(request)
@@ -521,14 +531,26 @@ def _names_task(term: Term) -> bool:
     return term.field == "taskId" and term.op in ("=", ":")
 
 
+def _names_session(term: Term) -> bool:
+    return term.field in ("id", "session") and term.op == "="
+
+
+def _names(term: Term) -> bool:
+    return _names_task(term) or _names_session(term)
+
+
 def _read(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
-    """The sessions a filter may keep: those listed with no task named, and those of each task it names, an archived
-    one's among them; only the named tasks' where a group of it names nothing else."""
-    only = next((group for group in groups if all(map(_names_task, group))), None)
-    named = [term.value for group in ([only] if only else groups) for term in group if _names_task(term)]
-    tasks = named if only else [None, *named]
-    found = {_order(row): row for task in tasks for row in sessions.rows(api, task)}
-    return list(found.values())
+    """The sessions a filter may keep: those listed with no task named, and those of each task and each session it
+    names, an ended or archived one's among them; only the named ones where a group of it names nothing else."""
+    only = next((group for group in groups if all(map(_names, group))), None)
+    terms = [term for group in ([only] if only else groups) for term in group if _names(term)]
+    tasks = [term.value for term in terms if _names_task(term)]
+    reads = [sessions.rows(api, task) for task in (tasks if only else [None, *tasks])]
+    ids = [term.value for term in terms if term.field == "id"]
+    harness_ids = [term.value for term in terms if term.field == "session"]
+    if ids or harness_ids:
+        reads.append(sessions.named(api, ids, harness_ids))
+    return list({_order(row): row for rows in reads for row in rows}.values())
 
 
 def _rows(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
@@ -538,6 +560,7 @@ def _rows(api: Api, groups: list[list[Term]]) -> list[dict[str, Any]]:
 def _named(row: dict[str, Any]) -> dict[str, Any]:
     task = row["task"]
     return {
+        "id": row["id"],
         "session": row["session"],
         "harness": row["harness"],
         "taskId": task["uuid"] if task else None,
@@ -558,6 +581,8 @@ def _meets(row: dict[str, Any], term: Term) -> bool:
     task = row["task"]
     if term.field == "taskId":  # a task is named by its UUID or its key
         return (term.value in (task or {}).values()) == (term.op != "!=")
+    if term.field == "session" and term.op in ("=", "!="):  # under the issued id or the one the harness gives it now
+        return (term.value in (row["session"], row["runs"])) == (term.op == "=")
     if term.field == "lastTurnOn":
         return holds(term, row["lastTurnAt"] and datetime.fromisoformat(row["lastTurnAt"]))
     return holds(term, row[term.field])
@@ -1066,6 +1091,15 @@ def routes(api: Api) -> list[ApiRoute]:
                 takes=_SESSION_FIELDS,
                 rule=f"`taskId` takes a key or an id, and `:` reads as `=` on it. {_TEXT_RULE}",
                 most=_MAX_SIZE,
+            ),
+        ),
+        ReadRoute(
+            "/v1/sessions/{id}",
+            session_record,
+            op=Op(
+                "Get session",
+                BODIES["v1_session"],
+                description="A session by its UUID, an ended one's and an archived task's too",
             ),
         ),
         WriteRoute(

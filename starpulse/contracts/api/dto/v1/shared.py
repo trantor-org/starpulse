@@ -294,7 +294,8 @@ class AdapterConfigsV1(_Api):
 class SessionV1(_Api):
     """A harness session and the task it works."""
 
-    session: str = Field(description="The session's id, as its harness names it.")
+    id: UUID = Field(description="The session's UUID, which StarPulse gives it and never changes.")
+    session: str = Field(description="The session's id, as its harness names it: a value external to StarPulse.")
     harness: Harness = Field(description="The program the session runs in, such as `claude-code`.")
     taskId: UUID | None = Field(None, description="The task it is bound to; null when it is bound to none.")
     state: SessionState = Field(description="`stopped` is a session that ended while its task kept it.")

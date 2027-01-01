@@ -337,11 +337,14 @@ class CheckResultsV1(_Api):
 class SessionLinkV1(_Api):
     """A harness session bound to a Task."""
 
+    id: UUID = Field(..., description="The session's UUID, which StarPulse gives it and never changes.")
     session: HolderId = Field(..., description="The session's id, as its harness names it.")
     harness: Harness = Field(..., description="The program the session runs in, such as `claude-code`.")
     boundOn: AwareDatetime | None = Field(..., description="Null for a binding that kept no time.")
-    replaces: HolderId | None = Field(
-        ..., description="The session it took the task over from; null when it replaced none."
+    replaces: UUID | None = Field(
+        ...,
+        description="The `id` of the session it took the task over from; null when it replaced none, or a holder "
+        "StarPulse keeps no session of.",
     )
     model: str | None = Field(
         ..., description="The model that did most of its main-thread work; null before its telemetry named one."

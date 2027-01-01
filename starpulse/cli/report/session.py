@@ -9,11 +9,12 @@ asks to hold.
 """
 
 import argparse
-from collections.abc import Callable, Mapping
+import json
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from starpulse.agent_tools.client import api_client
 lazy from starpulse.agent_tools.board.task_writes import record_call
@@ -32,34 +33,43 @@ def _post(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, An
     return api_client.post(base, path, body, _ANSWER_WAIT_S)
 
 
-def _call(
-    args: argparse.Namespace,
-    environ: Mapping[str, str],
-    method: str,
-    body: dict[str, Any],
-    ok: int,
-    send: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] = _post,
-) -> Any:
-    session = args.session or environ.get("STARPULSE_SESSION")
-    if not session:
-        raise api_client.CliError("usage", "name the session: --session or $STARPULSE_SESSION")
-    base, path = api_client.server_url(args.server, environ), f"/api/v1/sessions/{quote(session, safe='')}:{method}"
-    status, reply = send(base, path, body)
+def _path(base: str, session: str, method: str) -> str:
+    # `:method` of the session its harness calls `session`, addressed by the UUID StarPulse lists it under
+    query = urlencode({"filter": f"session = {json.dumps(session, ensure_ascii=False)}"})
+    if not (listed := api_client.read_json(base, f"/api/v1/sessions?{query}")["sessions"]):
+        raise api_client.CliError("not_found", f"StarPulse holds no session {session}: take a task with it first")
+    return f"/api/v1/sessions/{listed[0]['id']}:{method}"
+
+
+def _answered(base: str, path: str, sent: tuple[int, dict[str, Any]], ok: int) -> dict[str, Any]:
+    status, reply = sent
     if status != ok:
         record_call(base, path, status, reply, ok=())
     return reply
 
 
+def _named_session(args: argparse.Namespace, environ: Mapping[str, str]) -> tuple[str, str]:
+    # the session the verb names and the server it is sent to
+    if not (session := args.session or environ.get("STARPULSE_SESSION")):
+        raise api_client.CliError("usage", "name the session: --session or $STARPULSE_SESSION")
+    return session, api_client.server_url(args.server, environ)
+
+
 def report(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """Tell StarPulse what the session says of itself; one sent again with the same `--at` counts once."""
     body = {"event": args.event, **({"at": args.at} if args.at else {}), **({"blocked": True} if args.blocked else {})}
-    _call(args, environ, "report", body, 202)
+    session, base = _named_session(args, environ)
+    path = _path(base, session, "report")
+    _answered(base, path, _post(base, path, body), 202)
     return {"reported": args.event}
 
 
 def collect(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:
     """The messages waiting for the session, which StarPulse then holds as delivered."""
-    return _call(args, environ, "collect", {}, 200, partial(api_client.send_keyed, send_once=_post))
+    session, base = _named_session(args, environ)
+    # looked up apart from the send: a lookup that failed posted nothing, so it leaves no outcome unknown
+    path = api_client.retried(partial(_path, base, session, "collect"))
+    return _answered(base, path, api_client.send_keyed(base, path, {}, send_once=_post), 200)
 
 
 def take(args: argparse.Namespace, environ: Mapping[str, str]) -> Any:

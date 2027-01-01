@@ -29,6 +29,7 @@ _ADMIN: dict[str, Any] = {
 _ADAPTER = {"name": "github", "enabled": True, "settings": {"repository": "example/app"}, "etag": s.ETAG}
 
 _SESSION = {
+    "id": s.SESSION_ROW,
     "session": s.SESSION,
     "harness": "claude-code",
     "taskId": s.TASK_ID,
