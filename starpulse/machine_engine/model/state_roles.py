@@ -104,6 +104,11 @@ class StateRoles:
         """Whether `state` is the State that holds `role`; false when the machine declares none, whatever `state` is."""
         return state is not None and state == getattr(self, role)
 
+    def staffed(self, state: str | None) -> bool:
+        """Whether `state` is where a session works a task or the task waits on its pull request. Only there do the lines
+        held for an ended session start one."""
+        return state is not None and state in (self.working, self.review)
+
     def label_of(self, key: str | None) -> str:
         """The label a State shows: the one it declares, else its key."""
         return self.labels.get(key or "", key or "")

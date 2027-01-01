@@ -184,6 +184,11 @@ class RecordsMixin:
                 if now[0] != working:
                     kept.update(busy=None, resumes=None, revive=None, released_visit=None)
                 roles = self._feed.roles
+                # a start from Ready carries no held line, so the session that took the task is sent them here; the exit
+                # from Waiting has its wake and from Needs attention its move's effect
+                newly_staffed = before is not None and roles.staffed(now[0]) and not roles.staffed(before[0])
+                if newly_staffed and before[0] not in (roles.waiting, roles.attention):
+                    self._send_held(name)
                 if now[0] not in (working, roles.attention):  # a parked settle is still held on what it awaits
                     kept["awaited"] = None
                 if now[0] not in (working, roles.attention, self._review):  # no stop of these lanes waits for usage

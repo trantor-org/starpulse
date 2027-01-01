@@ -104,9 +104,9 @@ class HolderIdleMixin:
 
     def _send_handed(self: TaskActor, name: str) -> None:
         """Make the one session start for the events of `name`'s ended session, which `_start_session_of` prompts it
-        with. A frozen or finished task's are dropped, as are a former holder's while another session runs the task or
-        it is not worked or reviewed. A restart under way is waited out, and a start that failed keeps them for the
-        next."""
+        with. A task not worked or reviewed holds them for whichever session works it next. A frozen or finished task's
+        are dropped, as are a former holder's never held so, while another session runs the task or it is not worked or
+        reviewed. A restart under way is waited out, and a start that failed keeps them for the next."""
         self._take_back_question(name)
         if self._state is None or (row := start_requests.handed_of(self._state, name)) is None:
             return  # sent with a start made since this call was queued
@@ -115,16 +115,19 @@ class HolderIdleMixin:
             restarting = self._under_restart(name)
         roles = self._feed.roles
         holder = agent.get("assignee") if agent else None
-        former = not holds(holder, row["session"], self._feed.continuation(name))
+        held = row.get("held")
+        former = not held and not holds(holder, row["session"], self._feed.continuation(name))
+        staffed = agent is not None and roles.staffed(agent["state"])
         if (
             agent is None
             or agent.get("frozen")
             or roles.finished(agent["state"])
-            or (former and (agent["state"] not in (roles.working, roles.review) or self._alive(name)))
+            or (former and (not staffed or self._alive(name)))
         ):
             start_requests.handed_sent(self._state, name, row["lines"])
-        elif agent["state"] == roles.attention:
-            return  # a parked session is given nothing to read: the lines wait for its answer
+        elif not staffed:  # its session stays closed, or is given nothing to read
+            if not held:  # written once: each write of the row is heard back here
+                start_requests.hold_handed(self._state, name)
         elif restarting:
             self._retry_later(name, lambda: self._send_handed(name))
         else:
@@ -623,7 +626,7 @@ class HolderIdleMixin:
 
     def _wake_released(self: TaskActor, name: str, lane: str | None) -> None:
         """A task out of Waiting into Review or In Progress gets its session; a Ready one is the scheduler's."""
-        if lane in (self._feed.roles.review, self._feed.roles.working):
+        if self._feed.roles.staffed(lane):
             with self._caused(name, "released"):
                 self._start_session_of(name)
 

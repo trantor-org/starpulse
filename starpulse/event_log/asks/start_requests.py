@@ -27,7 +27,8 @@ RESTARTS = "restarts.asked"
 #: the task actor hears that stop. The checkpoint comment is for display only.
 CHECKPOINTS = "restarts.checkpoint"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
-#: for, their `lines` and the `reason` a session started with them is bound with.
+#: for, their `lines` and the `reason` a session started with them is bound with, and `held` once `hold_handed` kept
+#: them for the task.
 HANDED = "starts.handed"
 #: The waiting runs of a start's actions that a refusal holds up, between tries: by run id, the moment whose retry takes
 #: it, empty for a launch's step, which the next try of its start takes.
@@ -122,13 +123,19 @@ def restarted(state: Bucket, holder: str) -> None:
 
 def hand_events(state: Bucket, task: str, session: str, lines: Mapping[str, str], reason: str) -> None:
     """Hand the task actor the event `lines` of `task`, by subject, whose ended `session` the bridge leaves alone,
-    beside those it has not sent yet: the newest of a subject replaces the one before."""
+    beside those it has not sent yet: the newest of a subject replaces the one before. Lines `hold_handed` keeps stay
+    kept."""
 
     def add(row: object) -> dict[str, Any]:
-        held = row["lines"] if isinstance(row, dict) else {}
-        return {"session": session, "reason": reason, "lines": {**held, **lines}}
+        before = row if isinstance(row, dict) else {"lines": {}}
+        return {**before, "session": session, "reason": reason, "lines": {**before["lines"], **lines}}
 
     kept.swap_entry(state, HANDED, task, add)
+
+
+def hold_handed(state: Bucket, task: str) -> None:
+    """Keep `task`'s handed events for whichever session works it next, which may not be the one they were handed for."""
+    kept.swap_entry(state, HANDED, task, lambda row: {**row, "held": True} if isinstance(row, dict) else row)
 
 
 def handed(state: Bucket) -> dict[str, dict[str, Any]]:

@@ -188,8 +188,8 @@ def line_for(event: Event) -> Line:
         text = str(data.get("text") or "")
         # every line to a session shares one subject, and only the newest of a subject is sent
         return Line(f"{event.subject}.{hashlib.sha256(text.encode()).hexdigest()[:16]}", text)
-    # a move's time tells two send-backs to one lane apart
-    keys = (*_FIELDS, "time") if event.subject.endswith(".moved") else _FIELDS
+    # its time tells two send-backs to one lane, or two ends of one session, apart
+    keys = (*_FIELDS, "time") if event.subject.endswith((".moved", ".session_ended")) else _FIELDS
     pairs = [(key, fields[key]) for key in keys if fields.get(key)]
     given = [(key, value) for key, value in (data if isinstance(data, dict) else {}).items() if value is not None]
     pairs += given[:_DATA_PAIRS]
@@ -408,9 +408,10 @@ class TaskReads:
         board = self.board()
         return board is None or any(pull.get("state") == "OPEN" for pull in board.stored_prs([task]).get(task, []))
 
-    def parked(self, task: str) -> bool:
+    def keeps_lines(self, task: str) -> bool:
+        """Whether the task actor sends none of `task`'s handed lines now: it is neither worked nor reviewed."""
         board = self.board()
-        return board is not None and self.lane_of(task) == board.roles.attention
+        return board is not None and not board.roles.staffed(self.lane_of(task))
 
     def frozen(self, task: str) -> bool:
         board = self.board()

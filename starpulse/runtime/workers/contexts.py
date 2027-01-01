@@ -376,7 +376,7 @@ def default_starters(
             ),
             held_by,
             folder,
-            reads.parked,
+            reads.keeps_lines,
         )
         check_ends, unwatched = end_watcher(
             log,
