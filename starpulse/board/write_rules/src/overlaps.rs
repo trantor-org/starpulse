@@ -6,6 +6,7 @@ use std::fmt;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use starpulse_machine::guard::hooks;
 use starpulse_machine::{Overlap, overlap};
 
 const BOARD: &str = "board";
@@ -16,7 +17,7 @@ pub struct Mover {
     pub policy: String,
     pub binding: String,
     #[serde(skip)]
-    hook: Map<String, Value>,
+    hooks: Vec<Map<String, Value>>,
     #[serde(skip)]
     condition: Value,
     #[serde(skip)]
@@ -59,7 +60,9 @@ fn movers(policy: &Value) -> impl Iterator<Item = Mover> + '_ {
         Some(Mover {
             policy: policy["name"].as_str()?.to_owned(),
             binding: binding["name"].as_str()?.to_owned(),
-            hook: binding["hook"].as_object()?.clone(),
+            hooks: hooks(binding)
+                .filter_map(|hook| hook.as_object().cloned())
+                .collect(),
             condition: if condition.is_null() {
                 json!({"all": []})
             } else {
@@ -125,21 +128,36 @@ fn one_moment(one: &Map<String, Value>, other: &Map<String, Value>) -> bool {
         .all(|key| same(key))
 }
 
-/// None where the two cannot move one task at once, else whether they certainly can.
+/// None where the two cannot move one task at once, else whether they certainly can, through any hook of each.
 fn together(
     one: &Mover,
     other: &Mover,
     board: Option<&Value>,
     one_record: &BTreeSet<String>,
 ) -> Option<bool> {
-    if !one_moment(&one.hook, &other.hook) {
+    let each = one
+        .hooks
+        .iter()
+        .flat_map(|first| other.hooks.iter().map(move |second| (first, second)));
+    each.filter_map(|hooks| at_hooks((one, other), hooks, board, one_record))
+        .max()
+}
+
+/// `together` for one hook of each.
+fn at_hooks(
+    (one, other): (&Mover, &Mover),
+    (hook, beside): (&Map<String, Value>, &Map<String, Value>),
+    board: Option<&Value>,
+    one_record: &BTreeSet<String>,
+) -> Option<bool> {
+    if !one_moment(hook, beside) {
         return None;
     }
-    let mut hooks = one.hook.clone();
-    hooks.extend(other.hook.clone());
+    let mut hooks = hook.clone();
+    hooks.extend(beside.clone());
     // two facts of one lane may hold together, and nothing compares their names
-    let fact = |mover: &Mover| mover.hook.get("fact").cloned().unwrap_or_default();
-    let comparable = alike(&fact(one), &fact(other));
+    let fact = |hook: &Map<String, Value>| hook.get("fact").cloned().unwrap_or_default();
+    let comparable = alike(&fact(hook), &fact(beside));
     let mut first = one.condition.clone();
     if let Some(board) = board {
         let held = sources(board, &other.event);

@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 
 from _starpulse_machines import Conditions
 
+from starpulse.contracts.policies.triggers import triggers_of
 from starpulse.contracts.values.state_values import LaunchState
 from starpulse.event_log.store.actor_history import SETTLE_KINDS
 from starpulse.event_log.store.policy_registry import PolicyVersion
@@ -53,7 +54,9 @@ def compiled(policies: list[PolicyVersion]) -> Running:
             if "action" not in binding:
                 continue
             # a wake for a due session restarts one the actor found, and no release is its to tell
-            release = binding["action"]["kind"] == "wake" and binding["hook"].get("field") != "session_due"
+            release = binding["action"]["kind"] == "wake" and any(
+                each.get("field") != "session_due" for each in triggers_of(binding)
+            )
             has_wake_rule = has_wake_rule or release
             try:  # a binding with no condition is an empty group, which holds
                 numbers[name, binding["name"]] = conditions.add(json.dumps(binding.get("condition") or {"all": []}))
@@ -64,11 +67,20 @@ def compiled(policies: list[PolicyVersion]) -> Running:
     return Running(policies, conditions, numbers, has_wake_rule)
 
 
-def matching(running: Running, hook: Mapping[str, Any]) -> Iterator[tuple[PolicyVersion, dict[str, Any], int]]:
-    """Each binding on `hook` whose condition compiled, with its policy and its condition's number."""
+def _met(triggers: Sequence[Mapping[str, Any]], raised: Mapping[str, Any]) -> bool:
+    return any(matches(declared, raised) for declared in triggers)
+
+
+def matching(
+    running: Running, hook: Mapping[str, Any], earlier: Sequence[Mapping[str, Any]] = ()
+) -> Iterator[tuple[PolicyVersion, dict[str, Any], int]]:
+    """Each binding on `hook` whose condition compiled, with its policy and its condition's number. `earlier` are the
+    hook points the same moment raised before `hook`: a binding one of them met is left out, so it acts at most once for
+    the moment, at the first that meets any of its triggers."""
     for policy in running.policies:
         for binding in policy.document["bindings"]:
-            if not matches(binding["hook"], hook):
+            triggers = triggers_of(binding)
+            if not _met(triggers, hook) or any(_met(triggers, each) for each in earlier):
                 continue
             if (number := running.numbers.get((policy.document["name"], binding["name"]))) is not None:
                 yield policy, binding, number

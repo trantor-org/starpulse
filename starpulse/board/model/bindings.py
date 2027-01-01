@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
+from starpulse.contracts.policies.triggers import triggers_of
+
 __all__ = [
     "SESSION_FIELDS",
     "RULES",
@@ -34,6 +36,7 @@ __all__ = [
     "waits_of",
     "watch",
     "words_of",
+    "write_hooks",
 ]
 
 #: The named policies the board's rules and watches are bindings of.
@@ -57,10 +60,10 @@ class Watch:
 
 @dataclass(frozen=True)
 class PolicyRule:
-    """A guard: the write described by `on` is refused with `reason` when `condition` holds."""
+    """A guard: the write described by `on`, or by any of a list, is refused with `reason` when `condition` holds."""
 
     position: int
-    on: Mapping[str, Any]
+    on: Mapping[str, Any] | Sequence[Mapping[str, Any]]
     condition: Mapping[str, Any]
     reason: str
     skill: str
@@ -83,8 +86,14 @@ class Policy:
     words: Words = field(default_factory=dict)
 
 
+def write_hooks(on: Mapping[str, Any] | Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The `hook`, and any `also`, of a refusal of the writes `on` describes."""
+    first, *also = [{"point": "write", **each} for each in ([on] if isinstance(on, Mapping) else on)]
+    return {"hook": first, **({"also": also} if also else {})}
+
+
 def rule(
-    on: Mapping[str, Any],
+    on: Mapping[str, Any] | Sequence[Mapping[str, Any]],
     condition: Mapping[str, Any],
     reason: str,
     skill: str = "",
@@ -94,7 +103,7 @@ def rule(
     """The binding that refuses a write `on` describes when `condition` holds."""
     return {
         "name": name or "-".join("".join(c if c.isalnum() else " " for c in reason.lower()).split())[:64] or "rule",
-        "hook": {"point": "write", **on},
+        **write_hooks(on),
         "condition": dict(condition),
         "refuse": {"reason": reason, "skill": skill, "unless_actor": list(unless_actor)},
     }
@@ -151,9 +160,9 @@ def request_name(fact: str) -> str:
     return fact if kind == fact else f"requests:{kind}"
 
 
-def _fact_of(binding: Mapping[str, Any]) -> str:
+def _fact_of(hook: Mapping[str, Any], binding: Mapping[str, Any]) -> str:
     """The name a condition binding is watched by, empty where it has neither a fact nor a condition."""
-    if fact := binding["hook"].get("fact"):
+    if fact := hook.get("fact"):
         return request_name(fact)
     return rule_key(condition) if (condition := binding.get("condition")) else ""
 
@@ -164,28 +173,35 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
     watches: list[Watch] = []
     words: dict[tuple[str, str], Mapping[str, Any]] = {}
     for each in bindings:
-        hook = each["hook"]
-        if hook["point"] == "write" and "refuse" in each:
+        triggers = triggers_of(each)
+        if "refuse" in each and (
+            on := [
+                {key: value for key, value in hook.items() if key != "point"} or {"write": True}
+                for hook in triggers
+                if hook["point"] == "write"
+            ]
+        ):
             refuse = each["refuse"]
-            on = {key: value for key, value in hook.items() if key != "point"} or {"write": True}
             rules.append(
                 PolicyRule(
                     len(rules),
-                    on,
+                    on if len(on) > 1 else on[0],
                     each["condition"],
                     refuse["reason"],
                     refuse.get("skill", ""),
                     list(refuse.get("unless_actor", [])),
                 )
             )
-        elif (
-            hook["point"] == "condition"
-            and (fact := _fact_of(each))
-            and _watches(fact, action := each.get("action", {}))
-        ):
-            watches.append(Watch(hook["lane"], fact, action["event"], len(watches)))
-            if said := {key: action[key] for key in _SAID if action.get(key)}:
-                words[hook["lane"], fact] = said
+            continue
+        for hook in triggers:
+            if (
+                hook["point"] == "condition"
+                and (fact := _fact_of(hook, each))
+                and _watches(fact, action := each.get("action", {}))
+            ):
+                watches.append(Watch(hook["lane"], fact, action["event"], len(watches)))
+                if said := {key: action[key] for key in _SAID if action.get(key)}:
+                    words[hook["lane"], fact] = said
     return Policy(tuple(watches), tuple(rules), words=words)
 
 

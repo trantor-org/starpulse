@@ -1,4 +1,4 @@
-"""A policy: its name, whether it is on and its bindings, each a hook point, a condition on stored data and one action
+"""A policy: its name, whether it is on and its bindings, each its hook points, a condition on stored data and one action
 the engine provides. A write takes the document; a read answers it with the policy's `id` and `version`."""
 
 from collections.abc import Iterator
@@ -403,11 +403,16 @@ Hook = Annotated[TransitionHook | TaskChangeHook | ConditionHook | WriteHook, Fi
 
 
 class Binding(_Request):
-    """A hook point, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the write before it lands.
-    A refusal's condition is when it refuses; an action's is when it acts."""
+    """A hook point, and any `also`, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the
+    write before it lands. A refusal's condition is when it refuses; an action's is when it acts."""
 
     name: Text
     hook: Hook
+    also: Annotated[list[Hook], Field(min_length=1)] | None = Field(
+        None,
+        description="Further triggers the binding acts on beside `hook`: one change that meets several of them is acted "
+        "on, or refused, once. Left out for none.",
+    )
     condition: Condition | WriteCondition | None = None
     action: Action | None = None
     refuse: Refusal | None = None
@@ -416,21 +421,21 @@ class Binding(_Request):
     def _one_outcome(self) -> Self:
         if (self.action is None) == (self.refuse is None):
             raise ValueError("a binding has an action or a refuse, and not both")
-        if self.refuse is not None and self.hook.point != "write":
-            raise ValueError("a refuse binding is on a write hook point")
-        if isinstance(self.hook, ConditionHook) and self.hook.fact is None and self.condition is None:
-            raise ValueError("a condition hook point takes a fact or a condition")
-        if isinstance(self.hook, WriteHook) and self.refuse is None:
-            raise ValueError("a write hook point takes a refuse outcome")
         if self.action is not None and self.condition is not None and not isinstance(self.condition, Condition):
             raise ValueError("an action binding's condition is {all|any|none: [blocks]} or left out")
-        if (
-            isinstance(self.condition, Condition)
-            and any(clause.subject == "event" for clause in self.condition.clauses())
+        reads_event = isinstance(self.condition, Condition) and any(
+            clause.subject == "event" for clause in self.condition.clauses()
+        )
+        for hook in [self.hook, *(self.also or [])]:
+            if self.refuse is not None and hook.point != "write":
+                raise ValueError("a refuse binding is on a write hook point")
+            if isinstance(hook, ConditionHook) and hook.fact is None and self.condition is None:
+                raise ValueError("a condition hook point takes a fact or a condition")
+            if isinstance(hook, WriteHook) and self.refuse is None:
+                raise ValueError("a write hook point takes a refuse outcome")
             # a lane move carries no fields, so only another machine's transition has them
-            and not (isinstance(self.hook, TransitionHook) and self.hook.machine != "board")
-        ):
-            raise ValueError("an event clause is on a transition hook point of a machine other than board")
+            if reads_event and not (isinstance(hook, TransitionHook) and hook.machine != "board"):
+                raise ValueError("an event clause is on a transition hook point of a machine other than board")
         return self
 
 

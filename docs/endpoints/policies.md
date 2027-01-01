@@ -19,8 +19,12 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    on no state. 422, nothing stored, for a role the role list lacks or a meaning another policy names.
                    It governs at once: every running board and task actor judges by its rules and checks its watches with
                    no reload. Every version is kept by its hash.
-                   A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
-                   and action kinds `GET /api/openapi` lists. Each session action is one step: `make_workspace`,
+                   A binding is `{name, hook, also?, condition?, action}`, whose hook points, condition operators
+                   and action kinds `GET /api/openapi` lists. `hook` is one hook point and `also` a list of at least
+                   one further one: the binding acts at each moment any of them matches, once for one change that raises
+                   several (an edit of two fields, a move into or out of the waiting state), and a refusal refuses a
+                   write once however many of them it meets. The `teardown` of an ended task is raised apart from the
+                   change that ended it, so a binding that names both acts at each. Each session action is one step: `make_workspace`,
                    `launch`, `send_message`, `sleep`, `wake`, `freeze`, `thaw`, `stop` or `remove_workspace`. A
                    trigger that needs two takes two bindings, each its own run. `sleep` stops each of the task's
                    sessions once none is working, keeping the workspace; `wake` reuses or resumes the kept session of a task

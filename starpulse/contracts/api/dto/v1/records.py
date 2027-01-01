@@ -231,6 +231,11 @@ class StoredFactHook(_Request):
 class _BindingFieldsV1[Point](_Api):
     name: Text = Field(description="The binding's name, used once in its policy.")
     hook: Point = Field(description="The moment the binding acts at.")
+    also: Annotated[list[Point], Field(min_length=1)] | None = Field(
+        None,
+        description="Further moments it acts at: one change that meets several of them, `hook` included, is acted on, "
+        "or refused, once. Null for none.",
+    )
     condition: Condition | WriteCondition | None = Field(
         None,
         description="What must also hold then: for an action, when it runs; for a refusal, when it refuses. Null when "

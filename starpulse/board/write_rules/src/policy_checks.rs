@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_engine::{Stop, Store, bound};
 use starpulse_machine::Conditions;
+use starpulse_machine::guard::hooks;
 
 use crate::guard::Rules;
 use crate::overlaps::overlaps;
@@ -216,9 +217,16 @@ fn compiles(bindings: &[Value]) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Each trigger of each binding, with its binding.
+fn triggers(bindings: &[Value]) -> impl Iterator<Item = (&Value, &Value)> {
+    bindings
+        .iter()
+        .flat_map(|binding| hooks(binding).map(move |hook| (binding, hook)))
+}
+
 fn taskless(bindings: &[Value], declared: &Declared) -> Result<(), Halt> {
-    for binding in bindings {
-        let (hook, action) = (&binding["hook"], &binding["action"]["kind"]);
+    for (binding, hook) in triggers(bindings) {
+        let action = &binding["action"]["kind"];
         let machine = text(&hook["machine"]);
         if hook["point"] != "transition" || !declared.taskless.contains(machine) {
             if action == "create_task" {
@@ -258,8 +266,7 @@ fn untestable(condition: &Value, requests: &BTreeSet<String>) -> Option<String> 
 }
 
 fn recorded(bindings: &[Value], declared: &Declared) -> Result<(), Halt> {
-    for binding in bindings {
-        let hook = &binding["hook"];
+    for (binding, hook) in triggers(bindings) {
         let (fact, field) = (text(&hook["fact"]), text(&hook["field"]));
         if hook["point"] == "condition" {
             let requested = fact.strip_suffix("_requested");
@@ -292,8 +299,7 @@ struct Named<'a> {
 
 fn machines_named(binding: &Value) -> Vec<Named<'_>> {
     let mut found = Vec::new();
-    let hook = &binding["hook"];
-    if hook["point"] == "transition" {
+    for hook in hooks(binding).filter(|hook| hook["point"] == "transition") {
         let ends = ["from", "to"].into_iter();
         found.push(Named {
             machine: text(&hook["machine"]),
@@ -403,11 +409,17 @@ fn resolved(
                     bound![machine, state],
                     |row| row.get::<String>(0),
                 )?;
-                found.extend(held.into_iter().map(|machine_state_id| StateRef {
-                    binding: text(&binding["name"]).to_owned(),
-                    end: end.to_owned(),
-                    machine_state_id,
-                }));
+                for machine_state_id in held {
+                    let reference = StateRef {
+                        binding: text(&binding["name"]).to_owned(),
+                        end: end.to_owned(),
+                        machine_state_id,
+                    };
+                    // two triggers of one binding may name one state
+                    if !found.contains(&reference) {
+                        found.push(reference);
+                    }
+                }
             }
         }
     }

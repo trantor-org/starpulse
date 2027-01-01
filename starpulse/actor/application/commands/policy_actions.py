@@ -367,7 +367,7 @@ class PolicyActions:
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
-            self._raise(source, hook, task, running, pull, starts, moves, depth, keeps, held_by)
+            self._raise(source, hook, task, running, pull, starts, moves, depth, keeps, held_by, earlier=raised[:index])
         self._stop_held(task, starts, keeps)
         self._tear_down(task, running, starts, moves, keeps, held_by)
         self._sleep_and_wake(task, starts, sleeps, wakes, keeps)
@@ -607,11 +607,12 @@ class PolicyActions:
         keeps: Keeps,
         held_by: str,
         woken: list[tuple[str, str]] | None = None,
+        earlier: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         conditions = running.conditions
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
         asked: set[tuple[str, int]] = set()  # the pull requests this moment has asked a merge of
-        for policy, binding, number in matching(running, hook):
+        for policy, binding, number in matching(running, hook, earlier):
             name = policy.document["name"]
             facts = self._facts(conditions.reads(number), task, pull, hook.get("data"))
             decided = decide(binding, hook, facts, depth, asked, conditions=conditions, number=number)

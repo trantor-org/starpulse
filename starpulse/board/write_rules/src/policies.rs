@@ -21,7 +21,7 @@ pub struct PutPolicy {
     pub(crate) by: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StateRef {
     pub(crate) binding: String,

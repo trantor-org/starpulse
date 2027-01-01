@@ -66,7 +66,7 @@ policy_states = Table(
     Column("end", String, nullable=False),
     Column("machine_state_id", String(36), nullable=False),
     one_of("policy_states", "end", get_args(PolicyEnd)),
-    UniqueConstraint("policy_id", "binding", "end", name="uq_policy_states_end"),
+    UniqueConstraint("policy_id", "binding", "end", "machine_state_id", name="uq_policy_states_end"),
 )
 
 
