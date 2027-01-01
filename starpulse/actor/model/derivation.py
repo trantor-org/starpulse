@@ -185,6 +185,7 @@ class TaskFacts(Protocol):
     def hold_resume(self, name: str, awaited: dict[str, Any], unreachable: bool) -> None: ...
     def awake(self, name: str) -> bool: ...
     def awaiting(self, agent: Agent, lenses: bool = True, bounded: bool = False) -> dict[str, Any] | None: ...
+    def start_owed(self, agent: Agent) -> bool: ...
     def hold_await(self, name: str, awaited: dict[str, Any]) -> None: ...
     def busy(self, name: str) -> bool: ...
     def left_lane(self, name: str) -> str: ...
@@ -1389,13 +1390,14 @@ def _decided(agent: Agent, opened: list[tuple[int, str]]) -> bool:
 
 def declared_exit(facts: TaskFacts, agent: Agent) -> bool:
     """Whether a turn that ends on the working task `agent` leaves it with somewhere to go: a request the actor has not
-    applied yet, a delivery or another awaited event, a dependency, a lifecycle rule that takes it, or a board that
+    applied yet, a run a rule is still to start, a delivery or another awaited event, a dependency, a lifecycle rule that takes it, or a board that
     judges no idle holder of it."""
     return (
         bool(agent.get("frozen"))
         or not facts.idle_hooked()
         or facts.request(agent) is not None
         or facts.awaiting(agent, bounded=True) is not None
+        or facts.start_owed(agent)
         or bool(unmet(facts, agent))
         or delivery_ready(facts, agent) is not None
         or facts.ended_unproved(agent) is False
