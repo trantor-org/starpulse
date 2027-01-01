@@ -29,15 +29,20 @@ from starpulse.sessions.ports.harness import Reach
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 __all__ = [
+    "CommandFailed",
+    "account_settings_through",
     "background_active_through",
     "cursor_helper_through",
+    "cursor_written_through",
     "cursor_tail_through",
     "last_turn",
+    "owner_through",
     "records_by_task",
     "session_records",
     "session_records_through",
     "tail_through",
     "user_wrote_through",
+    "written_through",
 ]
 
 _RECORD = "record"
@@ -66,6 +71,28 @@ _MARKED = _NEWEST + '{ grep -a -E "$3" "$file"; tail -c "$4" "$file" | grep -a -
 #: When each file given, or the one it links to, was last written, a line each, empty for one that is gone; GNU `stat`,
 #: else BSD.
 _WRITTEN = 'for file; do stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file" 2>/dev/null || echo; done'
+#: How many seconds ago `$file` was written; GNU `stat`, else BSD.
+_AGE = 'echo "$(($(date +%s) - $(stat -L -c %Y "$file" 2>/dev/null || stat -L -f %m "$file")))"\n'
+#: `_AGE` of the newest copy of the transcript of session `$2`.
+_WRITTEN_AGO = _NEWEST + _AGE
+#: That, then its last entry saying which account owns the conversation.
+_OWNER = _WRITTEN_AGO + '''grep -a -E '"type": *"session-owner"' "$file" | tail -n 1 | base64 | tr -d "\\n"'''
+#: `_AGE` of the newest transcript of the Cursor session `$2` under the home `$1`, else that machine's own.
+_CURSOR_WRITTEN_AGO = (
+    """
+file=$(ls -tL "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl 2>/dev/null | head -n 1)
+[ -n "$file" ] || exit 0
+"""
+    + _AGE
+)
+#: The account signed in by the `.claude.json` of the config directory `$1` and home `$2`, else the machine's own of
+#: each: its `oauthAccount` up to the uuid, since the file holds megabytes beside it. Nothing where it names none.
+_SIGNED_IN = """
+file="${1:-${CLAUDE_CONFIG_DIR:-${2:-$HOME}}}/.claude.json"
+[ -f "$file" ] || exit 0
+named='"oauthAccount"[[:space:]]*:[[:space:]]*{[^{}]*"accountUuid"[[:space:]]*:[[:space:]]*"[^"]*"'
+grep -a -A20 '"oauthAccount"' "$file" | tr -d '\\n' | LC_ALL=C grep -a -o "$named" | head -n 1
+"""
 #: Of the Cursor session `$2` under the home `$1`, else that machine's own: how many seconds ago the transcript of its
 #: helper `$3` was written, an empty line for one not written, then that transcript's last `$4` bytes. Of two copies of
 #: the session's transcript, its helper is the one beside the copy written last. Nothing for a session with none there.
@@ -90,6 +117,10 @@ tail -c "$3" "$file" | base64 | tr -d "\\n"
 """
 #: Seconds one of these reads may take.
 _TIMEOUT_S = 30.0
+
+
+class CommandFailed(MultiplexerError):
+    """The machine ran the command of a read, which failed or said something else: the machine itself answers."""
 
 
 def session_records(root: Path, session: str) -> list[dict[str, Any]] | None:
@@ -164,6 +195,54 @@ def _copies_through(
     return [(int(size), path) for size, path in sorted(found, key=lambda each: each[1])], piece
 
 
+def written_through(route: Multiplexer, env: Mapping[str, str], session: str) -> int | None:
+    """How many seconds ago the transcript of `session` on the machine `route` reaches was written, None when it has
+    none there. Raises `MultiplexerError` when that machine cannot be read."""
+    if not _names_a_file(session):
+        return None
+    return _seconds(_ran(route, _WRITTEN_AGO, env.get("CLAUDE_CONFIG_DIR", ""), session))
+
+
+def cursor_written_through(route: Multiplexer, env: Mapping[str, str], session: str) -> int | None:
+    """`written_through` of the Cursor `session`, under the home the account's `env` names, else that machine's own."""
+    if not _names_a_file(session):
+        return None
+    return _seconds(_ran(route, _CURSOR_WRITTEN_AGO, env.get("HOME", ""), session))
+
+
+def owner_through(route: Multiplexer, env: Mapping[str, str], session: str) -> tuple[int, str] | None:
+    """The uuid of the account the conversation `session` belongs to, as its transcript on `route`'s machine last says,
+    after how many seconds ago that was written; None when it says none there. Raises `MultiplexerError` when that
+    machine cannot be read."""
+    if not _names_a_file(session):
+        return None
+    age, _, entry = _ran(route, _OWNER, env.get("CLAUDE_CONFIG_DIR", ""), session).partition("\n")
+    try:
+        records = _parsed(base64.b64decode(entry, validate=True))
+    except ValueError as error:  # standard error is in the output
+        raise MultiplexerError(f"the transcript was not read: {entry[:200].strip()}") from error
+    uuid = str(records[0].get("accountUuid") or "") if records else ""
+    return (_seconds(age) or 0, uuid) if uuid else None
+
+
+def account_settings_through(route: Multiplexer, env: Mapping[str, str]) -> bytes:
+    """As much of the `.claude.json` of the account `env` opens on the machine `route` reaches as says who is signed in,
+    empty when none is. Raises `MultiplexerError` when that machine cannot be read."""
+    said = _ran(route, _SIGNED_IN, env.get("CLAUDE_CONFIG_DIR", ""), env.get("HOME", "")).strip()
+    if said and not said.startswith('"oauthAccount"'):  # standard error is in the output
+        raise MultiplexerError(f"the account's settings were not read: {said[:200]}")
+    return f"{{{said}}}}}".encode() if said else b""
+
+
+def _seconds(output: str) -> int | None:
+    if not output.strip():
+        return None
+    try:
+        return int(output)
+    except ValueError as error:  # standard error is in the output
+        raise CommandFailed(f"the transcript's age was not read: {output[:200].strip()}") from error
+
+
 def tail_through(route: Multiplexer, env: Mapping[str, str], session: str, size: int) -> list[str]:
     """The lines in the last `size` bytes of `session`'s transcript on the machine `route` reaches, the first maybe cut;
     empty when it has none there. Raises `MultiplexerError` when that machine cannot be read."""
@@ -235,7 +314,7 @@ def cursor_helper_through(
 def _ran(route: Multiplexer, script: str, *args: str, timeout: float = _TIMEOUT_S) -> str:
     done = route.run(["sh", "-c", script, "sh", *args], PurePosixPath("/"), timeout=timeout)
     if done.exit_code:
-        raise MultiplexerError(done.output.strip() or f"the command exited {done.exit_code}")
+        raise CommandFailed(done.output.strip() or f"the command exited {done.exit_code}")
     return done.output
 
 

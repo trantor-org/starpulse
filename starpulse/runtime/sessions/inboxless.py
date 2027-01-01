@@ -11,6 +11,7 @@ chat's events stay on its consumer until the session reports the start, and are 
 """
 
 import logging
+import math
 import time
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from starpulse.event_log.sessions import helpers
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.sessions.adapters.outbound.cursor_agent.notify import RESUME_GRACE_S
-from starpulse.sessions.ports.harness import SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Reach, SessionHarness, written_or_none
 from starpulse.sessions.ports.multiplexer import SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
@@ -89,6 +90,8 @@ class Inboxless:
     folder: Callable[[str], str]
     keeps_lines: Callable[[str], bool] = lambda _task: False
     clock: Callable[[], float] = time.time
+    #: What finds the machine a chat's transcript is read on.
+    reach: Reach = NO_MACHINE
     _woken: dict[str, float] = field(default_factory=dict)
 
     def _opened(self, session: str) -> bool:
@@ -120,12 +123,17 @@ class Inboxless:
         woken = self._woken.get(session)
         if woken is None or self.clock() - woken >= RESUME_GRACE_S:
             return False
-        written = self.harness.transcript_written(session)
+        written = self._written(session, woken)
         return written is None or written < woken
 
+    def _written(self, session: str, since: float = -math.inf) -> float | None:
+        """When `session`'s transcript was last written, a transcript not seen yet or not since `since` read anew."""
+        return written_or_none(self.harness, session, self.reach, since)
+
     def unreadable(self, session: str) -> bool:
-        """Whether `session` has no transcript here to say its turn ended, and none is awaited from a wake."""
-        return self.harness.transcript_written(session) is None and not self._starting(session)
+        """Whether `session` has no transcript on its machine to say its turn ended, or it cannot be read, and none is
+        awaited from a wake."""
+        return self._written(session) is None and not self._starting(session)
 
     def _helping(self, session: str) -> bool:
         if self.state is None:
@@ -133,9 +141,9 @@ class Inboxless:
         return helpers.Helpers(self.state, {self.harness.name: self.harness}).running(session)
 
     def _mid_turn(self, session: str) -> bool:
-        return (
-            (self.harness.turn_over(session) is False or self._helping(session))
-            and self.harness.transcript_written(session) is not None
+        return (  # the write first: its failed read is kept, so a machine that is down is not waited on again
+            self._written(session) is not None
+            and (self.harness.turn_over(session, self.reach) is False or self._helping(session))
             and bool(self.routes.running(session))
         )
 

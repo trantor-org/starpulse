@@ -33,17 +33,16 @@ def _account_of(engine: Engine, harness: str, accounts: Sequence[Account]) -> Ca
 
 
 def _runs_on(
-    harness: SessionHarness, engine: Engine, accounts: Sequence[Account]
+    harness: SessionHarness, engine: Engine, accounts: Sequence[Account], routes: AccountRoutes
 ) -> Callable[[Registration], Account | None]:
     """The account a session's row records, else the one it registered from or its conversation belongs to."""
     account_of = _account_of(engine, harness.name, accounts)
-    # this machine's sign-ins say nothing of another's
-    local_accounts = [account for account in accounts if account.harness == harness.name and not account.ssh_host]
+    own = [account for account in accounts if account.harness == harness.name]
 
     def runs_on(registration: Registration) -> Account | None:
         if account := account_of(registration.session) or told(accounts, registration.config_dir):
             return account
-        return harness.owner(registration.session, local_accounts) if local_accounts else None
+        return harness.owner(registration.session, own, routes.of) if own else None
 
     return runs_on
 
@@ -60,10 +59,10 @@ def account_reopens(
     usable: Callable[[Account, str], bool] = _any_account,
 ) -> Callable[[Registration], bool]:
     """Whether a session runs on an account an adapter reopens it through, and `usable` says it may be resumed on."""
-    runs_on = _runs_on(harness, engine, accounts)
+    runs_on = _runs_on(harness, engine, accounts, routes)
 
     def reopens(registration: Registration) -> bool:
-        with suppress(StartFailedError, OSError):  # a transcript that cannot be read: `OSError`
+        with suppress(StartFailedError, MultiplexerError):
             account = runs_on(registration)
             return bool(account and routes.of(account)) and usable(account, registration.session)
         return False
@@ -97,7 +96,7 @@ def account_reopen(
     reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`,
     `line` is submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
     conversation is reopened on."""
-    runs_on = _runs_on(harness, engine, accounts)
+    runs_on = _runs_on(harness, engine, accounts, routes)
 
     def reopen(registration: Registration, line: str) -> bool:
         session = registration.session
@@ -130,7 +129,7 @@ def account_reopen(
                 raise
         except FolderGone:
             raise
-        except (StartFailedError, MultiplexerError, OSError) as exc:  # a transcript that cannot be read: `OSError`
+        except (StartFailedError, MultiplexerError, OSError) as exc:  # a line that cannot be held: `OSError`
             logger.warning("cannot reopen session %s: %s", session, exc)
             return False
         return True
@@ -186,8 +185,8 @@ class HarnessRestarts:
         # the actor waits for a background command of a session this machine lists, and sees none of any other
         spare_jobs = running is not None and not running.pid
         machine = self.routes.machine_of(self.engine, session, self.accounts) if self.engine else None
-        if machine is None:
-            return self.harness.user_stopped_at(session)
+        if machine is None:  # only its account's adapter reads its transcript
+            return None
         account, route = machine
         try:
             return self.harness.user_stopped_through(session, route, account.env, spare_jobs=spare_jobs)

@@ -212,7 +212,7 @@ def default_starters(
             config, path, base, log, own, load=load, probe=LocalProbe,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
             delivered=own_pull_merged, rooms=account_room, ends=session_reopen.gone_ender, opens=opens_new_work,
-            state=buckets.state(config),
+            reach=session_reopen.scheduler_reach, state=buckets.state(config),
         )  # fmt: skip
 
     def runs(own: threading.Event) -> Callable[[], None]:
@@ -316,7 +316,6 @@ def default_starters(
             bound_task,
             checked_on_events,
             continuation_of,
-            elsewhere,
             end_watcher,
             forget_ended,
             handing,
@@ -380,6 +379,7 @@ def default_starters(
             held_by,
             folder,
             reads.keeps_lines,
+            reach=session_reopen.reaching_machine(config, log.engine, cursor.name),
         ).awaiting_reports(state)
         prompted.follow_had(
             lambda session, rows: wakes(session, [Line(*row) for row in rows]), state, own
@@ -392,7 +392,7 @@ def default_starters(
             held_by,
             session_ledger(),
             own,
-            elsewhere(config.accounts, os.environ),
+            session_reopen.finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry)),
             state,
         )
         watch_ends = checked_on_events(own, check_ends, unwatched)

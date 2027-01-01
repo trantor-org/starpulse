@@ -24,6 +24,7 @@ from starpulse.scheduler.adapters.remote import follow_wakes, publisher
 from starpulse.scheduler.adapters.runtime import Runtime
 from starpulse.scheduler.bin.blocks import SchedulerConfig, scheduler_fixed_blocks, scheduler_live_blocks
 from starpulse.scheduler.bin.scheduler_service import start_scheduler
+from starpulse.sessions.ports.harness import NO_MACHINE, Reach
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -51,6 +52,7 @@ class Scheduler:
         rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
         ends: Callable[..., Callable[[str, str], bool] | None] = lambda config, log: None,
         opens: Callable[..., Callable[[], str] | None] = lambda config, log, state, feed: None,
+        reach: Callable[..., Reach] = lambda config, log: NO_MACHINE,
     ) -> None:
         self._config = config
         self._state = state
@@ -58,6 +60,7 @@ class Scheduler:
         self._rooms = rooms
         self._ends = ends
         self._opens = opens
+        self._reach = reach
         self._built = (feed, log)
         self._probe = probe
         self._stop = StopEvent()
@@ -81,6 +84,7 @@ class Scheduler:
             rooms=self._rooms,
             ends=self._ends,
             opens=self._opens,
+            reach=self._reach,
         )
         follow_wakes(self._state, self._wake, stop, self._failed)
 
@@ -135,6 +139,7 @@ def start(
     rooms: Callable[..., Callable[[], bool]],
     ends: Callable[..., Callable[[str, str], bool] | None] = lambda config, log: None,
     opens: Callable[..., Callable[[], str] | None] = lambda config, log, state, feed: None,
+    reach: Callable[..., Reach] = lambda config, log: NO_MACHINE,
     state: Bucket,
 ) -> Callable[[], None]:
     """Start the sampler and the dispatch loop over `log` and return their reload once the loop has ticked once, so
@@ -142,7 +147,16 @@ def start(
     Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
     scheduler = Scheduler(
-        config, feed, log, probe=probe, state=state, delivered=delivered, rooms=rooms, ends=ends, opens=opens
+        config,
+        feed,
+        log,
+        probe=probe,
+        state=state,
+        delivered=delivered,
+        rooms=rooms,
+        ends=ends,
+        opens=opens,
+        reach=reach,
     )
     stop.listen(scheduler.stop)  # before `start`, so a start that raises after its threads began ends them too
     scheduler.start()
@@ -176,6 +190,7 @@ def main(
     state_bucket: Callable[[SchedulerConfig], Bucket],
     ends: Callable[..., Callable[[str, str], bool] | None] = lambda config, log: None,
     opens: Callable[..., Callable[[], str] | None] = lambda config, log, state, feed: None,
+    reach: Callable[..., Reach] = lambda config, log: NO_MACHINE,
     attach: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Scheduler worker; `runtime` passes the collaborators it builds, as no context imports it."""
@@ -203,6 +218,7 @@ def main(
             rooms=rooms,
             ends=ends,
             opens=opens,
+            reach=reach,
             state=state_bucket(config),
         )
     except ValueError as exc:

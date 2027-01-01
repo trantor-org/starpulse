@@ -18,6 +18,7 @@ from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound import transcript_records
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
+from starpulse.sessions.adapters.outbound.written_reads import WrittenReads
 from starpulse.sessions.ports.harness import (
     FULL_AT,
     NO_MACHINE,
@@ -47,6 +48,10 @@ _STATUS = (
 )
 
 
+#: Succeeds where the machine holds a transcript of the chat `$1`.
+_CHAT = 'ls "$HOME"/.cursor/projects/*/agent-transcripts/"$1"/"$1".jsonl'
+
+
 class CursorAgentSessions:
     name = "cursor"
     #: This project's Cursor sessions load skills from the same tree Claude Code does.
@@ -61,6 +66,7 @@ class CursorAgentSessions:
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._written = cursor_sessions.transcript_written(self.transcripts)
+        self._far_written = WrittenReads(transcript_records.cursor_written_through)
         self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
 
     def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
@@ -131,7 +137,9 @@ class CursorAgentSessions:
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
         # its chat is reopened in the folder it was launched in, once it has said anything
-        return None if self.transcript_written(session) is None else cwd
+        chat = ["sh", "-c", _CHAT, "sh", session]
+        done = run(chat, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
+        return cwd if done.returncode == 0 else None
 
     def reopen(
         self,
@@ -175,8 +183,8 @@ class CursorAgentSessions:
         # an age is counted on that machine's clock, in whole seconds, so the two clocks need not agree
         return age is not None and time.time() - age >= since - 1 and cursor_sessions.closed(lines)
 
-    def transcript_written(self, session: str) -> float | None:
-        return self._written(session)
+    def transcript_written(self, session: str, reach: Reach = NO_MACHINE, since: float | None = None) -> float | None:
+        return self._far_written(session, reach, since)
 
     def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool:
         if cursor_sessions.transcript_path(self.transcripts, session) or not (machine := reach(session)):
@@ -191,9 +199,6 @@ class CursorAgentSessions:
             return False
         return cursor_sessions.closed(lines)
 
-    def user_stopped_at(self, session: str) -> float | None:
-        return None  # no Cursor session is stopped or resumed on a prompt here
-
     def user_stopped_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
     ) -> float | None:
@@ -207,7 +212,9 @@ class CursorAgentSessions:
     ) -> float | None:
         return None
 
-    def owner(self, session: str, accounts: Sequence[Account]) -> Account | None:
+    def owner(
+        self, session: str, accounts: Sequence[Account], route_of: Callable[[Account], Multiplexer | None]
+    ) -> Account | None:
         return None  # Cursor's transcript names no account
 
     def local_id(self, session: str) -> str:
@@ -220,6 +227,17 @@ class CursorAgentSessions:
 
     def processes(self, fresh: bool = False) -> None:
         return None
+
+    def listed_through(self, route: Multiplexer, env: Mapping[str, str]) -> None:
+        return None
+
+    def runs_through(self, session: str, route: Multiplexer, env: Mapping[str, str]) -> bool:
+        try:
+            age = transcript_records.cursor_written_through(route, env, session)
+        except MultiplexerError as error:  # unread is not ended
+            logger.warning("cannot tell whether session %s runs: %s", session, error)
+            return True
+        return age is not None and age <= cursor_sessions.LIVE_WINDOW_S
 
     def named(self, session: str) -> str:
         return ""

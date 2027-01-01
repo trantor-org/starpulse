@@ -58,7 +58,8 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import suppress
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -86,13 +87,13 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.requests import coalesced
 from starpulse.pulls.ports.stored_pulls import PULL_URL
 from starpulse.runtime.sessions.inboxless import Inboxless
-from starpulse.sessions.adapters.outbound.claude_code import listing as claude_code_listing
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.adapters.outbound.session_ends import SessionEnds
+from starpulse.sessions.adapters.outbound.session_ends import Process, SessionEnds
 from starpulse.sessions.identity import held_tasks, running_id
-from starpulse.sessions.ports.harness import Account, SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Account, Reach, SessionHarness
 from starpulse.sessions.ports.multiplexer import (
     NO_REACH,
+    Multiplexer,
     MultiplexerError,
     SessionReach,
     Unreachable,
@@ -504,20 +505,19 @@ def bound_task(engine: Engine, harness: SessionHarness) -> Callable[[str], str |
     return bound
 
 
-def elsewhere(accounts: Iterable[Account], environ: Mapping[str, str]) -> Callable[[Collection[str]], bool]:
-    """Whether one of the sessions given may run on a Claude Code account whose config directory is not this process's."""
-    named = (account.env.get("CLAUDE_CONFIG_DIR") for account in accounts if account.harness == CLAUDE_CODE)
-    return claude_code_listing.elsewhere(environ, filter(None, named))
+def session_gone(harness: SessionHarness, reach: Reach = NO_MACHINE) -> Callable[[str], bool]:
+    """Whether `name` names a session the harness wrote a transcript for, on the machine `reach` finds for it, that no
+    longer runs there: a person's name, with no transcript, is never gone, nor is one whose machine is not reached or
+    cannot be read."""
 
+    def gone(name: str) -> bool:
+        with suppress(MultiplexerError):
+            if (machine := reach(name)) and harness.transcript_written(name, reach) is not None:
+                account, route = machine
+                return not harness.runs_through(name, route, account.env)
+        return False
 
-def session_gone(
-    harness: SessionHarness, elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False
-) -> Callable[[str], bool]:
-    """Whether `name` names a session the harness wrote a transcript for that no longer runs: a person's name, with no
-    transcript, is never gone, nor is one that may run `elsewhere`. A harness that lists no sessions (Cursor) says it
-    runs while its transcript is written."""
-    live = harness.identity().live
-    return lambda name: harness.transcript_written(name) is not None and not live(name) and not elsewhere((name,))
+    return gone
 
 
 def only_waiting(feed: Callable[[], BoardFeed | None]) -> Callable[[str], bool]:
@@ -933,7 +933,7 @@ def end_watcher(
     holds: Callable[[str], str | None],
     ledger: SessionLedger,
     stop: StopEvent,
-    elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False,
+    reach: Reach = NO_MACHINE,
     state: Bucket | None = None,
 ) -> tuple[Callable[[], None], Callable[[], bool]]:
     """A sync that watches each registered session for its end (`SessionEnds`), and each Cursor one an adapter opened,
@@ -941,7 +941,8 @@ def end_watcher(
     crash alike, `SESSION_ENDED` lands on the harness machine, under the task `holds` says the session
     holds (the one the actor pinned it to), and names the session so the actor ends its lease. One `state` holds as
     closed to be reopened has not ended. The first sync also tells
-    of each session registered now that ended while nothing watched it, unless it may run `elsewhere`.
+    of each session registered now that ended while nothing watched it. One on an account an adapter reaches is looked
+    for on the machine `reach` finds, never on this one.
     Beside it, whether a session registered since the last sync, which that sync could not watch."""
 
     def registered() -> list[str]:
@@ -949,16 +950,23 @@ def end_watcher(
         chats = session_tasks.unended_opened(log.engine, Harness.CURSOR)
         return inboxed + [chat for chat in chats if holding(chat)]
 
+    unread: set[str] = set()
+
     def unended(session: str) -> tuple[str, ...]:
         ids, _ = session_tasks.end_of(log.engine, session) or ((), None)
-        # with no transcript here it ran on another machine, whose sessions this one's harness does not list
-        return ids if any(harness.transcript_written(each) is not None for each in ids) else ()
+        # with no transcript on its account's machine it ran on another, whose sessions that one does not list
+        try:
+            return ids if any(harness.transcript_written(each, reach) is not None for each in ids) else ()
+        except MultiplexerError:  # unread is not ended
+            unread.update((session, *ids))
+            return ids
 
     def told(session: str) -> bool:
         found = session_tasks.session_row(log.engine, session)
         return found is not None and not session_tasks.is_open(found[1])
 
-    def ended(session: str, pid: int | None) -> None:
+    def ended(session: str, process: Process | None) -> None:
+        pid = process[1] if isinstance(process, tuple) else process
         if state is not None:  # no later report of it is of the prompt the bridge reopened it with
             prompted.ended(state, session, session, time.time())
         task = holds(session)
@@ -981,9 +989,33 @@ def end_watcher(
         if state is not None:  # a killed Cursor session posts no `sessionEnd`
             helpers.cleared(state, session)
 
-    listed = partial(harness.processes, True)
+    def listed(sessions: Collection[str]) -> Mapping[Process, str]:
+        """Each process listed here and on the machine of each of `sessions`, noting in `unread` those not answered."""
+        here = harness.processes(True)
+        processes: dict[Process, str] = {**(here or {})}
+        machines: dict[str, tuple[Account, Multiplexer, list[str]]] = {}
+        unread.clear()
+        for session in sessions:
+            try:
+                machine = reach(session)
+            except MultiplexerError:
+                unread.add(session)
+                continue
+            if machine:
+                account, route = machine
+                machines.setdefault(account.name, (account, route, []))[2].append(session)
+            elif here is None:
+                unread.add(session)
+        for name, (account, route, there) in machines.items():
+            if (found := harness.listed_through(route, account.env)) is None:
+                unread.update(there)
+            else:
+                processes.update({(name, pid): session for pid, session in found.items()})
+        return processes
+
     closed_to_reopen = partial(reopened.since, state) if state is not None else lambda _session, _began: False
-    ends = SessionEnds(ended, holding, listed, stop, unended, registered(), told, elsewhere, closed_to_reopen)
+    unanswered = lambda ids: not unread.isdisjoint(ids)  # noqa: E731
+    ends = SessionEnds(ended, holding, listed, stop, unended, registered(), told, unanswered, closed_to_reopen)
     return lambda: ends.sync(registered()), lambda: ends.unwatched(registered())
 
 

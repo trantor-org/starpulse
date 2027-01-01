@@ -17,33 +17,37 @@ from starpulse.sessions.ports.multiplexer import MultiplexerError
 
 logger = logging.getLogger(__name__)
 
+#: A listed process: its pid, beside the account whose machine runs it where that machine is not this one.
+type Process = int | tuple[str, int]
+
 
 class SessionEnds:
     """Calls `ended(session, pid)` once for each run of a session that is over, with its process where that is known.
     `holding` answers a session an adapter opened. `listed` answers each process the harness runs here now, to its
-    session, or None when it cannot tell. `unended` answers every id of a session that ran here, oldest first, while its
-    row tells no end, and `before` is who was registered at the start. `told` says whether a session's row tells its end,
-    and `elsewhere` whether one of the ids may run where `listed` does not look. `reopened` says whether an adapter's
+    session, among those of the sessions given, or None when it cannot tell. `unended` answers every id of a session
+    that ran on a machine it can be asked of, oldest first, while its row tells no end, and `before` is who was
+    registered at the start, whom one joins that is not yet seen running while its machine cannot be read. `told` says whether a session's row tells its end, and `unread` whether `listed` could not
+    answer for one of the ids, which is then asked again. `reopened` says whether an adapter's
     session was closed to be started again since a time, so that its end there is none."""
 
     def __init__(
         self,
-        ended: Callable[[str, int | None], None],
+        ended: Callable[[str, Process | None], None],
         holding: Callable[[str], Holding | None],
-        listed: Callable[[], Mapping[int, str] | None],
+        listed: Callable[[Collection[str]], Mapping[Process, str] | None],
         stop: StopEvent,
         unended: Callable[[str], Sequence[str]] = lambda _session: (),
         before: Iterable[str] = (),
         told: Callable[[str], bool] = lambda _session: False,
-        elsewhere: Callable[[Collection[str]], bool] = lambda _ids: False,
+        unread: Callable[[Collection[str]], bool] = lambda _ids: False,
         reopened: Callable[[str, float], bool] = lambda _session, _began: False,
     ) -> None:
         self._ended, self._holding, self._listed, self._stop = ended, holding, listed, stop
-        self._unended, self._told, self._elsewhere = unended, told, elsewhere
+        self._unended, self._told, self._unread = unended, told, unread
         self._reopened = reopened
         self._before = set(before)
         self._awaited: set[tuple[int, str]] = set()
-        self._seen: dict[int, str] = {}
+        self._seen: dict[Process, str] = {}
         self._watched: set[str] = set()
         self._lock = threading.Lock()
 
@@ -109,25 +113,31 @@ class SessionEnds:
             if all(map(self._told, here.union(self._seen.values()))):
                 self._before = set()
                 return
-            if (listed := self._listed()) is None:
-                return
-            running = set(listed.values())
-            over: dict[str, int | None] = {
-                session: pid
-                for pid, session in self._seen.items()
-                if pid not in listed and running.isdisjoint((session, *self._unended(session)))
-            }
-            for session in self._before & here:
-                if (ids := self._unended(session)) and running.isdisjoint(ids) and not self._elsewhere(ids):
-                    over.setdefault(ids[-1], None)
-            self._before = set()
             # by process, as a branch gives a running one another id, and by id, as a resume gives it another process
             known = here.union(self._seen.values())
-            self._seen = {pid: name for pid, name in listed.items() if pid in self._seen or name in known}
+            if (listed := self._listed(known)) is None:
+                return
+            running = set(listed.values())
+            over: dict[str, Process | None] = {}
+            undecided: dict[Process, str] = {}
+            for pid, session in self._seen.items():
+                if pid in listed or not running.isdisjoint(ids := (session, *self._unended(session))):
+                    continue
+                if self._unread(ids):
+                    undecided[pid] = session
+                else:
+                    over[session] = pid
+            for session in self._before & here:
+                if (ids := self._unended(session)) and running.isdisjoint(ids) and not self._unread(ids):
+                    over.setdefault(ids[-1], None)
+            found = {pid: name for pid, name in listed.items() if pid in self._seen or name in known}
+            self._seen = {**undecided, **found}
+            # one no check could look for yet is asked by its row once its machine can be read, as at the start
+            self._before = {each for each in here if self._unread((each,)) and each not in self._seen.values()}
         for session, pid in over.items():
             self._tell(session, pid)
 
-    def _tell(self, session: str, pid: int | None) -> None:
+    def _tell(self, session: str, pid: Process | None) -> None:
         with self._lock:
             self._watched.discard(session)
         try:

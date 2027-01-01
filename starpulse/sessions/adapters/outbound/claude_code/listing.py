@@ -10,9 +10,11 @@ import logging
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import PurePosixPath
+
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +23,8 @@ FRESH_S = 1.0
 _TIMEOUT_S = 20.0
 #: Set in a session's environment, it turns the listing off.
 _DISABLES = "CLAUDE_CODE_DISABLE_AGENT_VIEW"
-_CONFIG_DIR = "CLAUDE_CONFIG_DIR"
+#: Prints the sessions Claude Code lists on a machine, under the config directory `$1`, else that machine's own.
+_THERE = f"""unset {_DISABLES}; [ -z "$1" ] || export CLAUDE_CONFIG_DIR="$1"; claude agents --json 2>/dev/null"""
 
 
 @dataclass(frozen=True)
@@ -92,8 +95,11 @@ class ClaudeCodeListing:
         with self._asking:
             asked = self._clock()
             if self._kept is None or asked - self._kept[0] >= (FRESH_S if max_age is None else max_age):
-                self._kept = (asked, _parsed(_ask(self._environ)))
+                self._kept = (asked, _parsed(self._said()))
             return self._kept[1]
+
+    def _said(self) -> str | None:
+        return _ask(self._environ)
 
     def find(self, session: str, max_age: float | None = None) -> ListedSession | None:
         return next((row for row in self.rows(max_age) or () if row.session == session), None)
@@ -108,28 +114,35 @@ class ClaudeCodeListing:
         return {row.session for row in self.rows() or ()}
 
 
+class _ListingThere(ClaudeCodeListing):
+    """The listing of the machine `route` reaches, for the sessions of `config_dir`."""
+
+    def __init__(self, route: Multiplexer, config_dir: str) -> None:
+        super().__init__({})
+        self._route, self._config_dir = route, config_dir
+
+    def _said(self) -> str | None:
+        command = ["sh", "-c", _THERE, "sh", self._config_dir]
+        try:
+            done = self._route.run(command, PurePosixPath("/"), timeout=_TIMEOUT_S)
+        except MultiplexerError as error:
+            logger.warning("cannot list Claude Code's sessions: %s", error)
+            return None
+        if done.exit_code:  # a machine that has no `claude` for this command says nothing of what runs there
+            logger.warning("cannot list Claude Code's sessions: exit %s: %s", done.exit_code, done.output[:200])
+            return None
+        return done.output
+
+
+@functools.lru_cache(maxsize=32)
+def listing_through(route: Multiplexer, config_dir: str) -> ClaudeCodeListing:
+    """The one listing this process keeps of `route`'s machine for `config_dir`, empty for that machine's own."""
+    return _ListingThere(route, config_dir)
+
+
 @functools.lru_cache(maxsize=8)
 def _shared(environ: tuple[tuple[str, str], ...]) -> ClaudeCodeListing:
     return ClaudeCodeListing(dict(environ))
-
-
-def elsewhere(environ: Mapping[str, str], config_dirs: Iterable[str]) -> Callable[[Collection[str]], bool]:
-    """Whether one of the sessions given may run on another of `config_dirs` than `environ`'s own: Claude Code lists the
-    sessions of its own config directory alone, and says nothing of one it cannot answer for."""
-
-    def folder(config_dir: str | None) -> Path:
-        return Path(config_dir or "~/.claude").expanduser()
-
-    own = folder(environ.get(_CONFIG_DIR))
-    # asked for a directory that is not there, Claude Code would make it
-    others = {each for name in config_dirs if (each := folder(name)) != own and each.is_dir()}
-    listings = [listing_of({**environ, _CONFIG_DIR: str(each)}) for each in sorted(others)]
-
-    def may_run(sessions: Collection[str]) -> bool:
-        said = (listing.rows() for listing in listings)
-        return any(rows is None or any(row.session in sessions for row in rows) for rows in said)
-
-    return may_run
 
 
 def listing_of(environ: Mapping[str, str]) -> ClaudeCodeListing:

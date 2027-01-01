@@ -1,14 +1,11 @@
 """Claude Code's settings of an account: who is signed in."""
 
 import json
-from collections.abc import Mapping
-from pathlib import Path
 
 
-def account_uuid(env: Mapping[str, str]) -> str:
-    """The uuid of the account signed in where `env` selects; empty when its settings name none."""
-    settings = Path(env.get("CLAUDE_CONFIG_DIR") or env.get("HOME") or Path.home()) / ".claude.json"
+def account_uuid(settings: bytes) -> str:
+    """The uuid of the account signed in by `settings`, a `.claude.json`; empty when it names none."""
     try:
-        return str(json.loads(settings.read_text())["oauthAccount"]["accountUuid"] or "")
-    except OSError, ValueError, KeyError, TypeError:
+        return str(json.loads(settings)["oauthAccount"]["accountUuid"] or "")
+    except ValueError, KeyError, TypeError:
         return ""
