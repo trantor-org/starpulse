@@ -495,24 +495,6 @@ durations, garbage collections, process, page and stream gauges, and what it cou
 its views work, with nothing scraping it. Anything older than 30 days lives only in a metrics backend that reads
 `/metrics`, since StarPulse keeps no record of a Done task past 30 days, and its views show the last 24 hours.
 
-### Caller log
-
-The API process logs which client, at which version, called each `/api/v1` route, read or write:
-
-```text
-INFO:starpulse.views.adapters.outbound.caller_log:api caller: client=cli version=abc1234def route=PATCH /api/v1/tasks/{id}
-```
-
-- `client` is the `X-StarPulse-Client` header and `version` the `X-StarPulse-Client-Commit` header. One the request does
-  not send reads `unnamed`; one that is not 1 to 64 letters, digits, `.`, `_`, `+` or `-` reads `other`.
-- `route` is the method and path template. No query, body, id or other header reaches the line.
-- Each combination is logged at most once an hour, and again after the API process restarts. A line says the caller used
-  the route at some point in that hour, not how often.
-- At most 10,000 combinations are held, plus one overflow entry a route. While full, a further one reads
-  `client=overflow version=overflow`, so a route with such a line had callers the log does not name.
-- A request refused with a 503 because no worker thread is free never reaches its route, so it is not logged.
-- StarPulse keeps no copy: how far back the lines go is the log backend's retention.
-
 ## Event store
 
 `starpulse/event_log/store` writes a task's Events onto its row. It keeps no stream: a task's row in `tasks` is its
@@ -1510,6 +1492,14 @@ A session a person opened is on the account its row records, else the one whose 
 session runs under. It sends that folder with its tool calls (`X-Starpulse-Config-Dir`) and with each registration of
 its inbox, empty for the default account, whose `env` sets none. A session that sends no folder, or one that no account
 or more than one names, is reached on no machine, and what it asked for is refused with the reason.
+
+A wake for a session whose account cannot be told, so one whose row names no account and that sent no folder, or one
+that no account or more than one names, or whose harness has no such folder, cannot succeed on a retry: its events are
+dropped at the first refusal. The session is marked with the reason, which `GET /api/v1/sessions` and its stream give as
+`unreachable` for a session bound to a task; one bound to none is listed by no read, so only the server's log says it.
+The mark goes once an event reaches the session, or it registers saying another folder; each later event is tried once.
+Every other refusal, such as an account's machine being down or an account that is not in settings or names no adapter,
+is retried.
 
 The built-in starter starts the harness the start names, through that harness's adapter and on one of its accounts
 when it lists any, and ignores `mode`. A harness with no adapter is refused. `start_sessions = false` turns it off:

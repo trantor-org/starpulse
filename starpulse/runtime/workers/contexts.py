@@ -436,6 +436,7 @@ def default_starters(
                 successor=successor_of(lambda: built[1] if (built := shared.peek()) else None, task_of),
                 task_of=task_of,
                 inboxless=inboxless,
+                row_id=partial(session_tasks.row_id, log.engine),
             ),
             forget_ended(registry, harness, routes),
             watch_ends,

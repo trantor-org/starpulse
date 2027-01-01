@@ -71,7 +71,8 @@ from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
-from starpulse.event_log.sessions import helpers, reopened
+from starpulse.event_log.outbox.stream import Unavailable
+from starpulse.event_log.sessions import helpers, reopened, unreached
 from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
@@ -89,7 +90,13 @@ from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.adapters.outbound.session_ends import SessionEnds
 from starpulse.sessions.identity import held_tasks, running_id
 from starpulse.sessions.ports.harness import Account, SessionHarness
-from starpulse.sessions.ports.multiplexer import NO_REACH, MultiplexerError, SessionReach, called_for
+from starpulse.sessions.ports.multiplexer import (
+    NO_REACH,
+    AccountUntold,
+    MultiplexerError,
+    SessionReach,
+    called_for,
+)
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
@@ -514,7 +521,11 @@ def _continued(
     if not branch or not harness.runs(branch):
         return None
     branched = registry.get(branch) or registration
-    return dataclasses.replace(registration, session=branch, socket=branched.socket, token=branched.token)
+    # the branch's process runs under the folder it says, which a conversation reopened with one says only there
+    folder = registration.config_dir if branched.config_dir is None else branched.config_dir
+    return dataclasses.replace(
+        registration, session=branch, socket=branched.socket, token=branched.token, config_dir=folder
+    )
 
 
 def _restart_stops(
@@ -641,6 +652,7 @@ def route(
     successor: Callable[[str], tuple[str, str] | None] | None = None,
     task_of: Callable[[str], str | None] | None = None,
     inboxless: Inboxless | None = None,
+    row_id: Callable[[str], str] = lambda session: session,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer, unless `inboxless` knows it takes
     no message: it is told only by reopening its chat, whether or not its process is up. The events of an ended session
@@ -667,7 +679,8 @@ def route(
     an ended task session in place of that resume: only the task actor starts a task's session. A session whose process
     runs under the id `continuation` (`continuation_of`) gives it, as after a branch, has not ended: its lines are
     posted to that process. `task_of` is the task a session was bound to, which the calls to its machine are recorded
-    under."""
+    under. A session whose account cannot be told (`AccountUntold`) takes none of the lines waiting: they are dropped, and
+    it is marked unreachable in `state` under `row_id` of it until an event reaches it (`event_log.sessions.unreached`)."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
         seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
@@ -784,6 +797,23 @@ def route(
                             notified = (mute.notifier if mute else notifier).notify(recipient, lines)
                 else:
                     notified = taken
+            except AccountUntold as untold:  # no retry can tell it: the events are dropped, not delivered again
+                logger.warning("session %s: %s dropped: %s", key, ", ".join(e.subject for e in sent), untold)
+                held_now = registry.get(key)
+                # not over a folder the session has registered since this one was read
+                if state is not None and (held_now is None or held_now.config_dir == target.config_dir):
+                    try:
+                        unreached.mark(state, row_id(session), str(untold), recipient.config_dir)
+                    except Unavailable:  # unmarked, so the events are kept and refused again
+                        if resuming:
+                            forget()
+                            woke(None)
+                        raise
+                remember()
+                keep_heard()
+                if resuming:
+                    woke(None)
+                return not held
             except MultiplexerError as down:
                 logger.warning("session %s: wake failed: %s", key, down)
                 notified = False
@@ -804,6 +834,9 @@ def route(
                     keep_heard()
             if mute and resuming and notified:
                 mute.woke(own)
+            # after `remember`, so nothing here has an event sent twice; its row or settings can name an account since
+            if state is not None and lines and notified and taken is None:
+                unreached.clear(state, row_id(session))
             delivered = notified and not held and not (mute and mute.unsent(own))
             outcome = (
                 "held for the freeze"

@@ -636,7 +636,10 @@ def _named(row: dict[str, Any]) -> dict[str, Any]:
         "taskId": task["uuid"] if task else None,
         "state": row["state"],
         "lastTurnOn": row["lastTurnAt"],
-        **{name: row[name] for name in ("settledOn", "endedOn", "stopsOn", "account", "terminal", "abilities")},
+        **{
+            name: row[name]
+            for name in ("settledOn", "endedOn", "stopsOn", "account", "terminal", "unreachable", "abilities")
+        },
     }
 
 

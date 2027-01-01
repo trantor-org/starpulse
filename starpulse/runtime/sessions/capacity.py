@@ -14,6 +14,7 @@ from starpulse.event_log.asks import usage_limits
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.sessions import tasks as session_tasks
+from starpulse.event_log.sessions.unreached import Unreached
 from starpulse.event_log.state import kept
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
@@ -116,12 +117,19 @@ def inbox_registration(
     routes: AccountRoutes,
     record: Callable[[Registration], None],
     report: Callable[[str, str, datetime, bool], None],
+    unreached: Unreached,
 ) -> Callable[[Registration], None]:
-    """What a session's posted inbox does: `record` keeps it, and the session is handed the line held for it,
-    by the bridge when the account's route refuses it now."""
+    """What a session's posted inbox does: `record` keeps it, the session's mark in `unreached` goes when it says another
+    settings folder than the refused one, and the session is handed the line held for it, by the bridge when the
+    account's route refuses it now."""
     lines = directory(base, config.bridge.sessions_dir)
     hand = partial(routes.hand_line, lines, queue=partial(session_lines.publish, log))
-    return held_lines.registration(record, hand, report)
+
+    def recorded(posted: Registration) -> None:
+        record(posted)
+        unreached.registered(log.engine, posted.session, posted.config_dir)
+
+    return held_lines.registration(recorded, hand, report)
 
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

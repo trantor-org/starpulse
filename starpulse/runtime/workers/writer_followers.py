@@ -7,6 +7,7 @@ from starpulse.board.bin.board_worker import Followers
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions.planned_stops import PlannedStops
+from starpulse.event_log.sessions.unreached import Unreached
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.store import run_errors
 from starpulse.event_log.wakes.wake import StopEvent
@@ -34,10 +35,12 @@ def feed_followers(
         threading.Thread(target=log.run_on_wake, args=errors, name="run-errors", daemon=True).start()
 
     def sessions(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
-        stops = PlannedStops(state)
-        changes = SessionChanges(SessionStates(log.engine, harnesses, stops.all, accounts), log, feed.publish)
+        stops, unreached = PlannedStops(state), Unreached(state)
+        states = SessionStates(log.engine, harnesses, stops.all, accounts, unreached.reasons)
+        changes = SessionChanges(states, log, feed.publish)
         changes.follow(stop)
         stops.follow(stop, changes.replan)
+        unreached.follow(stop, changes.reached)
 
     return Followers(
         pulls=pulls,

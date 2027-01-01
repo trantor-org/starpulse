@@ -39,6 +39,7 @@ from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.activity import Activity
 from starpulse.event_log.sessions.helpers import Helpers
 from starpulse.event_log.sessions.planned_stops import PlannedStops
+from starpulse.event_log.sessions.unreached import Unreached
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.display_settings import DisplaySettings
@@ -232,6 +233,8 @@ def serve_page(
     child_cpu.keep_process(state, "api")
     stops = PlannedStops(state)
     stops.follow(stop)
+    unreached = Unreached(state)
+    unreached.follow(stop)
     pulls = host.stored_pulls(log.engine)  # read at each request: the pulls worker writes them
     feed.on_relinked(
         lambda task: host.restater(feed.changes, model, pulls, feed.cited, feed.delivered)([task])
@@ -284,7 +287,9 @@ def serve_page(
         alert_owner_prefix=config.alert_owner_prefix,
         harness=config.harness,
         accounts=accounts,
-        sessions=SessionStates(log.engine, config.session_harnesses(), stops.all, config.accounts).rows,
+        sessions=SessionStates(
+            log.engine, config.session_harnesses(), stops.all, config.accounts, unreached.reasons
+        ).rows,
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         note_activity=Activity(state).note,
@@ -297,7 +302,7 @@ def serve_page(
         collect_messages=collect_messages,
         turn_messages=turn_messages,
         register_inbox=host.inbox_registration(
-            config, base, log, routes, partial(inbox.record, path, config.bridge), report_session
+            config, base, log, routes, partial(inbox.record, path, config.bridge), report_session, unreached
         ),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         ask_link=answers.ask if config.task_actor else None,
