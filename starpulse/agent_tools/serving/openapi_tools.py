@@ -279,10 +279,14 @@ def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()
 
 def _signed(schema: Mapping[str, Any], body: Mapping[str, Any], writer: Mapping[str, str]) -> dict[str, Any]:
     """`body` with each writer field `schema` declares and the call left out, and `actor`, which a tool call never chooses,
-    set to `agent`; the server reads the writer from the body."""
+    set to `agent`; the server reads the writer from the body. A cloud session's `harness` is never the call's to
+    choose either."""
     declared = schema.get("properties", {})
     filled = {field: value for field, value in writer.items() if field in declared}
-    return {**filled, **body, **({"actor": _AGENT} if "actor" in declared else {})}
+    fixed = {"actor": _AGENT} if "actor" in declared else {}
+    if filled.get("harness") == CLOUD:
+        fixed["harness"] = CLOUD
+    return {**filled, **body, **fixed}
 
 
 def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> httpx2.Request:

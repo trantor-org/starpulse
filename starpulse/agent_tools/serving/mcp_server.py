@@ -49,6 +49,8 @@ from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
 from starpulse.contracts.requests.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+from starpulse.contracts.requests.writer import CLOUD
+from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.contracts.sessions.harness import ANSWER_WITHIN_S, Harness
 from starpulse.sessions import hook_rules
 from starpulse.sessions.ports.harness import Account
@@ -72,7 +74,6 @@ __all__ = [
     "LocalTool",
     "caller_of",
     "command_tools",
-    "lane_server",
     "served_fingerprint",
     "served_lanes",
     "shared_server",
@@ -405,7 +406,7 @@ class _LaneTool(Tool):
 def _stopping() -> asyncio.Event | None:
     try:
         return get_http_request().scope.get(STOPPING)
-    except RuntimeError:  # `lane_server` answers in-process, with no request and no stop to hear of
+    except RuntimeError:  # a server answering in-process has no request and no stop to hear of
         return None
 
 
@@ -469,12 +470,14 @@ class _LaneProvider(Provider):
 
 class Caller(NamedTuple):
     """Who a request is for: the task its session holds, the worktree it works in and its Claude session; a field the
-    board did not launch the session with is empty. `config_dir` is as `Registration` holds it."""
+    board did not launch the session with is empty. `config_dir` is as `Registration` holds it. `harness` is what the
+    caller writes as when no session row can say, empty but for a cloud session."""
 
     task: str | None = None
     worktree: Path | None = None
     session: str = ""
     config_dir: str | None = None
+    harness: str = ""
 
 
 _CALLER_HEADERS = ("x-starpulse-task", "x-starpulse-worktree", "x-starpulse-session")
@@ -510,7 +513,12 @@ class _CallerEnviron(Mapping[str, str]):
 
 def caller_of(headers: Mapping[str, str]) -> Caller:
     """The caller `headers` name: the ones `.mcp.json` fills from the environment the board launched the session with.
-    Cursor sends `${env:NAME}` as written when the variable is unset, which names nothing."""
+    Cursor sends `${env:NAME}` as written when the variable is unset, which names nothing.
+
+    The writer header naming the cloud harness is a cloud session's, forwarded by the remote listener: it holds no task
+    and no worktree, and its command steps run on the account of the default settings folder."""
+    if headers.get(WRITER_HEADER.lower()) == CLOUD:
+        return Caller(config_dir="", harness=CLOUD)
     sent = ((headers.get(name) or "").strip() for name in _CALLER_HEADERS)
     task, worktree, session = ("" if value.startswith("${env:") else value for value in sent)
     config_dir = headers.get(hook_rules.CONFIG_DIR_HEADER.lower())
@@ -563,24 +571,15 @@ def _without_extensions(result: Any) -> Any:
     return result
 
 
-def _server(provider: _LaneProvider, instructions: str | None) -> FastMCP:
-    server = FastMCP(
-        "starpulse-lane", instructions=instructions, version="1", providers=[provider], dereference_schemas=False
-    )
+def _server(provider: _LaneProvider) -> FastMCP:
+    """A server of `provider`'s tools: FastMCP's extras (prompts, resources, logging, schema rewrites) are left off the
+    wire."""
+    server = FastMCP("starpulse-lane", version="1", providers=[provider], dereference_schemas=False)
     for method in ("prompts/list", "resources/list", "logging/setLevel"):
         server._mcp_server._request_handlers.pop(method, None)  # an advertised capability follows its handler
     server.add_middleware(_NoExtensions())
     server.add_middleware(_Timed())
     return server
-
-
-def lane_server(tools: LaneTools, instructions: str) -> FastMCP:
-    """The server for `tools`: FastMCP's extras (prompts, resources, logging, schema rewrites) are left off the wire."""
-
-    async def resolve() -> LaneTools:
-        return tools
-
-    return _server(_LaneProvider(resolve), instructions)
 
 
 def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
@@ -605,7 +604,7 @@ def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
                 del held[next(iter(held))]
             return held.setdefault(key, made)
 
-    server = _server(_LaneProvider(resolve), None)
+    server = _server(_LaneProvider(resolve))
     server.add_middleware(_Entered(resolve))
     return server
 
@@ -902,12 +901,12 @@ def session_tools(
     server's own process. `account_of` answers the caller's account and its adapter, which its worktree is scoped and its
     command steps run through, or raises `MultiplexerError` saying why it has none; it is asked at each use, as a claim
     can give a session its account. `machine_of` is
-    `board_tools.records_of_session`'s. `harness_of` answers the harness of the calling session's row; none, or a
-    caller that names no session, writes as `claude-code`."""
+    `board_tools.records_of_session`'s. `harness_of` answers the harness of the calling session's row; a caller that
+    names its own `harness` writes as that, and one with neither as `claude-code`."""
     reads = reads or Reads()
 
     def harness() -> str:
-        return (harness_of(caller.session) if caller.session else None) or "claude-code"
+        return caller.harness or (harness_of(caller.session) if caller.session else None) or "claude-code"
 
     environ = _CallerEnviron(step_environment(caller, base, service, harness()), harness)
     server = api_client.server_url(base, environ)

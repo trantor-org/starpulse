@@ -36,7 +36,7 @@ from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.commands.guard import held_fields, held_task
 from starpulse.views.application.commands.phases import phase_end
 from starpulse.views.application.commands.tasks import Onto, asked_move, located
-from starpulse.views.application.commands.tasks_v1 import actor_of, move_task_v1
+from starpulse.views.application.commands.tasks_v1 import actor_of, move_task_v1, named_by
 from starpulse.views.model.machine_shape import BOARD
 
 Kinds = Callable[[], Sequence[Mapping[str, Any]]]
@@ -289,7 +289,7 @@ def _judged(
 
 def _closes(thing: _Thing, edge: _Edge, writer: str, feed: BoardFeed) -> bool:
     """Whether the move is a close that the machine lets the session `writer` names, by its role, make with a reason."""
-    allowed, session = feed.roles.policy.get("close_with_reason", ()), writer.rpartition(":")[2]
+    allowed, session = feed.roles.policy.get("close_with_reason", ()), named_by(writer).get("session", "")
     if edge.to != feed.roles.resting_end:
         return False
     if "anyone" in allowed:

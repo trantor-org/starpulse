@@ -22,6 +22,7 @@ from starpulse.contracts.api.dto.v1.tasks import (
     CreateRequestV1,
     TaskPatchRequestV1,
 )
+from starpulse.contracts.requests.writer import CLOUD
 from starpulse.machine_engine.model.state_roles import ATTENTION, WAITING
 from starpulse.views.application.commands.guard import (
     checked,
@@ -223,25 +224,27 @@ def batch_update_v1(request: BatchUpdateRequestV1, onto: Onto, views: Views) -> 
     return _BATCH_EDITS.run(request.requestId, edited)
 
 
-def _named(writer: str) -> dict[str, str]:
+def named_by(writer: str) -> dict[str, str]:
     """What a patch's body names for the writer `writer`, the header's `operator` or `<harness>:<session>`: nothing for
     none, which the patch records anonymous."""
     if writer in ("", OPERATOR):
         return {"actor": writer} if writer else {}
+    if writer == CLOUD:  # it names no session, so its harness alone is the writer
+        return {"harness": CLOUD}
     harness, _, session = writer.rpartition(":")
     return {"session": session} | ({"harness": harness} if harness else {})
 
 
 def actor_of(writer: str) -> str:
     """The actor the header's `writer` is: the operator, an agent for a session, or anonymous for none."""
-    return _named(writer).get("actor") or (AGENT if writer else ANONYMOUS)
+    return named_by(writer).get("actor") or (AGENT if writer else ANONYMOUS)
 
 
 def move_task_v1(writer: str, task: str, onto: Onto, **sent: Any) -> tuple[bool, list[str]]:
     """Write `sent` to `task` as the header's `writer`, every rule judging it as it judges an edit, a move of `status` or
     `move_to` included, which no route's edit takes: whether the task actor still has to act, and the lane rules the
     write broke."""
-    body = _named(writer) | sent
+    body = named_by(writer) | sent
     read = _read_by(onto.board)
     request = checked(TaskPatchRequest, lambda: TaskPatchRequest.model_validate(body, context=read))
     return _edit_one(request, task, onto)
@@ -255,11 +258,11 @@ def _archived_edit(writer: dict[str, str], task: str, onto: Onto, **sent: Any) -
 def archive_task_v1(writer: str, reason: str | None, task: str, onto: Onto) -> int:
     """Archive `task`, and answer the status: an agent's archive only asks the task actor, a 202; a Done task is refused.
     A DELETE alone also takes the writer `agent`, an agent with no session."""
-    named = {"actor": AGENT} if writer == AGENT else _named(writer)
+    named = {"actor": AGENT} if writer == AGENT else named_by(writer)
     archived = _archived_edit(named, task, onto, changes={"archived": True}, reason=reason)
     return 202 if archived.requested else 200
 
 
 def restore_task_v1(writer: str, task: str, onto: Onto) -> None:
     """Return the archived `task` to the board."""
-    _archived_edit(_named(writer), task, onto, changes={"archived": False})
+    _archived_edit(named_by(writer), task, onto, changes={"archived": False})

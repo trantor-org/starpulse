@@ -5,12 +5,26 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Final
 
-__all__ = ["CLOUD", "HEADER", "harness_of", "name_writer", "writer", "writer_name", "writing_as"]
+__all__ = [
+    "CLOUD",
+    "CLOUD_TOKEN_ENV",
+    "CLOUD_TOKEN_HEADER",
+    "HEADER",
+    "harness_of",
+    "name_writer",
+    "writer",
+    "writer_name",
+    "writing_as",
+]
 
 #: The request header a client names itself in: `operator`, or `<harness>:<session>`.
 HEADER = "X-StarPulse-Writer"
 #: The harness of a Claude cloud session, which names no session, so it alone is its writer.
 CLOUD: Final = "claude-cloud"
+#: The environment variable holding the token of the remote endpoint cloud sessions reach.
+CLOUD_TOKEN_ENV: Final = "STARPULSE_REMOTE_MCP_TOKEN"
+#: The request header the remote listener sends that token in, by which the Page API's `/mcp` knows its forward.
+CLOUD_TOKEN_HEADER: Final = "X-StarPulse-Cloud-Token"
 _REQUEST: ContextVar[str] = ContextVar("request_writer", default="")
 _WRITER: ContextVar[str] = ContextVar("writer", default="")
 

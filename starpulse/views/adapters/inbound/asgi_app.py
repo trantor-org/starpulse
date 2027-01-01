@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import functools
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -45,6 +46,8 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
 )
 from starpulse.contracts.api.dto.v1.shared import MethodNotAllowed
+from starpulse.contracts.requests.writer import CLOUD, CLOUD_TOKEN_HEADER
+from starpulse.contracts.requests.writer import HEADER as WRITER_HEADER
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
@@ -498,8 +501,10 @@ class PageApp:
         flows: Collection[str],
         seams: Api | None = None,
         mcp: StarletteWithLifespan | None = None,
+        cloud_token: str = "",
     ) -> None:
         self._mcp = mcp
+        self._cloud_token = cloud_token.encode()
         self._flows = flows
         self._files = _Build(directory=static, check_dir=False)
         self._index = static / "index.html"
@@ -657,13 +662,20 @@ class PageApp:
                 else:
                     await dropping
 
+    def _cloud_forward(self, headers: Headers) -> bool:
+        """Whether the remote listener forwarded the request: it carries the remote token and names the cloud writer
+        alone, so what is admitted by this is served as a cloud session."""
+        sent = headers.get(CLOUD_TOKEN_HEADER, "").encode("latin-1")  # the bytes as they came
+        known = bool(self._cloud_token) and hmac.compare_digest(sent, self._cloud_token)
+        return known and headers.getlist(WRITER_HEADER) == [CLOUD]
+
     async def _agents(self, scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
-        """The agent sessions' MCP: its tools run commands in a checkout, so a caller off this host and a page another
-        site served (as `write_guard` refuses for a write) are refused before it."""
+        """The agent sessions' MCP: its tools run commands in a checkout, so a caller off this host, the remote listener's
+        forward aside, and a page another site served (as `write_guard` refuses for a write) are refused before it."""
         request = Incoming(scope)
         source = client(request)
         refused: Reply | None = None
-        if not forwarded.loopback(source):
+        if not forwarded.loopback(source) and not self._cloud_forward(request.headers):
             named = source or "an unknown address"
             refused = PlainTextResponse(f"The MCP endpoint answers sessions on this host, not {named}", 403)
         elif request.method == "POST" and (
@@ -676,6 +688,9 @@ class PageApp:
             await refused(scope, receive, send)
             return
         assert self._mcp is not None
+        # nothing past here can format the token
+        token = CLOUD_TOKEN_HEADER.lower().encode()
+        scope["headers"] = [(name, value) for name, value in scope["headers"] if name != token]
         scope[STOPPING] = self._stopping
         if request.headers.get("mcp-method") == "subscriptions/listen":
             await self._listen(self._mcp, scope, receive, send)
@@ -831,9 +846,11 @@ def page_app(
     clock: Callable[[], float] = time.time,
     mcp: StarletteWithLifespan | None = None,
     stop: StopEvent | None = None,
+    cloud_token: str = "",
 ) -> PageApp:
     """The Page API over `feed`, serving the snapshot and deltas the Board writer stored (`snapshots`), and `mcp`, the
-    agent sessions' MCP endpoint, at `/mcp`. Its streams hear of an account that goes down or comes back until `stop`."""
+    agent sessions' MCP endpoint, at `/mcp`, which answers this host and the remote listener's forward, known by
+    `cloud_token`. Its streams hear of an account that goes down or comes back until `stop`."""
     services = replace(services, harnesses=services.harnesses or Harnesses((), {}))
     # the rows are read here, so the follow calls again after a failed read; no wait, so a slow page holds no writer
     if accounts := services.accounts:
@@ -857,5 +874,6 @@ def page_app(
         feed.machines.keys(),
         api,
         mcp,
+        cloud_token,
     )
     return app

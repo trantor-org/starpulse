@@ -30,6 +30,7 @@ from typing import Any
 
 from starpulse.board.model import declared_views
 from starpulse.board.model.feed.keep import Keep
+from starpulse.contracts.requests.writer import CLOUD_TOKEN_ENV
 from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
@@ -199,6 +200,7 @@ def serve_page(
     host: Host,
 ) -> None:
     """Build the API and serve it on `listening` until stopped: in the `starpulse api` child."""
+    cloud_token = os.environ.pop(CLOUD_TOKEN_ENV, "")  # taken, so no process this one starts inherits it
     tracing.configure(os.environ)
     guard.writers = config.writers
     path = host.discover(args.config)
@@ -385,7 +387,7 @@ def serve_page(
         refused_of=lambda caller: switched.refusal(switched.of(state, caller.session)),
         harness_of=lambda session: session_tasks.harness_bound(log.engine, session),
     )
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop)
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp, stop=stop, cloud_token=cloud_token)
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port:
         base_url = f"http://127.0.0.1:{port}"
