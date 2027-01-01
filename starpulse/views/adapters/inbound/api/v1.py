@@ -1013,6 +1013,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_task_spend"],
                 deprecated=True,
                 description="A task's spend record, with its phases; `GET /api/v1/spend` filtered by `taskId` replaces it",
+                singleton=True,
             ),
         ),
         ReadRoute(
@@ -1022,6 +1023,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Get task workspace",
                 BODIES["v1_task_workspace"],
                 description="A task's workspace record, a removed one too; 404 for a task with none",
+                singleton=True,
             ),
         ),
         ReadRoute(
@@ -1031,6 +1033,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Get task record",
                 BODIES["v1_task_record"],
                 description="What a task's open draws: its FULL view, rows, moves, milestone, linked docs and actor faults",
+                singleton=True,
             ),
         ),
         ReadRoute(
@@ -1051,6 +1054,7 @@ def routes(api: Api) -> list[ApiRoute]:
                     ),
                 ),
                 description="The health, Task changes, sessions and accounts a page follows, on one connection",
+                singleton=True,
             ),
         ),
         ReadRoute(
@@ -1103,12 +1107,13 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Get board",
                 BODIES["v1_board"],
                 description="The board's task prefix, state roles, phase machine and views",
+                singleton=True,
             ),
         ),
         ReadRoute(
             "/v1/doctor",
             board.doctor,
-            op=Op("Get doctor report", BODIES["doctor"], description="The contract report"),
+            op=Op("Get doctor report", BODIES["doctor"], description="The contract report", singleton=True),
         ),
         ReadRoute(
             "/v1/health",
@@ -1124,6 +1129,7 @@ def routes(api: Api) -> list[ApiRoute]:
                     ),
                 ),
                 description="Whether the server is ready",
+                singleton=True,
             ),
         ),
         ReadRoute(
@@ -1149,7 +1155,12 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/v1/harnesses",
             harnesses,
-            op=Op("Get harness settings", BODIES["v1_harnesses"], description="The harnesses and their windows"),
+            op=Op(
+                "Get harness settings",
+                BODIES["v1_harnesses"],
+                description="The harnesses and their windows",
+                singleton=True,
+            ),
         ),
         WriteRoute(
             "/v1/harnesses",
@@ -1269,6 +1280,7 @@ def routes(api: Api) -> list[ApiRoute]:
                     ),
                 ),
                 description="The scheduler's status at a stream position",
+                singleton=True,
             ),
         ),
     ]

@@ -346,6 +346,10 @@ on, is delivered whatever its lane or writer. A deployment quiets the moves its 
 no action on (a move it wrote itself, a merge's Done, a green PR's Review) and keeps the ones that take work from a
 holder or hand it back, such as an operator's close or a red PR's return to the working lane.
 
+The bridge also drops a move published late, whatever the table says: one to a lane the task has since left for another
+it entered after the move. It is acknowledged with no line. A move the session holds only through `board_subscribe` is
+still delivered.
+
 A `pr.<n>.conflicted` event reaches a task's holder only while the task is in the working lane: otherwise it is acked
 with no line, unless the session subscribed to it with `board_subscribe`.
 

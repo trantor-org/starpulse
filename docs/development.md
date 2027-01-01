@@ -89,6 +89,10 @@ every test whose pytest run loads a `conftest.py` whose parsed code changed (com
 and test files that name a changed data file. A change to dependency files alone runs every unit test. CI leaves every file in an `integration` directory under `tests` to the nightly run, save one the pull request adds or edits and, when a migration changes, the importers of the migration runner. `ci/reach.py` chooses the web, build and static checks by path. A test two or more imports
 away from the change is not selected; the nightly full run is what catches it, and its `escapes` step names the PRs
 behind each such failure.
+A check about the whole app (every route, schema, machine or policy, or what a process loads) is a unit test the
+selector names, so every change to StarPulse's Python, machines or policies runs it. Each reads the app's own
+declarations: a new route gets its refused call (`tests/unit/contracts/test_refused_calls.py`) with no list to edit.
+One that needs processes of its own is a static check, as `child_imports` (`ci/child_imports.py`) is.
 `ci/run.sh image TAG` makes the image: it builds the page and the package from HEAD (`ci/run.sh wheel DIR`) and runs
 `Dockerfile` over that wheel and `uv.lock`. The image holds the server with its page, `nats-server`, an SSH client and
 herdr's `hc` at a pinned version, so a start downloads nothing, and its command serves on every interface of the

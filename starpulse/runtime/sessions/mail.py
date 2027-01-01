@@ -140,6 +140,7 @@ def collectors(
             quiet_checks=config.bridge.quiet_checks,
             head=lambda repo, number: stored_head(engine, repo, number),
             lane_of=reads.lane_of,
+            standing=reads.standing,
             open_pull=reads.open_pull,
             closed=reads.closed,
             waiting=partial(waiting, session),
