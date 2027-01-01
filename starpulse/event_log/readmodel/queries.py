@@ -220,7 +220,6 @@ SUMMARY = (
     tasks.c.urgency,
     tasks.c.tier,
     tasks.c.source,
-    tasks.c.follows,
     tasks.c.frozen,
 )
 

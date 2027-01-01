@@ -146,14 +146,6 @@ class TaskListedV1(_Api):
         "a key of the list `GET /api/v1/taskKinds` answers. Null until one is set.",
     )
     size: int | None = Field(..., description="Its estimate in points: 1, 2, 3, 5 or 8. Null until it is sized.")
-    followsId: UUID | None = Field(
-        ...,
-        description="The finished task this one follows up; null when it follows none.",
-        json_schema_extra=_SET,
-    )
-    followsKey: str | None = Field(
-        ..., description="The key of the task `followsId` names; null for none.", json_schema_extra=_SET
-    )
     timeBudget: float | None = Field(
         ...,
         description="Seconds a task of its kind and size is meant to take in the working lane; null when the board sets "
@@ -407,7 +399,6 @@ class TaskOwnedV1(_Api):
         description="What sort of work it takes, such as `execute` or `decide`, which sets the phases it goes through: "
         "a key of the list `GET /api/v1/taskKinds` answers. Null until one is set.",
     )
-    causedBy: str = Field(..., description="The task or pull request that caused it; empty when none is named.")
     risks: list[Risk] | None = Field(..., description="The named risks; null while the list was never written.")
     riskState: RiskState = Field(
         ...,
@@ -655,16 +646,21 @@ class TaskRowV1(RowFieldsV1):
 
 
 class TaskRelationV1(_Api):
-    """How one task relates to another: it waits on it or follows it."""
+    """How one task relates to another: it waits on it, follows it or was caused by it."""
 
-    type: Literal["WAITS_ON", "FOLLOWS"] = Field(..., description="How the first task relates to the other.")
-    taskId: UUID = Field(..., description="The task that waits or follows.")
+    id: UUID = Field(..., description="The relation's own id.")
+    type: Literal["WAITS_ON", "FOLLOWS", "CAUSED_BY"] = Field(
+        ..., description="How the first task relates to the other."
+    )
+    taskId: UUID = Field(..., description="The task that waits, follows or was caused.")
     taskKey: str = Field(..., description="The key of the task `taskId` names.")
-    relatedTaskId: UUID = Field(..., description="The task it waits on or follows.")
+    relatedTaskId: UUID = Field(..., description="The task it waits on or follows, or that caused it.")
     relatedTaskKey: str = Field(..., description="The key of the task `relatedTaskId` names.")
     criterion: int | None = Field(..., description="The one acceptance criterion waited on; null for the whole task.")
     source: SourceRead = Field(..., description="The incident that parked the task on the other; null for none.")
-    done: bool | None = Field(..., description="Whether the wait no longer holds the task back; null for `FOLLOWS`.")
+    done: bool | None = Field(
+        ..., description="Whether the wait no longer holds the task back; null for a relation that blocks nothing."
+    )
 
 
 class TaskRelationsV1(_Api):

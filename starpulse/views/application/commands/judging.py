@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from starpulse.board.model.writes import TASK_ACTOR
+from starpulse.contracts.api.dto.task.relations import expanded
 from starpulse.contracts.api.dto.v1.judge import TaskJudgeRequestV1, TaskVerdictV1
 from starpulse.views.application.commands.guard import Who, with_request
 from starpulse.views.application.commands.tasks import changed_fields, create_details, record_fields
@@ -21,8 +22,8 @@ def judge_write(request: TaskJudgeRequestV1, board: NativeBoard) -> TaskVerdictV
         details = create_details(request.create) | {"created_by": writer}
         written = proposals.create(request.create.title, details, request.actor, others)
     else:
-        record = proposals.stated(request.task or {})
-        sent = dict(request.changes)
+        record = proposals.stated(expanded(request.task or {}))
+        sent = expanded(request.changes)
         written = proposals.edit(
             record,
             changed_fields(record_fields(sent), sent, record),

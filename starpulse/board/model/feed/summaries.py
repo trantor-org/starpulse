@@ -42,7 +42,7 @@ def _fields(names: str, **nested: Shape) -> Shape:
 
 #: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1.tasks.TaskSummaryV1`).
 V1_FIELDS = _fields(
-    "id=uuid key title state previousLane assignee milestoneId tier type kind size followsId followsKey timeBudget source "
+    "id=uuid key title state previousLane assignee milestoneId tier type kind size timeBudget source "
     "model effort labels dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting blockedReason frozen "
     "startCriteria pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
     dependencies=_fields("kind taskId taskKey taskTitle taskState criterion question source done"),

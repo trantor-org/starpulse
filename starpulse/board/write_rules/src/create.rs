@@ -17,6 +17,7 @@ use crate::event_log::{EventLog, FilingLog};
 use crate::guard::{Config, Rules, Task, Verdict};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
+use crate::relations;
 use crate::task_write::{TaskWrite, now};
 use starpulse_engine::holder::HELD_ELSEWHERE;
 use starpulse_engine::outbox::queue;
@@ -93,7 +94,7 @@ pub struct Judged {
     verdicts: Vec<Option<(String, Verdict, Task)>>,
 }
 
-pub(crate) const TEXTS: [&str; 17] = [
+pub(crate) const TEXTS: [&str; 15] = [
     "title",
     "type",
     "priority",
@@ -104,9 +105,7 @@ pub(crate) const TEXTS: [&str; 17] = [
     "urgency",
     "tier",
     "source",
-    "follows",
     "created_by",
-    "caused_by",
     "description",
     "plan",
     "notes",
@@ -826,6 +825,10 @@ impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
         for task in drafted {
             let (item, key, uuid) = (task.item, task.key.as_str(), task.uuid.as_str());
             children(db, uuid, key, &task.row, &task.dependencies)?;
+            for (field, kind) in relations::KINDS {
+                let target = task.row.get(field).and_then(Value::as_str);
+                relations::relate(db, uuid, kind, target)?;
+            }
             raise(
                 db,
                 (&item.depth, &item.actor),

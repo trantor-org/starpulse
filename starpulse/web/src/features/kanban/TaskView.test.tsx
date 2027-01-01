@@ -671,6 +671,23 @@ describe("the task view's right rail", () => {
       expect(host.querySelector(".deps")!.textContent).not.toContain("incident.x");
     });
 
+    it("reads them again when the change stream sends its card, which is how it learns what the task follows", async () => {
+      await show();
+
+      relations = held.slice(1);
+      await act(async () => {
+        streamedLinks.mark("TASK-102", { dependencies: [] });
+        await new Promise((done) => setTimeout(done));
+      });
+      const afterAnother = group("Follows");
+      await act(async () => {
+        streamedLinks.mark("TASK-9", { dependencies: ["TASK-1"] });
+        await new Promise((done) => setTimeout(done));
+      });
+
+      expect([afterAnother, group("Follows")]).toEqual([["TASK-101"], []]);
+    });
+
     it("says it could not be read when the relations are refused, and reads them again on Retry", async () => {
       refused = true;
       // a Holds row the cards draw says nothing of the finished links they leave out

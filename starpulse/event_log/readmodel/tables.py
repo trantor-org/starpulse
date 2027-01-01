@@ -77,11 +77,9 @@ tasks = Table(
     Column("urgency", String, nullable=True),
     Column("tier", String, nullable=True),
     Column("source", String, nullable=True),
-    Column("follows", String, nullable=True),
     Column("created_by", String, nullable=True),
     #: Who last changed the row (`contracts.requests.writer`), "" when no one is known.
     Column("updated_by", String, nullable=False, server_default=""),
-    Column("caused_by", String, nullable=True),
     #: The Task's named risks (`starpulse.contracts.tasks.risk.Risk`); null until a writer lists them, even none.
     Column("risks", JSON(none_as_null=True), nullable=True),
     #: A short note per review lens and round (`starpulse.contracts.tasks.lens_note.LensNote`).
@@ -145,8 +143,6 @@ tasks = Table(
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
-    #: The tasks that follow one, so reading a task's followers costs no scan of every Task.
-    Index("ix_tasks_follows", "follows", sqlite_where=text("follows IS NOT NULL")),
     #: A create's check for an open task of its title. A search counts the unarchived Tasks, finished ones among them,
     #: from it alone: it holds the columns a search matches, and `archived_on`, without which SQLite reads the row.
     Index(
@@ -314,6 +310,33 @@ task_waits = Table(
     UniqueConstraint("task_id", "depends_on_task_id"),
     CheckConstraint("(kind = 'task') = (depends_on_task_id IS NOT NULL)", name="ck_task_waits_target"),
     Index("ix_task_waits_depends_on", "depends_on_task_id"),
+)
+
+#: One row per non-blocking relation: `task_id` follows `related_task_id` (`FOLLOWS`) or was caused by it (`CAUSED_BY`),
+#: at most one of each per Task. Both columns name a Task, so the second takes the API's `relatedTaskId`. Deleting either
+#: Task removes the row; archiving keeps it. The checks wait for the commit, as `task_waits`' do.
+task_relations = Table(
+    "task_relations",
+    metadata,
+    uuid_id(),
+    *(
+        Column(
+            name,
+            String,
+            ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+            nullable=False,
+        )
+        for name in ("task_id", "related_task_id")
+    ),
+    Column("type", String, nullable=False),
+    UniqueConstraint("task_id", "related_task_id", "type"),
+    CheckConstraint("type IN ('FOLLOWS', 'CAUSED_BY')", name="ck_task_relations_type"),
+    CheckConstraint("task_id != related_task_id", name="ck_task_relations_self"),
+    *(
+        Index(f"ux_task_relations_{kind.lower()}", "task_id", unique=True, sqlite_where=text(f"type = '{kind}'"))
+        for kind in ("FOLLOWS", "CAUSED_BY")
+    ),
+    Index("ix_task_relations_related", "related_task_id"),
 )
 
 #: One row per acceptance criterion a Task waits for, beside the dependency it narrows. The criterion is named by its

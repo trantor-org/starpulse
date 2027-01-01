@@ -35,7 +35,6 @@ def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
         **{
             name: record.get(name) or [] for name in ("references", "documentation", "modifiedFiles", "dependencyNeeds")
         },
-        "causedBy": record.get("causedBy") or "",
         "risks": record.get("risks"),
         "riskState": risk_state(record.get("risks")),
         "lensNotes": record.get("lensNotes") or [],

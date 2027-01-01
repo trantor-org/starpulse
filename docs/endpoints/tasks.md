@@ -28,9 +28,8 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    server
 GET /api/v1/tasks/{id}
                    One Task by key, alias or UUID, an archived one too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is
-                   the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions, incident and
-                   `causedBy` (the task or pull request that caused it, empty when none is named). `FULL` also adds `risks`,
-                   the task's named risks in the order written, each `{name, state, proof, summary, task, words,
+                   the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident.
+                   `FULL` also adds `risks`, the task's named risks in the order written, each `{name, state, proof, summary, task, words,
                    citation}`: `state` is `OPEN` or `CLEARED`, `task` the one filed for work left undone, `words` what the
                    operator said and `citation` where. A `PATCH` of `changes.risks` replaces the list; an entry names its
                    `name` and `state`, and an item it leaves out is empty; a list naming one risk twice is refused with 422. `riskState` is `UNRECORDED` while the list was
@@ -40,9 +39,9 @@ GET /api/v1/tasks/{id}
                    `FULL` also adds `lensNotes`, the short notes of the review lenses that ran, each `{lens, round,
                    note}` and empty until one is written. A `PATCH` of `changes.lensNotes` replaces the list; an entry
                    names all three, `round` from 1, and a list noting one lens twice in a round is refused with 422.
-                   A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, `followsId`, a
+                   A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, a
                    dependency's `taskId`, an incident's `parkedIds`), a link to another task also carries its key
-                   (`followsKey`, `taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in
+                   (`taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in
                    `On`. It carries `timeBudget` (the seconds its kind and size are meant to take in the working lane, null
                    where the board sets none) and an
                    `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
@@ -56,14 +55,17 @@ GET /api/v1/tasks/{id}
                    (`/comments`), moves (`/api/v1/machines/board/transitions?key={id}`), spend or machine rows (their own
                    routes and `/record`); 404 for a task the board does not hold
 GET /api/v1/taskRelations
-                   {taskRelations, nextPageToken, totalSize, position}: how tasks wait on and follow each other, one row
-                   for each pair and type, in the task key's order, its followed task first and then its waits as they were
-                   added: `{type, taskId, taskKey, relatedTaskId, relatedTaskKey, criterion, source, done}`. The first
-                   task `WAITS_ON` or `FOLLOWS` the related one;
+                   {taskRelations, nextPageToken, totalSize, position}: how tasks wait on, follow and were caused by each
+                   other, one row for each pair and type, in the task key's order, its followed task first, then its
+                   causing task, then its waits as they were added:
+                   `{id, type, taskId, taskKey, relatedTaskId, relatedTaskKey, criterion, source, done}`. The first
+                   task `WAITS_ON` or `FOLLOWS` the related one, or was `CAUSED_BY` it;
                    "blocks" and "followed by" are the same rows read from the other end. `criterion` is the one a wait
-                   names, `source` the source of the incident that parked it, and `done` whether the wait no longer holds the task back,
-                   null for `FOLLOWS`. A row names its tasks and copies nothing of them, so read titles and lanes from
-                   `GET /api/v1/tasks` by `id`; it has no `id` and no read of its own. `filter` compares `taskId` and
+                   names, `source` the source of the incident that parked it, and `done` whether the wait no longer holds
+                   the task back, null for `FOLLOWS` and `CAUSED_BY`. A row names its tasks and copies nothing of them, so
+                   read titles and lanes from `GET /api/v1/tasks` by `id`; its `id` is the relation's own, and it has no
+                   read of its own. A task's card names neither the task it follows nor its cause: a change stream reader
+                   rereads a task's relations when its card is sent. `filter` compares `taskId` and
                    `relatedTaskId` (UUID or key) and `done` (`true` or `false`) with `=`; left out, every relation is
                    answered, those of archived tasks too. `taskId = "K" OR relatedTaskId = "K"` answers a task's from
                    both ends. The query is `filter`, `pageSize` (default 50; at most 1000) and `pageToken` (of the same
@@ -81,7 +83,13 @@ POST /api/v1/tasks, PATCH /api/v1/tasks/{id}
                    (`^[a-z][a-z0-9-]*$`), `key` what it files once (`^[a-z0-9][a-z0-9._-]*$`), and no two unfinished
                    Tasks hold the same pair. Where a task came from goes in its description. `[store] source_rules` in
                    the config converts the text sources an older release stored, once, as the store is upgraded
-                   ([settings reference](../serving.md#settings-reference))
+                   ([settings reference](../serving.md#settings-reference)). A create, and `changes` of an edit, take
+                   `relations`: `[{type, relatedTaskId}]`, `type` `FOLLOWS` or `CAUSED_BY`, at most one of each, naming
+                   the other task by its UUID; for a cause that is a pull request, the task that delivered it, and where
+                   no task did, no `CAUSED_BY`: the description names the pull request. An edit replaces each type it
+                   names and keeps the rest; `relatedTaskId: null` drops that type, and `[]` drops both. A key, an
+                   unknown UUID or the task's own is a 422 (`UNKNOWN_RELATED_TASK` for a UUID no other task has). Waits
+                   are written by `dependencies`, not here
 POST /api/v1/tasks:judge
                    What the board's rules say of a proposed write, writing nothing: `{allowed, reason, rule, skill,
                    warnings}`, the `reason`, `rule` and `skill` those the write itself is refused with. The body names

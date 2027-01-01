@@ -56,6 +56,7 @@ from starpulse.contracts.api.dto.errors import (
     StrikeLost,
     UnclaimableLane,
     UnfreezeRefused,
+    UnknownRelatedTask,
     WorkShipped,
 )
 from starpulse.contracts.api.dto.requests import (
@@ -74,6 +75,7 @@ from starpulse.contracts.api.dto.results import (
     Restored,
 )
 from starpulse.contracts.api.dto.task.fields import StateMove, TaskEditsV1
+from starpulse.contracts.api.dto.task.relations import expanded, relation_fields
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.requests.tool_arguments import note_text
 from starpulse.contracts.requests.writer import writer
@@ -98,7 +100,7 @@ from starpulse.views.application.commands.guard import (
     who_of,
     writer_wait_refusal,
 )
-from starpulse.views.application.commands.lifecycle import dependency_refusal, park_task
+from starpulse.views.application.commands.lifecycle import dependency_refusal, park_task, relation_refusal
 from starpulse.views.application.commands.moves import (
     Dispatcher,
     Entrypoint,
@@ -567,11 +569,11 @@ def _edited(
     fields = record_fields(changes)
     if refused := _not_editable(task, request.etag, fields):
         raise not_held(feed, task) if held_fields(feed, task) is None else refused
-    todo = dict(fields)
+    todo = expanded(fields)
     # with no writer, nothing else checks `depends`, and the edit would store a name nothing answers to
     if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
         raise refused
-    if refused := _lost_strike(board, task, todo):
+    if refused := relation_refusal(feed, task, todo) or _lost_strike(board, task, todo):
         raise refused
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
@@ -704,6 +706,8 @@ def create_details(request: CreateSpec) -> dict[str, Any]:
     fields = {field: getattr(request, field) for field in (*CREATE_TEXT, *CREATE_LISTS)}
     details = {field: value for field, value in fields.items() if value}
     details |= {field: getattr(request, field) for field in SHAPE if getattr(request, field) is not None}
+    if request.relations:
+        details |= {field: value for field, value in relation_fields(request.relations).items() if value}
     details["description"] = request.description
     details["startCriteria"] = _stops(request.description)
     listed = [each if isinstance(each, str) else dict(each) for each in details.get("acceptanceCriteria") or ()]
@@ -843,6 +847,9 @@ def _creates(
         with naming(at) if len(specs) > 1 else nullcontext():
             if refused := _unaccepted(spec.acceptanceCriteria, [], into.accepted):
                 raise refused
+            named = [str(each.relatedTaskId) for each in spec.relations or ()]
+            if unknown := [name for name in named if not any(into.feed.locate(name)[1:3])]:
+                raise UnknownRelatedTask(tasks=unknown).refused()
     if (filing := into.board.filing()) is None:
         error = "the board has no History to file it in"
         return [SkillConflict(error=f"{spec.title}: {error}", skill="", rule="").refused() for spec in specs]

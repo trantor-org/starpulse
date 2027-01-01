@@ -15,7 +15,7 @@ from sqlalchemy.sql import Insert
 
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import ENTRY_WAITS
-from starpulse.event_log.readmodel import criterion_rows, task_uuid
+from starpulse.event_log.readmodel import criterion_rows, relation_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import (
@@ -72,6 +72,7 @@ _COLUMNS = (
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
     f'{dependency_keys(_ID)} AS "dependencies", {dependency_marks(_ID)} AS "dependency_kinds", '
     f'{dependency_needs(_ID)} AS "dependency_needs"'
+    + "".join(f', {relation_rows.related(field)} AS "{field}"' for field in relation_rows.KINDS)
     + "".join(
         f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key",'
         f' coalesce((SELECT "label" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id"), \'\') AS "{column}"'
@@ -123,7 +124,7 @@ _MILESTONE_OF = (
 #: The `json_object` pairs of what a Task's `FULL` view takes of its row, its criteria and the docs it owns.
 _VIEWED = (
     "'description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
-    " 'impact', impact, 'urgency', urgency, 'kind', kind, 'causedBy', caused_by, 'planRevisions', plan_revisions,"
+    " 'impact', impact, 'urgency', urgency, 'kind', kind, 'planRevisions', plan_revisions,"
     " 'risks', json(risks), 'lensNotes', json(lens_notes), 'stateTimes', json(state_times),"
     " 'references', json(\"references\"), 'documentation', json(documentation),"
     f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
@@ -474,6 +475,7 @@ def save_all(
                 "archived",
                 "assignee",  # the session rows hold both
                 "holder",
+                *relation_rows.KINDS,  # the relation rows hold both
             )
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
@@ -510,6 +512,8 @@ def save_all(
     )
     _save_waits(db, [(uuid, row["dependency_needs"]) for row, uuid in changing], stored_before)
     _save_entry_waits(db, [(uuid, row["start_criteria"]) for row, uuid in changing], stored_before)
+    # every row, since a relation changes apart from the criteria and dependencies `unchanged` speaks of
+    relation_rows.save(db, [(uuid, row) for row, _, uuid in items], _named)
     mark_done(db, [uuid for _, _, uuid in items])
     if dropping := replacing.intersection(stored_before):
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])

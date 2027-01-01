@@ -1544,6 +1544,16 @@ class UnknownDependency(Unprocessable):
         return f"depends on {', '.join(self.tasks)}, which no task answers to"
 
 
+class UnknownRelatedTask(Unprocessable):
+    """A relation naming `tasks`, none of which answers to another task."""
+
+    code: Literal["unknown_related_task"] = "unknown_related_task"
+    tasks: list[str]
+
+    def _message(self) -> str:
+        return f"relates to {', '.join(self.tasks)}, which no other task answers to"
+
+
 class Replaying(Unavailable):
     """A write of a `task` the board does not hold yet because it is still replaying its feed: send it again."""
 
@@ -1771,6 +1781,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         InvalidBody,
         UnknownField,
         UnknownDependency,
+        UnknownRelatedTask,
         InvalidMachine,
         InvalidAdapterSettings,
         BindingUnknownMachine,

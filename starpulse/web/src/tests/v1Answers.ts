@@ -17,14 +17,13 @@ export const v1Dependency = (d: Fixture) => ({
 
 /** A Summary as the change stream's `card` holds it. */
 export function v1Card(summary: Fixture) {
-  const { milestone, rel, prs, created, entered, updatedAt, completeTime, archiveTime, follows, ...kept } = summary;
+  const { milestone, rel, prs, created, entered, updatedAt, completeTime, archiveTime, ...kept } = summary;
   const named = typeof milestone === "string" ? milestone : (milestone?.key ?? null);
   return {
     ...kept,
     id: summary.id,
     key: summary.id,
     milestoneId: named,
-    followsId: follows ?? null,
     createdOn: created,
     enteredOn: entered,
     updatedOn: updatedAt,

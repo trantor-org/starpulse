@@ -26,11 +26,12 @@ from starpulse.contracts.api.dto.task.fields import (
     Type,
     check_proof,
 )
+from starpulse.contracts.api.dto.task.relations import Relations, TaskRelationInputV1
 from starpulse.contracts.documents.doc_types import TYPES
 from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
 from starpulse.contracts.sessions.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.tasks.classification import CHECKED, Effort, Model, Priority, Size, refuse_shape
-from starpulse.contracts.tasks.routing import Level, cause
+from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.source import SourceWrite
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.spelling import spelled
@@ -49,8 +50,6 @@ CREATE_TEXT = (
     "status",
     "type",
     "source",
-    "follows",
-    "causedBy",
 )
 CREATE_LISTS = ("labels", "dependencies", "acceptanceCriteria", "references", "documentation", "definitionOfDone")
 #: The lists whose every item must be nonblank, rather than dropped when blank.
@@ -261,11 +260,12 @@ class CreateSpec(_Request):
     status: Status | None = None
     type: Type | None = None
     source: SourceWrite = None
-    follows: str | None = None
-    causedBy: (
-        Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(lambda value: value and cause(value))]
-        | None
-    ) = Field(None, description="The change that caused a bug: a task key (TASK-N) or a pull request (owner/name#N).")
+    relations: Relations | None = Field(
+        None,
+        description="What the new task follows (`FOLLOWS`) and what caused a bug (`CAUSED_BY`), at most one of each, "
+        "each by the other task's UUID. For a cause that is a pull request, name the task that delivered it; when no task "
+        "did, write no `CAUSED_BY` and name the pull request in the description.",
+    )
     task: str | None = None
     kind: Kind = Field(min_length=1, description="The kind of work the task is, a key of the kind list.")
     size: Size = Field(description="The task's size in points.")
@@ -301,8 +301,23 @@ class CreateSpec(_Request):
             and legacy_brief.accepting()
         ):
             rest = {key: value for key, value in data.items() if key != "brief"}
-            return {**rest, "description": legacy_brief.description_of(data["brief"], data.get("follows"))}
+            follows = next(
+                (
+                    each.get("relatedTaskId")
+                    for each in data.get("relations") or ()
+                    if isinstance(each, dict) and each.get("type") == "FOLLOWS"
+                ),
+                None,
+            )
+            return {**rest, "description": legacy_brief.description_of(data["brief"], follows)}
         return data
+
+    @field_validator("relations")
+    @classmethod
+    def _named(cls, value: list[TaskRelationInputV1] | None) -> list[TaskRelationInputV1] | None:
+        if any(each.relatedTaskId is None for each in value or ()):
+            raise ValueError("a new task has no relation to clear: name relatedTaskId")
+        return value
 
     @field_validator(*CREATE_TEXT)
     @classmethod
