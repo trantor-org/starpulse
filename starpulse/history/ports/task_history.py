@@ -1,12 +1,9 @@
 """What the History keeps of each task, as a page or a metric reads it."""
 
-from collections.abc import Iterable, Sequence
-from datetime import datetime
+from collections.abc import Iterable
 from typing import Protocol
 
 from sqlalchemy import Engine
-
-from starpulse.contracts.requests.filters import Term
 
 
 class TaskPaths(Protocol):
@@ -27,9 +24,3 @@ class TaskStays(TaskPaths, Protocol):
 
 class TaskRecords(Protocol):
     engine: Engine
-
-    def finished_spend(
-        self, groups: Sequence[Sequence[Term]], after: tuple[datetime, str] | None, limit: int
-    ) -> tuple[list[dict], int]:
-        """A page of the completed tasks' settled figures."""
-        ...

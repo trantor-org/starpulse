@@ -1,29 +1,28 @@
 """The Slice Health series, `starpulse_slice_settled_total{profile,kind,size,one_session}` and the histograms
 `starpulse_slice_steps` and `starpulse_slice_wte` by `profile`, `kind` and `size`. A task is counted once, at its first
 settle (its first lane change into a settled lane) with what it had spent by then, and never revised. Nothing settled
-before the follower first started is counted. Each task with a norm also counts into `starpulse_slice_norm_ratio` (its WTE over its norm, by the same labels) and is
-kept for the task spend read (`slice_outliers`); each task of a size with a goal counts into `starpulse_slice_goal_ratio`
+before the follower first started is counted. Each task with a norm also counts into `starpulse_slice_norm_ratio` (its WTE over its norm, by the same labels); each task of a size with a goal counts into `starpulse_slice_goal_ratio`
 (its WTE over that goal, by `size`). An overcounted task or a task with no spend report adds to none of them. The `signal-folds` worker follows the lane stream, and its
 process serves them (`event_log.metrics.series`). The totals live in the process, so a restart starts them at zero and
-counts a task once more only if it settles again. No series has a task id label."""
+counts a task once more only if it settles again. No series has a task id label.
 
-from collections.abc import Callable, Collection, Mapping
+`starpulse_size_goal_wte{size}` is each `[analytics] size_goal_wte`."""
+
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from sqlalchemy.exc import OperationalError
 
 from starpulse.event_log.log import lane_events
 from starpulse.event_log.log.event_log import Entry, EventLog
 from starpulse.event_log.metrics import series
 from starpulse.event_log.readers import readers
-from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.history.model.spend import Weight, spent_profile
 from starpulse.history.ports.task_history import TaskStays
-from starpulse.views.adapters.outbound import slice_outliers
 
-__all__ = ["SliceMetrics"]
+__all__ = ["SliceMetrics", "goal_exposition"]
 
 _LABELS = ["profile", "kind", "size"]
 # the store keeps a move's time to the microsecond, so it reads back up to that far from the entry's
@@ -44,13 +43,11 @@ class SliceMetrics:
         settled_lanes: Collection[str],
         *,
         weigh: Callable[[str, float], Weight | None],
-        state: Bucket,
         goals: Mapping[int, float],
     ) -> None:
         self._events, self._history, self._titled = events, history, titled
         self._weigh, self._goals = weigh, goals
         self.settle_in(settled_lanes)
-        slice_outliers.take_in_map(events.engine, state)
         self.registry = series.registry("slices")
         self._settled = Counter(
             "starpulse_slice_settled_total",
@@ -123,7 +120,7 @@ class SliceMetrics:
             sum(pair["steps"] for spend in spends for pair in spend),
             sum(pair["wte"] for spend in spends for pair in spend),
         )
-        weight = self._weighed(task, at, profile)
+        weight = self._weighed(task, at)
         self._seen.add(task)  # only now: a store fault above leaves the settle to be read again
         self._count(*record)
         if weight is not None:
@@ -136,14 +133,11 @@ class SliceMetrics:
         self._steps.labels(profile, kind, size).observe(steps)
         self._wte.labels(profile, kind, size).observe(wte)
 
-    def _weighed(self, task: str, at: float, profile: str) -> Weight | None:
-        """`task`'s weight against its norm, None when it has none to count, its row kept for the task spend read."""
+    def _weighed(self, task: str, at: float) -> Weight | None:
+        """`task`'s weight against its norm, None when it has none to count."""
         weight = self._weigh(task, at - _STORE_PRECISION_S)  # spend of stays entered before the settle's
         if weight is None or weight.overcounted:
             return None
-        if weight.norm_ratio is not None:
-            record = slice_outliers.record(at, profile, weight)
-            slice_outliers.keep(self._events.engine, {task: record}, forget_before=at - slice_outliers.WINDOW_S)
         return weight
 
     def _observe(self, weight: Weight, profile: str, kind: str, size: str) -> None:
@@ -151,3 +145,17 @@ class SliceMetrics:
             self._norm.labels(profile, kind, size).observe(ratio)
         if goal := self._goals.get(int(size) if size.isdigit() else 0):
             self._goal.labels(size).observe(weight.wte / goal)
+
+
+def goal_exposition(goals: Iterable[tuple[int, float]]) -> str:
+    """The size goals as exposition text."""
+    registry = CollectorRegistry()
+    gauge = Gauge(
+        "starpulse_size_goal_wte",
+        "Weighted tokens a task of each size should stay under",
+        ["size"],
+        registry=registry,
+    )
+    for size, goal in goals:
+        gauge.labels(str(size)).set(goal)
+    return generate_latest(registry).decode()

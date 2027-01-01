@@ -21,7 +21,6 @@ mod norms;
 mod preferences;
 mod relay;
 mod server;
-mod settled;
 mod store;
 mod upkeep;
 mod writes;

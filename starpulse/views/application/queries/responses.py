@@ -38,9 +38,8 @@ def spend_reports(
 def task_spend_body(
     telemetry: SignalFoldReader | None, task: str, now: float, named: Mapping[str, Any]
 ) -> tuple[bytes, int]:
-    """The body and status of `GET /api/v1/tasks/{id}/spend` for `task`, whose kind, size and labels are `named`: the
-    database assembles the body; no telemetry is
-    501, and a database that cannot be read 503."""
+    """The body and status of `task`'s spend read, whose kind, size and labels are `named`: the database assembles the
+    body; no telemetry is 501, and a database that cannot be read 503."""
     if telemetry is None:
         return encode("error", {"error": _NO_TELEMETRY}), 501
     try:

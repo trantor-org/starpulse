@@ -275,57 +275,6 @@ BODIES: dict[str, Any] = {
         "docs": [{"key": s.DOC, "title": s.DOC_TITLE, "type": "specification"}],
         "faults": [],
     },
-    "TaskSpendV1": _SPEND_RECORD
-    | {
-        "phases": [_SPEND_PHASE],
-        "items": [
-            {
-                "task": s.TASK,
-                "phase": "implement",
-                "sessions": 1,
-                "kind": "execute",
-                "size": 3,
-                "steps": 42,
-                "input": 18400,
-                "output": 9100,
-                "cacheRead": 640000,
-                "cacheWrite": 52000,
-                "wte": 184000,
-                "compactions": 0,
-                "models": ["claude-sonnet-5-6"],
-                "backgroundModels": [],
-                "taskWte": 212000,
-                "overcounted": False,
-                "normWte": 190000,
-                "aboveNorm": False,
-                "phaseNormWte": 160000,
-                "normProfile": "standard/high",
-                "noNormReason": None,
-                "phaseAboveNorm": False,
-            }
-        ],
-    },
-    "TaskSpendListV1": {
-        "items": [
-            {
-                "taskId": s.TASK_ID,
-                "key": s.TASK,
-                "title": s.TASK_TITLE,
-                "kind": "execute",
-                "size": 3,
-                "profile": "standard/high",
-                "completedOn": s.UPDATED,
-                "steps": 58,
-                "wte": 212000,
-                "normWte": 190000,
-                "normRatio": 1.12,
-                "stepsRatio": 1.05,
-                "wtePerStepRatio": 1.07,
-            }
-        ],
-        "nextPageToken": "",
-        "totalSize": 1,
-    },
     "ActorHistoryV1": {
         "history": [
             {

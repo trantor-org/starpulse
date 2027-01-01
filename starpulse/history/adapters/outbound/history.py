@@ -13,7 +13,6 @@ import json
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
-from datetime import datetime
 from functools import partial
 from typing import Any
 
@@ -31,7 +30,6 @@ from sqlalchemy import (
 )
 from sqlalchemy import event as sa_event
 
-from starpulse.contracts.requests.filters import Term
 from starpulse.event_log.database.migrate import require_migrated
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
@@ -52,7 +50,6 @@ from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.upkeep import DeclareMachines
 from starpulse.event_log.writer.writes import RecordLane
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
-from starpulse.history.adapters.outbound.completed_spend import finished_spend
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
 )
@@ -410,12 +407,6 @@ class HistoryStore:
     def stays(self, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict]]:
         """Each task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
         return task_stays(self.engine, tasks, machine)
-
-    def finished_spend(
-        self, groups: Sequence[Sequence[Term]], after: tuple[datetime, str] | None, limit: int
-    ) -> tuple[list[dict], int]:
-        """A page of the completed tasks' settled figures (`completed_spend.finished_spend`)."""
-        return finished_spend(self.engine, groups, after, limit)
 
     def phase_time(
         self,
