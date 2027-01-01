@@ -92,9 +92,9 @@ from starpulse.sessions.identity import held_tasks, running_id
 from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.multiplexer import (
     NO_REACH,
-    AccountUntold,
     MultiplexerError,
     SessionReach,
+    Unreachable,
     called_for,
 )
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
@@ -675,7 +675,7 @@ def route(
     an ended task session in place of that resume: only the task actor starts a task's session. A session whose process
     runs under the id `continuation` (`continuation_of`) gives it, as after a branch, has not ended: its lines are
     posted to that process. `task_of` is the task a session was bound to, which the calls to its machine are recorded
-    under. A session whose account cannot be told (`AccountUntold`) takes none of the lines waiting: they are dropped, and
+    under. A session no retry can reach (`Unreachable`) takes none of the lines waiting: they are dropped, and
     it is marked unreachable in `state` under `row_id` of it until an event reaches it (`event_log.sessions.unreached`)."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
@@ -793,13 +793,13 @@ def route(
                             notified = (mute.notifier if mute else notifier).notify(recipient, lines)
                 else:
                     notified = taken
-            except AccountUntold as untold:  # no retry can tell it: the events are dropped, not delivered again
-                logger.warning("session %s: %s dropped: %s", key, ", ".join(e.subject for e in sent), untold)
+            except Unreachable as gone:  # no retry can mend it: the events are dropped, not delivered again
+                logger.warning("session %s: %s dropped: %s", key, ", ".join(e.subject for e in sent), gone)
                 held_now = registry.get(key)
                 # not over a folder the session has registered since this one was read
                 if state is not None and (held_now is None or held_now.config_dir == target.config_dir):
                     try:
-                        unreached.mark(state, row_id(session), str(untold), recipient.config_dir)
+                        unreached.mark(state, row_id(session), str(gone), recipient.config_dir)
                     except Unavailable:  # unmarked, so the events are kept and refused again
                         if resuming:
                             forget()

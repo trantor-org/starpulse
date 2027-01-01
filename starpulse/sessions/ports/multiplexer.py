@@ -31,8 +31,16 @@ class MultiplexerError(Exception):
     """An adapter could not do what was asked; its message is the route's reason."""
 
 
-class AccountUntold(MultiplexerError):
-    """What the session said, its row and settings do not tell its account, so asking again answers the same."""
+class Unreachable(MultiplexerError):
+    """The session cannot be reached, and asking again answers the same."""
+
+
+class AccountUntold(Unreachable):
+    """What the session said, its row and settings do not tell its account."""
+
+
+class FolderGone(Unreachable):
+    """The folder the session's conversation reopens in is not on its account's machine."""
 
 
 @dataclass(frozen=True)

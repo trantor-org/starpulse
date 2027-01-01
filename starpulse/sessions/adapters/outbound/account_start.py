@@ -36,7 +36,7 @@ from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.restarts import account_reopen
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
-from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, called_for
+from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError, called_for
 from starpulse.sessions.ports.notify import Registration
 
 logger = logging.getLogger(__name__)
@@ -275,7 +275,11 @@ def account_starter(
         reopen = account_reopen(
             chosen, engine, accounts, server, kept, routes, typed=typed, agent=lambda session: agent
         )
-        if not reopen(Registration(row.runs, "", "", str(began_in)), line):
+        try:
+            opened = reopen(Registration(row.runs, "", "", str(began_in)), line)
+        except FolderGone as gone:  # removed since its folder was read
+            raise _ReopenRefusedError(f"session {row.runs}: {gone}") from gone
+        if not opened:
             raise _ReopenRefusedError(f"the account's adapter did not reopen session {row.runs}")
         try:
             session_tasks.taken(engine, task, row.session)  # a row its task had let go of is its live one again

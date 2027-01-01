@@ -1536,9 +1536,10 @@ session runs under. It sends that folder with its tool calls (`X-Starpulse-Confi
 its inbox, empty for the default account, whose `env` sets none. A session that sends no folder, or one that no account
 or more than one names, is reached on no machine, and what it asked for is refused with the reason.
 
-A wake for a session whose account cannot be told, so one whose row names no account and that sent no folder, or one
-that no account or more than one names, or whose harness has no such folder, cannot succeed on a retry: its events are
-dropped at the first refusal. The session is marked with the reason, which `GET /api/v1/sessions` and its stream give as
+Two wakes cannot succeed on a retry: one for a session whose account cannot be told, so one whose row names no account
+and that sent no folder, or one that no account or more than one names, or whose harness has no such folder; and one for
+an ended session whose folder is gone from its account's machine, as a removed worktree is. Their events are dropped at
+the first refusal. The session is marked with the reason, which `GET /api/v1/sessions` and its stream give as
 `unreachable` for a session bound to a task; one bound to none is listed by no read, so only the server's log says it.
 The mark goes once an event reaches the session, or it registers saying another folder; each later event is tried once.
 Every other refusal, such as an account's machine being down or an account that is not in settings or names no adapter,

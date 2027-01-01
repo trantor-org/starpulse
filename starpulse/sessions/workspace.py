@@ -99,6 +99,14 @@ def route_run(route: Multiplexer, cwd: Path, limit: float = _COMMAND_S) -> Run:
     return ran
 
 
+def folder_answer(folder: str, route: Multiplexer, cwd: Path, limit: float = _COMMAND_S) -> tuple[str, str | None]:
+    """`there` or `absent`, as the machine of `route` says of the directory `folder`, and why it could not say."""
+    # the answer is printed, so an exit that is not the folder's absence stays a failure
+    check = ["sh", "-c", 'test -d "$0" && echo there || echo absent', folder]
+    failed, printed = route_run(route, cwd, limit)(check)
+    return "".join(printed.splitlines()[-1:]), failed
+
+
 def _filled(argv: Sequence[str], **values: str) -> list[str]:
     for name, value in values.items():
         argv = [part.replace("{" + name + "}", value) for part in argv]
@@ -128,10 +136,8 @@ class Workspaces:
 
     def _there(self, folder: str, route: Multiplexer) -> tuple[bool, str | None]:
         """Whether `folder` is a directory on the machine of `route`, and why that machine could not say."""
-        # the answer is printed, so an exit that is not the folder's absence stays a failure
-        check = ["sh", "-c", 'test -d "$0" && echo there || echo absent', folder]
-        failed, printed = route_run(route, self._project, _WORKSPACE_COMMAND_S)(check)
-        return printed.splitlines()[-1:] == ["there"], failed
+        said, failed = folder_answer(folder, route, self._project, _WORKSPACE_COMMAND_S)
+        return said == "there", failed
 
     def make(
         self,

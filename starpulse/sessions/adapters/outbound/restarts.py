@@ -16,9 +16,10 @@ from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, session_name, told
 from starpulse.sessions.identity import conversation, running_session
 from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
-from starpulse.sessions.ports.multiplexer import MultiplexerError
+from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.ports.session import SessionRefused
+from starpulse.sessions.workspace import folder_answer
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,12 @@ def account_reopens(
     return reopens
 
 
+def _refuse_gone(route: Multiplexer, folder: PurePosixPath) -> None:
+    """`FolderGone` when the machine of `route` says `folder` is not there; one that cannot say refuses nothing."""
+    if folder_answer(str(folder), route, Path("/"))[0] == "absent":
+        raise FolderGone(f"its folder {folder} is gone, so the session cannot be reopened")
+
+
 def account_reopen(
     harness: SessionHarness,
     engine: Engine,
@@ -85,7 +92,8 @@ def account_reopen(
     """A resume that reopens the session's conversation through its account's adapter, in its folder and on the account
     its row records, else the one it registered from or its conversation belongs to, and has `line`, kept in `lines`
     until then, handed to its inbox; False when nothing opened, as on an account that names no adapter or that
-    `usable` refuses the session. The session
+    `usable` refuses the session. `FolderGone`
+    when that folder is gone from the account's machine, which no retry mends. The session
     reaches StarPulse at its account's `starpulse_url`, else at `server` as its account's machine does. With `typed`,
     `line` is submitted as the prompt of the session's user instead. `agent` answers the `(model, effort)` a session's
     conversation is reopened on."""
@@ -95,7 +103,11 @@ def account_reopen(
         session = registration.session
         try:
             account = runs_on(registration)
-            if not account or not (route := routes.of(account)) or not usable(account, session):
+            if not account or not (route := routes.of(account)):
+                return False
+            folder = PurePosixPath(registration.cwd)
+            _refuse_gone(route, folder)  # ahead of `usable`, whose refusal is retried until usage returns
+            if not usable(account, session):
                 return False
             # a harness with no inbox is given the line as its prompt, the one way it reads it
             prompted = typed or harness.turn_over(session) is not None
@@ -110,11 +122,13 @@ def account_reopen(
             typed_prompts.sent(lines, session, harness.command_prompt(command))
             issued = hook_rules.issued(session, command, routes.env(account))
             try:
-                route.start(name, issued, PurePosixPath(registration.cwd))
+                route.start(name, issued, folder)
             except MultiplexerError:
                 if not prompted:
                     held_lines.drop(lines, session)
                 raise
+        except FolderGone:
+            raise
         except (StartFailedError, MultiplexerError, OSError) as exc:  # a transcript that cannot be read: `OSError`
             logger.warning("cannot reopen session %s: %s", session, exc)
             return False
@@ -196,4 +210,8 @@ class HarnessRestarts:
                 raise SessionRefused(str(error)) from error
 
     def resume(self, session: RunningSession, prompt: str) -> bool | None:
-        return bool(self.reopen) and self.reopen(_registration(session), prompt)
+        try:
+            return bool(self.reopen) and self.reopen(_registration(session), prompt)
+        except FolderGone as gone:
+            logger.warning("cannot reopen session %s: %s", session.session, gone)
+            return False
