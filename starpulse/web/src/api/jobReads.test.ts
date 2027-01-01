@@ -8,7 +8,7 @@ import { said, spelled } from "../tests/spelled";
 
 const job = (name: string, startUrl = ""): Dag => ({
   name,
-  status: "succeeded",
+  status: "SUCCEEDED",
   runId: "r",
   startedOn: "",
   finishedOn: "",
@@ -19,7 +19,7 @@ const job = (name: string, startUrl = ""): Dag => ({
 });
 const stateful = (name: string): JobItem => ({
   name,
-  status: "succeeded",
+  status: "SUCCEEDED",
   runId: "r",
   startedOn: "",
   finishedOn: "",
@@ -27,7 +27,7 @@ const stateful = (name: string): JobItem => ({
   rerun: null,
   steps: [],
   startUrl: "",
-  phase: "ok",
+  phase: "OK",
   note: "",
   stepStatus: {},
   step: "",
@@ -95,11 +95,11 @@ describe("the jobs read", () => {
   });
 
   it("draws each job's row from what the job states, placing it in its domain and the panes", async () => {
-    const stated = (name: string, over: Partial<JobItem>): JobItem => ({ ...stateful(name), phase: "idle", ...over });
+    const stated = (name: string, over: Partial<JobItem>): JobItem => ({ ...stateful(name), phase: "IDLE", ...over });
     const busy = stated("woodpecker/ci", {
-      phase: "running",
+      phase: "RUNNING",
       note: "TASK-9 · build · attempt 2",
-      stepStatus: { build: "running" },
+      stepStatus: { build: "RUNNING" },
       schedule: ["0 * * * *"],
       startedOn: "2026-11-24T01:00:00Z",
       step: "build",
@@ -107,7 +107,7 @@ describe("the jobs read", () => {
       runCount: 4,
       failureShare: 0.5,
     });
-    const broke = stated("woodpecker/lint", { phase: "failed", finishedOn: "2026-11-24T01:05:00+00:00" });
+    const broke = stated("woodpecker/lint", { phase: "FAILED", finishedOn: "2026-11-24T01:05:00+00:00" });
     const domains = [
       {
         name: "Delivery",
@@ -126,9 +126,9 @@ describe("the jobs read", () => {
       "Delivery",
       "CI",
       "woodpecker",
-      said("running"),
+      said("RUNNING"),
       "TASK-9 · build · attempt 2",
-      { build: said("running") },
+      { build: said("RUNNING") },
     ]);
     expect([ci.startedOn, ci.step, ci.facts.schedule, ci.facts.runCount, ci.facts.failureShare]).toEqual([
       Date.parse("2026-11-25T01:00:00Z") / 1000,
@@ -235,16 +235,16 @@ describe("the Jobs model a change leaves", () => {
     });
     const start = { ...modelOf("runs/a", "woodpecker/b"), pools: [] };
     const script: JobsChange[] = [
-      { position: 1, rows: [row("runs/a", "running", 5)], pools: [], error: null },
+      { position: 1, rows: [row("runs/a", "RUNNING", 5)], pools: [], error: null },
       {
         position: 2,
-        rows: [row("runs/c", "ok")],
+        rows: [row("runs/c", "OK")],
         pools: [{ name: "runs/default", cap: 2, running: 1, queued: 0 }],
         error: null,
       },
       {
         position: 3,
-        rows: [row("runs/a", "ok"), row("woodpecker/b", "queued")],
+        rows: [row("runs/a", "OK"), row("woodpecker/b", "QUEUED")],
         pools: [],
         error: "woodpecker: refused",
       },
@@ -253,7 +253,7 @@ describe("the Jobs model a change leaves", () => {
 
     const folded = script.reduce(applyJobsChange, start);
 
-    const finalRows = [row("runs/a", "ok"), row("woodpecker/b", "queued"), row("runs/c", "ok")];
+    const finalRows = [row("runs/a", "OK"), row("woodpecker/b", "QUEUED"), row("runs/c", "OK")];
     expect(kept(folded.rows)).toEqual(kept(finalRows));
     expect(folded).toEqual({
       ...start,

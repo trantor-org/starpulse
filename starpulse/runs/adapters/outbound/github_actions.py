@@ -30,7 +30,7 @@ lazy from starpulse.runs.adapters.outbound.resync import follow_resync
 lazy from starpulse.yaml_load import load_yaml
 
 #: Each status a run, job or step reports before it completes, and the status it becomes.
-#: A run held for a runner, an approval or a protection rule is `queued`; the label itself stays in `raw`.
+#: A run held for a runner, an approval or a protection rule is `QUEUED`; the label itself stays in `raw`.
 _STATUS: dict[str, RunStatus] = {
     "requested": RunStatus.QUEUED,
     "pending": RunStatus.QUEUED,
@@ -40,8 +40,8 @@ _STATUS: dict[str, RunStatus] = {
 }
 
 #: Each conclusion a completed run, job or step reports, and the status it becomes.
-#: A run that timed out or never started is `failed`; one cancelled, gone stale or left for an approval nobody gave is
-#: `aborted`; the label itself stays in `raw`.
+#: A run that timed out or never started is `FAILED`; one cancelled, gone stale or left for an approval nobody gave is
+#: `ABORTED`; the label itself stays in `raw`.
 _CONCLUSION: dict[str, RunStatus] = {
     "success": RunStatus.SUCCEEDED,
     "neutral": RunStatus.SUCCEEDED,
@@ -83,7 +83,7 @@ def _reported(status: str, conclusion: str | None) -> dict[str, Any]:
     """A record's `status`, and its `raw` label (the conclusion once completed) when the status does not already say it."""
     mapped = status_of(status, conclusion)
     label = conclusion if status == "completed" else status
-    return {"status": mapped} | ({"raw": label} if label != mapped else {})
+    return {"status": mapped} | ({} if label and label.upper() == mapped else {"raw": label})
 
 
 def _definition(transport: Transport, repo: str, path: str) -> dict:

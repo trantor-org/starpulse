@@ -34,7 +34,7 @@ const snap = (tasks: RawTask[]): Snapshot => ({
   dags: [
     {
       name: "temporal/deliver",
-      status: "succeeded",
+      status: "SUCCEEDED",
       runId: "r1",
       startedOn: "",
       finishedOn: "2026-10-11T00:00:00Z",
@@ -50,7 +50,7 @@ const snap = (tasks: RawTask[]): Snapshot => ({
     dags: [
       {
         name: "temporal/deliver",
-        status: "succeeded",
+        status: "SUCCEEDED",
         runId: "r1",
         startedOn: "",
         finishedOn: "2026-10-11T00:00:00Z",

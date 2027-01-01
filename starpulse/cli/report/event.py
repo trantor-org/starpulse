@@ -1,6 +1,6 @@
 """`starpulse event emit`: publish one CloudEvent to a server's JetStream ingest, as the sender `--source` names.
 
-    starpulse event emit --source flow --type StepFinished --subject run-1 --data workflow=nightly --data status=failed
+    starpulse event emit --source flow --type StepFinished --subject run-1 --data workflow=nightly --data status=FAILED
     starpulse event emit --source ci-bot --type WORKTREE_READY --subject PROJ-1 --machine in-progress --actor ci
 
 The NATS server is the `[bridge]` `port` and `board` of `--config` (default `.starpulse/starpulse.toml`). The bearer token is the

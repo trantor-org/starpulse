@@ -16,8 +16,8 @@ GET /api/v1/jobs   {jobs, nextPageToken, totalSize, position, workflows, tied, e
                    `pools` and `error` as they are now; a `runs:events` entry the Run History takes is one such change, for
                    the job it names; 422 for no usable `from`, 410 (reason `REREAD`) when the position is no longer held, and
                    503 when the runs' changes are unavailable
-                   Each job also holds `phase` (`running` for a job with a run in flight, `queued`, `failed`, an aborted job
-                   included, `idle` before any run, else `ok`); `note`, the line of the run the job is in, else of its newest
+                   Each job also holds `phase` (`RUNNING` for a job with a run in flight, `QUEUED`, `FAILED`, an aborted job
+                   included, `IDLE` before any run, else `OK`); `note`, the line of the run the job is in, else of its newest
                    failed run, empty when neither has one to tell; `stepStatus`, each step's status in the first run in
                    flight, else as the latest run left it; `step`, the step that run is in; `runStartedAt`; `runCount`, the
                    runs that began in the last 24 hours; and `failureShare`, of those over, the share that failed (null when

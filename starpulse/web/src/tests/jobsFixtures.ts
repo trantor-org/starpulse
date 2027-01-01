@@ -28,15 +28,15 @@ function rowOf(
   const run = job.active?.[0],
     home = homes.get(job.name);
   const phase: JobRow["phase"] =
-    run || job.status === "running"
-      ? "running"
-      : job.status === "queued"
-        ? "queued"
-        : job.status === "failed" || job.status === "aborted"
-          ? "failed"
-          : job.status === "not_started"
-            ? "idle"
-            : "ok";
+    run || job.status === "RUNNING"
+      ? "RUNNING"
+      : job.status === "QUEUED"
+        ? "QUEUED"
+        : job.status === "FAILED" || job.status === "ABORTED"
+          ? "FAILED"
+          : job.status === "NOT_STARTED"
+            ? "IDLE"
+            : "OK";
   const row = {
     name: job.name,
     domain: home?.domain ?? "Other",
@@ -88,7 +88,7 @@ export function jobsData({
     ),
   );
   const rows = dags.map((d) => rowOf(d, homes, over[d.name]));
-  const live = (r: JobRow) => r.phase === "running" || r.phase === "queued";
+  const live = (r: JobRow) => r.phase === "RUNNING" || r.phase === "QUEUED";
   const names = (keep: (r: JobRow) => boolean) => rows.filter(keep).map((r) => r.name);
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(r.domain, (counts.get(r.domain) ?? 0) + 1);

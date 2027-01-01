@@ -3,8 +3,9 @@
 import re
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from enum import StrEnum
 from operator import contains, eq, ge, gt, le, lt, ne
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeIs
 
 from starpulse.contracts.values.spelling import spelled
 
@@ -22,7 +23,8 @@ class Term(NamedTuple):
     value: Any
 
 
-#: What a filter's field holds: a type, or the values of a fixed set, which a term names in any spelling.
+#: What a filter's field holds: a type, or the values of a fixed set. A term names a value of a `StrEnum` as declared,
+#: and one of a tuple in any spelling.
 Holds = type | tuple[str, ...]
 
 EQUALS = ("=", "!=")
@@ -70,9 +72,13 @@ def described(takes: Mapping[str, Takes], rule: str = "") -> str:
 
 
 def _kept(takes: Takes) -> str:
-    if isinstance(takes.holds, tuple):
+    if isinstance(takes.holds, tuple) or _is_set(takes.holds):
         return f"{takes.keeps}: {', '.join(f'`{value}`' for value in takes.holds)}"
     return takes.keeps
+
+
+def _is_set(holds: Holds) -> TypeIs[type[StrEnum]]:
+    return isinstance(holds, type) and issubclass(holds, StrEnum)
 
 
 def parse_filter(text: str, fields: Mapping[str, Holds]) -> list[list[Term]]:
@@ -103,6 +109,10 @@ def _term(field: str, op: str, value: str, fields: Mapping[str, Holds]) -> Term:
         value = re.sub(r"\\(.)", r"\1", value[1:-1])
     if isinstance(held := fields[field], tuple):
         return Term(field, op, spelled(value, held))
+    if _is_set(held):
+        if value not in tuple(held):
+            raise ValueError(f"{field} takes one of {', '.join(held)}, not {value!r}")
+        return Term(field, op, value)
     if held is str:
         return Term(field, op, value)
     if held is bool:

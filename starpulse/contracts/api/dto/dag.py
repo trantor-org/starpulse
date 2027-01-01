@@ -47,11 +47,11 @@ class DagBody(_Dag):
 
 class JobItem(_Dag):
     """A job as the list holds it: a runs workflow with what its runs say of it now, without the runs. `phase` is
-    `running` for a job with a run in flight, `queued`, `failed`, `idle` before any run and `ok`."""
+    `RUNNING` for a job with a run in flight, `QUEUED`, `FAILED`, `IDLE` before any run and `OK`."""
 
     phase: JobPhase = Field(
-        description="Where the job stands: `running` or `queued` with a run in flight, else `failed` or `ok` as its "
-        "latest run ended, or `idle` before any run."
+        description="Where the job stands: `RUNNING` or `QUEUED` with a run in flight, else `FAILED` or `OK` as its "
+        "latest run ended, or `IDLE` before any run."
     )
     note: str = Field(
         description="The line of the run the job is in, else of its newest failed run; empty when it has neither to tell."

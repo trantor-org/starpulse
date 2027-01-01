@@ -23,19 +23,19 @@ const dagData: DagData = jobsData({
   dags: [
     {
       name: "runs/pr-watch",
-      status: "succeeded",
+      status: "SUCCEEDED",
       runId: "",
       startedOn: "",
       finishedOn: "1970-01-01T00:01:00Z",
       schedule: [],
       rerun: null,
       startUrl: "",
-      steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }],
+      steps: [{ name: "scan", depends: [], status: "SUCCEEDED", kind: null, precondition: null, lock: null, last: [] }],
       pool: "runs/main",
     },
     {
       name: "runs/sweep",
-      status: "not_started",
+      status: "NOT_STARTED",
       runId: "",
       startedOn: "",
       finishedOn: "",
@@ -43,7 +43,7 @@ const dagData: DagData = jobsData({
       rerun: null,
       startUrl: "",
       steps: [
-        { name: "scan", depends: [], status: "not_started", kind: null, precondition: null, lock: null, last: [] },
+        { name: "scan", depends: [], status: "NOT_STARTED", kind: null, precondition: null, lock: null, last: [] },
       ],
     },
   ],

@@ -36,60 +36,60 @@ const spec: JobsSpec = {
   },
   detail: {
     "temporal/task_phases": {
-      runs: [run("r0", "failed", "TASK-8 · park_task · attempt 3 · park exited 4", 0, 1800, "http://t/r0")],
+      runs: [run("r0", "FAILED", "TASK-8 · park_task · attempt 3 · park exited 4", 0, 1800, "http://t/r0")],
     },
     "woodpecker/pull_request": {
       runs: [
-        run("31", "running", "TASK-13936 · #9052 · abcdef0 · tests", 3300, null, "http://ci/repos/1/pipeline/31"),
+        run("31", "RUNNING", "TASK-13936 · #9052 · abcdef0 · tests", 3300, null, "http://ci/repos/1/pipeline/31"),
         run(
           "30",
-          "failed",
+          "FAILED",
           "TASK-12440 · #9050 · 1152cc2 · tests · step tests exited 2",
           1200,
           1800,
           "http://ci/repos/1/pipeline/30",
         ),
-        run("29", "succeeded", "0000000", 600, 840, "http://ci/repos/1/pipeline/29"),
+        run("29", "SUCCEEDED", "0000000", 600, 840, "http://ci/repos/1/pipeline/29"),
       ],
     },
-    "woodpecker/push": { runs: [run("40", "succeeded", "1234567", 2400, 2520, "http://ci/repos/1/pipeline/40")] },
+    "woodpecker/push": { runs: [run("40", "SUCCEEDED", "1234567", 2400, 2520, "http://ci/repos/1/pipeline/40")] },
   },
   dags: [
-    job("temporal/task_lifecycle", "running", {
+    job("temporal/task_lifecycle", "RUNNING", {
       runId: "r1",
       startedOn: "1970-01-01T00:50:00Z",
       active: [
         {
           runId: "r1",
-          status: "running",
+          status: "RUNNING",
           startedOn: "1970-01-01T00:50:00Z",
           step: "ci_head",
           stepStartedOn: "",
-          steps: { ci_head: "running" },
+          steps: { ci_head: "RUNNING" },
           taskId: "TASK-9",
           attempt: 2,
           failure: "ci_head exited 2",
         },
       ],
     }),
-    job("temporal/task_phases", "succeeded", {
+    job("temporal/task_phases", "SUCCEEDED", {
       failed: [
         {
           runId: "r0",
           taskId: "TASK-8",
           url: "http://t/r0",
-          status: "failed",
+          status: "FAILED",
           startedOn: "",
           finishedOn: "1970-01-01T00:30:00Z",
           params: {},
-          steps: { park_taskId: "failed" },
+          steps: { park_taskId: "FAILED" },
           attempt: 3,
           failure: "park exited 4",
         },
       ],
     }),
-    job("temporal/AlertInvestigationWorkflow", "not_started"),
-    job("woodpecker/pull_request", "failed", {
+    job("temporal/AlertInvestigationWorkflow", "NOT_STARTED"),
+    job("woodpecker/pull_request", "FAILED", {
       runId: "30",
       startedOn: "1970-01-01T00:20:00Z",
       finishedOn: "1970-01-01T00:30:00Z",
@@ -97,11 +97,11 @@ const spec: JobsSpec = {
         {
           runId: "31",
           url: "http://ci/repos/1/pipeline/31",
-          status: "running",
+          status: "RUNNING",
           startedOn: "1970-01-01T00:55:00Z",
           step: "tests",
           stepStartedOn: "",
-          steps: { tests: "running" },
+          steps: { tests: "RUNNING" },
           taskId: "TASK-13936",
           pr: 9052,
           commit: "abcdef0123456789",
@@ -113,11 +113,11 @@ const spec: JobsSpec = {
         {
           runId: "30",
           url: "http://ci/repos/1/pipeline/30",
-          status: "failed",
+          status: "FAILED",
           startedOn: "1970-01-01T00:20:00Z",
           finishedOn: "1970-01-01T00:30:00Z",
           params: {},
-          steps: { tests: "failed" },
+          steps: { tests: "FAILED" },
           taskId: "TASK-12440",
           pr: 9050,
           commit: "1152cc200628",
@@ -127,7 +127,7 @@ const spec: JobsSpec = {
         {
           runId: "29",
           url: "http://ci/repos/1/pipeline/29",
-          status: "succeeded",
+          status: "SUCCEEDED",
           startedOn: "1970-01-01T00:10:00Z",
           finishedOn: "1970-01-01T00:14:00Z",
           params: {},
@@ -140,12 +140,12 @@ const spec: JobsSpec = {
         },
       ],
     }),
-    job("woodpecker/push", "succeeded", {
+    job("woodpecker/push", "SUCCEEDED", {
       closed: [
         {
           runId: "40",
           url: "http://ci/repos/1/pipeline/40",
-          status: "succeeded",
+          status: "SUCCEEDED",
           startedOn: "1970-01-01T00:40:00Z",
           finishedOn: "1970-01-01T00:42:00Z",
           params: {},

@@ -16,9 +16,9 @@ const dag = (name: string, status: Dag["status"]): Dag => ({
 });
 const sky = {
   dagBy: {
-    "temporal/main-follow": { ...dag("temporal/main-follow", "running"), finishedOn: "2026-10-07T16:12:00Z" },
-    "temporal/apply-on-merge": dag("temporal/apply-on-merge", "failed"),
-    "temporal/backlog-sweep": dag("temporal/backlog-sweep", "succeeded"),
+    "temporal/main-follow": { ...dag("temporal/main-follow", "RUNNING"), finishedOn: "2026-10-07T16:12:00Z" },
+    "temporal/apply-on-merge": dag("temporal/apply-on-merge", "FAILED"),
+    "temporal/backlog-sweep": dag("temporal/backlog-sweep", "SUCCEEDED"),
   },
   cues: [{ dag: "temporal/apply-on-merge", event: "MERGED", on: "each merge", resolves: "forced", state: "done" }],
   board: { machine: { transitions: [{ source: "review", target: "done", event: "MERGED" }] } },

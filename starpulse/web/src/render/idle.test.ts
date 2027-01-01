@@ -132,7 +132,7 @@ describe("animating", () => {
 
   it("is false for a settled board", () => {
     const old = { at: rest.now - 600 };
-    const dag = { status: "succeeded", finishedOn: ago(600) };
+    const dag = { status: "SUCCEEDED", finishedOn: ago(600) };
 
     expect(animating({ ...rest, moves: [old], dags: [dag] })).toBe(false);
   });
@@ -147,15 +147,15 @@ describe("animating", () => {
   });
 
   it("is true while a DAG runs and false once it has just finished", () => {
-    expect(animating({ ...rest, dags: [{ status: "running", finishedOn: "" }] })).toBe(true);
-    expect(animating({ ...rest, dags: [{ status: "succeeded", finishedOn: ago(0.5) }] })).toBe(false);
+    expect(animating({ ...rest, dags: [{ status: "RUNNING", finishedOn: "" }] })).toBe(true);
+    expect(animating({ ...rest, dags: [{ status: "SUCCEEDED", finishedOn: ago(0.5) }] })).toBe(false);
   });
 
   it("is true while any of a DAG's runs is running, whatever its latest run did", () => {
-    const old = { status: "succeeded", finishedOn: ago(FLARE + 60) };
-    expect(animating({ ...rest, dags: [{ ...old, phase: "running", stepStatus: { a: "running" } }] })).toBe(true);
-    expect(animating({ ...rest, dags: [{ ...old, phase: "running", stepStatus: { a: "queued" } }] })).toBe(false);
-    expect(animating({ ...rest, dags: [{ ...old, phase: "ok" }] })).toBe(false);
+    const old = { status: "SUCCEEDED", finishedOn: ago(FLARE + 60) };
+    expect(animating({ ...rest, dags: [{ ...old, phase: "RUNNING", stepStatus: { a: "RUNNING" } }] })).toBe(true);
+    expect(animating({ ...rest, dags: [{ ...old, phase: "RUNNING", stepStatus: { a: "QUEUED" } }] })).toBe(false);
+    expect(animating({ ...rest, dags: [{ ...old, phase: "OK" }] })).toBe(false);
   });
 
   it("is true during a fly-to and a level transition", () => {
@@ -165,13 +165,13 @@ describe("animating", () => {
 
   it("is true while the pointer is on a flow line, whose dashes move", () => {
     expect(animating({ ...rest, onLine: true })).toBe(true);
-    expect(runsOnly({ ...rest, onLine: true, dags: [{ status: "running", finishedOn: "" }] })).toBe(false);
+    expect(runsOnly({ ...rest, onLine: true, dags: [{ status: "RUNNING", finishedOn: "" }] })).toBe(false);
   });
 });
 
 describe("runsOnly", () => {
   const rest: Motion = { now: 1000, moves: [], dags: [], flying: false, transitioning: false };
-  const running = { status: "running", finishedOn: "" };
+  const running = { status: "RUNNING", finishedOn: "" };
   const ago = (s: number) => new Date((rest.now - s) * 1000).toISOString();
 
   it("is true when a running DAG is all that moves", () => {
@@ -179,7 +179,7 @@ describe("runsOnly", () => {
     expect(
       runsOnly({
         ...rest,
-        dags: [{ status: "succeeded", finishedOn: ago(600), phase: "running", stepStatus: { a: "running" } }],
+        dags: [{ status: "SUCCEEDED", finishedOn: ago(600), phase: "RUNNING", stepStatus: { a: "RUNNING" } }],
       }),
     ).toBe(true);
   });

@@ -86,13 +86,13 @@
       "anyOf": [
         {
           "enum": [
-            "not_started",
-            "queued",
-            "running",
-            "succeeded",
-            "failed",
-            "aborted",
-            "skipped"
+            "NOT_STARTED",
+            "QUEUED",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED",
+            "ABORTED",
+            "SKIPPED"
           ],
           "type": "string"
         },

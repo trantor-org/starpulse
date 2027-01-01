@@ -377,11 +377,11 @@ Name the token's variable with `--token-env` and emit the event:
 
 ```sh
 starpulse event emit --source cron --type StepStarted --subject 2026-10-03 \
-  --token-env CRON_INGEST_TOKEN --data workflow=nightly --data status=running
+  --token-env CRON_INGEST_TOKEN --data workflow=nightly --data status=RUNNING
 ```
 
 A Step event is `type` `StepStarted` or `StepFinished` with no `machine`. `subject` is the run's id; `data` holds the
-`workflow`, the `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`) and, for a
+`workflow`, the `status` (`NOT_STARTED`, `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `ABORTED` or `SKIPPED`) and, for a
 step's own entry, `step` and optionally `depends`, the steps it waits on. A run's own entry names no `step`. A run's or step's `data` may also carry the facts a Jobs row draws, each when known: `task` (`TASK-N`), `pr` and `attempt` (whole numbers, 1
 or more), `commit`, `failure` and `url` (text), and for a step `startedAt` (RFC 3339 with an offset), when it started. A workflow's own facts are
 their own events: `type` `WorkflowDeclared` (sets what `data` carries and resets the rest) or `WorkflowChanged` (sets only what it
@@ -487,8 +487,8 @@ Publish through `starpulse event emit` instead.
 
 `type = "github_actions"` reads one repository's workflows: each active workflow file is a workflow named for the file
 (`ci.yml`), its jobs are the steps (waiting on their `needs`), and a job a run took once also lists its steps. A run's
-`status` and `conclusion` become StarPulse's statuses (`queued`, `running`, `succeeded`, `failed`, `aborted`,
-`skipped`) and GitHub's own label stays in `raw`; a label the mapping lacks is an error, never a failure. A
+`status` and `conclusion` become StarPulse's statuses (`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `ABORTED`,
+`SKIPPED`) and GitHub's own label stays in `raw`; a label the mapping lacks is an error, never a failure. A
 GitHub-managed dynamic workflow (`dynamic/dependabot/update-graph`) has a path that is no file: it is listed from its
 latest run's jobs alone and cannot be started.
 
@@ -546,8 +546,8 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/backup"
 - **`url` is the allowlist:** comma-separated timer units. A bare name reads the system manager and a `user/` prefix
   reads `systemctl --user`; a name without `.timer` means `<name>.timer`. Two timers with one stem are refused.
 - **Status** comes from the service's `systemctl show`: an `ActiveState` of `activating`, `active`, `reloading` or
-  `deactivating` is `running`; otherwise a `Result` other than `success` is `failed`, and `success` is `succeeded`, or
-  `not_started` when the service has never started. The engine's own state stays in `raw` as `<ActiveState>/<Result>`.
+  `deactivating` is `RUNNING`; otherwise a `Result` other than `success` is `FAILED`, and `success` is `SUCCEEDED`, or
+  `NOT_STARTED` when the service has never started. The engine's own state stays in `raw` as `<ActiveState>/<Result>`.
   The run starts at `ExecMainStartTimestamp` and ends at `ExecMainExitTimestamp`.
 - **Errors.** An allowlisted unit that does not exist, or a `systemctl` that fails or answers a timestamp not in UTC,
   shows as the instance's error, which names each such timer. The timer stays in the view with its last reading, or
@@ -598,7 +598,7 @@ url = "http://temporal.internal:8233"
 | --- | --- |
 | Activity (`ACTIVITY_TASK_SCHEDULED`) | A node named for the activity type; a `run_command_step` activity is named for the `id` of the command step it runs. A name that repeats becomes `name #2`. |
 | Child workflow (`START_CHILD_WORKFLOW_EXECUTION_INITIATED`) | A node named for the child's workflow type. |
-| Node state | Scheduled only is `queued`; started is `running`; completed is `succeeded`; failed or timed out (an activity, a child, or a child that failed to start) is `failed`; canceled or terminated is `aborted`. |
+| Node state | Scheduled only is `QUEUED`; started is `RUNNING`; completed is `SUCCEEDED`; failed or timed out (an activity, a child, or a child that failed to start) is `FAILED`; canceled or terminated is `ABORTED`. |
 | Retry | Not a node: the attempt number is the node's `raw` (`attempt 3`) once above 1. |
 | Order | A node waits on the nodes that had closed when it was scheduled, less the ones another waited-on node already follows. Nodes scheduled together, such as a fan-out, are parallel. |
 | Timer, signal, marker, search-attribute update, workflow task | Not nodes. A wait or signal only separates nodes in time. |
@@ -664,14 +664,14 @@ url = "http://ci.internal:8004/acme/app"
 | Step `depends_on` | Edges to the named steps of the same workflow. |
 | Step with no `depends_on` | Waits on the workflow's clone step (or the workflow, with none) when a sibling declares `depends_on`; otherwise the steps chain in the order they run after the workflow. |
 | Clone step | A step that waits on the workflow; later steps wait on it. |
-| Step state | `success` is `succeeded`; `failure` and `error` are `failed`; `pending` and `blocked` are `queued`; `killed`, `canceled` and `declined` are `aborted`; `skipped` is `skipped`. |
+| Step state | `success` is `SUCCEEDED`; `failure` and `error` are `FAILED`; `pending` and `blocked` are `QUEUED`; `killed`, `canceled` and `declined` are `ABORTED`; `skipped` is `SKIPPED`. |
 | Service (`type: service`) | Not drawn: a background container is no step of the order. |
 
 What does not map cleanly:
 
 - A workflow whose steps all declare `depends_on: []` runs in parallel but draws as a chain, because the server reports
   an empty list the same way as none.
-- A step skipped by a `when` rule draws as `skipped`, and a workflow the file's `when` left out of the pipeline is absent;
+- A step skipped by a `when` rule draws as `SKIPPED`, and a workflow the file's `when` left out of the pipeline is absent;
   the server reports neither the rule nor the branch.
 - A matrix workflow reports one workflow per cell; the graph draws each as its own workflow, and a `depends_on` on the
   file applies to the cell names the server reports, which the config read cannot match when the names differ.

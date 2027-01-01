@@ -29,7 +29,7 @@ pub struct OpenRun {
 #[serde(deny_unknown_fields)]
 pub struct CloseRuns {
     ids: Vec<String>,
-    /// `done` or `failed`.
+    /// `DONE` or `FAILED`.
     outcome: String,
     reason: Option<String>,
 }

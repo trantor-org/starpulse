@@ -29,21 +29,21 @@ describe("an agent's colour", () => {
 
 describe("a tied DAG's orbiter", () => {
   it("draws the Spinner while its DAG runs", () => {
-    expect(orbiterLook("running")).toEqual({ spin: true, color: DAG_COLOR.RUNNING, dashed: false });
+    expect(orbiterLook("RUNNING")).toEqual({ spin: true, color: DAG_COLOR.RUNNING, dashed: false });
   });
 
   it("shows its last run's colour at rest, with a plain ring", () => {
-    expect(orbiterLook("succeeded")).toEqual({ spin: false, color: DAG_COLOR.SUCCEEDED, dashed: false });
-    expect(orbiterLook("aborted")).toEqual({ spin: false, color: DAG_COLOR.ABORTED, dashed: false });
+    expect(orbiterLook("SUCCEEDED")).toEqual({ spin: false, color: DAG_COLOR.SUCCEEDED, dashed: false });
+    expect(orbiterLook("ABORTED")).toEqual({ spin: false, color: DAG_COLOR.ABORTED, dashed: false });
   });
 
   it("draws red with a dashed ring after a failed run", () => {
-    expect(orbiterLook("failed")).toEqual({ spin: false, color: DAG_COLOR.FAILED, dashed: true });
+    expect(orbiterLook("FAILED")).toEqual({ spin: false, color: DAG_COLOR.FAILED, dashed: true });
   });
 
   it("is slate for a DAG that has not reported, and for one that is only queued", () => {
     expect(orbiterLook("")).toMatchObject({ spin: false, color: token("slate"), dashed: false });
-    expect(orbiterLook("queued")).toMatchObject({ spin: false, color: token("slate"), dashed: false });
+    expect(orbiterLook("QUEUED")).toMatchObject({ spin: false, color: token("slate"), dashed: false });
   });
 });
 

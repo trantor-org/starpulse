@@ -18,7 +18,7 @@ import {
 import { jobsData } from "../../tests/jobsFixtures";
 import type { Dag, DagStep, JobRun, Machine, RunStatus } from "../../api";
 
-const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({
+const step = (name: string, depends: string[] = [], status: RunStatus = "SUCCEEDED"): DagStep => ({
   name,
   depends,
   status,
@@ -54,28 +54,28 @@ const board: Machine = {
 const data: DagData = jobsData({
   now: 1000,
   dags: [
-    dag("runs/pr-watch", "succeeded", { finishedOn: "1970-01-01T00:10:00Z", startedOn: "1970-01-01T00:09:00Z" }),
-    dag("runs/triage", "failed", {
-      steps: [step("scan"), step("fix", ["scan"], "failed")],
+    dag("runs/pr-watch", "SUCCEEDED", { finishedOn: "1970-01-01T00:10:00Z", startedOn: "1970-01-01T00:09:00Z" }),
+    dag("runs/triage", "FAILED", {
+      steps: [step("scan"), step("fix", ["scan"], "FAILED")],
       finishedOn: "1970-01-01T00:12:00Z",
     }),
-    dag("runs/reaper", "not_started"),
-    dag("runs/backup", "queued"),
-    dag("runs/deploy", "succeeded", {
+    dag("runs/reaper", "NOT_STARTED"),
+    dag("runs/backup", "QUEUED"),
+    dag("runs/deploy", "SUCCEEDED", {
       finishedOn: "1970-01-01T00:11:00Z",
       active: [
         {
           runId: "r1",
-          status: "running",
+          status: "RUNNING",
           startedOn: "1970-01-01T00:15:00Z",
           step: "b",
           stepStartedOn: "",
-          steps: { a: "succeeded", b: "running" },
+          steps: { a: "SUCCEEDED", b: "RUNNING" },
         },
       ],
     }),
-    dag("runs/lost", "aborted"),
-    dag("runs/stray", "succeeded"),
+    dag("runs/lost", "ABORTED"),
+    dag("runs/stray", "SUCCEEDED"),
   ],
   domains: [
     { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/reaper" }] },
@@ -370,7 +370,7 @@ describe("the page's snapshot as the Jobs view reads it", () => {
 describe("how long a run took", () => {
   const run = (over: Partial<JobRun>): JobRun => ({
     key: "1",
-    status: "succeeded",
+    status: "SUCCEEDED",
     line: "",
     url: "",
     live: false,

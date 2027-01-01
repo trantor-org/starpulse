@@ -67,7 +67,7 @@ const snap = (
   dags: [
     {
       name: "board-scheduler",
-      status: "succeeded",
+      status: "SUCCEEDED",
       runId: "r",
       startedOn: "",
       finishedOn,

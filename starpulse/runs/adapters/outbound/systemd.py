@@ -83,8 +83,8 @@ def _iso(timestamp: str) -> str:
 
 
 def _status(active: str, result: str, started: str) -> RunStatus:
-    """The status a service's `ActiveState`, `Result` and start time become; a run still going is `running`, a `Result`
-    other than `success` is `failed`, and a service that never started is `not_started`."""
+    """The status a service's `ActiveState`, `Result` and start time become; a run still going is `RUNNING`, a `Result`
+    other than `success` is `FAILED`, and a service that never started is `NOT_STARTED`."""
     if active in _IN_FLIGHT:
         return RunStatus.RUNNING
     if result != "success":

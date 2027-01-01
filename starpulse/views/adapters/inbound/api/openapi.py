@@ -22,8 +22,9 @@ intake receiver, on an address of its own, takes the events and webhooks that fe
 
 A write or list filter of `/api/v1` takes a value of a fixed set, and a lane, state, task type or task kind of the
 board, in any spelling: case is ignored and each character that is not a letter or digit reads as `_`, so `sign-off`
-and `SIGN_OFF` are one value. An answer holds the declared spelling. Free text is kept as sent, and the lanes, types,
-kinds and compared values a policy or machine document names are read as written.
+and `SIGN_OFF` are one value. An answer holds the declared spelling. A run or step status and an action's `outcome`
+are taken only as declared, such as `SUCCEEDED`. Free text is kept as sent, and the lanes, types, kinds and compared
+values a policy or machine document names are read as written.
 
 An answer may leave out a field that is not `required`: read it as null.
 

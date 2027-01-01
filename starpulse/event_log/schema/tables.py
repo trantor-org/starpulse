@@ -680,7 +680,7 @@ check_results = Table(
     Index("ix_check_results_task", "task_id", "id"),
 )
 
-#: One row per action the task actor ran, `waiting` until it ends, and per failure of its own, which names no policy.
+#: One row per action the task actor ran, `WAITING` until it ends, and per failure of its own, which names no policy.
 #: `key` names the moment, policy and binding, so a moment handed again takes no action twice; `depth` is how many policy
 #: actions led to the moment its failure raises. A task's rows go with it; an action on no task, such as a milestone's,
 #: names none.

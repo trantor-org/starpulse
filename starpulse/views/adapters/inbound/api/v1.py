@@ -230,7 +230,7 @@ _ACTOR_HISTORY_FIELDS = {
     "policy": Takes(COMPARISONS, "of this policy"),
     "rule": Takes(COMPARISONS, "of this rule"),
     "action": Takes(COMPARISONS, "of this kind of action", (*ACTION_KINDS, ACTOR_FAULT)),
-    "outcome": Takes(COMPARISONS, "with this outcome", tuple(map(str, ActionOutcome))),
+    "outcome": Takes(COMPARISONS, "with this outcome", ActionOutcome),
     "startedOn": Takes(_TIMED, "started then", datetime),
 }
 
