@@ -28,6 +28,7 @@ from starpulse.contracts.tasks.classification import Effort, Model
 from starpulse.contracts.tasks.lens_note import LensNote
 from starpulse.contracts.tasks.risk import Risk, RiskState
 from starpulse.contracts.tasks.routing import Level
+from starpulse.contracts.tasks.source import SourceRead
 from starpulse.contracts.tasks.tiers import Tier
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.store_values import CheckVerdict, LinkRole
@@ -96,8 +97,9 @@ class DependencyV1(_Api):
     question: str | None = Field(
         None, description="The question asked of the operator; null when it waits on a task or an incident."
     )
-    source: str | None = Field(
-        None, description="The incident that parked it, such as `incident.ci.wedged`; null when no incident did."
+    source: SourceRead = Field(
+        None,
+        description="The incident that parked it: the `source` of the task that owns it; null when no incident did.",
     )
     done: bool = Field(False, description="Whether the wait is over: the task waited on is done or archived.")
 
@@ -158,11 +160,11 @@ class TaskListedV1(_Api):
         "none.",
         json_schema_extra=_SET,
     )
-    source: str = Field(
+    source: SourceRead = Field(
         ...,
-        description="What filed the task, when a program did: a key that program picks for the cause, such as an "
-        "incident's name. The program looks for a task with the same `source` before it files one, so it does not file "
-        "the same task twice. Empty when no program named one, as for a task a person files.",
+        description="The task's deduplication key, and nothing else: the program that files tasks and its own key for "
+        "the cause, so that it does not file the same task twice. Null when the task has none, as for a task a person "
+        "files. Where a task came from is written in its description.",
     )
     model: Model | None = Field(
         ...,
@@ -351,7 +353,11 @@ class SessionLinkV1(_Api):
 class IncidentV1(_Api):
     """The incident a task owns."""
 
-    source: str = Field(..., description="The incident's name, `incident.<type>.<key>`, such as `incident.ci.wedged`.")
+    source: SourceRead = Field(
+        ...,
+        description="The owning task's `source`, its deduplication key: producer `incident` and key `<topic>.<key>`, such "
+        "as `ci.wedged` for the incident whose messages go to `incident.ci.wedged`.",
+    )
     openedOn: AwareDatetime | None = Field(
         None, description="When it opened; null on a record kept before the time was."
     )
@@ -648,7 +654,7 @@ class TaskRelationV1(_Api):
     relatedTaskId: UUID = Field(..., description="The task it waits on or follows.")
     relatedTaskKey: str = Field(..., description="The key of the task `relatedTaskId` names.")
     criterion: int | None = Field(..., description="The one acceptance criterion waited on; null for the whole task.")
-    source: str | None = Field(..., description="The incident that parked the task on the other; null for none.")
+    source: SourceRead = Field(..., description="The incident that parked the task on the other; null for none.")
     done: bool | None = Field(..., description="Whether the wait no longer holds the task back; null for `FOLLOWS`.")
 
 

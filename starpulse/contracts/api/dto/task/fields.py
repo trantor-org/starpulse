@@ -26,6 +26,7 @@ from starpulse.contracts.tasks.lens_note import LensNotes
 from starpulse.contracts.tasks.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
 from starpulse.contracts.tasks.risk import Risks
 from starpulse.contracts.tasks.routing import Level, cause
+from starpulse.contracts.tasks.source import SourceWrite
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.store_values import Proof
 from starpulse.contracts.values.task_values import ProofKind
@@ -135,7 +136,7 @@ class _Fields(TypedDict, total=False):
     #: What a park for the operator asks: what happened, the blocker, two to five options and the question.
     ask: OperatorAsk | None
     milestone: str
-    source: str
+    source: SourceWrite
     follows: str
     labels: list[str]
     dependencies: list[str]

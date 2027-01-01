@@ -19,6 +19,7 @@ import { refusalOf } from "../../api/refusal";
 import {
   PAGE_SIZE,
   dependencyOfV1,
+  incidentName,
   listed,
   listedRelations,
   milestoneKey,
@@ -642,7 +643,7 @@ export function detailOfV1(task: TaskDetailV1): TaskDetail {
     archiveTime: archivedOn,
     rel: {
       incident: held && {
-        source: held.source,
+        source: incidentName(held.source) ?? "",
         openedAt: held.openedOn,
         finders: held.finders,
         topic: held.topic,

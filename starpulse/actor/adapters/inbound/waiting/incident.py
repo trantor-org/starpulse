@@ -9,7 +9,15 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.shared import logger
 from starpulse.actor.model import derivation, incident_park
 from starpulse.event_log.asks import incident_requests
-from starpulse.event_log.tasks.incident_scope import GLOBAL, INCIDENT_LABEL, dependency_closure, holds, topic_of
+from starpulse.event_log.tasks.incident_scope import (
+    GLOBAL,
+    INCIDENT_LABEL,
+    dependency_closure,
+    holds,
+    incident_name,
+    incident_source,
+    topic_of,
+)
 from starpulse.event_log.tasks.incident_scope import finders as finders_of
 
 if TYPE_CHECKING:  # annotation only
@@ -43,9 +51,9 @@ class IncidentMixin:
         already records joins that owner, parking only the joining finder's task."""
         if self._state is None:
             return
-        for source, row in incident_requests.requested(self._state).items():
-            if self._open_incident(source, row):  # a locked board keeps the request, which its own retry makes again
-                incident_requests.withdraw(self._state, source, row["at"])
+        for subject, row in incident_requests.requested(self._state).items():
+            if self._open_incident(subject, row):  # a locked board keeps the request, which its own retry makes again
+                incident_requests.withdraw(self._state, subject, row["at"])
 
     def covering(self: TaskActor, name: str) -> list[str]:
         """The owner of each open `global` incident, which holds `name` from starting whatever its lane: none holds its own
@@ -126,8 +134,9 @@ class IncidentMixin:
                 logger.warning("task actor: the failure of %s was not written on %s: %s", finder, owner, written.output)
         return told, locked
 
-    def _open_incident(self: TaskActor, source: str, row: Mapping[str, Any]) -> bool:
+    def _open_incident(self: TaskActor, subject: str, row: Mapping[str, Any]) -> bool:
         """Make the open `row` asks for; False while a locked board left a task unparked, so the request must stay."""
+        source = incident_source(subject)
         failing = bool(row.get("failingPull"))
         with self._lock:
             owner, filed = self._incident_owner(source, row)
@@ -186,7 +195,7 @@ class IncidentMixin:
             "at": int(row["at"]),
         }
         try:
-            self._publish(source, json.dumps(body).encode())
+            self._publish(subject, json.dumps(body).encode())
         except Exception:  # the next open of the incident publishes it again
             logger.exception("task actor: the incident %s was not published", source)
             return not locked
@@ -239,7 +248,7 @@ class IncidentMixin:
         if not (added := {owner: source for owner, source in sources.items() if owner not in waits}):
             return False
         comment = (
-            f"Waiting on {', '.join(added)} too: {', '.join(added.values())} holds every task; "
+            f"Waiting on {', '.join(added)} too: {', '.join(map(incident_name, added.values()))} holds every task; "
             "it is released when its other blockers clear too."
         )
         written = self._apply(name, incident_park.changes(waits, added), comment, again=again)
@@ -265,7 +274,10 @@ class IncidentMixin:
         `global` incident on the tasks already Waiting). Whether a locked board left one unparked:
         its retry opens the incident again."""
         exempt = {owner, *self._dependency_closure(owner)}
-        comment = f"Waiting on {owner}: this task's session found {source}; it is released when {owner} is Done."
+        comment = (
+            f"Waiting on {owner}: this task's session found {incident_name(source)}; "
+            f"it is released when {owner} is Done."
+        )
         locked = False
         lanes = (self._feed.roles.ready, self._feed.roles.waiting, self._feed.roles.working)
         for agent in self._feed.open_tasks():

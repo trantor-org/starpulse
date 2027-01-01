@@ -6,7 +6,7 @@ from typing import Any
 from starpulse.contracts.policies.guards import Move
 from starpulse.contracts.tasks.risk import risk_state
 from starpulse.contracts.values.state_values import Lane
-from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, finders
+from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, finders, topic_of
 
 #: What an agent reads on the archived move: the move is the task actor's, and an agent asks for it through an edit.
 ARCHIVE_REQUEST = (
@@ -59,7 +59,7 @@ def incident_row(record: Mapping[str, Any], fixes: list[str]) -> dict[str, Any] 
         "source": held["source"],
         "openedAt": held.get("at"),
         "finders": finders(held),
-        "topic": held["source"].split(".")[1],
+        "topic": topic_of(held["source"]),
         "failingPull": held.get("failingPull", False),
         "fixPulls": fixes,
         "parked": [{"id": name, "key": name} for name in held.get("parked", [])],

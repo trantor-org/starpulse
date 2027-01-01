@@ -301,6 +301,11 @@ first. Migrations are expand/contract for durable tables: one that only adds kee
 before it, and a test fails a migration that both adds and drops, or drops a column the release before it still declares. A release whose chain lacks the store's revision refuses it with `StoreNotMigrated`;
 the rollback steps refuse such a target before the install.
 
+An upgrade from a release that stored a task's `source` as free text converts each one to `producer:key`: the config's
+`[store] source_rules` name the older keys of your own programs ([settings reference](serving.md#settings-reference)),
+and any other text no rule takes moves to the end of its task's description as a `Provenance:` line. Set the rules
+before that upgrade: it reads them once. A rollback restores what each task held.
+
 `starpulse migrate --check` migrates nothing. It prints `{"store", "settled", "renames_or_drops"}`, the last naming the revisions marked as renaming or dropping that a migrate would run, and exits 0 when settled, else 1. A deploy holds the running `serve` when that list is not empty.
 
 `starpulse migrate --revision` prints `{"store", "revision"}`: the schema revision the store records, null when the store is missing or was never migrated. It assembles no board, migrates nothing and creates no store; it excludes `--check` and `--downgrade`.

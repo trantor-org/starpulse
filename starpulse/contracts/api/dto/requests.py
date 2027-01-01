@@ -31,6 +31,7 @@ from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
 from starpulse.contracts.sessions.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.tasks.classification import CHECKED, Effort, Model, Priority, Size, refuse_shape
 from starpulse.contracts.tasks.routing import Level, cause
+from starpulse.contracts.tasks.source import SourceWrite
 from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.store_values import START_MODES, LinkRole, Proof
@@ -241,7 +242,7 @@ class CreateSpec(_Request):
     milestone: str | None = None
     status: Status | None = None
     type: Type | None = None
-    source: str | None = None
+    source: SourceWrite = None
     follows: str | None = None
     causedBy: (
         Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(lambda value: value and cause(value))]

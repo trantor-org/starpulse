@@ -307,6 +307,12 @@ def _at(cell: str, path: str, text: bool = False) -> str:
     return f"{cell} {'->>' if text else '->'} {_q(path)}"
 
 
+def _source_json(held: str) -> str:
+    """The stored `producer:key` text `held` as the API's source object, JSON null for none."""
+    parts = f"'producer', substr({held}, 1, instr({held}, ':') - 1), 'key', substr({held}, instr({held}, ':') + 1)"
+    return f"json(CASE WHEN coalesce({held}, '') = '' THEN 'null' ELSE json_object({parts}) END)"
+
+
 def _text(name: str) -> str:
     return f"coalesce({_column(name)}, '')"
 
@@ -351,7 +357,7 @@ def _card_dependencies(shape: Shape) -> str:
             f'WHERE w."task_wait_id" = dependency."link")'
         ),
         "question": "NULL",
-        "source": "dependency.source",
+        "source": _source_json("dependency.source"),
         "taskId": "dependency.uuid",
         "taskKey": "dependency.value",
         "taskTitle": "dependency.title",
@@ -474,7 +480,7 @@ _PLAIN: dict[str, str] = {
     "state": f"coalesce({_key_of(_column('state_id'))}, '')",
     "impact": _text("impact"),
     "urgency": _text("urgency"),
-    "source": _text("source"),
+    "source": _source_json(_column("source")),
     "tier": f"CASE WHEN EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = {_q(OVERRIDE)}) THEN {_q(OVERRIDE)} "
     f"WHEN {_column('type')} = 'bug' THEN {_q(TierName.BUG)} "
     f"WHEN {_column('kind')} = 'decide' THEN {_q(TierName.DECIDE)} ELSE {_q(DEFAULT_TIER)} END",
@@ -667,7 +673,21 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
             continue  # every Task meets it, and asking reads each row
         any_of = " OR ".join(_term(term, f"term{n}_{m}", params) for m, term in enumerate(group))
         where.append(f"({any_of})")
+    if sources := _sources_required(selection.terms):
+        # bound one by one: SQLite reads the index for a list of values it can count, not for a subquery's
+        params.update({f"sourced_{n}": source for n, source in enumerate(sources)})
+        where.append(f"{_column('source')} IN ({', '.join(f':sourced_{n}' for n in range(len(sources)))})")
     return where, params
+
+
+def _sources_required(terms: Sequence[Sequence[Term]]) -> list[str]:
+    """The stored sources a Task may hold when `terms` require both its producer and its key, empty otherwise. The
+    column's own text is what its index finds; the condition on each half alone reads every Task."""
+    required = {group[0].field: group[0].value for group in terms if len(group) == 1 and group[0].op == "="}
+    producers, keys = required.get("source.producer", ()), required.get("source.key", ())
+    if "" in producers:  # a Task with no source has the empty producer, and no `:` to pair on
+        return []
+    return [f"{producer}:{key}" for producer in producers for key in keys]
 
 
 def _stored_as_is(text: str) -> bool:
@@ -726,6 +746,12 @@ _HELD_IN = {
         f"AND {_NEWEST_LINK})))"
     ),
     "source": f"{_text('source')} IN {{0}}",
+    # the two halves of the stored `producer:key`, each empty for a Task with no source
+    "source.producer": f"substr({_text('source')}, 1, instr({_text('source')}, ':') - 1) IN {{0}}",
+    "source.key": (
+        f"CASE WHEN instr({_text('source')}, ':') = 0 THEN '' "
+        f"ELSE substr({_text('source')}, instr({_text('source')}, ':') + 1) END IN {{0}}"
+    ),
     "labels": f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value IN {{0}})",
     "milestoneId": (
         f"({_column('milestone_id')} IN {{0}} OR {_column('milestone_id')} IN "

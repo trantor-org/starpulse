@@ -15,7 +15,7 @@ or process), so the chain runs under SQLite's write lock: the first opener build
 
 import re
 import threading
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager, nullcontext
 from functools import cache
 from pathlib import Path
@@ -64,11 +64,16 @@ class StoreNotMigrated(RuntimeError):
     """The store is not at the schema revision the chain declares; `starpulse migrate` brings it there."""
 
 
-def alembic_config(db: Connection, migrations: Path = _MIGRATIONS) -> AlembicConfig:
-    """The configuration of the chain in `migrations` (the event log's by default); its environment runs on `db`."""
+def alembic_config(
+    db: Connection, migrations: Path = _MIGRATIONS, source_rules: Sequence[tuple[str, str, str]] = ()
+) -> AlembicConfig:
+    """The configuration of the chain in `migrations` (the event log's by default); its environment runs on `db`.
+    `source_rules` is `[store] source_rules`, each `(match, producer, key)`, which the revision that gives a task source
+    its form reads."""
     config = AlembicConfig()
     config.set_main_option("script_location", str(migrations))
     config.attributes["connection"] = db
+    config.attributes["source_rules"] = source_rules
     return config
 
 
@@ -176,9 +181,9 @@ def revision(engine: Engine) -> str:
         return _recorded(db) or ""
 
 
-def migrate(engine: Engine, *, through: str = "head") -> None:
+def migrate(engine: Engine, *, through: str = "head", source_rules: Sequence[tuple[str, str, str]] = ()) -> None:
     """Bring the SQLite store `engine` opens to the chain's head, building it, or to revision `through` when one is
-    named."""
+    named; `source_rules` is as for `alembic_config`."""
     with _RUNNING, engine.connect() as db:
         if through == "head" and _settled(db):
             return
@@ -186,7 +191,7 @@ def migrate(engine: Engine, *, through: str = "head") -> None:
             recorded = _recorded(db)
             if _ahead(recorded) or recorded in SQUASHED:
                 raise _refusal(engine, recorded)
-            command.upgrade(alembic_config(db, _MIGRATIONS), through)
+            command.upgrade(alembic_config(db, _MIGRATIONS, source_rules), through)
 
 
 def downgrade(engine: Engine, to: str) -> None:

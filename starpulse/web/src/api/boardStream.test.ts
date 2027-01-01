@@ -1318,7 +1318,12 @@ describe("openStream", () => {
       dependencies: [
         { kind: "TASK" as const, source: null, task: { key: "TASK-5" }, criterion: null },
         { kind: "TASK" as const, source: null, task: { key: "TASK-6" }, criterion: 2 },
-        { kind: "INCIDENT" as const, source: "incident.ci.wedged", task: { key: "TASK-7" }, criterion: null },
+        {
+          kind: "INCIDENT" as const,
+          source: { producer: "incident", key: "ci.wedged" } as unknown as null,
+          task: { key: "TASK-7" },
+          criterion: null,
+        },
       ],
     };
     const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });

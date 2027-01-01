@@ -190,9 +190,11 @@ EXTRA: dict[str, frozenset[str]] = {
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in, by design: a create takes criteria
-#: as text where the record holds items. An Event holds both criteria lists as one list tagged by kind, with evidence,
+#: as text where the record holds items, and a create and an edit take `source` as `{producer, key}` where the record
+#: holds `producer:key`. An Event holds both criteria lists as one list tagged by kind, with evidence,
 #: and a comment with the stamp its task file showed.
 FORMS: dict[str, frozenset[str]] = {
-    "create": frozenset({"acceptanceCriteria", "definitionOfDone"}),
+    "create": frozenset({"acceptanceCriteria", "definitionOfDone", "source"}),
+    "edit": frozenset({"source"}),
     "event": frozenset({"criteria", "comments"}),
 }

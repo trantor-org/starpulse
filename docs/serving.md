@@ -231,7 +231,7 @@ The tool asks the actor to open the incident (`POST /api/v1/incidents`, `type` t
 `incidents.requested` state until the actor makes it, so an open asked while the actor is down is made when it returns)
 and touches no task itself; the request carries the finder's `failure` (required, the operation and its error line), kept per finder.
 The actor holds the owner task: it joins the open one recorded for source
-`incident.<topic>.<key>` (each token as `board_subscribe` writes one), else files one, so two finders never make two;
+`{producer: incident, key: <topic>.<key>}` (each token as `board_subscribe` writes one), else files one, so two finders never make two;
 `owner` names an existing open task instead. It records the incident on the owner task's memory, labels it `incident`,
 states the failure, the finder's session and its tasks in a filed owner's description (a joining finder, or one naming an `owner`, comments its own on the owner), parks the finder's own task on it and publishes `incident.<topic>.<key>` to the NATS server as a plain message, which the
 bridge's one stream also keeps (it takes `incident.>` beside the board's own subjects, an existing stream gaining it at
@@ -888,6 +888,7 @@ Control session.
 #### Top level
 
 - `database_url` (text): The `sqlite:///` URL of the history store's file; unset, `starpulse-history.sqlite` beside the config. SQLite is the only store StarPulse supports.
+- `store` (`[store]` table): What upgrading the history store reads of the data it holds.
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its children to, in megabytes (see Child processes), set as `[worker_memory.writer]`, `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `writer` 512/1024, `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
 - `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. The intake receiver or the `[bridge]` listener on the same host and port is refused at load.
@@ -1003,6 +1004,16 @@ Control session.
 - `phase_s` (number, above 0, default `21600.0`): Seconds a working task may stay in one phase with no phase-final event before it is parked in Needs attention, whatever its holder does; time it was frozen does not count.
 - `phase_resumes` (whole number, 1 or more, default `3`): How often a holder is resumed in one phase with no phase-final event before its task is parked.
 - `fresh_after_s` (number, 0 or more, default `0.0`): Seconds a task may be paused before its wake starts a new session, which reads the checkpoint the pause left, instead of reopening the earlier conversation. A pause that left none reopens it. 0, the default, always reopens.
+
+#### [[store.source_rules]]
+
+- `match` (text, required): A regular expression that takes the whole of an older source.
+- `producer` (text, required): The producer the source is filed under.
+- `key` (text, default `""`): The source's key, as a replacement template of `match`: `\1` is its first group. Left out, or expanding to nothing, it is `default`. It is lower-cased, and a key that still holds a character none may becomes `sha256-` and the first 24 hex digits of the SHA-256 of the expanded text.
+
+#### [store]
+
+- `source_rules` (list of `[[store.source_rules]]` table): How `starpulse migrate` reads a task source an older release stored as free text, once, as it upgrades the store: the first rule whose `match` takes the whole source gives its producer and key. A source no rule takes is kept when it already reads `producer:key` (an incident's `incident.<topic>.<key>` becomes `incident:<topic>.<key>`), and any other moves to the end of its task's description as a `Provenance:` line.
 
 #### [worker_memory.<context>]
 
@@ -1643,7 +1654,7 @@ re-derived each poll, so a restart onto the new build settles the dependents its
 With a `[board.actor]` table, `serve` runs the task actor: an in-process worker that moves a task out of a lane when a
 fact that lane's machine state waits on (`waits`, [Public surface](public-surface.md)) holds, through the board's task
 editor as actor `starpulse/task-actor`. The board must edit tasks, else `serve` refuses to start. The table's keys are `repo`, `owner_source` and `merge_label`; the deprecated `gitmodules` and `branches` are ignored with a warning. `repo` (`owner/name`) names the board's own repository: its pull
-requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `source` prefix of the tasks that own a shared check failure; with it and `repo` set, the `stale_owner` field (below) reads that repository's `main`.
+requests read as `PR #N` in a closing comment, every other repository's as its URL. `owner_source` is the `producer:key` prefix of the `source` of the tasks that own a shared check failure; with it and `repo` set, the `stale_owner` field (below) reads that repository's `main`.
 
 `merge_label` names the pull request label that gives merge intent. With the `github` adapter enabled, adding it to a
 pull request adds a label of the same name to each task linking that pull request, and removing it removes the task's,
@@ -1789,7 +1800,7 @@ The fields:
   comments read. A `wait` answer never holds it. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident
   covers the task. A Claude Code holder whose user's last action was to stop it takes no message from a program, so the actor instead ends its process if one runs (a busy one is tried again) and has it resumed with the answer as the user's own prompt. When the starter cannot reopen it, or `[session] fresh_after_s` starts it fresh, the answer is in the new session's first message. An answer still owed when the harness reports that the session started or took a prompt is tried again after the start bound: one its user wrote to takes it in the inbox, and one still stopped, reopened with nothing typed included, is resumed with it. An open `global` incident covering the task holds an answer not yet submitted for the task's next session start. The answered move of an open one is marked quiet too, since that prompt carries the answer. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody while that session's turn is open. When the session settles with the move unheard, the settle resumes it as any idle holder.
-- `stale_owner`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. It closes a Ready task, and the closing note names the green commit.
+- `stale_owner`: the task's `source`, read as `producer:key`, starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. It closes a Ready task, and the closing note names the green commit.
 - `heard_waits`: an event the task is parked on arrived (below) and no dependency is open. The move marks every `event` Start Criteria met, the unheard ones too, so no later answered `wait` parks on them.
 - `past_deadline`: a Waiting task is past its service level expectation, which the lane's state declares as
   `sle: {grace_days}` (default 2): `grace_days` past the latest `expect_by` its Start Criteria declare (an ISO date or

@@ -8,6 +8,7 @@ coercion), and refuses the first violation as one line naming its key; a check t
 `config.load`.
 """
 
+import re
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -28,6 +29,7 @@ from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
 from starpulse.bridge.subjects.naming import token
 from starpulse.bridge.subjects.subscriptions import parse_rules
 from starpulse.contracts.events.adapter_records import RefKind
+from starpulse.contracts.tasks.source import PRODUCER_PATTERN
 from starpulse.contracts.values.store_values import Dimension
 from starpulse.event_log.database.location import sqlite_file
 from starpulse.runtime.nats_server.server import DEFAULT_BOARD
@@ -589,6 +591,48 @@ class CiFile(_Table):
     )
 
 
+class SourceRuleFile(_Table):
+    """One `[[store.source_rules]]` table."""
+
+    model_config = ConfigDict(title="[[store.source_rules]]")
+
+    match: str = Field(min_length=1, description="A regular expression that takes the whole of an older source.")
+    producer: str = Field(pattern=PRODUCER_PATTERN, description="The producer the source is filed under.")
+    key: str = Field(
+        default="",
+        description=(
+            "The source's key, as a replacement template of `match`: `\\1` is its first group. Left out, or expanding "
+            "to nothing, it is `default`. It is lower-cased, and a key that still holds a character none may becomes "
+            "`sha256-` and the first 24 hex digits of the SHA-256 of the expanded text."
+        ),
+    )
+
+
+def _expands(rule: SourceRuleFile) -> SourceRuleFile:
+    try:
+        re.compile(rule.match).sub(rule.key, "")
+    except (re.error, IndexError) as error:
+        raise ValueError(f"match {rule.match!r} with key {rule.key!r}: {error}") from None
+    return rule
+
+
+class StoreFile(_Table):
+    """The `[store]` table."""
+
+    model_config = ConfigDict(title="[store]")
+
+    source_rules: list[Annotated[SourceRuleFile, AfterValidator(_expands)]] = Field(
+        default=[],
+        description=(
+            "How `starpulse migrate` reads a task source an older release stored as free text, once, as it upgrades "
+            "the store: the first rule whose `match` takes the whole source gives its producer and key. A source no "
+            "rule takes is kept when it already reads `producer:key` (an incident's `incident.<topic>.<key>` becomes "
+            "`incident:<topic>.<key>`), and any other moves to the end of its task's description as a `Provenance:` "
+            "line."
+        ),
+    )
+
+
 def _topics_agree(bridge: BridgeFile) -> None:
     if unmatchable := [topic for topic in bridge.topics if topic != token(topic)]:
         raise ValueError(
@@ -621,6 +665,9 @@ class ConfigFile(_Table):
             "The `sqlite:///` URL of the history store's file; unset, `starpulse-history.sqlite` beside the config. "
             "SQLite is the only store StarPulse supports."
         ),
+    )
+    store: StoreFile | None = Field(
+        default=None, description="What upgrading the history store reads of the data it holds."
     )
     worker_memory: dict[Literal["writer", "api", "contexts"], MemoryFile] = Field(
         default={},

@@ -180,6 +180,8 @@ class Config:
     """The `[board]` table, the native board's settings."""
     database_url: str | None = None
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
+    source_rules: tuple[tuple[str, str, str], ...] = ()
+    """`[store] source_rules`, each `(match, producer, key)`: how an upgrade of the store reads older task sources."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     repos: tuple[Repo, ...] = ()
@@ -703,6 +705,9 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
         harnesses,
         board=board,
         database_url=file.database_url,
+        source_rules=tuple((rule.match, rule.producer, rule.key) for rule in file.store.source_rules)
+        if file.store
+        else (),
         faro_url=file.faro_url,
         task_search_url=file.task_search_url,
         producers=senders,

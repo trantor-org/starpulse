@@ -44,7 +44,7 @@ _LISTED: dict[str, Any] = {
     "followsId": s.EARLIER_TASK_ID,
     "followsKey": s.EARLIER_TASK,
     "timeBudget": 1800,
-    "source": "",
+    "source": None,
     "model": ModelClass.STANDARD,
     "effort": EffortLevel.HIGH,
     "labels": ["api"],

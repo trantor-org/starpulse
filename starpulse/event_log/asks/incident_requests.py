@@ -1,6 +1,6 @@
 """The incident opens an agent asked for and the task actor has not yet made: a map of the `state` bucket (`kept`).
 
-The API keeps a request per incident source (`incident.<topic>.<key>`); the task actor records the incident on its owner
+The API keeps a request per incident subject (`incident.<topic>.<key>`); the task actor records the incident on its owner
 task, parks its finder on it and publishes it, then takes the request back. The two meet only here, so an
 open asked while the actor was down is made when it returns.
 """
