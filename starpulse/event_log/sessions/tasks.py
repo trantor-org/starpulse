@@ -56,11 +56,6 @@ logger = logging.getLogger(__name__)
 
 _SESSION = TypeAdapter(SessionId)
 
-#: `links_of`, as fixed SQL: each open of a task runs it, and building the statement costs several times running it.
-_LINKS_OF = (
-    'SELECT "task_id", "session", "harness", "at", "replaces", "model", "effort", "reason" FROM "session_tasks"'
-    ' WHERE "task_id" IN (SELECT value FROM json_each(:tasks)) ORDER BY "at", "id"'
-)
 _WAKING = "waking"
 
 
@@ -421,17 +416,6 @@ def link_of(row: Mapping[str, Any]) -> dict[str, Any] | None:
         "effort": row["effort"],
         "reason": row["reason"],
     }
-
-
-def links_of(engine: Engine, tasks: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-    """`link_of` each session bound to each Task UUID in `tasks`, oldest binding first, read in one statement; a Task
-    with none is absent."""
-    held: dict[str, list[dict[str, Any]]] = {}
-    with connected(engine) as db:
-        for row in db.exec_driver_sql(_LINKS_OF, {"tasks": json.dumps(list(tasks))}).mappings():
-            if link := link_of(row):
-                held.setdefault(row["task_id"], []).append(link)
-    return held
 
 
 class Listed(NamedTuple):

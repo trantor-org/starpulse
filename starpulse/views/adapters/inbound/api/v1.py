@@ -248,7 +248,7 @@ class _Wrote(NamedTuple):
 
 def _views(api: Api) -> TaskViews:
     board = api.board
-    return TaskViews(api.feed, board.read_owned, board.comments_of, api.history.engine, board.read_full)
+    return TaskViews(api.feed, board.read_listed, board.read_full)
 
 
 @answers("v1_tasks")

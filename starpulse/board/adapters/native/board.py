@@ -29,9 +29,9 @@ from starpulse.board.adapters.native.proposed import Proposals
 from starpulse.board.adapters.native.reads import (
     _archived_from,
     _full,
+    _full_listed,
     _opened,
     _served,
-    _served_many,
     _standing,
     _state_from,
     _statuses,
@@ -467,9 +467,8 @@ class NativeBoard:
         self._standing = _standing(replace(guard, names=roles.names()), view)
         self._read = _served(view, docs_index, spelled, roles.resting_end, archived=False, waiting=roles.meant(WAITING))
         self._read_archived = _served(view, docs_index, spelled, roles.resting_end, archived=True)
-        self._read_owned = _served_many(view, docs_index)
         self._opened, self._doc_titles = _opened(stored), docs_index.titled
-        self._full = _full(stored)
+        self._full, self._full_listed = _full(stored), _full_listed(stored)
         self._writer = reopening(history.recorded(_writer(shelf, history, roles, gate)))
         self._assign = history.recorded(assign)
         cohort = bool(settings.get("cohort_milestone"))
@@ -574,13 +573,10 @@ class NativeBoard:
         record does not show the task is archived. Its `start_criteria` are always empty."""
         return self._read_archived(task)
 
-    def read_owned(self, tasks: Collection[str], /) -> Mapping[str, Mapping[str, Any]]:
-        """What each of `tasks` the board holds owns but its comments, by id, read together."""
-        return self._read_owned(tasks)
-
-    def comments_of(self, tasks: Collection[str], /) -> Mapping[str, list[dict[str, Any]]]:
-        """The comments of each of `tasks` the board holds, by id, oldest first, as a list serves them, read together."""
-        return {task: [listed_comment(each) for each in held] for task, held in self._view.comments_of(tasks).items()}
+    def read_listed(self, tasks: Collection[str], /) -> Mapping[str, Mapping[str, Any]]:
+        """`read_full` of each of `tasks` the board holds, by id, with its `comments` oldest first as a list serves
+        them, all read by one statement."""
+        return self._full_listed(tasks)
 
     def read_opened(self, task: str, /) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
         """What one open of `task` draws that its card lacks, read by one statement: the fields of its record a `FULL`

@@ -112,44 +112,6 @@ _TASK = f"{_WHOLE}{_ONE}"
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
 #: `_TASK` of many tasks: one statement, stepping one row a Task, since each row stepped releases and retakes the GIL.
 _TASKS = f'{_WHOLE}{_FROM}"key" {_LISTED}'
-#: The columns, by key, of what a Task owns: no lane, holder, link or pull request, which its card already holds.
-_OWNED = frozenset(
-    [
-        "id",
-        "uuid",
-        "kind",
-        "model",
-        "effort",
-        "impact",
-        "urgency",
-        "description",
-        "plan",
-        "notes",
-        "final_summary",
-        "references",
-        "documentation",
-        "modified_files",
-        "seed",
-        "caused_by",
-        "risks",
-        "lens_notes",
-        "adr_needed",
-        "duplicate_search",
-        "duplicate_resolution",
-        "actor_memory",
-        "plan_revisions",
-        "state_times",
-    ]
-)
-_OWNED_TASKS = (
-    f"SELECT {fixed_sql.columns(tasks, *(column.name for column in tasks.c if column.key not in _OWNED))}, "
-    f'{dependency_needs(_ID)} AS "dependency_needs", {_CRITERIA_OF} AS "_criteria"{_FROM}"key" {_LISTED}'
-)
-#: The comments of many tasks and nothing else of them, each comment with its number.
-_COMMENTS_ALONE = (
-    f'SELECT "key", {_listing(comments, ("n", "at", "actor", "text", "created", "park_note", "harness"), '"n"')}'
-    f'{_FROM}"key" {_LISTED}'
-)
 _DOCS_OF = f'(SELECT json_group_array("key" ORDER BY "path") FROM "{documents.name}" WHERE'
 #: The Task's milestone as stored, with the keys of the docs it owns; null for none.
 _MILESTONE_OF = (
@@ -172,6 +134,12 @@ _SESSIONS_OF = _listing(
 #: What the single `FULL` read of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement
 #: stepping one row. Only the columns the reply holds are read.
 _FULL = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF})){_ONE}"
+#: `_FULL` of each of many Tasks, by key, with its comments as a list numbers them: one statement stepping one row.
+_FULL_LISTED = (
+    f"SELECT json_group_object(\"key\", json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF}), 'comments',"
+    f" json({_listing(comments, ('n', 'at', 'actor', 'text', 'created', 'park_note', 'harness'), '"n"')})))"
+    f'{_FROM}"key" {_LISTED}'
+)
 #: `_FULL` for one open of a Task, with its milestone.
 _OPENED = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF}), 'milestone', json({_MILESTONE_OF})){_ONE}"
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
@@ -410,26 +378,13 @@ def load_many(db: Connection, ids: Collection[str]) -> dict[str, Row]:
     return {row["id"]: row for row in map(_row, named)}
 
 
-def load_owned(db: Connection, ids: Collection[str]) -> dict[str, Row]:
-    """What each Task stored under one of `ids` owns but its comments, as `load` spells it, in one statement however
-    many. A list read takes these columns alone: decoding a whole row costs several times as much."""
-    found = {}
-    for read in db.exec_driver_sql(_OWNED_TASKS, {"keys": json.dumps(list(ids))}).mappings():
-        row = fixed_sql.decode(tasks, read)
-        row["criteria"] = [fixed_sql.decode(criteria, item) for item in from_json(row.pop("_criteria"))]
-        row["dependency_needs"] = fixed_sql.loads(row["dependency_needs"])
-        row["uuid"] = row["uuid"] if UUID.fullmatch(row["uuid"]) else ""
-        found[row["id"]] = row
-    return found
-
-
-def comments_of(db: Connection, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
-    """The stored comments of each Task stored under one of `ids`, by that id, oldest first, in one statement however
-    many. A list read takes them alone: building each into a `Row` and its record costs far more than the read."""
-    found = {}
-    for key, listed in db.exec_driver_sql(_COMMENTS_ALONE, {"keys": json.dumps(list(ids))}):
-        found[key] = notes = from_json(listed)
-        for note in notes:
+def full_listed(db: Connection, ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    """`full` of each Task stored under one of `ids`, by that id, with its stored `comments` oldest first. One
+    statement steps one row however many: each statement run and row stepped releases and retakes the GIL."""
+    found = from_json(db.exec_driver_sql(_FULL_LISTED, {"keys": json.dumps(list(ids))}).scalar_one())
+    for read in found.values():
+        _decode_criteria(read)
+        for note in read["comments"]:
             note["at"] = from_stored(note["at"])
     return found
 
@@ -450,7 +405,12 @@ def _read_one(db: Connection, statement: str, task_id: str) -> dict[str, Any] | 
     if (text := db.exec_driver_sql(statement, {"id": task_id}).scalar()) is None:
         return None
     found = from_json(text)
-    return found | {"criteria": [fixed_sql.decode(criteria, item) for item in found["criteria"]]}
+    _decode_criteria(found)
+    return found
+
+
+def _decode_criteria(found: dict[str, Any]) -> None:
+    found["criteria"] = [fixed_sql.decode(criteria, item) for item in found["criteria"]]
 
 
 def _row(read: Mapping[str, Any]) -> Row:

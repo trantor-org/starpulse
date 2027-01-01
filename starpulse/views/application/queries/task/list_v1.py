@@ -6,7 +6,6 @@ from typing import Any
 
 from pydantic import TypeAdapter
 from pydantic_core import from_json, to_json
-from sqlalchemy import Engine
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import V1_FIELDS, V1_LISTED, Phase
@@ -22,7 +21,6 @@ from starpulse.contracts.api.dto.v1.tasks import (
 from starpulse.event_log.readmodel.changes import TASK_CHANGES, Outdated, outdated
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.schema.stamps import iso
-from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.page_tokens import page_place, page_token
 from starpulse.views.application.queries.task.detail import incident_row, owned_fields
@@ -33,20 +31,18 @@ MAX_TASKS = {"BASIC": 250, "FULL": 5}
 #: A `pageToken`'s parts: the time and key the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[float, str, str])
 
-#: What each Task keyed owns but its comments, as its record names it, with its `planRevisions` and `stateTimes`.
+#: What each Task keyed owns, as its record names it, with its `planRevisions`, `stateTimes` and `sessions`, and its
+#: `comments` as a list serves them.
 Records = Callable[..., Any]
-#: The comments of the Tasks keyed, as a list serves them.
-Comments = Callable[..., Any]
-#: What the one Task keyed owns, as `Records` names it, with its `sessions`.
+#: What the one Task keyed owns, as `Records` names it, without its `comments`.
 Owned = Callable[[str], Any]
 
 
 class TaskViews:
-    """The Task reads of `/api/v1` over one server's feed, record readers and history."""
+    """The Task reads of `/api/v1` over one server's feed and record readers."""
 
-    def __init__(self, feed: BoardFeed, records: Records, comments: Comments, history: Engine, owned: Owned) -> None:
-        self._feed, self._records, self._comments, self._history = feed, records, comments, history
-        self._owned = owned
+    def __init__(self, feed: BoardFeed, records: Records, owned: Owned) -> None:
+        self._feed, self._records, self._owned = feed, records, owned
 
     def page(
         self,
@@ -113,10 +109,6 @@ class TaskViews:
         found = [from_json(card) for card in cards]
         keys = {card["key"]: card["id"] for card in found}
         records = read(list(keys))
-        comments = self._comments(list(keys)) if listed else {}
-        sessions = {keys[key]: record["sessions"] for key, record in records.items() if "sessions" in record}
-        if without := [task for task in keys.values() if task not in sessions]:
-            sessions |= session_tasks.links_of(self._history, without)
         incidents = {key: held for key, record in records.items() if (held := incident_row(record, []))}
         fixes = self._feed.delivered_of({key: keys[key] for key in incidents}) if incidents else {}
         parked = [each["key"] for held in incidents.values() for each in held["parked"]]
@@ -135,13 +127,13 @@ class TaskViews:
                 }
             fields = owned_fields(record)
             if listed:
-                fields["comments"] = comments[key]
+                fields["comments"] = record["comments"]
             shape = TaskOwnedListedV1 if listed else TaskOwnedV1
             owned = shape.model_validate(
                 {name: fields[name] for name in shape.model_fields if name in fields}
                 | {name: record.get(name) or "" for name in ("impact", "urgency")}
                 | {name: record[name] for name in ("planRevisions", "stateTimes")}
-                | {"kind": record.get("kind"), "rel": {"sessions": sessions.get(card["id"], []), "incident": incident}}
+                | {"kind": record.get("kind"), "rel": {"sessions": record["sessions"], "incident": incident}}
             ).model_dump(mode="json", by_alias=True)
             full.append(card | owned | {"rel": card["rel"] | owned["rel"]})
         return full
