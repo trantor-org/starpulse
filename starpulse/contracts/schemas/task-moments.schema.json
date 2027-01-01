@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "A task Event raised for the policies bound to it, or `OverNorm`, which no Event made; the `task:moments` entry's\nfields.",
+  "description": "A task Event raised for the policies bound to it, or `OverNorm` or `CheckResultRecorded`, which no Event made;\nthe `task:moments` entry's fields.",
   "properties": {
     "task": {
       "description": "The id of the task stream the Event belongs to: its key, or the minted id of a minted task.",

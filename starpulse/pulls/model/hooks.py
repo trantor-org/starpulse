@@ -33,6 +33,7 @@ _RAISED = (
     "waiting",
     "over_norm",
     "session_due",
+    "checkResults",
 )
 #: Raised once for each end of a task, when it has ended and no session of it is working, whichever comes second.
 TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
@@ -139,6 +140,8 @@ def task_hooks(
             return [_task_change("failed_action", payload["kind"])]
         case "CommentAdded":
             return [_task_change("comments", payload["text"])]
+        case "CheckResultRecorded":  # no task Event: a policy command's result was kept
+            return [_task_change("checkResults", payload["name"])]
         case "OverNorm":  # no task Event: the spend of a running task first passed its norm's flag ratio
             return [_task_change("over_norm", True)]
     return []

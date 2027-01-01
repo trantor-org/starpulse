@@ -4,6 +4,9 @@ use serde_json::Value;
 
 use crate::condition::Field;
 
+/// Before a result's name, the field of a task or pull request that reads its verdict.
+pub const RESULT_FIELD: &str = "checkResult.";
+
 /// Whether `field` holds one of a fixed set of values, where every other field holds text that compares exactly.
 pub(crate) fn fixed((subject, field): &Field) -> bool {
     matches!(
@@ -30,7 +33,8 @@ pub(crate) fn fixed((subject, field): &Field) -> bool {
                 "pull_request" | "linked_pull_request" | "added_pull_request",
                 "state" | "checksVerdict" | "conflictVerdict",
             )
-    )
+    ) || ((matches!(subject.as_str(), "task" | "task_before") || subject.ends_with("pull_request"))
+        && field.starts_with(RESULT_FIELD))
 }
 
 /// The form two spellings of one value share.

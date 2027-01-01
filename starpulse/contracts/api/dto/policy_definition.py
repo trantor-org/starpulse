@@ -28,7 +28,8 @@ class TransitionHook(_Request):
 
 
 class TaskChangeHook(_Request):
-    """A change of a task's `field`, narrowed to the new `value`."""
+    """A change of a task's `field`, narrowed to the new `value`. Recording a named result is a change of `checkResults`,
+    its value the name."""
 
     point: Literal["task_change"] = Field(
         description="Always `task_change`: the binding acts when a field of a task changes."
@@ -91,7 +92,12 @@ class Clause(_Request):
         description="Which record it tests. `event` is the event that fired the binding, its fields those the server "
         "stored, on a `transition` hook point of a machine other than `board`."
     )
-    field: Text = Field(description="The field of that record it tests.")
+    field: Text = Field(
+        description="The field of that record it tests. On a pull request, `checkResult.<name>` is the verdict (`PASS`, "
+        "`FAIL` or `ERROR`) of the named result at the current head, unset when none counts there. On `task`, it is one "
+        "verdict over the pull requests the task delivers: `FAIL` if any is, else `ERROR` if any is, else `PASS` only "
+        "where there is one and every one passes, else unset; a closed one is left out while another is not closed."
+    )
     op: Literal["is", "is_not", "in", "has", "all_match", "set", "unset"] = Field(
         description="The test: the field equals `value` (`is`) or does not (`is_not`), is one of the list `value` (`in`), "
         "is a list holding `value` (`has`) or whose every item the pattern `value` finds (`all_match`), or has any value "
@@ -144,7 +150,13 @@ class WriteClause(_Request):
         description="Which record it tests: the task as the write leaves it (`task`), as it was before "
         "(`task_before`), or one the board holds about them."
     )
-    field: Text = Field(description="The field of that record it tests.")
+    field: Text = Field(
+        description="The field of that record it tests. On a pull request subject, `checkResult.<name>` is the verdict "
+        "(`PASS`, `FAIL` or `ERROR`) of the named result at the current head, unset when none counts there. On `task` "
+        "and `task_before`, it is one verdict over the task's work pull requests: `FAIL` if any is, else `ERROR` if any "
+        "is, else `PASS` only where there is one and every one passes, else unset; a closed one is left out while "
+        "another is not closed."
+    )
     op: Literal[
         "is",
         "is_not",

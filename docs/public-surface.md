@@ -255,6 +255,17 @@ Beside its stored fields, `task` holds `waits` (Start Criteria of kind event or 
 `comment_lines` (the task's comment lines that name it). `ready` and `clear` are empty for a closed one while another is
 not closed, and false for one the store does not hold.
 
+On each of the three pull request subjects, `checkResult.<name>` is the verdict (`PASS`, `FAIL` or `ERROR`) that counts of
+the task's named result `<name>` at the pull request's current head, read in any spelling; it is empty when none counts:
+never recorded, or the newest is for another head. As with every field here, a clause holds when any record passes, so a
+rule that needs every pull request to pass refuses when one `is_not` `PASS`.
+
+`task` and `task_before` take the same field as one verdict over the task's work pull requests, each it delivers, else,
+with a merge criterion, each it cites that no other open task delivers: `FAIL` if any is `FAIL`, else `ERROR` if any is
+`ERROR`, else `PASS` only where there is one and every one is `PASS`, else empty. A closed one is left out while another
+is not closed. A write records no result, so the two differ only where the write changes which pull requests are the
+task's work; `unchanged` on `task` compares them.
+
 A task is written by `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/{id}`, and at most 25 at once by
 `POST /api/v1/tasks:batchCreate` and `:batchUpdate`, which land whole or not at all ([Tasks endpoints](endpoints/tasks.md)).
 The creates of a batch are filed in one write transaction; a create's `dependsOnNew` lists the positions of earlier

@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from starpulse.board.model.writes import chain_depth
 from starpulse.contracts.values.record import REASON_CAP
 from starpulse.contracts.values.store_values import CheckVerdict
 from starpulse.event_log.store.check_results import CheckResults
@@ -13,6 +14,7 @@ from starpulse.event_log.store.check_results import CheckResults
 #: The most bytes of stdout a result is read from.
 OUTPUT_CAP = 64 * 1024
 _UNREPORTED = "the command has not reported a result"
+_CUT_OFF = "a restart cut the command off before it reported a result"
 _OWN_BRANCH = "the project folder holds the branch under judgement, so it cannot judge it"
 #: Prints the checked-out branch, then each head `$@` names that the checkout holds; nothing outside a repository.
 _CHECKED_OUT = 'git rev-parse --abbrev-ref HEAD; for head; do git merge-base --is-ancestor "$head" HEAD && echo "$head"; done; true'
@@ -87,7 +89,7 @@ def judge(
     store.keep(errors(_UNREPORTED))
     result = _refused(pulls, ran) or _read(name, *ran(command))
     if isinstance(result, str):
-        store.keep(errors(result))
+        store.keep(errors(result), depth=chain_depth())
         return result
     # the request whose head it reports, else the only open one, whose head may be on its way
     judged = [key for key, head in heads.items() if head == result.headSha] or (opened if len(opened) == 1 else [])
@@ -100,5 +102,12 @@ def judge(
     missed = set(opened).isdisjoint(judged)
     dropped = [key for key in held if judged and not (missed and key in opened)]
     gone = [held.pop(key)[0] for key in dropped]
-    store.keep(kept + errors(f"the result is for `{result.headSha}`, not this pull request's head"[:REASON_CAP]), gone)
+    missing = errors(f"the result is for `{result.headSha}`, not this pull request's head"[:REASON_CAP])
+    store.keep(kept + missing, gone, depth=chain_depth())
     return None
+
+
+def close_cut_off(store: CheckResults) -> None:
+    """Record as an `ERROR` result each run a restart cut off before it reported, so the policies waiting on it run."""
+    for rows in store.holding(_UNREPORTED):
+        store.keep([each | {"details": _CUT_OFF} for each in rows], depth=0)

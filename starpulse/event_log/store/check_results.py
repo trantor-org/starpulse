@@ -15,12 +15,45 @@ class CheckResults:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def keep(self, rows: Sequence[dict[str, Any]], dropped: Sequence[str] = ()) -> None:
-        """Write each of `rows` (`writes.CheckResultRow`) under its id, and delete the `dropped` ones."""
+    def keep(self, rows: Sequence[dict[str, Any]], dropped: Sequence[str] = (), *, depth: int | None = None) -> None:
+        """Write each of `rows` (`writes.CheckResultRow`) under its id, and delete the `dropped` ones. With `depth`, the
+        policy actions behind them, they record a result, which raises its moment; None for rows a run has yet to fill."""
         from starpulse.event_log.writer.writes import KeepCheckResults  # noqa: PLC0415 -- a board loads no pydantic
 
-        write = KeepCheckResults.model_validate({"rows": list(rows), "dropped": list(dropped)})
+        write = KeepCheckResults.model_validate({"rows": list(rows), "dropped": list(dropped), "depth": depth})
         client.write(self._engine, write)
+
+    def current_of(self, task_id: str, repo: str, number: int, name: str) -> str | None:
+        """The verdict that counts of the result `name` of the task `task_id` for the pull request: the newest one, while
+        it is for the pull request's head; None when none counts."""
+        row, pull = check_results.c, pull_requests.c
+        query = (
+            select(row.verdict, row.head_sha, pull.verdict["head"].as_string().label("head"))
+            .join_from(check_results, pull_requests, pull.id == row.pull_request_id)
+            .where(row.task_id == task_id, row.name == name, pull.repo == repo, pull.number == number)
+            .order_by(row.id.desc())
+            .limit(1)
+        )
+        with self._engine.connect() as db:
+            newest = db.execute(query).first()
+        return newest.verdict if newest and newest.head_sha is not None and newest.head_sha == newest.head else None
+
+    def holding(self, details: str) -> list[list[dict[str, Any]]]:
+        """The rows saying `details`, as `keep` takes them, those of one task and name together."""
+        row, pull = check_results.c, pull_requests.c
+        query = (
+            select(row.id, row.task_id, row.name, row.verdict, row.head_sha, pull.repo, pull.number)
+            .outerjoin_from(check_results, pull_requests, pull.id == row.pull_request_id)
+            .where(row.details == details)
+            .order_by(row.id)
+        )
+        found: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        with self._engine.connect() as db:
+            for each in db.execute(query):
+                kept = {name: getattr(each, name) for name in ("id", "task_id", "name", "verdict", "head_sha")}
+                kept["pull"] = None if each.repo is None else (each.repo, each.number)
+                found.setdefault((each.task_id, each.name), []).append(kept)
+        return list(found.values())
 
     def held_by(self, task_id: str, name: str) -> dict[tuple[str, int], str | None]:
         """The pull requests holding a result of `name` for the task `task_id`, by (repository, number), and the head

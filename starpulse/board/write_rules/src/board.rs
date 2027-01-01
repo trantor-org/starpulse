@@ -466,6 +466,20 @@ impl Board for Stored<'_> {
         Some(Value::Object(pull))
     }
 
+    fn result_of(&self, uuid: &str, repo: &str, number: i64, name: &str) -> Option<String> {
+        self.read(|db| {
+            // the newest row decides: an earlier head's verdict never counts behind a newer one
+            let query = "SELECT CASE WHEN c.head_sha = json_extract(p.verdict, '$.head') THEN c.verdict END \
+                FROM check_results c JOIN pull_requests p ON p.id = c.pull_request_id \
+                WHERE c.task_id = ?1 AND p.repo = ?2 AND p.number = ?3 AND c.name = ?4 \
+                ORDER BY c.id DESC LIMIT 1";
+            let found = db.query_row(query, bound![uuid, repo, number, name], |row| {
+                row.get::<Option<String>>(0)
+            });
+            found.optional().map(Option::flatten)
+        })
+    }
+
     fn trail_of(&self, machine: &str, task: &str) -> Vec<Value> {
         if task.is_empty() {
             return Vec::new();

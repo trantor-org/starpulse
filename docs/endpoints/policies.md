@@ -67,7 +67,16 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    event that fired the binding, and its fields are those the server stored of the event's `data`,
                    such as `verdict` and `reason`: `{subject: "event", field: "verdict", op: "is", value: "red"}`, and
                    `actor`, who recorded the event.
-                   Only a `transition` hook point of a machine other than `board` takes it. In a `send_message` text
+                   Only a `transition` hook point of a machine other than `board` takes it.
+                   A `pull_request` field `checkResult.<name>` is the verdict (`PASS`, `FAIL` or `ERROR`) of the result
+                   `<name>` a `run_command` action recorded for the task at the pull request's current head. It reads as
+                   unset when none was recorded, or the newest is for another head, so only a recorded `PASS` satisfies
+                   `is PASS`. Recording one raises the `task_change` of `checkResults`, its value the name, so a binding
+                   waiting on a result hooks it; a run a restart cut off is recorded as `ERROR` at the next start.
+                   A `task` field `checkResult.<name>` is one verdict over the pull requests the task delivers: `FAIL` if
+                   any is `FAIL`, else `ERROR` if any is `ERROR`, else `PASS` only where there is one and every one is
+                   `PASS`, else unset; a closed one is left out while another is not closed.
+                   In a `send_message` text
                    `{task}` is the task's key and `{reason}` that event's reason (for a `failed_action`, the failed
                    action's), empty when it gave none. A `post_event` that moves a task out of Review tells its
                    holder, unless it says `wake_holder: false`, which tells no session of the move.

@@ -149,6 +149,7 @@ class Proposals:
             holders=sharing,
             dependencies_of=dependencies_of,
             pull_of=pull_of,
+            result_of=None,  # a stated pull request carries its `results`
             linked=linked,
             trail_of=lambda machine, _task: trails.get(machine, ()),
         )

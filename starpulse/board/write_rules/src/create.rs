@@ -1194,6 +1194,18 @@ fn add_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusqlite::Result
     Ok(())
 }
 
+/// Whether any policy is on, so that a moment has something to be judged by.
+pub(crate) fn policies_on(db: &dyn Store) -> rusqlite::Result<bool> {
+    // every write of a version adds a row: one of each policy's holds its document
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM policies p JOIN policy_versions v ON v.id = \
+         (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1) \
+         WHERE json_extract(v.document, '$.on'))",
+        bound![],
+        |row| row.get(0),
+    )
+}
+
 /// Queue the change entry of a task write and, while a policy is on, the moment each of its `events` raises, each a
 /// `(version, type, payload)`; `changed` names the fields set and the other events.
 pub fn raise(
@@ -1203,14 +1215,7 @@ pub fn raise(
     changed: &[String],
     events: Vec<(i64, &str, Value)>,
 ) -> rusqlite::Result<()> {
-    // every write of a version adds a row: one of each policy's holds its document
-    let on: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM policies p JOIN policy_versions v ON v.id = \
-         (SELECT w.id FROM policy_versions w WHERE w.hash = p.hash AND w.policy_id = p.id LIMIT 1) \
-         WHERE json_extract(v.document, '$.on'))",
-        bound![],
-        |row| row.get(0),
-    )?;
+    let on = policies_on(db)?;
     let version = events.last().map_or(0, |event| event.0);
     for (version, kind, payload) in events.into_iter().filter(|_| on) {
         let mut fields =

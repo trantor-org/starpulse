@@ -9,7 +9,7 @@ use starpulse_contracts::task_values::criteria_kind;
 use starpulse_engine::pull_values::{
     checks_verdict, conflict, link_role, proposal_state, read_link_role,
 };
-use starpulse_machine::{Subjects, rules, same, text, texts};
+use starpulse_machine::{RESULT_FIELD, Subjects, rules, same, text, texts};
 
 pub(crate) use starpulse_machine::strip;
 
@@ -41,6 +41,8 @@ pub trait Board {
     /// The task's pull request links, as `(role, repository, number)`.
     fn linked(&self, uuid: &str) -> Vec<(String, String, i64)>;
     fn pull_of(&self, repo: &str, number: i64) -> Option<Value>;
+    /// The verdict that counts on the pull request of the result `name` of the task of `uuid`, none when none does.
+    fn result_of(&self, uuid: &str, repo: &str, number: i64, name: &str) -> Option<String>;
     fn trail_of(&self, machine: &str, task: &str) -> Vec<Value>;
     /// The keys of the owner's list the task field `field` (`kind` or `type`) takes, none where no list is applied.
     fn listed(&self, field: &str) -> Vec<String>;
@@ -81,7 +83,9 @@ pub(crate) const BLOCKS: [(&str, Read); 9] = [
         facts.pulls(&facts.added_pulls()?, field).map(owned)
     }),
     ("pull_request", |facts, field| {
-        facts.pulls(&facts.work_pulls(), field).map(owned)
+        facts
+            .pulls(&facts.work_pulls(facts.record), field)
+            .map(owned)
     }),
     ("trail", |facts, field| {
         let task = facts.record.held("id");
@@ -202,12 +206,43 @@ impl Facts<'_, '_> {
                 };
                 json!(["model", "effort"].iter().any(differs))
             }),
+            _ if field.starts_with(RESULT_FIELD) => {
+                self.task_result(record, &field[RESULT_FIELD.len()..])
+            }
             _ => {
                 let held = record.front.get(field);
                 return held.map_or_else(Cow::default, Cow::Borrowed);
             }
         };
         Cow::Owned(computed)
+    }
+
+    /// The verdict of the result `name` over the work pull requests of `record`: `FAIL` if any is, else `ERROR` if any
+    /// is, else `PASS` where there is one and every one passes, else null. A closed one is left out while another is not
+    /// closed.
+    fn task_result(&self, record: &Record, name: &str) -> Value {
+        let (closed, live): (Vec<_>, Vec<_>) =
+            self.work_pulls(record)
+                .into_iter()
+                .partition(|(repo, number)| {
+                    let pull = self.board.pull_of(repo, *number);
+                    pull.is_some_and(|pull| pull["state"] == proposal_state::CLOSED)
+                });
+        let uuid = self.record.held("uuid");
+        let held: Vec<Option<String>> = if live.is_empty() { closed } else { live }
+            .iter()
+            .map(|(repo, number)| self.board.result_of(&uuid, repo, *number, name))
+            .collect();
+        let any = |verdict: &str| held.iter().any(|found| found.as_deref() == Some(verdict));
+        if any("FAIL") {
+            json!("FAIL")
+        } else if any("ERROR") {
+            json!("ERROR")
+        } else if !held.is_empty() && held.iter().all(|found| found.as_deref() == Some("PASS")) {
+            json!("PASS")
+        } else {
+            Value::Null
+        }
     }
 
     /// The task before the write, no record on a create.
@@ -364,12 +399,13 @@ impl Facts<'_, '_> {
             .collect()
     }
 
-    /// The pull requests that are the task's work, as `work_pulls` of the board feed counts them: each it `delivers`,
+    /// The pull requests that are the work of `record`, the task as the write leaves it or as it was, as `work_pulls` of
+    /// the board feed counts them: each it `delivers`,
     /// else, with a merge criterion, each it `cites` that no other open task delivers. An open word criterion is the
     /// lane rules' to refuse.
-    fn work_pulls(&self) -> Vec<(String, i64)> {
+    fn work_pulls(&self, record: &Record) -> Vec<(String, i64)> {
         let own = self.linked(&[link_role::DELIVERS]);
-        if !own.is_empty() || self.record.values("merge_criteria").is_empty() {
+        if !own.is_empty() || record.values("merge_criteria").is_empty() {
             return own;
         }
         self.linked(&[link_role::CITES])
@@ -407,6 +443,14 @@ impl Facts<'_, '_> {
             "number" => return Ok(links.iter().map(|(_, number)| json!(number)).collect()),
             "comment_lines" => return self.comment_lines(links),
             _ => {}
+        }
+        if let Some(name) = field.strip_prefix(RESULT_FIELD) {
+            let uuid = self.record.held("uuid");
+            let verdict = |(repo, number): &(String, i64)| {
+                let found = self.board.result_of(&uuid, repo, *number, name);
+                found.map_or(Value::Null, Value::String)
+            };
+            return Ok(links.iter().map(verdict).collect());
         }
         let pulls: Vec<Option<Value>> = links
             .iter()
