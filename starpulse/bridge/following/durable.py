@@ -103,6 +103,9 @@ _EXPIRED = ("404", "408")
 #: What the server answers the last message of a request with, when it takes no more.
 _COMPLETED = "Batch Completed"
 _NEXT = "$JS.API.CONSUMER.MSG.NEXT"
+#: Resets a consumer to its ack floor, so what was delivered and never acked is delivered again now, in stream order.
+_RESET = "$JS.API.CONSUMER.RESET"
+_RESET_WAIT_S = 5.0
 #: How long a live reader's consumer survives with no fetch, in seconds, when its reader died without deleting it.
 _LIVE_IDLE_S = 120.0
 #: How long closing a live reader waits for its consumer's delete. A process closes its readers one after another, and a
@@ -188,8 +191,9 @@ class JetStreamStream:
         return self._link.run(operation)
 
     def subscribe(self, consumer: str, filters: Sequence[str], *, live: bool = False) -> Inbox:
-        """The inbox of a pump that fetches `consumer`'s messages: the durable consumer declared with the stream, or a
-        consumer of its own that starts at the newest message once this returns, and is deleted with the inbox."""
+        """The inbox of a pump that fetches `consumer`'s messages: the durable consumer declared with the stream, from the
+        oldest it has not acked, or a consumer of its own that starts at the newest message once this returns, and is
+        deleted with the inbox."""
         name = f"{consumer}-live-{uuid.uuid4().hex[:12]}" if live else consumer
 
         async def create(js) -> None:
@@ -214,18 +218,32 @@ class JetStreamStream:
                     logger.warning("consumer %s: not deleted, the server drops it when idle", name)
 
         inbox = _Inbox(release)
-        pump = self._link.spawn(self._pump(inbox, name, create if live else None))
+        pump = self._link.spawn(self._pump(inbox, name, create if live else None, reset=not live))
         return inbox
 
-    async def _pump(self, inbox: _Inbox, name: str, create: Callable[[Any], Awaitable[None]] | None = None) -> None:
+    async def _reset(self, name: str) -> None:
+        """Give up what the consumer `name` delivered to a reader before this one: it would otherwise come again only after
+        its ack wait, behind newer messages."""
+        client = await self._link.client()
+        reply = await client.request(f"{_RESET}.{self._name}.{name}", timeout=_RESET_WAIT_S)
+        if error := json.loads(reply.data).get("error"):
+            raise NatsError(error.get("description"))
+
+    async def _pump(
+        self, inbox: _Inbox, name: str, create: Callable[[Any], Awaitable[None]] | None = None, *, reset: bool = False
+    ) -> None:
         """Deliver what the consumer `name` holds into `inbox` until it closes, by one pull request at a time for up to
         `_FETCH` messages, asked again before it runs out or expires and once the connection is lost, binding again after
         an error. `create` makes a live consumer again when the server dropped it for idling past `_LIVE_IDLE_S` (the link was down that
-        long); it starts at the newest message, as a live reader's first read did."""
+        long); it starts at the newest message, as a live reader's first read did. `reset` resets the consumer once,
+        before the first request."""
         due = self._link.renewals()
         try:
             while not inbox.closed:
                 try:
+                    if reset:
+                        await self._reset(name)
+                        reset = False
                     await self._request_until_refused(inbox, name, due)
                 except (NatsError, OSError) as exc:
                     logger.warning("consumer %s: cannot fetch, trying again: %s", name, exc)
