@@ -16,7 +16,6 @@ from starpulse.contracts.sessions.account_pick import (
     OutWarning,
     Unopened,
 )
-from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.store_values import Ability, SessionState
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log.event_log import EventLog
@@ -119,7 +118,7 @@ def harness_move(
         return f"{task} is held by {holder}, so a start naming {harness} does not move it"
     if stopped_on_limit(state, task, bound):  # it takes no turn until its account resets
         return ""
-    reach = partial(routes.machine_of, log.engine, accounts=config.accounts, harness=Harness.CURSOR)
+    reach = partial(routes.machine_of, log.engine, accounts=config.accounts, harness=bound.harness)
     done = turn_done(config, state, bound, reach)
     if bound.state == SessionState.WORKING if done is None else not done:
         return (

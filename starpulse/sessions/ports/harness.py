@@ -165,6 +165,9 @@ class SessionHarness(Protocol):
     """What this harness can do, in the order the session read lists them."""
     reports_open: bool
     """Whether a session `launch` starts says itself that it opened; the built-in starter records it where not."""
+    has_inbox: bool
+    """Whether a running session takes messages in an inbox. One of a harness with none is told in its hooks' answers
+    while its turn runs, and by reopening it between turns."""
     start_message_limit: int
     """The most bytes `launch` hands a new session as its first message; a task's brief that does not fit is left out."""
     transcripts: Path
@@ -380,6 +383,11 @@ class SessionHarness(Protocol):
         `listening` says the session was told of the change on its open listen stream; None when the harness cannot tell a
         process's start, or `restart` is None."""
         ...
+
+
+def without_inbox(harnesses: Mapping[str, SessionHarness]) -> tuple[str, ...]:
+    """The names of those of `harnesses` whose running session takes no message in an inbox."""
+    return tuple(name for name, harness in harnesses.items() if not harness.has_inbox)
 
 
 def written_or_none(harness: SessionHarness, session: str, reach: Reach, since: float | None = None) -> float | None:

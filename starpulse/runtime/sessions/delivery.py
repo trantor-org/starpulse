@@ -69,7 +69,6 @@ from starpulse.bridge.following.delivery import Event, Route, session_event
 from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subjects.subscriptions import EXPLICIT
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
-from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import prompted, start_requests
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog
@@ -670,11 +669,11 @@ def route(
     quiet_checks: Collection[str] = (),
     successor: Callable[[str], tuple[str, str] | None] | None = None,
     task_of: Callable[[str], str | None] | None = None,
-    inboxless: Inboxless | None = None,
+    inboxless: Sequence[Inboxless] = (),
     row_id: Callable[[str], str] = lambda session: session,
     standing: Standing | None = None,
 ) -> Route:
-    """A session with no registration has no route, so its events stay on its consumer, unless `inboxless` knows it takes
+    """A session with no registration has no route, so its events stay on its consumer, unless one of `inboxless` knows it takes
     no message: it is told only by reopening its chat, whether or not its process is up. The events of an ended session
     whose task another session holds (`successor`, from `successor_of`) take that session's route, which sends none it
     already heard: nothing is sent to the ended one or left waiting on it. `head` is the
@@ -726,8 +725,10 @@ def route(
             return taker and (lambda events: taker(_inherited(events, task)))
         if (registration := registry.get(key)) is None:
             if (registration := kept.get(key)) is None:
-                by_chat = inboxless.registration(key) if inboxless else None
-                return handler(key, by_chat, inboxless) if by_chat else None
+                for each in inboxless:
+                    if by_chat := each.registration(key):
+                        return handler(key, by_chat, each)
+                return None
             if not alive_now(registration.session):
                 logger.warning("registration %s was routed before and is gone: nothing in this process removed it", key)
                 kept.delete(key)
@@ -929,6 +930,7 @@ def end_watcher(
     log: EventLog,
     registry: Registry,
     harness: SessionHarness,
+    inboxless: Collection[str],
     holding: Callable[[str], Holding | None],
     holds: Callable[[str], str | None],
     ledger: SessionLedger,
@@ -936,8 +938,8 @@ def end_watcher(
     reach: Reach = NO_MACHINE,
     state: Bucket | None = None,
 ) -> tuple[Callable[[], None], Callable[[], bool]]:
-    """A sync that watches each registered session for its end (`SessionEnds`), and each Cursor one an adapter opened,
-    which registers no inbox: when one is over, by a clean exit, kill or
+    """A sync that watches each registered session for its end (`SessionEnds`), and each one an adapter opened of a
+    harness named in `inboxless`, which registers none: when one is over, by a clean exit, kill or
     crash alike, `SESSION_ENDED` lands on the harness machine, under the task `holds` says the session
     holds (the one the actor pinned it to), and names the session so the actor ends its lease. One `state` holds as
     closed to be reopened has not ended. The first sync also tells
@@ -947,7 +949,7 @@ def end_watcher(
 
     def registered() -> list[str]:
         inboxed = [found.session for key in registry.keys() if (found := registry.get(key))]
-        chats = session_tasks.unended_opened(log.engine, Harness.CURSOR)
+        chats = [chat for name in inboxless for chat in session_tasks.unended_opened(log.engine, name)]
         return inboxed + [chat for chat in chats if holding(chat)]
 
     unread: set[str] = set()

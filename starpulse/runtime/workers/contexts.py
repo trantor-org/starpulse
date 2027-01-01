@@ -33,7 +33,6 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
-lazy from starpulse.contracts.values.store_values import Harness
 lazy from starpulse.event_log.asks import prompted
 lazy from starpulse.event_log.asks.usage_limits import stopped_among
 lazy from starpulse.event_log.database.location import project_folder
@@ -49,6 +48,7 @@ lazy from starpulse.runtime.sessions.opening import opens_new_work
 lazy from starpulse.runtime.workers import board_figures
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.identity import halted
+lazy from starpulse.sessions.ports.harness import without_inbox
 lazy from starpulse.sessions.ports.notify import Line
 
 if TYPE_CHECKING:
@@ -357,8 +357,6 @@ def default_starters(
             agent=session_reopen.session_model(config, harness.name, log, lambda: shared()[1]),
         )
         registry = inbox.registry_in(base, config.bridge.sessions_dir)
-        cursor = config.session_harnesses()[Harness.CURSOR]
-        cursor_routes = session_reopen.session_reach(config, adapters, log, cursor.name, lambda: shared()[1])
 
         def folder(task: str) -> str:
             built = shared.peek()
@@ -366,21 +364,27 @@ def default_starters(
             made = WorkspaceRecords(log.engine).read(uuid) if uuid else None
             return made["folder"] if made and made["removedOn"] is None else str(project_folder(base))
 
-        inboxless = Inboxless(
-            log.engine,
-            cursor,
-            cursor_routes,
-            state,
-            cursor.notifier(
-                lambda _session, _lines: None,  # counted once the session reports the start
-                routes=cursor_routes,
-                agent=session_reopen.session_model(config, cursor.name, log, lambda: shared()[1]),
-            ),
-            held_by,
-            folder,
-            reads.keeps_lines,
-            reach=session_reopen.reaching_machine(config, log.engine, cursor.name),
-        ).awaiting_reports(state)
+        def told_by_reopening(name: str) -> Inboxless:
+            mute = harnesses[name]
+            mute_routes = session_reopen.session_reach(config, adapters, log, name, lambda: shared()[1])
+            return Inboxless(
+                log.engine,
+                mute,
+                mute_routes,
+                state,
+                mute.notifier(
+                    lambda _session, _lines: None,  # counted once the session reports the start
+                    routes=mute_routes,
+                    agent=session_reopen.session_model(config, name, log, lambda: shared()[1]),
+                ),
+                held_by,
+                folder,
+                reads.keeps_lines,
+                reach=session_reopen.reaching_machine(config, log.engine, name),
+            ).awaiting_reports(state)
+
+        harnesses = config.session_harnesses()
+        inboxless = [told_by_reopening(name) for name in without_inbox(harnesses)]
         prompted.follow_had(
             lambda session, rows: wakes(session, [Line(*row) for row in rows]), state, own
         )  # the lines a task actor's start or a reopened chat has
@@ -388,6 +392,7 @@ def default_starters(
             log,
             registry,
             harness,
+            without_inbox(harnesses),
             partial(adapters.opened, log.engine),
             held_by,
             session_ledger(),
@@ -454,7 +459,7 @@ def default_starters(
             task_of,
             state=state,
             halted=lambda names: (
-                inboxless.busy(names)
+                set().union(*(each.busy(names) for each in inboxless))
                 | (halted(built[1], names) if (built := shared.peek()) else set())
                 # only the actor answers a stop, so with none a held line would wait for ever
                 | (stopped_among(state, set(names)) if config.task_actor and config.start_sessions else set())

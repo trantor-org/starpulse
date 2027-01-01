@@ -1,6 +1,6 @@
 """What the server asks of the accounts sessions run on: each one's state, and the route to a session's machine."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -61,8 +61,8 @@ class SessionRoutes(Protocol):
         session: str,
         accounts: Sequence[Account],
         config_dir: str | None = None,
-        harness: str = CLAUDE_CODE,
+        harness: str | Collection[str] = CLAUDE_CODE,
     ) -> tuple[Account, Multiplexer] | None:
-        """The account of `harness` that `session` runs on and its adapter, told as `reaching` tells them, however the
+        """The account of `harness`, or of one of them, that `session` runs on and its adapter, told as `reaching` tells them, however the
         session was opened; None when it tells none."""
         ...

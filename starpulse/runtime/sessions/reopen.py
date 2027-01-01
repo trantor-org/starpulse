@@ -2,7 +2,7 @@
 
 import functools
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -55,8 +55,8 @@ def account_routes(config: Config) -> AccountRoutes:
     return routed(config.accounts, states, *_ways_back(config))
 
 
-def reaching_machine(config: Config, engine: Engine, harness: str = CLAUDE_CODE) -> Reach:
-    """What finds the account a session of `harness` runs on and its adapter, built at the first session asked."""
+def reaching_machine(config: Config, engine: Engine, harness: str | Collection[str] = CLAUDE_CODE) -> Reach:
+    """What finds the account a session of `harness`, or of one of them, runs on and its adapter, built at the first session asked."""
     if not opens_sessions(config):
         return NO_MACHINE
     routes = functools.cache(partial(account_routes, config))

@@ -31,7 +31,6 @@ from typing import Any
 from starpulse.board.model import declared_views
 from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts.requests.writer import CLOUD_TOKEN_ENV
-from starpulse.contracts.values.store_values import Harness
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
@@ -59,7 +58,7 @@ from starpulse.runs.ports.jobs import StoredJobs
 from starpulse.scheduler.ports.controls import SchedulerControls
 from starpulse.sessions import identity
 from starpulse.sessions.ports.accounts import AccountDirectory, SessionRoutes
-from starpulse.sessions.ports.harness import Detected, SessionRestarts
+from starpulse.sessions.ports.harness import Detected, SessionRestarts, without_inbox
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
@@ -287,6 +286,7 @@ def serve_page(
         config, log.engine, feed, state, lambda task: bool((feed.task(task, lean=True) or {}).get("frozen"))
     )
     record_spend, keep_turn_start = host.cursor_spend(log.engine, state)
+    inboxless = without_inbox(config.session_harnesses())
     services = Services(
         machines=MachineStore(log.engine),
         shipped_machines={**host.forge_machines, **host.milestone_machines},
@@ -312,7 +312,7 @@ def serve_page(
         helpers=Helpers(
             state,
             config.session_harnesses(),
-            lambda session: routes.machine_of(log.engine, session, config.accounts, harness=Harness.CURSOR),
+            lambda session: routes.machine_of(log.engine, session, config.accounts, harness=inboxless),
         ),
         collect_messages=collect_messages,
         turn_messages=turn_messages,
