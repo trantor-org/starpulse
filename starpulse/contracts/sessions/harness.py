@@ -30,7 +30,7 @@ ADAPTERS: dict[str, str] = {
 #: The adapter whose accounts `account_room_alert` speaks for: its firing holds only that harness's starts.
 ROOM_ALERTED = Harness.CLAUDE_CODE
 
-#: Seconds each harness's caller is left waiting on a step that may be called again before it is answered `pending`.
+#: Seconds each harness's caller is left waiting on a command step before it is answered `pending`.
 ANSWER_WITHIN_S: dict[str, float] = {
     # Claude Code aborts a tool call that sends nothing for 300 s
     Harness.CLAUDE_CODE: 240.0,

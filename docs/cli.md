@@ -160,14 +160,17 @@ The caller's command steps (`command_run`, `command_show`, `deliver` and `ask-se
 settings file, pull request template and checkouts are read there, and `cwd` is an absolute path on it. A step gets
 that machine's environment plus `WORKSPACE`, `STARPULSE_URL`, `STARPULSE_HARNESS` and the caller's session and task,
 and none of the server's. When the account is not known, names no adapter or its route is down, nothing runs and the
-step is refused with the reason. A step with a `pending` exit that is still running is answered with no `exit` and no output, and runs on;
-call it again to join it, which the step itself has to support: each call starts the step again. That answer comes
-before the caller's MCP idle limit, counted from the call reaching the server: 240 s for Claude Code, 45 s for Cursor
-(cursor-agent 2026.12.29 drops a call at 60 s). A run that ends between two calls answers the next one, and starts
-nothing, only when the folder is a git checkout that the run left with nothing changed or untracked, on the same commit
-since, with the files the step's argv names unchanged; otherwise the step runs again. A step with no `pending` exit is
-waited for to its end, however long the caller's harness waits. `ask-search` past its time limit is reported failed and
-is not killed there.
+step is refused with the reason. A step still running at the caller's limit is answered with no `exit` and no output,
+and runs on; call it again to join it. That answer comes before the caller's MCP idle limit, counted from the call
+reaching the server: 240 s for Claude Code, 45 s for Cursor (cursor-agent 2026.12.29 drops a call at 60 s). A step with
+a `pending` exit has to support the join itself: each call starts the step again. Any other step runs once at a time:
+the server joins the run, and only a call whose argv names a file with other contents waits for it and then starts its
+own. A run that ends between two calls answers the next one, and starts nothing, only when the checkout is as the run
+left it. For a `pending` step that has to be a git checkout with nothing changed or untracked, and the files the argv
+names as the run found them. Any other step may change both, so its own commits and edits do not run it again, and an
+edit made while it ran is not told from its own. Outside a git checkout only the files the argv names are compared.
+Otherwise the step runs again. The server keeps these runs in memory, so a restart forgets them.
+`ask-search` past its time limit is reported failed and is not killed there.
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
 `/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
@@ -222,7 +225,7 @@ included once the board records it.
 `.starpulse/starpulse.toml` of `cwd` (the session's worktree by default), which must be that folder, or with git a worktree of its repository or a clone with the same `origin` URL; a session with no worktree names a git checkout as `cwd`. A call
 passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
 `command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
-does not hold the reply. A server that stops mid-step answers at once and leaves the step running: for a step `[project.pending]` names, the reply says to call it again for its outcome, so a step listed there joins its run in flight; for any other the outcome is unknown. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the environment of the account's machine, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment, as a child of the multiplexer, so the harness's Bash sandbox, permission rules, tool
+does not hold the reply. A server that stops mid-step answers at once and leaves the step running: for a step `[project.pending]` names, the reply says to call it again for its outcome, so a step listed there joins its run in flight; for any other the outcome is unknown, since the next server knows no run of it. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the environment of the account's machine, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment, as a child of the multiplexer, so the harness's Bash sandbox, permission rules, tool
 hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[project.commands]` maps, with no shell, but that
 mapping is the checkout's `.starpulse/starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
 can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.

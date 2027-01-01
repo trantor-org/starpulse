@@ -1219,7 +1219,8 @@ def routes(api: Api) -> list[ApiRoute]:
                 "call (`preToolUse`, `postToolUse` or `postToolUseFailure`) reports nothing: it notes the call on the "
                 "task of the session, else of the one `X-Starpulse-Session` names, and nothing where neither holds one. The answer to "
                 "a Cursor `postToolUse` or `stop` carries the messages waiting for the session, as `additional_context` or "
-                "`followup_message`, which are marked delivered once it is sent. For a hook that "
+                "`followup_message`, which are marked delivered once it is sent. The answer to a Cursor `postToolUse` also "
+                "asks for a line of text when one is due from the session's finished calls. For a hook that "
                 "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
                 "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
                 "does not know is counted and answered 404, and opens none.",

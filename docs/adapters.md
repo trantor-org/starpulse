@@ -149,6 +149,12 @@ Cursor would drop it. What a hook gave up on before its answer was sent waits fo
 idle, its chat is closed and resumed there with what waits as the prompt. Its transcript says when a turn ended, so
 StarPulse must be able to read it.
 
+A long Cursor turn that writes no text slows each of its own steps, since Cursor redraws every tool call made since
+the turn's last text at every update. So the `postToolUse` answer of every 25th finished tool call of a session also asks
+it to write one short line of text and carry on in the same turn. A failed call counts too, but Cursor reads no answer to
+it, so a request due there goes with the next successful one. No turn is ended for it, and a session may pass a request
+over.
+
 Cursor keeps only the last `followup_message` its `stop` hooks answer, and StarPulse counts a message as delivered once
 it has answered with it. So where a `stop` hook of your own answers a `followup_message` too, register one command for
 both in place of StarPulse's: it posts the input to StarPulse as StarPulse's command does, runs yours, and answers one
