@@ -19,7 +19,7 @@ _IDS = {
     "tasks": samples.TASK,
     "milestones": samples.MILESTONE,
     "docs": samples.DOC,
-    "sessions": samples.SESSION,
+    "sessions": samples.SESSION_ROW,
     "accounts": "primary",
     "adapters": "github",
     "machines": samples.MACHINE,

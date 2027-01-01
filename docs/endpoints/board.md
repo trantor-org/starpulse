@@ -28,17 +28,23 @@ PATCH /api/v1/taskTypes
                    The task types, read and applied as the kinds are but under `taskTypes`, each `{key, label}` with no path
 GET /api/v1/sessions
                    `{sessions, nextPageToken, totalSize, position}`: each harness's sessions bound to an open Task, as
-                   `{session, harness, taskId, state, lastTurnOn}`, `state` the session row's: `working`, `settled`,
+                   `{id, session, harness, taskId, state, lastTurnOn}`, `id` the session's UUID and `session` the id its
+                   harness gives it, a value external to StarPulse; `state` the session row's: `working`, `settled`,
                    `stopped` (ended while its Task kept it) or `ended`, which the harness's session events set. It takes
                    `pageSize` (default 50, at most 250), `pageToken` and `filter`, which compares `session`, `harness`,
                    `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's
-                   UUID or key) with `=`, `!=` or `:` (the same as `=`), joined by `AND` and `OR`, `OR` binding tighter.
-                   Sessions of an archived task are read only when the filter names it. With `stream=true`: a `next` event
+                   UUID or key) with `=`, `!=` or `:` (the same as `=`), and `id` with `=` or `!=`, joined by `AND` and `OR`,
+                   `OR` binding tighter. `session =` matches the id the session was listed under or the one its harness
+                   gives it now. Sessions of an archived task are read only when the filter names the task (`taskId =`) or
+                   the session (`id =` or `session =`). With `stream=true`: a `next` event
                    holding each session as it stands, then one for each whose state a harness event changes, the change
                    that takes a session it sent out of the filter included; turns send nothing. It takes no `from`: a
                    reconnect is sent the sessions as they stand. A Cursor session publishes no turn event, so it keeps the
                    state its end or another session's binding last gave it
+GET /api/v1/sessions/{id}
+                   The session with that UUID, an ended one's and an archived task's too; 404 for an unknown one
 POST /api/v1/sessions/{id}:report
+                   `{id}` is the session's UUID, here and for `:collect`; only a session bound to a task has one.
                    `{event, at, requestId}`, `event` one of `opened`, `settled`, `ended` or `active` (still at work after
                    its turn, as while a job it started runs on) and `at` when it happened, now by default. 202 with no
                    body once the event stream holds it; the session's row follows. The same `at` sent again counts once.

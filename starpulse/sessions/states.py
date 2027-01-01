@@ -76,7 +76,7 @@ def holder_activity(
 
 
 class SessionStates:
-    """`rows`: `{session, harness, task, state, lastTurnAt, abilities}` of each session, `state` its row's: `working`,
+    """`rows`: `{id, session, harness, task, state, lastTurnAt, abilities}` of each session, `state` its row's: `working`,
     `settled`, `stopped` (ended, and its task kept it) or `ended`; `abilities` what its harness can do. A settled
     one also has `stopsOn`, when `planned` says its task's session is stopped. A session on one of `accounts` that
     names an adapter runs on a machine this disk says nothing of: its last turn is its hooks'."""
@@ -98,17 +98,23 @@ class SessionStates:
         with self._engine.connect() as db:
             return next(filter(None, (session_tasks.bound(db, name, session)[0] for name in self._harnesses)), None)
 
-    def rows(self, task: str | None = None) -> list[dict[str, Any]]:
+    def rows(
+        self, task: str | None = None, *, ids: Collection[str] = (), sessions: Collection[str] = ()
+    ) -> list[dict[str, Any]]:
         """The sessions bound to `task` (a key or a UUID), or to any open task, oldest binding first; with no `task`,
-        then those of each ended task whose session is still to be stopped."""
+        then those of each ended task whose session is still to be stopped. With `ids` (row UUIDs) or `sessions` (the
+        ids a harness calls them now), only those, whatever their task's state."""
         now = time.time()
         planned, unreachable = self._planned(), self._unreachable()
-        listed = session_tasks.listed(self._engine, task)
-        if task is None:
-            held = {bound.key for bound in listed}
-            listed += [
-                bound for name in planned if name not in held for bound in session_tasks.listed(self._engine, name)
-            ]
+        if ids or sessions:
+            listed = session_tasks.named(self._engine, ids, sessions)
+        else:
+            listed = session_tasks.listed(self._engine, task)
+            if task is None:
+                held = {bound.key for bound in listed}
+                listed += [
+                    bound for name in planned if name not in held for bound in session_tasks.listed(self._engine, name)
+                ]
         turns = {
             name: iter(harness.last_turns([_asked(bound, now) for bound in listed if bound.harness == name], now))
             for name, harness in self._harnesses.items()
@@ -128,6 +134,7 @@ class SessionStates:
             # where the hooks told no start of a turn it works, their last end of one stands
             last_turn_at = started or (ended and iso(ended))
         return {
+            "id": bound.id,
             "session": bound.session,
             "runs": bound.runs,
             "harness": bound.harness,

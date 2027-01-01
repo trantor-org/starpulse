@@ -98,6 +98,7 @@ BODIES: dict[str, Any] = {
     "v1_accounts": AccountsV1,
     "v1_account": AccountV1,
     "v1_sessions": SessionsV1,
+    "v1_session": SessionV1,
     "v1_session_change": SessionV1,
     "v1_session_messages": SessionMessagesV1,
     "v1_harness_hook": SessionHookAnswerV1,

@@ -129,7 +129,7 @@ _VIEWED = (
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )
 _SESSIONS_OF = _listing(
-    session_tasks, ("session", "harness", "at", "replaces", "model", "effort", "reason"), '"at", "id"'
+    session_tasks, ("id", "session", "harness", "at", "replaces", "model", "effort", "reason"), '"at", "id"'
 )
 #: What the single `FULL` read of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement
 #: stepping one row. Only the columns the reply holds are read.

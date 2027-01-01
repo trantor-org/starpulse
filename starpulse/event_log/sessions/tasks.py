@@ -9,13 +9,13 @@ first event, so whoever drives a start keeps the reason in the `state` bucket fi
 import json
 import logging
 import time
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 import _starpulse_sessions
 from pydantic import TypeAdapter
-from sqlalchemy import ColumnElement, Connection, Engine, bindparam, case, exists, func, select, text
+from sqlalchemy import ColumnElement, Connection, Engine, and_, bindparam, case, exists, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.sessions.harness import ADAPTERS, SessionId, holder_id
@@ -39,7 +39,9 @@ __all__ = [
     "elsewhere",
     "links",
     "listed",
+    "issued",
     "models",
+    "named",
     "newest_dispatch",
     "nudged",
     "recorded",
@@ -402,20 +404,24 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
         ]
 
 
-def link_of(row: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The `{session, harness, boundOn, replaces, model, effort, reason}` of a stored binding `row`; None for a holder
-    recorded by name, which is no session."""
-    if not holder_id(row["session"]):
-        return None
-    return {
-        "session": row["session"],
-        "harness": row["harness"],
-        "boundOn": from_stored(row["at"]),
-        "replaces": holder_id(row["replaces"]),
-        "model": row["model"],
-        "effort": row["effort"],
-        "reason": row["reason"],
-    }
+def links_of(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The `{id, session, harness, boundOn, replaces, model, effort, reason}` of each of one task's stored binding
+    `rows` but a holder recorded by name, which is no session; `replaces` is the row UUID of the session it replaced."""
+    ids = {row["session"]: row["id"] for row in rows}  # a session replaces one bound to the same task
+    return [
+        {
+            "id": row["id"],
+            "session": row["session"],
+            "harness": row["harness"],
+            "boundOn": from_stored(row["at"]),
+            "replaces": ids.get(row["replaces"]),
+            "model": row["model"],
+            "effort": row["effort"],
+            "reason": row["reason"],
+        }
+        for row in rows
+        if holder_id(row["session"])
+    ]
 
 
 class Listed(NamedTuple):
@@ -432,6 +438,7 @@ class Listed(NamedTuple):
     account: str | None
     terminal: str | None
     bound_on: datetime | None
+    id: str
 
 
 def _stamp(stored: str | None) -> datetime | None:
@@ -441,11 +448,39 @@ def _stamp(stored: str | None) -> datetime | None:
 
 def listed(engine: Engine, task: str | None, *where: ColumnElement[bool]) -> list[Listed]:
     """The `harness`, `session`, the id the harness now `runs` it under, task (`uuid`, `key`), `state`, `settled_on`,
-    `ended_on`, `account`, `terminal` and `bound_on` of each session bound to `task`, or with none to any open task, oldest binding
-    first; `where` narrows them. The database answers them as one row: each row stepped gives up the interpreter lock and waits for it
-    again."""
+    `ended_on`, `account`, `terminal`, `bound_on` and row `id` of each session bound to `task`, or with none to any open
+    task, oldest binding first; `where` narrows them."""
     c = session_tasks.c
     bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
+    return _listed(engine, bound_to, *where)
+
+
+def named(engine: Engine, ids: Collection[str], sessions: Collection[str]) -> list[Listed]:
+    """`listed`'s fields of each session whose row's UUID is one of `ids`, or that its harness calls one of `sessions`
+    now, whatever its task's state."""
+    c = session_tasks.c
+    # the harness leads each term, so the (harness, session) index and the `harness_ids` one answer them
+    known = c.harness.in_(list(ADAPTERS))
+    runs = func.json_extract(c.harness_ids, "$[#-1]")
+    return _listed(
+        engine,
+        or_(
+            c.id.in_(ids),
+            and_(known, c.session.in_(sessions)),
+            and_(known, c.harness_ids.is_not(None), runs.in_(sessions)),
+        ),
+    )
+
+
+def issued(engine: Engine, row: str) -> str | None:
+    """The id the session of row `row` is listed under; None for no such row."""
+    with engine.connect() as db:
+        return db.scalar(select(session_tasks.c.session).where(session_tasks.c.id == row))
+
+
+def _listed(engine: Engine, *where: ColumnElement[bool]) -> list[Listed]:
+    """The database answers them as one row: each row stepped gives up the interpreter lock and waits for it again."""
+    c = session_tasks.c
     values = func.json_array(
         c.harness,
         c.session,
@@ -458,11 +493,14 @@ def listed(engine: Engine, task: str | None, *where: ColumnElement[bool]) -> lis
         c.account,
         c.terminal,
         c.at,
+        c.id,
     )
-    packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(bound_to, *where)
+    packed = select(func.json_group_array(values).aggregate_order_by(c.at, c.id)).where(*where)
     with engine.connect() as db:
         rows = json.loads(db.execute(packed).scalar_one())
-    return [Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:10], _stamp(row[10])]) for row in rows]
+    return [
+        Listed._make([*row[:6], _stamp(row[6]), _stamp(row[7]), *row[8:10], _stamp(row[10]), row[11]]) for row in rows
+    ]
 
 
 def unended(engine: Engine, *, claimed: bool = False) -> dict[str, Listed]:

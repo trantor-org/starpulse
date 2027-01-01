@@ -29,6 +29,7 @@ __all__ = [
     "patch",
     "post",
     "refusal_of",
+    "retried",
     "said",
     "send_keyed",
     "server_url",
@@ -410,15 +411,21 @@ def send_keyed(
     that send's write may have landed.
     """
     keyed = {**body, "requestId": key or uuid.uuid4().hex}
+    return retried(lambda: (send_once or post)(base, path, keyed), writes=True)
+
+
+def retried[T](call: Callable[[], T], *, writes: bool = False) -> T:
+    """`call()`, called again while the server is unavailable, at most `KEYED_SENDS` times. With `writes`, the last
+    `CliError` carries `outcome: unknown` as `send_keyed` says; a read wrote nothing, so its error claims nothing."""
     landed_maybe = False
     for send in range(1, KEYED_SENDS + 1):
         try:
-            return (send_once or post)(base, path, keyed)
+            return call()
         except CliError as unavailable:
             if unavailable.code != "unavailable":
                 raise
             refused = isinstance(unavailable.__cause__, httpx2.ConnectError)  # no connection, so nothing was sent
-            landed_maybe |= "retry_after" not in unavailable.extra and not refused
+            landed_maybe |= writes and "retry_after" not in unavailable.extra and not refused
             if send == KEYED_SENDS:
                 if landed_maybe:
                     unavailable.extra["outcome"] = "unknown"

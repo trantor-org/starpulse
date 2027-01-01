@@ -26,7 +26,8 @@ starpulse session report settled --session <id>   # or opened, ended, active
 starpulse session collect --session <id>          # the messages waiting for it, which marks them delivered
 ```
 
-A session with no hook, inbox or telemetry takes part through these two alone. `settled` says nothing is left running;
+A session with no hook, inbox or telemetry takes part through these two alone, once a task is bound to it: each looks up
+the session's UUID by its `--session` id and fails with `not_found` for one bound to no task. `settled` says nothing is left running;
 `active` says the session is still at work, as while a job it started outlives its turn. `--session` defaults to
 `$STARPULSE_SESSION`, and `report` takes `--at`, when it happened: one sent again with the same `--at` counts once.
 `--blocked` says a hook kept the turn that just ended going; a report without it is not blocked. The task actor parks an
