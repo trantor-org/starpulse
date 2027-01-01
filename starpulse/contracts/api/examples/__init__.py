@@ -25,6 +25,7 @@ _IDS = {
     "machines": samples.MACHINE,
     "policies": samples.POLICY,
     "jobs": samples.JOB,
+    "harnesses": "claude-code",
 }
 
 _SINCE = "2026-01-01T00:00:00Z"

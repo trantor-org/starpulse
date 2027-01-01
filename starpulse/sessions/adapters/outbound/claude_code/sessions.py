@@ -19,6 +19,7 @@ from starpulse.harness.model.claude import ClaudeHarness, model_flags
 from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import cgroup_freeze
 from starpulse.sessions.adapters.outbound.cgroup_freeze import CgroupFreezer
+from starpulse.sessions.adapters.outbound.claude_code import models as claude_code_models
 from starpulse.sessions.adapters.outbound.claude_code import notify as claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code import trust as claude_code_trust
 from starpulse.sessions.adapters.outbound.claude_code import usage as claude_code_usage
@@ -38,6 +39,7 @@ from starpulse.sessions.ports.harness import (
     Ability,
     Account,
     AccountUsage,
+    DetectedModel,
     Reach,
     RunningSession,
     Windows,
@@ -95,6 +97,11 @@ class ClaudeCodeSessions:
 
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
         return str(uuid4())  # `claude --session-id` takes the id the caller mints
+
+    def models(self, run: Callable[..., Any], cwd: Path) -> Sequence[DetectedModel]:
+        command = list(claude_code_models.COMMAND)
+        done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
+        return claude_code_models.listed(done)
 
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         command = ["claude", "auth", "status", "--json"]

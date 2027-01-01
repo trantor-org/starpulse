@@ -77,6 +77,8 @@ from starpulse.contracts.api.dto.v1.shared import (
     BoardReadV1,
     HarnessesRequestV1,
     HarnessesV1,
+    HarnessModelListRequestV1,
+    HarnessModelsV1,
     InvalidFilter,
     NotReady,
     SchedulerReadV1,
@@ -182,6 +184,7 @@ from starpulse.views.application.queries.record_reads_v1 import (
     MAX_SIZE,
     list_check_results,
     list_comments,
+    list_harness_models,
 )
 from starpulse.views.application.queries.task import filter as task_filter
 from starpulse.views.application.queries.task.list_v1 import MAX_TASKS, TaskChangesV1, TaskViews
@@ -432,6 +435,19 @@ def _harnesses_body(kept: dict[str, Any]) -> HarnessesV1:
 def harnesses(request: Request) -> HarnessesV1:
     kept = seams(request).services.harness_config()
     return _harnesses_body(kept.as_json() if kept else {"tiers": [], "harnesses": []})
+
+
+@answers("v1_harness_models")
+def harness_models(request: Request) -> HarnessModelsV1:
+    asked = checked_query(HarnessModelListRequestV1, viewed(request))
+    services, name = seams(request).services, request.path_params["harness"]
+    if services.detected_models is None:
+        raise Unimplemented(error="this server detects no harness models").refused()
+    if (found := services.detected_models(name)) is None:
+        kept = services.harness_config()
+        known = [h["name"] for h in kept.as_json()["harnesses"]] if kept else []
+        raise NotHere(noun="harness", ref=name, known=known).refused()
+    return list_harness_models(asked, found, name)
 
 
 @answers("v1_scheduler")
@@ -1120,6 +1136,18 @@ def routes(api: Api) -> list[ApiRoute]:
                 BODIES["v1_harnesses"],
                 HarnessesRequestV1,
                 description="Change the tiers and any harness, naming only the harnesses that change",
+            ),
+        ),
+        ReadRoute(
+            "/v1/harnesses/{harness}/models",
+            harness_models,
+            frozenset(HarnessModelListRequestV1.model_fields),
+            op=Op(
+                "List harness models",
+                BODIES["v1_harness_models"],
+                bare=Unimplemented,
+                description="A page of the models a harness's own program lists, or why they cannot be read",
+                most=MAX_SIZE["harnessModels"],
             ),
         ),
         ReadRoute(

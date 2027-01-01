@@ -50,6 +50,7 @@ lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_F
 lazy from starpulse.runtime.workers import metrics_listen
 lazy from starpulse.runtime.workers.contexts import contexts_of
 lazy from starpulse.scheduler.adapters.remote import Remote
+lazy from starpulse.sessions.adapters.outbound.detected_models import DetectedModels
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 lazy from starpulse.views.adapters.inbound import tracing
@@ -168,6 +169,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             readiness=_readiness,
             state_bucket=buckets.state,
             account_seams=capacity.account_seams,
+            detected_models=DetectedModels,
             inbox_registration=capacity.inbox_registration,
             harness_move=harness_move,
             collectors=collectors,

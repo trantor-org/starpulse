@@ -266,6 +266,57 @@ class HarnessesRequestV1(HarnessesRequest):
     requestId: RequestId = None
 
 
+class HarnessModelListRequestV1(_Request):
+    """The query of `GET /api/v1/harnesses/{harness}/models`."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    view: Literal["BASIC", "FULL"] = "BASIC"
+
+
+class HarnessModelV1(_Api):
+    """The `BASIC` view of a model a harness's own program lists."""
+
+    name: str = Field(..., description="The name a person reads. Output only.", json_schema_extra={"readOnly": True})
+    model: str = Field(
+        ...,
+        description="The id the harness takes for the model, no two alike in one harness's list. Output only.",
+        json_schema_extra={"readOnly": True},
+    )
+
+
+class HarnessModelDetailV1(HarnessModelV1):
+    """The `FULL` view of a harness's model."""
+
+    models: dict[str, str] | None = Field(
+        None,
+        description="The model's id for each effort, where the harness holds effort in the id; omitted otherwise. "
+        "Output only.",
+        json_schema_extra={"readOnly": True},
+    )
+
+
+class HarnessModelsV1(_Api):
+    """A page of a harness's models, in the order its program lists them."""
+
+    models: list[HarnessModelV1 | HarnessModelDetailV1] = Field(
+        ...,
+        description="This page's models, each once; empty when they cannot be read. Output only.",
+        json_schema_extra={"readOnly": True},
+    )
+    nextPageToken: str = Field(description="Empty on the last page. Output only.", json_schema_extra={"readOnly": True})
+    totalSize: int = Field(
+        ...,
+        description="How many models the list has, over every page. Output only.",
+        json_schema_extra={"readOnly": True},
+    )
+    modelsUnread: str | None = Field(
+        None,
+        description="Why the harness's models cannot be read; omitted when they can. Output only.",
+        json_schema_extra={"readOnly": True},
+    )
+
+
 class AdminV1(Admin):
     """Every setting the Admin view governs."""
 

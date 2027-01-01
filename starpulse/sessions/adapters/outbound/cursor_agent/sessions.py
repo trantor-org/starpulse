@@ -16,6 +16,7 @@ from typing import Any
 from starpulse.contracts.events.adapter_records import StartFailedError
 from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound import transcript_records
+from starpulse.sessions.adapters.outbound.cursor_agent import models as cursor_agent_models
 from starpulse.sessions.adapters.outbound.cursor_agent import notify as cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent.identity import CursorAgentIdentity
 from starpulse.sessions.adapters.outbound.written_reads import WrittenReads
@@ -25,10 +26,13 @@ from starpulse.sessions.ports.harness import (
     Ability,
     Account,
     AccountUsage,
+    DetectedModel,
+    ModelsUnreadError,
     Reach,
     RunningSession,
     Windows,
     unreset,
+    why_unlisted,
 )
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Registration
@@ -101,6 +105,13 @@ class CursorAgentSessions:
             raise StartFailedError(f"cursor-agent could not create a chat: {cause}")
         self._created[chat] = time.time()
         return chat
+
+    def models(self, run: Callable[..., Any], cwd: Path) -> Sequence[DetectedModel]:
+        command = ["cursor-agent", "--list-models"]
+        done = run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
+        if done.returncode != 0:
+            raise ModelsUnreadError(f"cursor-agent could not list its models: {why_unlisted(done)}")
+        return cursor_agent_models.listed(done)
 
     def login(self, run: Callable[..., Any], cwd: Path) -> str | None:
         command = ["sh", "-c", _STATUS]
