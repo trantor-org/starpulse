@@ -7,7 +7,7 @@ the board machine's Stays hold before the build machine's WORKTREE_READY, less t
 step, its first main-thread request, whenever it ran; `discovery` is the build machine's `discovery` Stays; `qa`,
 `deliver` and `review_fix` are the in-progress machine's Stays of those states, less, in `deliver`, the fixes made after
 an `advised` qa round and before delivery's first gate and, in `qa`, the building: the main session's steps before a
-subagent launch, or from an edit until the next one, and those of a subagent that is no QA lens or judge; `implement` is
+subagent launch, or from an edit until the next one, and those of a subagent that is no reviewer; `implement` is
 the rest of what the board machine's Stays hold, those fixes and that building with it, and all of a task with no
 WORKTREE_READY. A phase with no step, no compaction and no tokens is not reported, and a Stay of unknown spend counts for
 nothing.
