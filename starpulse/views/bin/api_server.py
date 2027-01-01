@@ -112,6 +112,9 @@ class Host:
     #: what a session's posted inbox does, over the config, the base folder, those routes, the call that keeps the inbox
     #: and the call that reports the session (`runtime.sessions.capacity`)
     inbox_registration: Callable[..., Callable[[Registration], None]]
+    #: whether a start of `(task, harness)` moves the task off its running session, over the config, the log, those
+    #: routes, the state and the feed (`runtime.sessions.opening`)
+    harness_move: Callable[..., str | None]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -309,6 +312,7 @@ def serve_page(
             config, base, log, routes, partial(inbox.record, path, config.bridge), report_session, unreached
         ),
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
+        harness_move=partial(host.harness_move, config, log, routes, state, feed),
         ask_link=answers.ask if config.task_actor else None,
         ask_take=partial(start_intents.ask, answers) if config.task_actor else None,
         ask_switch=partial(start_intents.ask_switch, answers) if config.task_actor else None,

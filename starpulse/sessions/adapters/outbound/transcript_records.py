@@ -31,6 +31,7 @@ from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 __all__ = [
     "background_active_through",
     "cursor_helper_through",
+    "cursor_tail_through",
     "last_turn",
     "records_by_task",
     "session_records",
@@ -79,6 +80,13 @@ if [ -n "$at" ]; then
 else
     echo
 fi
+"""
+#: The last `$3` bytes of the newest copy of the transcript of the Cursor session `$2` under the home `$1`, else that
+#: machine's own. Nothing for a session with none there.
+_CURSOR_TAIL = """
+file=$(ls -tL "${1:-$HOME}"/.cursor/projects/*/agent-transcripts/"$2"/"$2".jsonl 2>/dev/null | head -n 1)
+[ -n "$file" ] || exit 0
+tail -c "$3" "$file" | base64 | tr -d "\\n"
 """
 #: Seconds one of these reads may take.
 _TIMEOUT_S = 30.0
@@ -195,6 +203,13 @@ def background_active_through(route: Multiplexer, env: Mapping[str, str], sessio
     written = _ran(route, _WRITTEN, *(output for _, output in running)).split("\n")
     times = zip(running, written, strict=False)
     return claude_sessions.last_active((launched, float(at) if at.isdigit() else None) for (launched, _), at in times)
+
+
+def cursor_tail_through(route: Multiplexer, env: Mapping[str, str], session: str) -> list[str]:
+    """The lines at the end of the transcript of the Cursor `session` on the machine `route` reaches, under the home the
+    account's `env` names, else that machine's own, the first maybe cut; empty when it has none there. Raises
+    `MultiplexerError` when that machine cannot be read."""
+    return _lines(route, _CURSOR_TAIL, env.get("HOME", ""), session, str(cursor_sessions.TAIL_BYTES))
 
 
 def cursor_helper_through(

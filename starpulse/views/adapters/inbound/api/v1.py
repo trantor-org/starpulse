@@ -686,7 +686,17 @@ def routes(api: Api) -> list[ApiRoute]:
     def start(request: Request) -> _Wrote:
         task = feed.locate(request.path_params["id"])[0]
         sent, harnesses = whole(request), services.harness_config()
-        start_task(client(request), sent, task, feed, assign, services.ask_start, harnesses, live=services.live)
+        start_task(
+            client(request),
+            sent,
+            task,
+            feed,
+            assign,
+            services.ask_start,
+            harnesses,
+            live=services.live,
+            harness_move=services.harness_move,
+        )
         return _Wrote(202, task)
 
     def restart(request: Request) -> _Wrote:

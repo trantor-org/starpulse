@@ -200,7 +200,8 @@ def account_starter(
     `allow_full` lets a task with no session take a full account; one that has had a session takes one only as `choice`'s
     manual target.
     A start with `leaving` moves the task off that account: it takes another, `to` when that names one, under a terminal
-    name of its own, and its row's reason is `switch`.
+    name of its own, and its row's reason is `switch`. One `beside` a session still open takes that name and reason too,
+    on whichever account the pick chooses.
     Any other start of a task `keeps` on an account of the same harness takes that account alone, and raises while it
     waits for usage.
     `closing` closes the stopped session this one replaces, whose terminal holds the task's name: it is called once an
@@ -290,6 +291,7 @@ def account_starter(
         closing: Callable[[], None] | None = None,
         answer: str | None = None,
         reopen: str | None = None,
+        beside: bool = False,
     ) -> str:
         _ = mode
         if quiet:  # every session opened here is given something to read
@@ -341,7 +343,7 @@ def account_starter(
                 text or "",
                 agent,
                 account,
-                leaving is not None,
+                beside or leaving is not None,
                 closing,
                 reopens,
                 answer,

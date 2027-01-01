@@ -4,18 +4,24 @@ harness's cap, pause and account room."""
 import time
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.sessions.account_pick import Kept, OutOfUsage
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.contracts.values.store_values import SessionState
 from starpulse.event_log.asks import start_requests, usage_limits
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.sessions import helpers, switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.reopen import has_usage, opens_sessions, usage_of
 from starpulse.scheduler.model.account_pick import AccountPickSetting
-from starpulse.sessions.ports.harness import FULL_AT, Account, AccountUsage, unreset
+from starpulse.sessions import identity
+from starpulse.sessions.ports.accounts import SessionRoutes
+from starpulse.sessions.ports.harness import FULL_AT, NO_MACHINE, Account, AccountUsage, Reach, unreset
+from starpulse.views.application.commands.moves import lane_refusal
 
 
 def bound_to(log: EventLog, task: str) -> session_tasks.Listed | None:
@@ -40,6 +46,69 @@ def stopped_on_limit(state: Bucket, task: str, row: session_tasks.Listed) -> boo
     """Whether `row`, a session of `task`, stopped on its account's usage limit and is still unanswered."""
     stop = usage_limits.stopped(state).get(task) or {}
     return stop.get("session") in (row.session, row.runs)
+
+
+def still_runs(log: EventLog, routes: SessionRoutes, row: session_tasks.Listed) -> bool:
+    """Whether `row`'s session runs: as the adapter it was opened through says, else whether it runs here."""
+    runs = routes.running(log.engine, row.session)
+    return identity.current().live(row.runs) if runs is None else runs
+
+
+def turn_done(config: Config, state: Bucket, row: session_tasks.Listed, reach: Reach = NO_MACHINE) -> bool | None:
+    """Whether `row`'s last turn has ended and left no background helper running, both read where `reach` finds its
+    machine; None for a harness that does not say when a turn ends."""
+    harnesses = config.session_harnesses()
+    over = harnesses[row.harness].turn_over(row.runs, reach)
+    return over and not helpers.Helpers(state, harnesses, reach).running(row.runs)
+
+
+def _held_elsewhere(
+    log: EventLog, routes: SessionRoutes, state: Bucket, feed: BoardFeed, task: str, bound: session_tasks.Listed
+) -> str:
+    """Who the board shows as holding `task` that a move off `bound` would take it from, else "": a running session, or
+    a holder that is no session of it, as a person."""
+    holder = str((feed.task(task, lean=True) or {}).get("assignee") or "")
+    if holder in ("", bound.session, bound.runs) or switched.left(state, holder):
+        return ""
+    if session_tasks.task_of(log.engine, holder) != task:
+        return holder
+    rows = session_tasks.listed(log.engine, task)
+    if identity.current().live(next((row.runs for row in rows if row.session == holder), holder)):
+        return f"running session {holder}"
+    # the adapter of a terminal `holder` shares with `bound` answers for `bound`'s process
+    opened = session_tasks.opened_by(log.engine, holder)
+    own = opened and opened != session_tasks.opened_by(log.engine, bound.session)
+    return f"running session {holder}" if own and routes.running(log.engine, holder) else ""
+
+
+def harness_move(
+    config: Config, log: EventLog, routes: SessionRoutes, state: Bucket, feed: BoardFeed, task: str, harness: str
+) -> str | None:
+    """Whether a start of `task` naming `harness` moves it off its running session: None when no session of another
+    harness runs for it, else why it cannot be moved, "" when it can."""
+    if (bound := bound_to(log, task)) is None or bound.harness == harness or not still_runs(log, routes, bound):
+        return None
+    if (card := feed.task(task, lean=True)) is None:
+        return None
+    if barred := lane_refusal(feed, task, card, feed.roles.rebinds(card["state"])):
+        # no switch moves such a task, but the resume itself replaces a session its usage limit stopped
+        return None if stopped_on_limit(state, task, bound) else barred.model.error
+    if frozen := card.get("frozen"):  # the switch refuses it, so the start does before it is handed over
+        return f"{task} is frozen by {frozen['by']}: {frozen['reason']}"
+    if session_tasks.opened_by(log.engine, bound.session) is None:
+        return f"StarPulse opened {task}'s session through no account's adapter, so it cannot close it"
+    if holder := _held_elsewhere(log, routes, state, feed, task, bound):
+        return f"{task} is held by {holder}, so a start naming {harness} does not move it"
+    if stopped_on_limit(state, task, bound):  # it takes no turn until its account resets
+        return ""
+    reach = partial(routes.machine_of, log.engine, accounts=config.accounts, harness=Harness.CURSOR)
+    done = turn_done(config, state, bound, reach)
+    if bound.state == SessionState.WORKING if done is None else not done:
+        return (
+            f"{task}'s session {bound.session} is at work, so a start naming {harness} does not cut it off: send it"
+            " again once its turn ends"
+        )
+    return ""
 
 
 def new_work(feed: BoardFeed, task: str) -> bool:

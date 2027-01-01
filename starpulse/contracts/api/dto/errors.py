@@ -562,7 +562,7 @@ class TakeRefused(Conflict):
 
 
 class SwitchRefused(Conflict):
-    """A switch of account the task actor refused, in its words."""
+    """A switch of account, or of harness by a start, that was refused, in its words."""
 
     code: Literal["switch_refused"] = "switch_refused"
     why: str

@@ -40,8 +40,15 @@ def answer_switch(
     closes the old session where its route answers. A dispatch that does not hold leaves the task with the old session,
     whose row `restore` makes the live one again, and closes the new one instead. No session starts for a task whose
     lane takes no dispatch.
+
+    An `ask` with a `start` (the settings of a `:start` naming another harness) moves the task to a `Resume` session on
+    that harness instead, on the account the pick chooses. Its `bound`, when the board does not show the session bound
+    to the task as the holder, is that session: it is the old one, and the dispatch still replaces the holder shown,
+    which no longer runs.
     """
     task, holder = str(ask["task"]), str(ask["holder"])
+    old_session = str(ask.get("bound") or holder)
+    stale = holder if holder not in ("", old_session) else ""
     answered = {"request": ask["request"]}
 
     def refused(why: str) -> tuple[str, str, dict[str, Any]]:
@@ -55,35 +62,46 @@ def answer_switch(
     rebind = feed.roles.rebinds(task_row["state"])
     if barred := lane_refusal(feed, task, task_row, rebind):
         return refused(barred.model.error)
-    if (old := opened(holder)) is None:
+    if (old := opened(old_session)) is None:
         return refused(f"StarPulse opened {task}'s session through no account's adapter, so it cannot close it")
     harness, account, terminal = old
-    switched.mark(state, holder, task, harness, account, terminal)
+    opening: dict[str, Any]
+    if moved := ask.get("start"):  # beside: the old session's terminal holds the task's name until it is closed
+        opening = {**moved, "verb": "Resume", "beside": True}
+    else:
+        opening = {"harness": harness, "verb": "Resume", "leaving": account, "to": ask.get("account")}
+    switched.mark(state, old_session, task, harness, account, terminal)
     session = ""
     try:
-        session = start(task, harness=harness, verb="Resume", leaving=account, to=ask.get("account"))
+        session = start(task, **opening)
     except StartFailedError as error:
         return refused(str(error))
     finally:
-        if not session:  # nothing replaces the holder, so it keeps the task and its turns
-            switched.unmark(state, holder)
-    switched.replaced(state, holder)
+        if not session:  # nothing replaces the old session, so it keeps the task and its turns
+            switched.unmark(state, old_session)
+    switched.replaced(state, old_session)
     if dispatch is not None:  # named: the new session is bound by the id it was started under
-        dispatch = partial(dispatch, started_on=harness, named=True)
+        dispatch = partial(dispatch, started_on=opening["harness"], named=True)
     try:
+        if stale:  # gone to the actor while it pins, whatever a terminal shared with the old session answers
+            switched.mark(state, stale, task, harness, "", "")
+            switched.replaced(state, stale)
         dispatch_task(task, session, holder, feed, dispatch, started(task), rebind=rebind)
         why = pin(task, session)
     except Refusal as error:
         why = error.model.error
+    finally:
+        if stale:
+            switched.unmark(state, stale)
     if why:
-        switched.unmark(state, holder)
-        restore(task, holder)
+        switched.unmark(state, old_session)
+        restore(task, old_session)
         # the new session is the one to close; one no adapter opened is only given no turn
-        switched.mark(state, session, task, *(opened(session) or (harness, "", "")))
+        switched.mark(state, session, task, *(opened(session) or (opening["harness"], "", "")))
         switched.replaced(state, session)
         switched.adopted(state, session)
     else:
-        switched.adopted(state, holder)
+        switched.adopted(state, old_session)
     close()
     return refused(why) if why else (start_intents.ADOPTED, task, {**answered, "session": session})
 

@@ -68,6 +68,9 @@ class Services:
     """Keeps the inbox a session's hook posted."""
     ask_start: Callable[..., None] | None = None
     """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
+    #: Whether a start of `(task, harness)` moves the task off its running session: None when it moves nothing, else why
+    #: it cannot, "" when it can.
+    harness_move: Callable[[str, str], str | None] | None = None
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
     """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;
     None with no task actor."""
