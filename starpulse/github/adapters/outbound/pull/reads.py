@@ -2,7 +2,7 @@
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
 and `synchronize`, whether it merges on a `push` to the base that changed one of its files (once per head and base tip,
-so a redelivery reads only those still unanswered; `git` answers instead for a repository with a local clone), a base's required contexts on its first pull request and on each
+so a redelivery reads only those still unanswered or whose merge was refused; `git` answers instead for a repository with a local clone), a base's required contexts on its first pull request and on each
 `repository_ruleset`. Each read sends
 the stored ETag (`mergeable` only for an answer GitHub has given, never for one still computing), so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
@@ -38,8 +38,11 @@ __all__ = [
     "Failed",
     "Judged",
     "KeptReader",
+    "base_tip",
     "PullReads",
     "kept_required",
+    "mark_refused",
+    "merge_refused",
     "read_files",
     "refresh",
     "settle_checks",
@@ -201,6 +204,26 @@ def _put(store: AmendedPulls, record: dict[str, Any], **fields: Any) -> bool:
     return _amend(store, record, lambda current: {"detail": (current["detail"] or record["detail"]) | fields})
 
 
+def base_tip(store: AmendedPulls, repository: str, number: int) -> str | None:
+    """The tip of the pull request's base as the last delivery heard left it."""
+    return _detailed(store, repository, number, time.time())["detail"].get("baseOid")
+
+
+def mark_refused(store: AmendedPulls, repository: str, number: int, head: str) -> None:
+    """Keep that the merge of `head` was refused, so a push to its base judges it and tells the answer again. The time
+    kept with it sets each refusal apart from an earlier one of the same head."""
+    now = time.time()
+    record = _detailed(store, repository, number, now)
+    if record["headRefOid"] == head:
+        _put(store, record, mergeRefused=[head, now])
+
+
+def merge_refused(record: Mapping[str, Any]) -> bool:
+    """Whether the merge of the head `record` holds was refused and waits to be asked again."""
+    refusal = (record["detail"] or {}).get("mergeRefused")
+    return bool(refusal) and refusal[0] == record["headRefOid"]
+
+
 def _list_files(store: AmendedPulls, reads: PullReads, record: dict[str, Any]) -> None:
     listed = [record["headRefOid"], record["baseRefName"]]  # a retarget changes the files with no new head
     # None re-reads without the ETag: an older listing, which a 304 would leave unstamped for this head and base
@@ -244,9 +267,12 @@ def _judged(
     """Store the answer `ask` gets whether `record` merges into the base at `tip`, with the head and tip it judged
     (`mergeableAt`), so the task actor takes it instead of asking again; False while there is none, and for a
     `MERGEABLE` read before the push is `settled`. `heard` is told the answer first, so a refusal leaves the record
-    holding the old one and the read repeats. A record that holds the answer for this head and tip is read no more."""
+    holding the old one and the read repeats. A record that holds the answer for this head and tip is read no more,
+    unless its merge was refused. Only the refusal `record` holds is cleared: a later one stays for the next read."""
     judged = [record["headRefOid"], tip]
-    if record["detail"].get("mergeableAt") == judged and record["mergeable"] in ("MERGEABLE", "CONFLICTING"):
+    refusal = record["detail"].get("mergeRefused")
+    held = record["detail"].get("mergeableAt") == judged and record["mergeable"] in ("MERGEABLE", "CONFLICTING")
+    if held and not merge_refused(record):
         return True
     answer = ask()
     if answer == "MERGEABLE" and not settled:
@@ -259,7 +285,13 @@ def _judged(
             record,
             lambda current: {
                 "mergeable": answer,
-                "detail": (current["detail"] or record["detail"]) | {"mergeableAt": judged},
+                "detail": (current["detail"] or record["detail"])
+                | {"mergeableAt": judged}
+                | (
+                    {"mergeRefused": None}
+                    if refusal and (current["detail"] or {}).get("mergeRefused") == refusal
+                    else {}
+                ),
             },
         )
     return answer is not None
@@ -320,7 +352,9 @@ def refresh(
     push after which there is no answer whether a pull request it moved merges, a `MERGEABLE` GitHub gives within
     `_MERGEABLE_SETTLE_S` of the push not counting. A repository with a clone (`reads.merges`) is answered by `git`
     for a push. A delivery a later one superseded returns with no read. `burst` is the earlier pushes to the same branch that this one stands
-    in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`).
+    in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`),
+    unless its merge was refused. A merge first refused while a push is read raises `LookupError` too, so the redelivery
+    judges it.
     `heard` hears each mergeability a push read, before it is stored, and `ended` each open record GitHub reports over.
     A push redelivered after a newer one applied reads at the newer tip, rolls none back and leaves each pull request
     the newer one moved to it."""
@@ -372,6 +406,7 @@ def refresh(
             moved = changed is None or files is None or not changed.isdisjoint((*files, *renamed))
             # The latest push that moved a pull request reads it: an older one delivered again would read it a second time
             moved = moved and not ("readBy" in record["detail"] and _follows(record["detail"]["readBy"], this))
+            moved = moved or merge_refused(record)
             # `judgingAt` tells the task actor this read is coming, so it waits for it instead of asking GitHub itself
             judging = {"mergeBase": tip, "judgingAt": [record["headRefOid"], tip], "readBy": this}
             _put(store, record, baseOid=tip, basePush=newest, **(judging if moved else {}))
@@ -399,7 +434,13 @@ def refresh(
 
         # A first read only sets GitHub computing, and no later event reads these again, so the queue delivers this push
         # until GitHub has answered for each: a reread here, before it has had time to, would spend a call on each
-        if waiting := [f"#{each['number']}" for each in judged if not answered(each) and each["number"] not in over]:
+        waiting = [f"#{each['number']}" for each in judged if not answered(each) and each["number"] not in over]
+        if heard is not None:  # a refusal kept since `records` was read has no later event of this push to meet it
+            unrefused = {each["number"] for each in records if not merge_refused(each)} - over
+            waiting += [
+                f"#{number}" for number in sorted(unrefused) if merge_refused(_detailed(store, repository, number, now))
+            ]
+        if waiting:
             raise LookupError(f"{repository}: not yet judged whether {', '.join(waiting)} merges into {base}")
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")

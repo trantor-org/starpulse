@@ -145,7 +145,7 @@ def connect(token: str | None, timeout: float = 30.0, caller: str = "other") -> 
             until = _reset_of(response.headers, time.time()) if response.status_code in (403, 429) else None
             if until is not None:
                 raise RateLimited(response.status_code, path, until)
-            return response.status_code, {}
+            return response.status_code, _said(response.content)
         try:
             decoded = json.loads(response.content) if response.content else {}
         except json.JSONDecodeError as exc:
@@ -155,6 +155,15 @@ def connect(token: str | None, timeout: float = 30.0, caller: str = "other") -> 
         return response.status_code, decoded if isinstance(decoded, dict) else {}
 
     return send
+
+
+def _said(content: bytes) -> dict:
+    """GitHub's `message` of a refusal, when its body has one: an error page from a proxy has none."""
+    try:
+        decoded = json.loads(content)
+    except ValueError:
+        return {}
+    return {"message": decoded["message"]} if isinstance(decoded, dict) and "message" in decoded else {}
 
 
 _NEXT = re.compile(r'<([^>]+)>;\s*rel="next"')

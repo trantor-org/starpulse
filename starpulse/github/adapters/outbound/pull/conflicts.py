@@ -2,15 +2,17 @@
 
 GitHub sends no delivery when a base push makes an open pull request conflict, so the push's pull reads judge each
 one it may have moved (`reads.refresh`) and hand the answer here. An answer both the record and its verdict
-already hold for its head is no news, so only a change posts; the event id names the head and the base tip it was judged
-at, so a retried push collapses on it. While the verdict is unknown the id also names when it became so: the same head
-can return at the same tip, and its answer must not collapse on the one given before the reset.
+already hold for its head is no news, so only a change posts, or any answer for a head whose merge was refused; the
+event id names the head and the base tip it was judged at, so a retried push collapses on it. While the verdict is
+unknown the id also names when it became so: the same head can return at the same tip, and its answer must not collapse
+on the one given before the reset. A refused merge's id names the refusal for the same reason.
 """
 
 from collections.abc import Mapping
 from typing import Any
 
 from starpulse.contracts.values.pull_values import Conflict
+from starpulse.github.adapters.outbound.pull.reads import merge_refused
 from starpulse.github.model.events import Fact, cloudevent
 from starpulse.github.model.verdict import CONFLICTS
 from starpulse.github.ports.events import Ingest, Links
@@ -35,7 +37,8 @@ class Conflicts:
             return
         verdict = record.get("said")  # none: the verdict is read off `mergeable`
         told = verdict is None or verdict["conflict"] == CONFLICTS[answer]
-        if told and record["mergeable"] == answer and judged[0] == head:
+        refused = merge_refused(record)
+        if not refused and told and record["mergeable"] == answer and judged[0] == head:
             return
         task = self._links.task_for(record["repo"], record["number"])
         if task is None:
@@ -46,6 +49,8 @@ class Conflicts:
             # a record kept with one time for all fields holds a number, as `verdict_said` reads it
             if reset_at := held.get("conflict") if isinstance(held, Mapping) else held:
                 key = f"{key}@{reset_at}"
+        if refused:
+            key = f"{key}@{record['detail']['mergeRefused'][1]}"
         status = self._ingest.post(cloudevent(Fact(EVENTS[answer], record["repo"], record["number"], key), task))
         if status != 201:
             raise OSError(f"{record['repo']}#{record['number']}: the ingest answered {status} to {EVENTS[answer]}")

@@ -38,7 +38,7 @@ class Api:
     page_gauge: Callable[[], str] | None = None
     #: Each machine's last answered record by name, with the `record_inputs` it was built from.
     machine_records: dict[str, tuple[object, Encoded]] = field(default_factory=dict, init=False)
-    #: The same for the record a list holds of each, which has no `geometry`.
+    #: The same for the record a list holds of each.
     listed_records: dict[str, tuple[object, bytes]] = field(default_factory=dict, init=False)
     #: The same for each machine's drawing.
     machine_drawings: dict[str, tuple[object, Encoded]] = field(default_factory=dict, init=False)

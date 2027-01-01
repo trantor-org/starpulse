@@ -73,7 +73,7 @@ GET /api/v1/machines/{name}
                    is the one its first parent link runs it with (empty when none names one). `starMap` and `unstepped`, each
                    absent when the machine declares none, and `stateOnly`, true only on a machine that keeps no
                    history (`harness`, `pr-checks`), are read only. `etag` is the store's active
-                   version. `geometry` is deprecated and on no list: read `machines/{name}/drawing`. An unknown name is 404
+                   version. An unknown name is 404
 GET /api/v1/machines/{name}/drawing
                    Where the page places the machine: `{steps, levels, review, skills}`. `steps` is the machine drawn alone, a sun
                    for each state; `levels` is on the Board's and the phase machine's alone, `review` on the Board's and `skills`

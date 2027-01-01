@@ -18,9 +18,9 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
-def _built_from(api: Api) -> object:
-    """What a record or drawing is built from: the store's inputs, and the Board the feed draws, which it swaps only
-    after the store has activated the new version."""
+def _drawn_from(api: Api) -> object:
+    """What a drawing is built from: the store's inputs, and the Board the feed draws, which it swaps only after the
+    store has activated the new version."""
     return record_inputs(api.services.machines), api.feed.machines.get("board")
 
 
@@ -28,7 +28,7 @@ def held_record(api: Api, name: str) -> Encoded:
     """The encoded record of the machine `name`, built again only when what it is built from changed."""
     services = api.services
     # Read before the record: a write between the two leaves older inputs held, so the next read builds it again.
-    inputs = _built_from(api)
+    inputs = record_inputs(services.machines)
     held = api.machine_records.get(name)
     if held is None or held[0] != inputs:
         found = machine_record(name, services.machines, api.feed, services.documents)
@@ -39,14 +39,14 @@ def held_record(api: Api, name: str) -> Encoded:
 def unchanged_record(api: Api, name: str) -> Encoded | None:
     """The record `held_record` holds for `name` while what it is built from is unchanged; None when it holds none."""
     held = api.machine_records.get(name)
-    return held[1] if held and held[0] == _built_from(api) else None
+    return held[1] if held and held[0] == record_inputs(api.services.machines) else None
 
 
 def held_drawing(api: Api, name: str) -> Encoded:
     """The encoded drawing of the machine `name`, a retired one's too, built again only when the machines changed; 404
     for a name none has."""
     services = api.services
-    inputs = _built_from(api)  # before the machines, as in `held_record`
+    inputs = _drawn_from(api)  # before the machines, as in `held_record`
     held = api.machine_drawings.get(name)
     if held is None or held[0] != inputs:
         machines = Machines(services.machines, api.feed, services.documents, retired=True)
