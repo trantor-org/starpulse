@@ -204,6 +204,11 @@ class DeriveMixin:
                 finally:
                     CATCHING.reset(token)
             return False
+        if self._memory.has(name, "lift_owed"):
+            self._lift_start_ask(name)
+            self._feed.repin()
+            agent = self._feed.task(name, lean=True) or agent
+            digest = ""
         if self._meet_criteria(agent):
             self._feed.repin()
             agent = self._feed.task(name, lean=True) or agent

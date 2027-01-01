@@ -73,7 +73,9 @@ class SessionRowsMixin:
 
     def _lift_start_ask(self: TaskActor, name: str) -> None:
         """Clear the mark of a start that failed, now that the task's holder is at work: it needs no operator answer, and
-        a task parked on it returns to In Progress. A mark or ask that replaced it is kept."""
+        a task parked on it returns to In Progress. A mark or ask that replaced it is kept. The lift stays owed until it
+        lands, so each derive tries again one that a raced or locked save dropped, and is owed no longer once the task
+        has no such park for work to lift."""
         if not self._memory.of(name).get("start_ask"):
             return
         agent = self._feed.task(name, lean=True)
@@ -84,7 +86,9 @@ class SessionRowsMixin:
             or agent["state"] != attention
             or LiftName.WORK not in derivation.lifted_by(agent)
         ):
+            self._memory.keep(name, lift_owed=None)  # a later park is lifted only by work heard after it
             return
+        self._memory.keep(name, lift_owed=True)
         if not (event := self._event_into(attention, working, "RESUME")) or not self._write(
             name,
             working,
@@ -97,7 +101,7 @@ class SessionRowsMixin:
             lifts_ask=True,
         ):
             return
-        self._memory.keep(name, start_ask=None)
+        self._memory.keep(name, start_ask=None, lift_owed=None)
 
     def _stop_looped(self: TaskActor, name: str, turn: int) -> None:
         """A turn's Stop hook blocked more than `BLOCKED_STOPS` times in a row: the task, if still In Progress, goes to

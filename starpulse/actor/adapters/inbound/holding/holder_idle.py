@@ -754,7 +754,7 @@ class HolderIdleMixin:
     def _started_failed(self: TaskActor, name: str, reason: str) -> None:
         """A rule moved `name` for a start that could not be had: take the failure back and keep the paragraph the board
         shows, whose mark the holder at work lifts."""
-        self._memory.keep(name, start_ask=reason)
+        self._memory.keep(name, start_ask=reason, lift_owed=None)
         self._start_failures.pop(name, None)
         if self._state is not None:
             start_requests.forgive(self._state, name)
