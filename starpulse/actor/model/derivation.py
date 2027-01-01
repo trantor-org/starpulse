@@ -165,7 +165,7 @@ class TaskFacts(Protocol):
     def session(self, name: str) -> SessionEvent | None: ...
     def holder(self, name: str) -> str: ...
     def recorded(self, name: str) -> str: ...
-    def refused(self, name: str, session: str) -> None: ...
+    def refused(self, name: str, session: str, *, taken: bool) -> None: ...
     def restarting(self, agent: Agent) -> bool: ...
     def holds(self, name: str, session: str) -> bool: ...
     def holder_gone(self, name: str) -> bool: ...
@@ -1177,6 +1177,12 @@ def _holding(facts: TaskFacts, name: str, session: str, holder: str) -> str:
     return "" if holder and holder != session and facts.holder_gone(name) else holder
 
 
+def _held_by_another(facts: TaskFacts, name: str, session: str) -> str:
+    """The holder that keeps `name` from `session`, empty when none does."""
+    holder = _holding(facts, name, session, facts.holder(name))
+    return holder if holder and not facts.holds(name, session) else ""
+
+
 def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> str:
     """Why a dispatch of `session` leaves it without the task, empty when the task is its to take."""
     name, roles, state = agent["id"], facts.roles, agent["state"]
@@ -1184,8 +1190,7 @@ def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> 
         return f"{name}: the dispatch was not acted on: state {state}"
     if state == roles.review and not rebind:
         return f"{name} is in {roles.review}: only a resume is dispatched to it"
-    holder = _holding(facts, name, session, facts.holder(name))
-    if holder and not facts.holds(name, session):
+    if holder := _held_by_another(facts, name, session):
         return f"{name} is held by {holder}"
     unstarted = facts.memory(name).get("unstarted") == session
     if state == roles.attention and not rebind and unstarted and LiftName.WORK in lifted_by(agent):
@@ -1205,7 +1210,7 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
         return None
     session, state = seen.session, agent["state"]
     if why := undispatched(facts, agent, session, seen.rebind):
-        facts.refused(name, session)
+        facts.refused(name, session, taken=bool(_held_by_another(facts, name, session)))
         holder = facts.holder(name) or "none"
         return facts.journal(name, f"a dispatch of {session!r} to {name} was not acted on (holder {holder}): {why}")
     # the actor's own record, not the session row: a dispatch's row is live before the actor writes the holder

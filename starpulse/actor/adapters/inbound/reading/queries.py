@@ -72,13 +72,21 @@ class QueriesMixin:
 
     def _woke(self: TaskActor, name: str) -> bool:
         """Whether `name`'s holder is at work: this actor heard a wake after its last settle or end, which the read model
-        may not have folded yet, or the session record's newest event, a stop included, woke it after that settle or end."""
+        may not have folded yet, or the session record's newest event, a stop included, woke it after that settle or end.
+        One stopped on its usage limit takes no turn, though no settle of the turn it cut off is ever heard."""
+        if self._limit_stop(name):
+            return False
         if self._memory.has(name, "at_work"):
             return True
         trail = (self._feed.machine_task(HARNESS, name) or {}).get("trail") or []
         heard = self._session_of(name)
         closed = heard.at if heard and heard.event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) else 0.0
         return bool(trail) and trail[-1]["event"] in WOKE and trail[-1]["at"] > closed
+
+    def _marked(self: TaskActor, name: str, mark: str) -> bool:
+        """Whether the turn `mark` (`at_work`, `turn_open`) stands on `name` for a holder that can still take a turn: one
+        stopped on its usage limit cannot, whatever was marked before its stop or read back at a start."""
+        return self._memory.has(name, mark) and not self._limit_stop(name)
 
     def _mid_turn(
         self: TaskActor,

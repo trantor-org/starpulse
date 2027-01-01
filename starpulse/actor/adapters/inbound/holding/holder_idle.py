@@ -311,8 +311,11 @@ class HolderIdleMixin:
             return
         if not (agent.get("stuck") and (ask := derivation.unanswered(agent))):
             return  # no question of the board's: its holder is not read
-        # only a session known to run and typed to: the bridge passes any other's line as its prompt
+        # only a session known to run and typed to: the bridge passes any other's line as its prompt. One stopped on its
+        # usage limit reads none: the session that replaces it is sent the question
         if not (holder := self._holder(name)) or self._port.alive(name) is not True or not self._takes_typed(holder):
+            return
+        if self._limit_stop(name):
             return
         line = chat_line(name, ask)
         asked = [derivation.entered(agent), line]
@@ -396,7 +399,8 @@ class HolderIdleMixin:
                 refused = bool(refusal_of(self._memory.of(name)))
                 unanswered = quiet == nudged  # neither heard nor back in the lane since
                 # a resume no session has reported yet is its start bound's to answer, and a usage-limit stop its account's
-                waiting = self._memory.has(name, "resumed") or name in usage_limits.stopped(self._state)
+                stop = usage_limits.stop_of(self._state, name)
+                waiting = self._memory.has(name, "resumed") or (stop is not None and not stop.get("failed"))
                 if not nudged or waiting or not (refused or unanswered):
                     return
                 if not refused and now < nudged + _NUDGE_ANSWER_S:
@@ -585,11 +589,10 @@ class HolderIdleMixin:
             agent = self._feed.task(name, lean=True)
             words = self._memory.of(name).get("words")
         said = {"words": words} if words else {}
-        if (
-            agent is not None
-            and agent["state"] == self._feed.roles.attention
-            and not derivation.held_answer(agent)  # an answered holder has its answer to act on
-        ):
+        stop = self._limit_stop(name)
+        woken = stop.get("wake", "") if stop else ""  # what a wake of the session being replaced said
+        parked = agent is not None and agent["state"] == self._feed.roles.attention
+        if parked and not woken and not derivation.held_answer(agent):  # an answered holder has its answer to act on
             # reopened to be there for the operator's answer, not to work: its start gives it nothing to read
             self._resumer(name, quiet="1", **said)
             self.queued(name, partial(self._tell_question, name))
@@ -608,10 +611,15 @@ class HolderIdleMixin:
         self._take_back_question(name)
         handed = None if self._state is None else start_requests.handed_of(self._state, name)
         lines = handed["lines"] if handed else {}
-        text = " ".join([*([_refusal_step(refusal)] if refusal else []), *lines.values()])
+        steps = [_refusal_step(refusal)] if refusal else []
+        if woken and not any(woken in step for step in steps):  # a refusal's wake says what its step already does
+            steps.append(woken)
+        text = " ".join([*steps, *lines.values()])
         self._resumer(name, **said, **({"text": text} if text else {}))
         if self._state is not None and lines:
             start_requests.handed_sent(self._state, name, lines)
+        if parked and woken:
+            self.queued(name, partial(self._tell_question, name))  # the stopped session's question, if still open
 
     @contextmanager
     def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:
@@ -737,7 +745,7 @@ class HolderIdleMixin:
         """Whether the holder of `name` is under restart, or live and at work: a failed start was then a competing one, and
         parks nothing."""
         agent = self._feed.task(name, lean=True)
-        at_work = self._memory.has(name, "at_work") and self._port.alive(name) is True
+        at_work = self._marked(name, "at_work") and self._port.alive(name) is True
         if agent is None or not (at_work or self._under_restart(name)):
             return False
         logger.info("task actor: %s is not parked for a failed start, its holder carries on: %s", name, why)
@@ -770,9 +778,11 @@ class HolderIdleMixin:
                         reason, "could not be started", board_fault=name in faults, fault=START_FAULT
                     )
             self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed") for name in failed])
-            for name in failed:
+            for name, reason in failed.items():
                 agent = self._feed.task(name, lean=True)
                 roles = self._feed.roles
+                if name not in carried and agent and agent["state"] == roles.attention and self._limit_stop(name):
+                    self._tell_unreplaced(name, reason)  # the start asked to replace its stopped session
                 if name in carried or agent is None or agent["state"] not in (roles.ready, roles.working, roles.review):
                     self._start_failures.pop(name, None)
                     start_requests.forgive(self._state, name)
@@ -802,7 +812,15 @@ class HolderIdleMixin:
 
     def _wake_holder(self: TaskActor, name: str, event: str, reason: str, **data: str) -> bool:
         """Publish `event` on the task's topic, which the holder's consumer carries (`task.<id>.review_refused`); False
-        when the log refused it."""
+        when the log refused it. A holder stopped on its usage limit is sent nothing: `reason` is kept on its stop, for
+        the session that replaces it."""
+        # with no way to start a session it is sent as ever
+        if self._idle is not None and (state := self._state) is not None and (stop := self._limit_stop(name)):
+            owed = stop.get("wake", "")
+            words = owed if reason in owed else f"{owed} {reason}".strip()
+            usage_limits.amend(state, name, stop["at"], wake=words, failed=None)
+            self._queue(name, partial(self._send_limit, name))
+            return True
         # a board whose working state links no phase machine still wakes its holder, on the board's own
         working = phase_machine(self._feed.machines, BOARD, self._feed.roles.working) or BOARD
         if self._log is None:

@@ -3,7 +3,10 @@ limit and that the task actor has not yet answered.
 
 A meter's usage is the windows last posted for it, an entry of the `reported` map in the `state` bucket. A session's `StopFailure` hook reports the stop to the Claude Code receiver, which keeps it here as the task's entry of the
 `stopped` map in the `state` bucket (`kept`). The task actor follows the state, answers each stop once (a move to an account with room, or a wait
-for room) and takes the entry back, so the hook never decides a resume itself.
+for room) and takes the entry back, so the hook never decides a resume itself. An entry stays while nothing has
+replaced its session, since it alone says that session takes no turn: a parked task's until the task is worked again,
+with the words a `wake` owes the session that will replace it, and one marked `failed`, whose replacement could not
+start.
 """
 
 import time
@@ -36,13 +39,31 @@ def usage(state: Bucket) -> dict[str, dict[str, dict[str, float]]]:
 
 
 def report(state: Bucket, task: str, session: str, until: float, at: float | None = None) -> None:
-    """Keep `task`'s session `session` as stopped on a usage limit its account lifts at `until`, heard at `at` (now)."""
-    kept.keep_entry(state, STOPPED, task, {"session": session, "until": until, "at": time.time() if at is None else at})
+    """Keep `task`'s session `session` as stopped on a usage limit its account lifts at `until`, heard at `at` (now).
+    A `wake` still owed to that session's replacement stays."""
+    row = {"session": session, "until": until, "at": time.time() if at is None else at}
+
+    def heard(held: Any) -> dict[str, Any]:
+        owed = isinstance(held, dict) and held.get("session") == session and "wake" in held
+        return row | {"wake": held["wake"]} if owed else row
+
+    kept.swap_entry(state, STOPPED, task, heard)
+
+
+def amend(state: Bucket, task: str, at: float, **fields: Any) -> None:
+    """Set each of `fields` on `task`'s stop heard at `at`, dropping one given None; a stop heard since stays as it is."""
+
+    def amended(row: Any) -> Any:
+        if not isinstance(row, dict) or row.get("at") != at:
+            return row
+        return {name: value for name, value in (row | fields).items() if value is not None}
+
+    kept.swap_entry(state, STOPPED, task, amended)
 
 
 def stopped(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each task whose usage-limit stop is not yet answered: its `session`, the `until` epoch its account is full to,
-    and the `at` it was heard."""
+    the `at` it was heard, and any `wake`, `failed` or `parked` kept on it since."""
     return {task: row for task, row in kept.load_map(state, STOPPED).items() if isinstance(row, dict)}
 
 
@@ -51,6 +72,12 @@ def stopped_among(state: Bucket, sessions: set[str]) -> set[str]:
     yet answered: one takes no line meanwhile, as a turn on it would spend paid credits."""
     held = {row["session"] for row in stopped(state).values()}
     return sessions & (held | {token(session) for session in held})
+
+
+def stop_of(state: Bucket, task: str) -> dict[str, Any] | None:
+    """`task`'s unanswered usage-limit stop, as `stopped` gives it, None for none."""
+    row = kept.load(state, kept.key(STOPPED, task))
+    return row if isinstance(row, dict) else None
 
 
 def settle(state: Bucket, task: str, heard_by: float) -> None:

@@ -44,9 +44,10 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    task with no norm or with `overcounted` spend. `make_workspace` makes the workspace `[workspace]` describes, once until
                    it is removed, and does nothing for kind `none`; `remove_workspace` removes it, and fails on a task
                    that has not ended or has a session working. `stop` ends the process of each of the task's sessions
-                   that has not ended. The `task_change` of `teardown` is raised once for each end of a task, when it
-                   has ended and no session of it is working. A `sleep`, a `stop`, a `remove_workspace` and a `teardown` also wait until 30 minutes after
-                   the user last typed in a session of the task ([Task actor](../serving.md#task-actor)). An action's `condition` is built from the blocks
+                   that has not ended, and of each StarPulse started that still runs although its row says it ended. The
+                   `task_change` of `teardown` is raised once for each end of a task, when it has ended and no session of it is
+                   working. A `sleep`, a `stop`, a `remove_workspace` and a `teardown` also wait until 30 minutes after the user
+                   last typed in a session of the task ([Task actor](../serving.md#task-actor)). An action's `condition` is built from the blocks
                    below, and an owner adds none. A group is one key over a list of blocks: `all` (each holds; an
                    empty list holds), `any` (one or more holds) or `none` (no one holds), `any` and `none` taking at
                    least one. The top block is a group. When an `any` holds, its move is carried out using only the

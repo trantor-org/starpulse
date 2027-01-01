@@ -1884,7 +1884,10 @@ task. A bound session stopped on its account's usage limit is replaced: once
 another account has room, its terminal is closed and the new session opens under the task's name, or under `PAUSE` once
 its own account's usage resets, when its conversation is reopened. This covers a task in
 progress, in review, or needing attention with an answer that keeps it there. The stop of any other task, or of a frozen
-one, starts nothing.
+one, starts nothing and is kept: an answer, a wake or a start of that task replaces the session then, and sends the
+stopped one no line. What a wake said goes to the new session, a frozen task's once it is unfrozen. Where no session can
+start, a task in progress is parked with the reason and any other is told it in a comment, and the stop stays for the
+next wake or start. A stopped session's cut-off turn is not mid-turn, so no move or restart waits for it to end.
 
 A write the board refuses is logged and counted, and is not retried until the task's facts change or a policy is
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends

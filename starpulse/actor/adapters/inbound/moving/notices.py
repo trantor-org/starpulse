@@ -54,6 +54,20 @@ class NoticesMixin:
         it, and alongside other tasks' notices, so a batch of releases does not wait one hook timeout per task."""
         self._hooks.queue(name, run)
 
+    def _turn_away(self: TaskActor, name: str, session: str, taken: bool) -> None:
+        """Queue the turning away of `session`, which `name` keeps under `turning_away` until it is done, so one a server
+        stop cut off, or whose session did not stop, is queued again at the next start."""
+
+        def run() -> None:
+            if self._policy is None or not self._policy.turn_away(name, session, taken=taken):
+                return
+            with self._lock:
+                pending = self._memory.of(name).get("turning_away") or {}
+                left = {each: held for each, held in pending.items() if each != session}
+                self._memory.keep(name, turning_away=left or None)
+
+        self._queue(name, run)
+
     def _end_notices(self: TaskActor) -> None:
         """Run the notices already queued, then join the notifiers; a stop calls it."""
         deadline = time.monotonic() + _NOTICE_JOIN_S
