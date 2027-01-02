@@ -7,8 +7,6 @@ buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Bucke
 - the worker keeps its latest projection in the `state` bucket, a key per task and one for the answers; the Board writer
   watches it and applies each change to its feed (`Projected`), so snapshots keep drawing pull request state. `serve`
   follows none of it: it reads a task's pull requests from the task's row;
-- the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds no record and follows
-  none of it: it reads a pull request's record from the database at each request;
 - the actor's series are prometheus_client metrics, its gauges set after each turn (`publish_after_turns`), which
   this process serves on the intake receiver's `/metrics`.
 
@@ -29,7 +27,6 @@ from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.log.event_log import Entry, EventLog
-    from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 logger = logging.getLogger(__name__)
 
@@ -112,52 +109,6 @@ def _read(value: bytes | None, kind: type, kept: Any) -> Any:
     except ValueError:
         return kept
     return body if isinstance(body, kind) else kept
-
-
-def announce_saves(store: PullStore, bucket: Bucket, stop: StopEvent) -> threading.Thread:
-    """Put the key of each save `store` makes in `bucket`, on a thread until `stop`. A save only queues its keys, so a
-    slow put never holds up the write that follows; the saves made while one put runs share the next, whose keys keep the
-    order of their saves. Keys a put did not land wait for the next save."""
-    pending: dict[tuple[str, int], None] = {}
-    lock = threading.Lock()
-    saved = threading.Event()
-
-    def queue(keys: list[tuple[str, int]]) -> None:
-        with lock:
-            pending.update(dict.fromkeys(keys))
-        saved.set()
-
-    def put(keys: list[tuple[str, int]]) -> None:
-        for index, (repo, number) in enumerate(keys):
-            try:
-                bucket.put(f"{repo}.{number}", b"1")
-            except Exception:
-                logger.warning("pulls: a save was not announced", exc_info=True)
-                with lock:
-                    pending.update(dict.fromkeys(keys[index:]))
-                return
-
-    def run() -> None:
-        stop.listen(saved.set)
-        try:
-            while True:
-                saved.wait()
-                saved.clear()
-                with lock:
-                    keys = list(pending)
-                    pending.clear()
-                if keys:
-                    with store.timings.time("announce"):
-                        put(keys)
-                if stop.is_set() and not saved.is_set():  # keys a failed put left wait for no further save
-                    return
-        finally:
-            stop.unlisten(saved.set)
-
-    store.subscribe_saves(queue)
-    thread = threading.Thread(target=run, name="pull-saves-announced", daemon=True)
-    thread.start()
-    return thread
 
 
 def follow_events(

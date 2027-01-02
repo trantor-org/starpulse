@@ -11,8 +11,6 @@ __all__ = [
     "GITHUB_READS",
     "LEDGERS",
     "LEDGERS_TTL_S",
-    "SAVED",
-    "SAVED_TTL_S",
     "STATE",
     "Bucket",
     "Changes",
@@ -22,9 +20,6 @@ __all__ = [
 #: The bucket holding the state workers keep: `pulls.<task>`, `pulls.answers` and `errors.<instance>`, and the scheduler's,
 #: the task actor's and every other worker's state (`kept`), none of it under `pulls.` or `errors.`.
 STATE = "state"
-#: The bucket holding the `repo.number` key of each pull request save; a key expires after `SAVED_TTL_S`.
-SAVED = "saved"
-SAVED_TTL_S = 3600.0
 #: The bucket holding each session's ledger under `harness.session`; a key expires `LEDGERS_TTL_S` after its last put, so a
 #: session resumed within that time finds the ledger it ended with.
 LEDGERS = "ledgers"

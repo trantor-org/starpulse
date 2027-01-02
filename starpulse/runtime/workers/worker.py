@@ -333,7 +333,7 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
         pull_store=GitHubPulls,
         ingest=LogIngest,
         forge_fields=GitHubFields(),
-        buckets=buckets.both,
+        state_bucket=buckets.state,
         attach=event_stream.attach,
         hold=hold,
         go=go_event(os.environ),
