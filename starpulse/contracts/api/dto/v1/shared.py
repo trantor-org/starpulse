@@ -345,6 +345,7 @@ class AdapterConfigsV1(_Api):
 class ProfileChangeV1(_Api):
     """One change of a session's model or effort, or a redispatch of it with a new reason."""
 
+    id: UUID = Field(description="The UUID of the change's row. Output only.", json_schema_extra={"readOnly": True})
     previousModel: str | None = Field(None, description="The model before; null when none was known.")
     previousEffort: Effort | None = Field(None, description="The effort before; null when none was known.")
     model: str | None = Field(None, description="The model from then on.")

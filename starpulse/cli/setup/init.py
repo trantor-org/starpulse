@@ -43,6 +43,7 @@ from starpulse.runtime.config.file import SETTINGS, from_environment, settings_f
 from starpulse.runtime.config.loading import AccountFile
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 from starpulse.sessions.workspace import WorkspaceKind
+from starpulse.ssh import KNOWN_HOSTS, known_hosts_option
 
 CONFIG = """\
 harness = "HARNESS"
@@ -365,6 +366,8 @@ def main(argv: list[str], route_to: RouteTo = _no_route, check: Check = _no_chec
         # an install is its settings and its store; one of them alone is left for `_scaffold` to refuse
         held = tomllib.loads(installed.read_text(encoding="utf-8")) if installed and store.exists() else None
         kept = [AccountFile(**row) for row in (held or {}).get("accounts", [])]
+        if any(account.adapter == "ssh" for account in (*accounts, *kept)):
+            known_hosts_option((args.dir / SETTINGS).resolve().parent / KNOWN_HOSTS)
     except (ValueError, EOFError) as exc:
         return _refused(str(exc))
     folder = (args.dir / SETTINGS).resolve().parent  # as the server reads a relative path of the settings file

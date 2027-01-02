@@ -49,7 +49,7 @@ def list_jobs(asked: RecordsRequestV1, feed: BoardFeed, stored: StoredJobs, posi
         jobs = [JobItemV1.model_validate(job_item(dag)) for dag in page]
     return JobsV1.model_validate(
         {name: listed[name] for name in ("workflows", "error", "domains", "cues", "pools")}
-        | {"tied": [{key: dag[key] for key in ("name", "status", "finishedAt")} for dag in listed["tied"]]}
+        | {"tied": [{key: dag[key] for key in ("id", "name", "status", "finishedAt")} for dag in listed["tied"]]}
         | {"jobs": jobs, "nextPageToken": token, "totalSize": len(dags), "position": at}
     )
 

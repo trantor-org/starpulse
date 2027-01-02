@@ -20,6 +20,7 @@ from starpulse.contracts.requests import agent_key
 from starpulse.runtime.config.loading import AccountFile
 from starpulse.sessions.hook_rules import SESSION_HEADER, TOOL_HEADERS, claude_code_flags, claude_code_inbox_hook
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.ssh import KNOWN_HOSTS, known_hosts_option
 
 #: The program each harness is found by on `PATH`, in the order `init` suggests them.
 HARNESSES = {"claude-code": "claude", "cursor": "cursor-agent"}
@@ -84,11 +85,12 @@ def way_in(account: AccountFile, folder: Path) -> str:
     port = ["-p", str(account.ssh_port)] if account.ssh_port else []
     key = (folder / Path(account.ssh_key).expanduser()).resolve() if account.ssh_key else None
     signing = ["-i", str(key)] if key else []
+    kept = ["-o", known_hosts_option(folder / KNOWN_HOSTS)]
     return (
         f"On {account.ssh_host}, add this line to ~/.ssh/authorized_keys of {user}\n"
         f"      {_public_key(key)}\n"
         "StarPulse refuses a machine it does not know. Where StarPulse runs, run this once and accept its key\n"
-        f"      {shlex.join(['ssh', *signing, *port, address, 'true'])}"
+        f"      {shlex.join(['ssh', *kept, *signing, *port, address, 'true'])}"
     )
 
 

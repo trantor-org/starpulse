@@ -39,7 +39,7 @@ _MILESTONE: dict[str, Any] = {
     "updatedBy": "operator",
 }
 
-_MACHINE_ROW = {"name": s.MACHINE, "type": "machine", "parents": [], "etag": s.ETAG}
+_MACHINE_ROW = {"id": s.ROW_ID, "name": s.MACHINE, "type": "machine", "parents": [], "etag": s.ETAG}
 
 _BINDING = {
     "name": "tell-the-holder",
@@ -100,6 +100,7 @@ BODIES: dict[str, Any] = {
     },
     "TransitionRequestV1": {"key": s.ROW["key"], "event": "PR_MERGED"},
     "TransitionV1": {
+        "id": s.ROW_ID,
         "machine": s.MACHINE,
         "key": s.ROW["key"],
         "taskId": None,
@@ -132,11 +133,17 @@ BODIES: dict[str, Any] = {
     "PoliciesV1": {"policies": [_POLICY], "nextPageToken": "", "totalSize": 1},
     "PolicyCreateV1": {"name": s.POLICY, "on": True, "bindings": [_BINDING]},
     "PolicyPatchV1": {"etag": s.ETAG, "on": False},
-    "RoleListV1": {"roles": [{"key": "operator", "label": "Operator", "retired": False}], "version": 4},
+    "RoleListV1": {"roles": [{"id": s.ROW_ID, "key": "operator", "label": "Operator", "retired": False}], "version": 4},
     "RoleListWriteV1": {"roles": [{"key": "operator", "label": "Operator"}]},
-    "TaskKindListV1": {"taskKinds": [_KIND | {"retired": False, "timeBudgets": {"3": 1800}}], "version": 4},
+    "TaskKindListV1": {
+        "taskKinds": [_KIND | {"id": s.ROW_ID, "retired": False, "timeBudgets": {"3": 1800}}],
+        "version": 4,
+    },
     "TaskKindListWriteV1": {"taskKinds": [_KIND]},
-    "TaskTypeListV1": {"taskTypes": [{"key": "feature", "label": "Feature", "retired": False}], "version": 4},
+    "TaskTypeListV1": {
+        "taskTypes": [{"id": s.ROW_ID, "key": "feature", "label": "Feature", "retired": False}],
+        "version": 4,
+    },
     "TaskTypeListWriteV1": {"taskTypes": [{"key": "feature", "label": "Feature"}]},
 }
 

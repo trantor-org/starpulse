@@ -40,6 +40,7 @@ function homesOf(domains: Domain[]): Map<string, [string, string | null]> {
 function rowOf(job: JobItem, homes: Map<string, [string, string | null]>): JobRow {
   const [domain, process] = homes.get(job.name) ?? ["Other", null];
   return {
+    id: job.id,
     name: job.name,
     domain,
     process,

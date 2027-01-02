@@ -7,6 +7,7 @@ import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
 const dag = (name: string, status: Dag["status"] = "SUCCEEDED"): Dag => ({
+  id: "row",
   name,
   status,
   runId: "",

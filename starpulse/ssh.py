@@ -19,6 +19,20 @@ _ENDED = "starpulse-ended"
 #: with no time limit of its own fails once these pass rather than wait for ever.
 _CONNECT_S = 20
 _ALIVE_S = 15
+#: The host keys accepted for StarPulse, a file beside its settings: `ssh`'s own is in the passwd home, which a
+#: container may lack.
+KNOWN_HOSTS = "known_hosts"
+
+
+def known_hosts_option(path: Path) -> str:
+    """The `ssh -o` setting that reads and writes host keys at `path`. Raises `ValueError` for a path `ssh` cannot
+    name: it reads `${` as the start of a variable, with no escape, and a line break as the end of the setting."""
+    if "${" in str(path) or "\n" in str(path):
+        raise ValueError(
+            f"ssh cannot name {str(path)!r}: keep StarPulse's settings in a folder with no `${{` or line break in its path"
+        )
+    quoted = str(path).replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
+    return f'UserKnownHostsFile="{quoted}"'
 
 
 class SshError(OSError):
@@ -66,7 +80,6 @@ class SshConnection:
             "ControlMaster": "auto",
             "ControlPersist": "yes",
             "ControlPath": f"{folder}/%C",
-            **({"UserKnownHostsFile": str(route.known_hosts)} if route.known_hosts else {}),
             **(options or {}),
         }
         address = {"-i": route.key, "-p": route.port, "-l": route.user}
@@ -77,6 +90,7 @@ class SshConnection:
             "none",
             *(part for flag, value in address.items() if value for part in (flag, str(value))),
             *(f"-o{name}={value}" for name, value in settings.items()),
+            *([f"-o{known_hosts_option(route.known_hosts)}"] if route.known_hosts else []),
             *forwards,
         ]
         self._finalizer = weakref.finalize(self, _disconnect, self._ssh, route.host, folder)

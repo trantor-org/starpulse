@@ -378,6 +378,7 @@ class MachinePatchV1(_Request):
     starMap: _Ignored = None
     hash: _Ignored = None
     geometry: _Ignored = None
+    id: _Ignored = None
 
 
 def _renamed(was: str, name: str, description: str) -> Any:
@@ -399,7 +400,14 @@ def _task_id() -> Any:
     )
 
 
+def _row_id() -> Any:
+    return Field(
+        description="The UUID of its row. Output only.", json_schema_extra={"readOnly": True, "format": "uuid"}
+    )
+
+
 class ActiveRunV1(ActiveRun):
+    id: str = _row_id()
     task: _Uuid | None = _task_id()
     started_at: str = _renamed(
         "startedAt", "startedOn", "When the run started, or was queued while it waits, as ISO 8601 text in UTC."
@@ -410,6 +418,7 @@ class ActiveRunV1(ActiveRun):
 
 
 class RecentRunV1(RecentRun):
+    id: str = _row_id()
     task: _Uuid | None = _task_id()
     started_at: str = _renamed("startedAt", "startedOn", "When the run started, as ISO 8601 text in UTC.")
     finished_at: str = _renamed("finishedAt", "finishedOn", "When the run ended, as ISO 8601 text in UTC.")
@@ -422,6 +431,7 @@ _ERROR = "Why the runs could not be read from the scheduler that keeps them; nul
 class JobItemV1(_Api):
     """The `BASIC` view of a job: a runs workflow with what its runs say of it now, without the runs."""
 
+    id: str = _row_id()
     name: str = _job("name")
     status: RunStatus = _job("status")
     raw: str | None = _job("raw", default=None)
@@ -453,7 +463,8 @@ class JobItemV1(_Api):
 class JobRunV1(_Api):
     """One run in a job's Runs list; a live run has no `endedOn`."""
 
-    key: str = Field(description="The run's id.")
+    id: str = _row_id()
+    key: str = Field(description="The run's id at its scheduler.")
     status: RunStatus = Field(description="How the run stands, or how it ended.")
     line: str = Field(
         description="What the run says of itself: the task, pull request, commit, step, attempt and failure it names; "
@@ -490,6 +501,7 @@ class JobBodyV1(JobItemV1):
 
 
 class TiedJobV1(_Api):
+    id: str = _row_id()
     name: str = Field(description="The job's name, as `<instance>/<workflow>`.")
     status: RunStatus = Field(description="How its latest run stands, or how it ended.")
     finishedOn: str = _renamed(
@@ -500,6 +512,7 @@ class TiedJobV1(_Api):
 class JobRowV1(_Api):
     """One job as its row draws it; `startedOn` and `finishedOn` epoch seconds, 0 for a job that has not run."""
 
+    id: str = _row_id()
     name: str = _job("name")
     domain: str = Field(description="The name of the domain it is in; `Other` when the config puts it in none.")
     process: str | None = Field(
@@ -604,6 +617,11 @@ class MachineStateCountsV1(_Api):
 class MachineHistoryEntryV1(_Api):
     """One event a machine recorded of one thing, and the move it made."""
 
+    id: UUID = Field(
+        description="The UUID of the event's row; on a machine that keeps no history, that of the thing's row there. "
+        "Output only.",
+        json_schema_extra={"readOnly": True},
+    )
     machine: str = Field(description="The name of the machine that recorded it.")
     key: str = Field(description="The task's key, or the thing's own id where there is no task.")
     taskId: UUID | None = Field(description="The task's id; null for a thing that is no task.")
@@ -638,6 +656,7 @@ class MachineHistoryV1(_Api):
 
 
 class KeyedItemV1(_Api):
+    id: str = _row_id()
     key: str = Field(description="Never changes once used.")
     label: str = Field(description="What people see; may change.")
     retired: bool = Field(description="Dropped from the list and kept for history.")
@@ -658,6 +677,7 @@ class TaskTypeListV1(_Api):
 
 
 class KeyedItemWriteV1(_Request):
+    id: _Ignored = None
     key: str = Field(min_length=1)
     label: str = Field(min_length=1)
 

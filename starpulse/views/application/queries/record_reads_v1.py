@@ -196,6 +196,8 @@ class Machines:
         self.active: Documents = dict(store.active_definitions()) if store else {}
         #: Each stored machine's etag, its version's hash: the active one, or a retired one's last.
         self.etags: dict[str, str] = dict(store.read(active_versions)) if store else {}
+        #: Each stored machine's row id.
+        self.ids: dict[str, str] = store.ids() if store else {}
         self.held = held_machines(self.active, feed.machines, documents)
         found = store.retired_definitions() if store and retired else {}
         self.retired = {name: document for name, (_, document, _) in found.items() if name not in self.held}
@@ -206,11 +208,11 @@ class Machines:
         return {**self.active, name: self.retired[name]} if name in self.retired else self.held[name]
 
     def row(self, name: str) -> MachineRow:
-        return machine_row(name, self._known(name), self.etags.get(name), self.reasons.get(name))
+        return machine_row(name, self._known(name), self.etags.get(name), self.reasons.get(name), self.ids.get(name))
 
     def retired_record(self, name: str) -> MachineRecord:
         known = self._known(name)
-        held = {"etag": self.etags[name], "archiveReason": self.reasons[name]}
+        held = {"id": self.ids.get(name), "etag": self.etags[name], "archiveReason": self.reasons[name]}
         return MachineRecord.model_validate(shaped(name, known) | held)
 
 

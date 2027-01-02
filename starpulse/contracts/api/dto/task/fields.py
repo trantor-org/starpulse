@@ -105,9 +105,19 @@ class ChecklistItem(TypedDict):
     `evidence` is what a read answers of a met or struck criterion: a write sends it back or leaves it out. It sets only
     the `words` of a word criterion the write checks, and the `to`, `citation` and `words` of one it strikes; the board
     stamps who and when. No write deletes a criterion or rewords an open one: strike it, `~~<its text>~~ <reason>`, and
-    add any new wording as a new item. Only a sign-off is reworded, or deleted by the operator."""
+    add any new wording as a new item. Only a sign-off is reworded, or deleted by the operator. A write ignores the
+    `id` a read answers."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
+    id: NotRequired[
+        Annotated[
+            str,
+            Field(
+                description="The UUID of the item's row. Output only.",
+                json_schema_extra={"readOnly": True, "format": "uuid"},
+            ),
+        ]
+    ]
     text: str
     checked: StrictBool
     n: NotRequired[int]
@@ -117,8 +127,13 @@ class ChecklistItem(TypedDict):
     evidence: NotRequired[SentEvidence | None]
 
 
+def _unidentified(item: ChecklistItem) -> ChecklistItem:
+    item.pop("id", None)  # a read's, which no write stores
+    return item
+
+
 def _proven_item(item: ChecklistItem) -> ChecklistItem:
-    check_proof(item)
+    check_proof(_unidentified(item))
     return item
 
 
@@ -149,7 +164,10 @@ class _Fields(TypedDict, total=False):
     risks: Risks
     lensNotes: LensNotes
     acceptanceCriteria: list[Annotated[ChecklistItem, AfterValidator(_proven_item)]]
-    definitionOfDone: Annotated[list[ChecklistItem], Field(description="Each one joins `acceptanceCriteria`, once.")]
+    definitionOfDone: Annotated[
+        list[Annotated[ChecklistItem, AfterValidator(_unidentified)]],
+        Field(description="Each one joins `acceptanceCriteria`, once."),
+    ]
     actorMemory: dict[str, JsonValue]
 
 

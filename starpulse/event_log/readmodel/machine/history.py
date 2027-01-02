@@ -146,7 +146,7 @@ _STATE_BEFORE = (
 #: Who sent the event. The Board's entry of a task's creation keeps the writer's role, so its creator is the task's own.
 _BY = f"iif(m.name = '{BOARD_MACHINE}' AND e.occurred_on = t.created_on, coalesce(t.created_by, e.actor), e.actor)"
 _EVENT_ENTRIES = (
-    f"SELECT json_group_array(json_array({micros_sql('e.occurred_on')}, e.seq, m.name, "
+    f"SELECT json_group_array(json_array({micros_sql('e.occurred_on')}, e.seq, e.id, m.name, "
     f"coalesce(t.key, e.task_id, e.run), t.id, iif(e.task_id IS NULL, ({_STATE_BEFORE.format(subject='run')}), "
     f"({_STATE_BEFORE.format(subject='task_id')})), s.key, e.event, {_BY}, {_NEWEST})) "
     "FROM ({picked}) AS picked CROSS JOIN machine_events AS e ON e.seq = picked.seq "
@@ -166,7 +166,7 @@ _NAMED_ROWS = (
     f"WHERE {NEWEST_AT} >= :since AND {NEWEST_AT} < :until AND {{kept}}"
 )
 _SESSION_ENTRIES = (
-    "SELECT json_group_array(json_array(picked.at, mt.id, m.name, coalesce(t.key, mt.task_id, mt.run), t.id, "
+    "SELECT json_group_array(json_array(picked.at, mt.id, mt.id, m.name, coalesce(t.key, mt.task_id, mt.run), t.id, "
     "iif(json_array_length(mt.trail) > 1, mt.trail ->> '$[#-2].state', NULL), s.key, mt.trail ->> '$[#-1].event')) "
     f"FROM (SELECT {NEWEST_AT} AS at, mt.id {{rows}} ORDER BY 1 DESC, 2 DESC LIMIT :limit) AS picked "
     "CROSS JOIN machine_tasks AS mt ON mt.id = picked.id JOIN machines AS m ON m.id = mt.machine_id "
@@ -298,6 +298,7 @@ def _sessions(
 def _entry(
     kept: Kept,
     at: int,
+    row: str,
     machine: str,
     key: str,
     task: str | None,
@@ -308,6 +309,7 @@ def _entry(
     latest: int,
 ) -> dict[str, Any]:
     return {
+        "id": row,
         "machine": machine,
         "key": key,
         "taskId": task,

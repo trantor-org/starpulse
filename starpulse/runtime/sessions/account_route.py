@@ -9,6 +9,7 @@ from starpulse.runtime.sessions import account_check
 from starpulse.sessions.adapters.outbound.multiplexer_herdr import HerdrMultiplexer
 from starpulse.sessions.adapters.outbound.multiplexer_ssh import SshMultiplexer
 from starpulse.sessions.ports.multiplexer import Multiplexer
+from starpulse.ssh import KNOWN_HOSTS
 
 
 def route(account: AccountFile, folder: Path) -> Multiplexer:
@@ -16,7 +17,9 @@ def route(account: AccountFile, folder: Path) -> Multiplexer:
     if account.adapter == "herdr":
         return HerdrMultiplexer(folder / Path(account.socket_path).expanduser())
     key = folder / Path(account.ssh_key).expanduser() if account.ssh_key else None
-    return SshMultiplexer(account.ssh_host, user=account.ssh_user, port=account.ssh_port, key=key)
+    return SshMultiplexer(
+        account.ssh_host, user=account.ssh_user, port=account.ssh_port, key=key, known_hosts=folder / KNOWN_HOSTS
+    )
 
 
 def init(argv: list[str]) -> int:

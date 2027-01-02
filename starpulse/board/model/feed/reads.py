@@ -580,6 +580,10 @@ class ReadMethods:
         """The keys of the open Tasks: unarchived, outside the done lane and in no end state."""
         return self._read_model.open_keys(self._roles.resting_end)
 
+    def event_row(self, event_id: str) -> str | None:
+        """The row id of the machine event appended as `event_id`; None for one the log keeps no history of."""
+        return self._read_model.event_row(event_id)
+
     def task_events(
         self, task: str, machine: str | None = None
     ) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:

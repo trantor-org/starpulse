@@ -595,7 +595,7 @@ class Listed(NamedTuple):
 
 def _changes_of() -> ColumnElement[str]:
     p = session_profile_history.c
-    change = func.json_array(p.previous_model, p.previous_effort, p.model, p.effort, p.at, p.reason)
+    change = func.json_array(p.previous_model, p.previous_effort, p.model, p.effort, p.at, p.reason, p.id)
     of_row = p.session_id == session_tasks.c.id
     return select(func.json_group_array(change).aggregate_order_by(p.at, p.id)).where(of_row).scalar_subquery()
 
@@ -605,8 +605,8 @@ def _if_paired(read: ColumnElement[str]) -> ColumnElement[str]:
 
 
 def _changes(stored: list[list[Any]] | None) -> tuple[dict[str, Any], ...]:
-    names = ("previousModel", "previousEffort", "model", "effort", "changedOn", "reason")
-    return tuple(dict(zip(names, [*row[:4], _stamp(row[4]), row[5]], strict=True)) for row in stored or ())
+    names = ("previousModel", "previousEffort", "model", "effort", "changedOn", "reason", "id")
+    return tuple(dict(zip(names, [*row[:4], _stamp(row[4]), *row[5:]], strict=True)) for row in stored or ())
 
 
 def _stamp(stored: str | None) -> datetime | None:

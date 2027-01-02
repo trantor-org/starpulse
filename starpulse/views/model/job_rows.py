@@ -68,6 +68,7 @@ def _run(run: Mapping[str, Any], ended: float | None, live: bool) -> dict[str, A
         run.get("failure"),
     )
     return {
+        "id": run.get("id"),
         "key": run["runId"],
         "status": run["status"],
         "line": line,
@@ -130,6 +131,7 @@ def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]]) ->
     domain, process = homes.get(job["name"], ("Other", None))
     item = job_item(job)
     return {
+        "id": job.get("id"),
         "name": job["name"],
         "domain": domain,
         "process": process,

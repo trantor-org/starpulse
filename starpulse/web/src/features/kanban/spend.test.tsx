@@ -25,6 +25,7 @@ const phase = (over: Partial<SpendPhase> = {}): SpendPhase => ({
 });
 /** A task's spend of 2.5K WTE with no norm, unless `over` says so, over `phases`. */
 const spent = (phases: SpendPhase[], over: Partial<TaskSpend> = {}): TaskSpend => ({
+  id: "row",
   taskId: "0190a3c1-0000-7000-8000-000000000001",
   key: "TASK-1",
   title: "A task",

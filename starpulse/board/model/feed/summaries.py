@@ -45,7 +45,7 @@ V1_FIELDS = _fields(
     "id=uuid key title state previousLane assignee sessionId milestoneId tier type kind size timeBudget source "
     "model effort labels dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting blockedReason frozen "
     "startCriteria pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
-    dependencies=_fields("kind taskId taskKey taskTitle taskState criterion question source done"),
+    dependencies=_fields("id kind taskId taskKey taskTitle taskState criterion question source done"),
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
 )

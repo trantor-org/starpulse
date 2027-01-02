@@ -82,6 +82,7 @@ def machine_records(
     active, rows = (
         store.read(lambda db: (active_documents(db, names), rows_of_machines(db, names))) if store else ({}, {})
     )
+    ids = store.ids() if store else {}
     found = []
     for name in names:
         digest, beside = None, known[name]
@@ -89,7 +90,7 @@ def machine_records(
             # the version the hash names, not one a write since replaced
             digest, document = active[name]
             beside = {**beside, name: with_ids(document, rows.get(name, []))}
-        found.append(_recorded(name, beside, digest))
+        found.append(_recorded(name, beside, digest, ids.get(name)))
     return found
 
 
@@ -99,9 +100,9 @@ def machine_drawing(name: str, feed: BoardFeed) -> MachineDrawing:
     return MachineDrawing.model_validate(_levels(name, feed) | _detail(name, feed))
 
 
-def _recorded(name: str, known: Documents, digest: str | None) -> MachineRecord:
+def _recorded(name: str, known: Documents, digest: str | None, row: str | None) -> MachineRecord:
     # only an active machine is read here, which holds no archive reason
-    held = {"hash": digest, "etag": digest, "archiveReason": None}
+    held = {"id": row, "hash": digest, "etag": digest, "archiveReason": None}
     return MachineRecord.model_validate(record(name, known) | held)
 
 

@@ -8,6 +8,7 @@ import { Dags } from "./Dags";
 import type { Dag, Machine } from "../../api";
 
 const dag = (name: string): Dag => ({
+  id: "row",
   name,
   status: "SUCCEEDED",
   runId: "",

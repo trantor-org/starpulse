@@ -263,7 +263,7 @@ class SignalFolds:
                 self._engine, task, phase_machine=self._phase_machine, cutoff=cutoff, cell=cell, since=since
             )
         )
-        row = [*read.pop("task"), *read.pop("totals"), *(read.pop("medians") or (None, None))]
+        row = [read.pop("record"), *read.pop("task"), *read.pop("totals"), *(read.pop("medians") or (None, None))]
         (record,) = spend_records.records([row])
         return to_json(record | read).decode()
 

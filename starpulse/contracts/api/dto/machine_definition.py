@@ -272,6 +272,13 @@ class MachineRecord(_Request):
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
     Board's `layout`. `skill`, `starMap`, `unstepped`, `stateOnly` and `hash` are read only, `base` is written only."""
 
+    id: Annotated[
+        str | None,
+        Field(
+            description="The UUID of the machine's row; null for one the store holds no row of. Output only.",
+            json_schema_extra={"readOnly": True, "format": "uuid"},
+        ),
+    ] = None
     name: Annotated[str, Field(pattern=_NAME, description="The machine's name, which no other machine has.")]
     type: MachineType = Field(description=MACHINE_TYPE)
     skill: Annotated[

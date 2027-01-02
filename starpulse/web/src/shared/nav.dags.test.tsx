@@ -22,6 +22,7 @@ const dagData: DagData = jobsData({
   now: 100,
   dags: [
     {
+      id: "row",
       name: "runs/pr-watch",
       status: "SUCCEEDED",
       runId: "",
@@ -34,6 +35,7 @@ const dagData: DagData = jobsData({
       pool: "runs/main",
     },
     {
+      id: "row",
       name: "runs/sweep",
       status: "NOT_STARTED",
       runId: "",

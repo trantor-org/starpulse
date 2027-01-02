@@ -10,7 +10,7 @@ from sqlalchemy import Engine, select
 
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.schema.tables import pull_requests
-from starpulse.event_log.tasks.pull_records import PullStore
+from starpulse.event_log.tasks.pull_records import PullStore, row_ids
 
 __all__ = ["PullStore", "StoredPulls", "stored_head", "stored_updated_at"]
 
@@ -49,6 +49,10 @@ class StoredPulls:
             }
             for repo, number, state, updated, verdict in json.loads(packed)
         }
+
+    def ids(self, keys: Collection[tuple[str, int]]) -> dict[tuple[str, int], str]:
+        """The id of the row of each (repository, number) of `keys` the database has."""
+        return row_ids(self._engine, keys)
 
     def open_counts(self) -> dict[str, int]:
         """The open pull requests of each repository the database holds a record of, 0 for one with none."""

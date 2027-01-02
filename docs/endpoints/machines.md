@@ -4,15 +4,15 @@
 GET /api/v1/machines
                    `{machines, nextPageToken, totalSize}`: the machines by name, the store's active ones and the ones the
                    server serves that the store holds none of (`ci`, the session table, the task actor's failures), each of
-                   those read from its machine document. It takes `view` (`BASIC`, the default), `pageSize` (default 50; at
+                   those read from its machine document. Each has `id`, its row's UUID (null for one the store holds no row of). It takes `view` (`BASIC`, the default), `pageSize` (default 50; at
                    most 250, or 25 in `FULL`), `pageToken` and `filter`, which compares `name` with `=` or `!=` and reaches
                    retired machines by an `archived` term or by naming them. `type` is `machine`, `phase machine` or
                    `sub-machine`; `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
 GET /api/v1/machines/{name}/history
                    `{position, history, nextPageToken, totalSize}`: what happened in a machine, the Board included, newest
-                   first, one entry an event: `{machine, key, taskId, from, to, event, by, occurredOn, latest, final}`. A
+                   first, one entry an event: `{id, machine, key, taskId, from, to, event, by, occurredOn, latest, final}`. A
                    `name` of `-` reads every machine the server serves (AIP-159). `key` is the task's key, or the thing's own
-                   id where there is no task (`taskId` null). `from` is null when no earlier state is kept, `to` when the
+                   id where there is no task (`taskId` null). `id` is the UUID of the event's row, or of the thing's row on a machine that keeps no history. `from` is null when no earlier state is kept, `to` when the
                    event recorded none, and `by` when no sender was; `latest` marks a thing's newest entry in its machine,
                    `final` a `to` that ends it. It takes `pageSize` (default 50, at most 500, or 100 on `-` with
                    no `taskId`, `key` or `open`), `pageToken` and `filter`:
@@ -36,9 +36,9 @@ POST /api/v1/machines/{name}:transition
                    comment on the task. The operator's wakes the session that runs the task, unless the task is in a
                    lane that closes its session: that one, like one that ended, reads it when it resumes. On the Board
                    the task's `moved` event is that wake, sent once the move and its comment are written. A session's
-                   move the task actor makes needs a `comment`. The answer is the move, `{machine, key, taskId, from, to,
+                   move the task actor makes needs a `comment`. The answer is the move, `{id, machine, key, taskId, from, to,
                    event, by, occurredOn, latest, final, warnings}`: 200 once it is made, 202 with `occurredOn` null
-                   while the task actor has to make it. A Board move is judged by the board's rules and lands as a write of the
+                   while the task actor has to make it, as `id`, the UUID of the move's row, is. A Board move is judged by the board's rules and lands as a write of the
                    task. The phase machine takes only the event `:finishPhase`
                    would record. Refused: 404 for an unknown machine or thing, 422 (`UNKNOWN_EVENT`, `SEVERAL_TARGETS`)
                    for an event the machine does not declare or one whose target is not settled, 422 too for a `comment`
@@ -55,7 +55,7 @@ GET /api/v1/machines/{name}/transitions
                    pull request, another task, a link or the model and effort matrix are not checked, so `allowed: true`
                    does not promise the move is made. An unknown machine or thing is 404
 GET /api/v1/machines/{name}
-                   One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
+                   One machine's definition in the structured shape the writes take: `{id, name, type, skill, source, states,
                    transitions, writers, launches, parents, children, layout, next}`, each state, event row, writer and
                    launch a row with its `id`, `event` or `name`, and `parents` and `children` the links both ways. `skill`
                    is the one its first parent link runs it with (empty when none names one). `starMap` and `unstepped`, each
@@ -77,7 +77,7 @@ DELETE /api/v1/machines/{name}, POST /api/v1/machines/{name}:undelete
                    active machine lists as a submachine), and make its last version active again. A `reason` the `DELETE`
                    sends is its `archiveReason` until then
 GET /api/v1/roles  `{roles, version}`: the owner's role list, the roles a machine state's `role` names, each
-                   `{key, label, retired}`, the listed ones in their order, then the dropped ones (`retired`)
+                   `{id, key, label, retired}`, the listed ones in their order, then the dropped ones (`retired`)
 PATCH /api/v1/roles
                    `{roles}`, each `{key, label}`: apply the whole list and answer it, `version` one higher. A key never
                    changes; its label can, and listing a dropped key again restores it, so a list read back is sent

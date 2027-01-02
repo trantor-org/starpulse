@@ -19,7 +19,7 @@ from starpulse.contracts.values.spelling import spelled
 from starpulse.event_log.database.pinned import writing
 from starpulse.event_log.log import events
 from starpulse.event_log.machines import held as held_reads
-from starpulse.event_log.schema.tables import roles
+from starpulse.event_log.schema.tables import machines, roles
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore
 from starpulse.event_log.store.machine_registry import (
@@ -69,6 +69,11 @@ class MachineStore:
     def retired_definitions(self) -> dict[str, tuple[str, Mapping[str, Any], str | None]]:
         return self.registry.retired_definitions()
 
+    def ids(self) -> dict[str, str]:
+        """The id of each machine's row, by its name."""
+        with self._engine.connect() as db:
+            return {row.name: row.id for row in db.execute(select(machines.c.name, machines.c.id))}
+
     def read[T](self, query: Callable[[Connection], T]) -> T:
         """What `query` reads from the store's database."""
         with self._engine.connect() as db:
@@ -76,12 +81,12 @@ class MachineStore:
 
     def roles(self) -> tuple[list[dict[str, Any]], int]:
         """The role list, the listed ones in their order before the dropped ones, and its version."""
-        query = select(roles.c.key, roles.c.label, roles.c.retired, roles.c.version).order_by(
+        query = select(roles.c.id, roles.c.key, roles.c.label, roles.c.retired, roles.c.version).order_by(
             roles.c.retired, roles.c.position
         )
         with self._engine.connect() as db:
             rows = db.execute(query).all()
-        items = [{"key": row.key, "label": row.label, "retired": row.retired} for row in rows]
+        items = [{"id": row.id, "key": row.key, "label": row.label, "retired": row.retired} for row in rows]
         return items, max((row.version for row in rows), default=0)
 
     def put_roles(self, items: list[dict[str, str]]) -> None:

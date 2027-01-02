@@ -30,15 +30,12 @@ class TaskLists:
             steps = select(task_kind_paths.c.kind_id, task_kind_paths.c.phase).order_by(task_kind_paths.c.position)
             for kind, phase in db.execute(steps):
                 paths.setdefault(kind, []).append(phase)
-        return [item | {"path": paths.get(item.pop("id"), [])} for item in items], version
+        return [item | {"path": paths.get(item["id"], [])} for item in items], version
 
     def types(self) -> tuple[list[dict[str, Any]], int]:
         """The listed types in their order, then the dropped ones, and the list's version."""
         with self._engine.connect() as db:
-            items, version = _read(db, task_types)
-        for item in items:
-            del item["id"]
-        return items, version
+            return _read(db, task_types)
 
     def keys(self, field: str) -> list[str]:
         """The keys the list of the task field `field` (`kind` or `type`) takes, in its order: none it dropped."""

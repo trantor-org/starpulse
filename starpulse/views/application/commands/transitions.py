@@ -5,6 +5,7 @@ The machine's definition says where an event leads and who may send it. A task's
 edit of its lane is, so every rule that judges that edit judges the move. A phase is left only by the event
 `:finishPhase` would record. Any other machine's event is appended to the event log, which places it."""
 
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
@@ -41,7 +42,8 @@ from starpulse.views.model.machine_shape import BOARD
 
 Kinds = Callable[[], Sequence[Mapping[str, Any]]]
 #: Appends `(machine, event, actor, task, run, at)`, exactly one of `task` and `run` named; None when the log refused it.
-Record = Callable[[str, str, str, str | None, str | None, float], object]
+#: Appends (machine, event, actor, task, run, time) under the event id given; None when the log refused it.
+Record = Callable[[str, str, str, str | None, str | None, float, str], object]
 
 
 class _Edge(NamedTuple):
@@ -181,11 +183,12 @@ def transition(
             move_task_v1(writer, thing.key, onto, comment=comment)
         at, (task, run) = clock(), (thing.key, None) if thing.is_task else (None, thing.key)
         for event in thing.ends or [edge.event]:
-            if record(machine, event, actor, task, run, at) is None:
+            appended = str(uuid.uuid7())
+            if record(machine, event, actor, task, run, at, appended) is None:
                 raise TransitionNotAppended(key=thing.key, event=event).refused()
         if comment and actor == OPERATOR:
             _tell_holder(thing, edge.event, onto)
-        return _entry(thing, edge, feed, by=actor, at=iso(at), warnings=[])
+        return _entry(thing, edge, feed, row=feed.event_row(appended), by=actor, at=iso(at), warnings=[])
 
 
 def _tell_holder(thing: _Thing, event: str, onto: Onto) -> None:
@@ -227,20 +230,29 @@ def _task_move(
 ) -> TransitionV1:
     """The move of a task the Board's history holds, or the one the task actor still has to make."""
     if pending:
-        return _entry(thing, edge, feed, by=actor, at=None, warnings=warnings)
+        return _entry(thing, edge, feed, row=None, by=actor, at=None, warnings=warnings)
     logged = feed.task_events(thing.key, BOARD).get(BOARD, [])
     if not logged or logged[-1][1] != edge.to:
-        return _entry(thing, edge, feed, by=actor, at=iso(clock()), warnings=warnings)
-    event, _, at, _, by = logged[-1]
-    return _entry(thing, _Edge(event or edge.event, edge.to), feed, by=by or actor, at=iso(at), warnings=warnings)
+        return _entry(thing, edge, feed, row=None, by=actor, at=iso(clock()), warnings=warnings)
+    event, _, at, appended, by = logged[-1]
+    made = _Edge(event or edge.event, edge.to)
+    return _entry(thing, made, feed, row=feed.event_row(appended), by=by or actor, at=iso(at), warnings=warnings)
 
 
 def _entry(
-    thing: _Thing, edge: _Edge, feed: BoardFeed, *, by: str, at: str | None, warnings: list[str]
+    thing: _Thing,
+    edge: _Edge,
+    feed: BoardFeed,
+    *,
+    row: str | None,
+    by: str,
+    at: str | None,
+    warnings: list[str],
 ) -> TransitionV1:
     finals = {state["id"] for state in thing.drawn["states"] if state["final"]}
     return TransitionV1.model_validate(
         {
+            "id": row,
             "machine": thing.machine,
             "key": thing.key,
             "taskId": feed.uuids([thing.key]).get(thing.key) if thing.is_task else None,

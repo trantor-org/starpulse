@@ -32,6 +32,7 @@ const snap = (jobsRead?: boolean): Snapshot => ({
   flows: [{ name: "board", agents: [task("TASK-1", "ready")], machine }],
   dags: [
     {
+      id: "row",
       name: "temporal/deliver",
       status: "SUCCEEDED",
       runId: "r1",
@@ -57,6 +58,7 @@ const snap = (jobsRead?: boolean): Snapshot => ({
             now: 0,
             dags: [
               {
+                id: "row",
                 name: "temporal/deliver",
                 status: "SUCCEEDED",
                 runId: "r1",

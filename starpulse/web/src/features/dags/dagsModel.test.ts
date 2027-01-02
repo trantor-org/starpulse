@@ -28,6 +28,7 @@ const step = (name: string, depends: string[] = [], status: RunStatus = "SUCCEED
   last: [],
 });
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
+  id: "row",
   name,
   status,
   runId: "",
@@ -65,6 +66,7 @@ const data: DagData = jobsData({
       finishedOn: "1970-01-01T00:11:00Z",
       active: [
         {
+          id: "row",
           runId: "r1",
           status: "RUNNING",
           startedOn: "1970-01-01T00:15:00Z",
@@ -369,6 +371,7 @@ describe("the page's snapshot as the Jobs view reads it", () => {
 
 describe("how long a run took", () => {
   const run = (over: Partial<JobRun>): JobRun => ({
+    id: "row",
     key: "1",
     status: "SUCCEEDED",
     line: "",

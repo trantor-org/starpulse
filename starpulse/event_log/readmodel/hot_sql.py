@@ -206,6 +206,7 @@ def float_json(column: str) -> str:
 _SESSION = _q("-".join("[0-9a-f]" * length for length in (8, 4, 4, 4, 12)))
 #: Each `MachineTask` field of a machine row but `trail`, over the columns `read_model` reads one by.
 _MACHINE_ROW = {
+    "rowId": '"row_id"',
     "machine": '"machine"',
     "id": '"task"',
     "task": '"task"',
@@ -242,7 +243,7 @@ def task_arrays(shape: Shape) -> str:
     nested in one row, so no machine costs its own wait for the GIL."""
     key = f"(SELECT {_column('id')} FROM {_T} WHERE {_column('uuid')} = mt.task_id)"
     placed = (
-        f"SELECT {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
+        f"SELECT mt.id AS row_id, {_skill_of('mt.machine_id')} AS machine, coalesce({key}, mt.task_id, mt.run) AS task, "
         f"{_key_of('mt.state_id')} AS state, mt.steps AS steps, mt.active_on AS active_on, mt.trail AS trail "
         f'FROM "{machine_tasks.name}" AS mt WHERE (mt.task_id = {_UUID_OF_TASK} OR mt.run = +:task) '
         f'AND mt.machine_id IS NOT (SELECT "id" FROM "{machines.name}" WHERE "name" = {_q(BOARD_MACHINE)})'
@@ -365,6 +366,7 @@ def _milestone_key() -> str:
 def _card_dependencies(shape: Shape) -> str:
     """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task."""
     fixed = {
+        "id": 'dependency."link"',
         "kind": "upper(dependency.kind)",
         "criterion": (
             f'(SELECT min(c."n") FROM "{wait_criteria.name}" AS w '

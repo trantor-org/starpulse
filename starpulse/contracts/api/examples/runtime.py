@@ -61,6 +61,7 @@ _SCHEDULER = {
 }
 
 _JOB: dict[str, Any] = {
+    "id": s.ROW_ID,
     "name": s.JOB,
     "status": RunStatus.SUCCEEDED,
     "runId": "4821",
@@ -89,6 +90,7 @@ _JOB: dict[str, Any] = {
     "failureShare": 0.03,
     "runs": [
         {
+            "id": s.ROW_ID,
             "key": "4821",
             "status": RunStatus.SUCCEEDED,
             "line": "upload",

@@ -381,10 +381,12 @@ def linking(ref: str) -> Select[Any]:
     return select(tasks.c.id).where(tasks.c.uuid.in_(linked)).order_by(tasks.c.id)
 
 
-def drawing_open_prs() -> Select[Any]:
-    """The Tasks, archived or not, whose row draws a pull request open, in id order: a scan, for the pulls worker's start."""
+def drawing_stale_prs() -> Select[Any]:
+    """The Tasks, archived or not, whose row draws a pull request open, or a card that holds no row `id`, in id order: a
+    scan, for the pulls worker's start."""
     each = func.json_each(tasks.c.prs).table_valued("value")
-    drawn = select(1).select_from(each).where(func.json_extract(each.c.value, "$.state") == "OPEN")
+    state, row = func.json_extract(each.c.value, "$.state"), func.json_extract(each.c.value, "$.id")
+    drawn = select(1).select_from(each).where(or_(state == "OPEN", row.is_(None)))
     return select(tasks.c.id).where(drawn.exists()).order_by(tasks.c.id)
 
 

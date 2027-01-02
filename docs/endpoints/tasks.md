@@ -37,6 +37,7 @@ GET /api/v1/tasks/{id}
                    `assignee` is the holder's session id as its harness names it, and `sessionId` the UUID of that
                    session (`GET /api/v1/sessions/{id}`), which is working, settled or stopped; with no holder they are
                    empty and null. Both are output only, here and in every list, write answer and change.
+                   Each criterion, wait, pull request and machine row of a Task has `id`, its row's UUID.
                    `FULL` also adds `risks`, the task's named risks in the order written, each `{name, state, proof, summary, task, words,
                    citation}`: `state` is `OPEN` or `CLEARED`, `task` the one filed for work left undone, `words` what the
                    operator said and `citation` where. A `PATCH` of `changes.risks` replaces the list; an entry names its
@@ -158,7 +159,7 @@ POST /api/v1/tasks/{id}:switchAccount
                    the dispatch of the new session does not hold, which closes it; 503 (`SWITCH_UNCONFIRMED`) when the actor does not answer in 60
                    seconds, so read the Task's sessions before asking again.
 GET /api/v1/tasks/{id}/comments
-                   `{comments, nextPageToken, totalSize}`, oldest first, each `{n, at, actor, text}`. It takes `pageSize`
+                   `{comments, nextPageToken, totalSize}`, oldest first, each `{id, n, at, actor, text}`. It takes `pageSize`
                    (default 50, at most 250), `pageToken` (of the same task and `filter`) and `filter`, which compares
                    `actor` with `=` or `!=`
 GET /api/v1/tasks/{id}/checkResults
@@ -169,7 +170,7 @@ GET /api/v1/tasks/{id}/checkResults
                    request's head. It takes `pageSize` (default 50, at most 250, or 100 in `FULL`), `pageToken` (of the
                    same task) and `view` (`BASIC`, the default, or `FULL`). Read only
 GET /api/v1/tasks/{id}/workspace
-                   {kind, folder, madeOn, readyOn, removedOn}: the Task's workspace record, a removed one too; 404 for
+                   {id, kind, folder, madeOn, readyOn, removedOn}: the Task's workspace record, a removed one too; 404 for
                    a Task with none, as every Task has under `[workspace]` kind `none`
 GET /api/v1/tasks/{id}/record
                    {task, rows, moves, milestone, docs, faults}: what a Task's open draws but its spend, which the open asks
@@ -180,14 +181,15 @@ GET /api/v1/tasks/{id}/record
                    actor failure that moved no task, oldest first; 404 for a task the board does not hold
 GET /api/v1/spend
                    What each finished Task spent beside its norm: `{spend, nextPageToken, totalSize}`, oldest finish
-                   first, a record per finished Task with stored spend, each `{taskId, key,
+                   first, a record per finished Task with stored spend, each `{id, taskId, key,
                    title, kind, size, profile, completedOn, sessions, steps, wte, normWte, normRatio, stepsRatio,
                    wtePerStepRatio}`. The totals cover every phase; `profile` is the model and effort that spent the most
                    building `wte` (not its reviewers'), else, with no building spend, the one whose phases sum the most.
                    The norm is the one its kind and size have now: `normWte` and the ratios are null for a Task with no
                    kind or size, or with no norm to weigh it against. `view` is `BASIC` (default), those fields, or
                    `FULL`, which adds `phases` (`{phase, steps, input, output, cacheRead, cacheWrite, wte, compactions,
-                   models, backgroundModels, overcounted, phaseNormWte, normProfile, noNormReason, phaseAboveNorm}`). It takes `pageSize` (default 50, at most
+                   models, backgroundModels, overcounted, phaseNormWte, normProfile, noNormReason, phaseAboveNorm}`). A record's `id` is its stored row's UUID, null for an open Task; a phase has no
+                   row of its own. It takes `pageSize` (default 50, at most
                    250, and 50 under `FULL`), `pageToken` (of the same `filter`) and `filter`, which compares `completedOn`
                    and `normRatio`; 501 on a server with no harness telemetry.
                    `filter=taskId=<key or id>` answers one Task instead, open (`completedOn` null) or finished, read as it

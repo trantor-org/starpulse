@@ -7,6 +7,7 @@ import { Dags } from "./Dags";
 import type { Dag, RunStatus } from "../../api";
 
 const job = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
+  id: "row",
   name,
   status,
   runId: "",
@@ -20,6 +21,7 @@ const job = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => (
 });
 // the notes and runs below are what the server's job reads build from the jobs
 const run = (key: string, status: RunStatus, line: string, startedOn: number, endedOn: number | null, url: string) => ({
+  id: key,
   key,
   status,
   line,
@@ -60,6 +62,7 @@ const spec: JobsSpec = {
       startedOn: "1970-01-01T00:50:00Z",
       active: [
         {
+          id: "row",
           runId: "r1",
           status: "RUNNING",
           startedOn: "1970-01-01T00:50:00Z",
@@ -75,6 +78,7 @@ const spec: JobsSpec = {
     job("temporal/task_phases", "SUCCEEDED", {
       failed: [
         {
+          id: "row",
           runId: "r0",
           taskId: "TASK-8",
           url: "http://t/r0",
@@ -95,6 +99,7 @@ const spec: JobsSpec = {
       finishedOn: "1970-01-01T00:30:00Z",
       active: [
         {
+          id: "row",
           runId: "31",
           url: "http://ci/repos/1/pipeline/31",
           status: "RUNNING",
@@ -111,6 +116,7 @@ const spec: JobsSpec = {
       ],
       closed: [
         {
+          id: "row",
           runId: "30",
           url: "http://ci/repos/1/pipeline/30",
           status: "FAILED",
@@ -125,6 +131,7 @@ const spec: JobsSpec = {
           failure: "step tests exited 2",
         },
         {
+          id: "row",
           runId: "29",
           url: "http://ci/repos/1/pipeline/29",
           status: "SUCCEEDED",
@@ -143,6 +150,7 @@ const spec: JobsSpec = {
     job("woodpecker/push", "SUCCEEDED", {
       closed: [
         {
+          id: "row",
           runId: "40",
           url: "http://ci/repos/1/pipeline/40",
           status: "SUCCEEDED",

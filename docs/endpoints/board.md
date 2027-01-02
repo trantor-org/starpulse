@@ -13,7 +13,7 @@ GET /api/v1/scheduler
                    `next` event for each status published after it; 422 for no usable `from`, and 410 (reason `REREAD`) when
                    the position is no longer held, on which the client reads the status again
 GET /api/v1/taskKinds
-                   `{taskKinds, version}`: the owner's task kinds, each `{key, label, retired, path, timeBudgets,
+                   `{taskKinds, version}`: the owner's task kinds, each `{id, key, label, retired, path, timeBudgets,
                    defaultProfiles}` (the last the default `{model, effort}` by size, from `[board.default_profiles]`), the
                    listed ones in their order, then the dropped ones (`retired`). `path` is the phases the kind's tasks
                    take, in order. `timeBudgets` is the seconds they are meant to take in the working lane by size
@@ -26,13 +26,13 @@ PATCH /api/v1/taskKinds
                    governing policy names
 GET /api/v1/taskTypes
 PATCH /api/v1/taskTypes
-                   The task types, read and applied as the kinds are but under `taskTypes`, each `{key, label}` with no path
+                   The task types, read and applied as the kinds are but under `taskTypes`, each `{id, key, label}` with no path
 GET /api/v1/sessions
                    `{sessions, nextPageToken, totalSize, position}`: each harness's sessions bound to an open Task, as
                    `{id, session, harness, taskId, state, lastTurnOn, replacesId, dispatchedOn, model, effort, reason,
                    profileChanges, offDefault}`: `id` the session's UUID and `session` the id its harness gives it, a
                    value external to StarPulse; `model` and `effort` the pair it runs on, `reason` why it started,
-                   `profileChanges` each `{previousModel, previousEffort, model, effort, changedOn, reason}` oldest first,
+                   `profileChanges` each `{id, previousModel, previousEffort, model, effort, changedOn, reason}` oldest first,
                    and `offDefault` whether the pair is not the one the kind and size default gives on its harness today
                    (false with no task or no default). `state` is the session row's: `working`, `settled`,
                    `stopped` (ended while its Task kept it) or `ended`, which the harness's session events set. It takes

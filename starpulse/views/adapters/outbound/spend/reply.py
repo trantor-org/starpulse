@@ -319,7 +319,8 @@ medians AS (
 _REPLY = (
     f"WITH {_STAYS},{_BOUNDS},{_FIXES},{_NOTED},{_REPORT},{_WEIGHED},{_MEDIANS} "
     f"SELECT json_object('phases', json_group_array({_PHASE} ORDER BY ord), "
-    "'task', json((SELECT json_array(id, key, title, nullif(kind, ''), size, completed_on) FROM tasks WHERE key = :task)), "
+    f"'record', (SELECT id FROM {spend_records.name} WHERE task_id = {_UUID}), "
+    "'task',json((SELECT json_array(id, key, title, nullif(kind, ''), size, completed_on) FROM tasks WHERE key = :task)), "
     f"'medians', json((SELECT json_array(steps, wte_per_step) FROM medians)), "
     f"'totals', json_array(({SESSIONS_OF.format(task=_UUID)}), coalesce(sum(steps), 0), "
     f"{real('round(coalesce(max(task_wte), 0), 6)')}, {real('round(max(task_norm), 6)')}, max(main))) FROM judged"

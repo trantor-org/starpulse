@@ -219,9 +219,9 @@ def _lasted(names: Collection[str]) -> str:
 
 _RUN_COLUMNS = [
     "instance", "workflow", "run_id", "status", "started_on", "finished_on", "task", "pr", "commit_sha", "attempt",
-    "failure", "url", "raw", "params", "steps",
+    "failure", "url", "raw", "params", "steps", "id",
 ]  # fmt: skip
-_FLOW_COLUMNS = ["instance", "workflow", "schedule", "pool", "rerun", "start_url"]
+_FLOW_COLUMNS = ["instance", "workflow", "schedule", "pool", "rerun", "start_url", "id"]
 _JSON = frozenset({"params", "steps", "schedule", "rerun"})
 #: The columns of a run that hold a time, which the fold holds as epoch seconds.
 TIMES = frozenset({"started_on", "finished_on"})

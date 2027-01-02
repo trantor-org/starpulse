@@ -40,6 +40,9 @@ def restater(
         wanted = list(dict.fromkeys(ids))
         if wanted:
             rows = {task: drawn_pulls(changes, pulls, cited(task), delivered(task)) for task in wanted}
+            row_of = pulls.ids([(drawn["repo"], drawn["number"]) for found in rows.values() for drawn in found])
+            for drawn in (drawn for found in rows.values() for drawn in found):
+                drawn["id"] = row_of[drawn["repo"], drawn["number"]]
             held = model.stored_prs(wanted)
             changed = {task: found for task, found in rows.items() if held.get(task, []) != found}
             if changed:
@@ -49,9 +52,9 @@ def restater(
 
 
 def restate_all(model: ReadModel, restate: Callable[[Iterable[str]], None]) -> None:
-    """Restate every row a start must: each task citing a pull request, and each whose row still draws one open, which an
-    archived task or one with no link left is otherwise never restated from."""
-    restate([*model.cited(), *model.drawing_open_prs()])
+    """Restate every row a start must: each task citing a pull request, and each whose row still draws one open or a card
+    with no row `id`, which an archived task or one with no link left is otherwise never restated from."""
+    restate([*model.cited(), *model.drawing_stale_prs()])
 
 
 def saved(model: ReadModel, restate: Callable[[Iterable[str]], None]) -> Callable[[list[tuple[str, int]]], None]:
