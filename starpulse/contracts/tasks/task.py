@@ -184,6 +184,10 @@ EXTRA: dict[str, frozenset[str]] = {
             "previous_id",
             "state_id",
             "entered_on",
+            "key_label",  # the four spell `id`, and the store holds them equal
+            "key_zeros",
+            "key_number",
+            "key_suffix",
         }
     ),
     "event": frozenset({"meta", "dependency_kinds"}),  # a mark is stored on its dependency's link row

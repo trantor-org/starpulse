@@ -36,11 +36,24 @@ class TaskKeys:
 #: The prefix a native board without a `task_prefix` names its tasks by.
 DEFAULT_PREFIX = "task"
 
+#: A key's number: any leading zeros, then the at most 18 digits the store's integer column holds.
+_ZEROS, _DIGITS, _SUFFIX = "0*", "(?:0|[1-9][0-9]{0,17})", r"(?:\.[0-9]+)*"
+_PARTS = re.compile(rf"(.+)-({_ZEROS})({_DIGITS})({_SUFFIX})")
+
+
+def key_parts(key: str) -> dict[str, str | int]:
+    """The `tasks` columns that store `key`: `TASK-012.1` is the label `TASK`, the zeros `0`, the number 12 and the
+    suffix `.1`."""
+    if (found := _PARTS.fullmatch(key)) is None:
+        raise ValueError(f"{key!r} is not a task key: <label>-<number>, with .<number> for each subtask level")
+    label, zeros, number, suffix = found.groups()
+    return {"key_label": label, "key_zeros": zeros, "key_number": int(number), "key_suffix": suffix}
+
 
 def native_keys(prefix: str = DEFAULT_PREFIX) -> TaskKeys:
     """Task keys `<prefix>-N` (and subtasks `<prefix>-N.M`) and the branches that name them, read in any case and
     named in the case of `prefix`."""
-    number = r"\d+(?:\.\d+)*"
+    number = _ZEROS + _DIGITS + _SUFFIX
     head = re.escape(prefix)
     return TaskKeys(
         key=re.compile(rf"{head}-{number}", re.I),

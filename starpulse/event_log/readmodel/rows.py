@@ -13,6 +13,7 @@ from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, 
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
+from starpulse.contracts.tasks.keys import key_parts
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import ENTRY_WAITS
 from starpulse.event_log.readmodel import criterion_rows, relation_rows, task_uuid
@@ -65,8 +66,9 @@ ARCHIVED_SQL = (
     f' AND NOT EXISTS (SELECT 1 FROM "{machine_states.name}" AS s JOIN "{machines.name}" AS m ON m."id" = s."machine_id"'
     f" WHERE m.\"name\" = '{TASK_MACHINE}' AND s.\"role\" = '{Role.FINAL}')))"
 )
+#: The key's parts are left unread: the row holds the key they spell.
 _COLUMNS = (
-    f"{fixed_sql.columns(tasks, 'comments', 'milestone_id', 'start_criteria')}, "
+    f"{fixed_sql.columns(tasks, 'comments', 'milestone_id', 'start_criteria', 'key_label', 'key_zeros', 'key_number', 'key_suffix')}, "
     f'{start_criteria(_ID, _CRITERIA_COLUMN)} AS "start_criteria", '
     f'coalesce((SELECT "key" FROM "{milestones.name}"'
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
@@ -480,6 +482,7 @@ def save_all(
             )
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
+        | key_parts(row["id"])
         | {"start_criteria": [each for each in row["start_criteria"] if each.get("kind") not in ENTRY_WAITS]}
         for row, seq, uuid in items
     ]

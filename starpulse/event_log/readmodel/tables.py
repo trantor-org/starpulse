@@ -40,6 +40,13 @@ tasks = Table(
     #: column keys, so a statement and its parameters use those while the table stores `key` and `id`; a result row is
     #: keyed by the stored name, so a read by name labels both.
     Column("key", String, key="id", nullable=False),
+    #: The key's label (`TASK` in `TASK-012.1`), its number's leading zeros (`0`), the number (12) and what follows it
+    #: (`.1`, "" for none). The label is not one of the task's `labels`. Triggers hold `key` and these four equal: a
+    #: writer gives them (`contracts.tasks.keys.key_parts`), and one that gives the key alone has it split into them.
+    Column("key_label", String, nullable=False, server_default=""),
+    Column("key_zeros", String, nullable=False, server_default=""),
+    Column("key_number", Integer, nullable=False, server_default="0"),
+    Column("key_suffix", String, nullable=False, server_default=""),
     Column("seq", Integer, nullable=False),
     Column("version", Integer, nullable=False),
     Column("created_on", UtcDateTime, nullable=False),
@@ -128,6 +135,15 @@ tasks = Table(
     Index("ux_tasks_id", "id", unique=True),
     Index("ix_tasks_seq", "seq"),
     Index("ix_tasks_lower_id", text("lower(key)")),
+    #: One task a label and number; a label matches in any case, as a key does.
+    Index(
+        "ux_tasks_key_parts",
+        text("lower(key_label)"),
+        "key_number",
+        "key_suffix",
+        unique=True,
+        sqlite_where=text("key_label != ''"),
+    ),
     #: A live Task is one never archived, or rehydrated since: `archived_on` is null. Its partial indexes serve the live reads.
     Index("ix_tasks_live_id", "id", sqlite_where=text("archived_on IS NULL")),
     Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived_on IS NULL")),

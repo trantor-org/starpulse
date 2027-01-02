@@ -314,6 +314,14 @@ An upgrade from a release that stored a task's `source` as free text converts ea
 and any other text no rule takes moves to the end of its task's description as a `Provenance:` line. Set the rules
 before that upgrade: it reads them once. A rollback restores what each task held.
 
+A task's key is stored as its label (`TASK` in `TASK-012.1`), its number's leading zeros, its number and its subtask
+part, and the store holds `tasks.key` equal to what the four spell. No two tasks hold the same label, number and subtask
+part: a label matches in any case, and `TASK-7` and `TASK-007` are one number. The release before an upgrade gives the
+key alone, which the store splits, so it keeps working against the upgraded database. An upgrade from a release that
+stored one string splits each key. It writes nothing and names the tasks when a key is not `<label>-<number>` with an
+optional `.<number>` for each subtask level, a number has more than 18 digits after its leading zeros, or two keys are
+one label and number. Milestone (`m-N`) and doc (`doc-N`) keys stay one string.
+
 `starpulse migrate --check` migrates nothing. It prints `{"store", "settled", "renames_or_drops"}`, the last naming the revisions marked as renaming or dropping that a migrate would run, and exits 0 when settled, else 1. A deploy holds the running `serve` when that list is not empty.
 
 `starpulse migrate --revision` prints `{"store", "revision"}`: the schema revision the store records, null when the store is missing or was never migrated. It assembles no board, migrates nothing and creates no store; it excludes `--check` and `--downgrade`.
