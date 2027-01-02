@@ -2114,8 +2114,10 @@ scaffolds a first install: `starpulse.toml` (`harness`, a `[workspace]` table, a
 password it reads from `STARPULSE_TOKEN`, and `board.yaml`
 (the lanes Backlog, In Progress, Needs attention, Review and Done; a created Task waits in Backlog, which
 `POST /api/v1/tasks/{id}:start` takes a session from, and the task actor pins it). The policy it applies moves a task to
-Needs attention when a session could not be started or the task actor faulted; `RESUME` takes it back to In Progress. It
-never writes a token.
+Needs attention when a session could not be started or the task actor faulted; `RESUME` takes it back to In Progress,
+and is refused, as is an agent's archive of the Task, while its question to the operator is
+unanswered. The operator alone can still take it back, with `OPERATOR_MOVE`, which the task actor carries out, or archive
+it, with `DELETE`. It never writes a token.
 
 The harness defaults to the first account's, else the first on `PATH` of `claude` (`claude-code`) and `cursor-agent`
 (`cursor`), else `claude-code`. With no account that names a multiplexer, `init` says on stderr that StarPulse starts no

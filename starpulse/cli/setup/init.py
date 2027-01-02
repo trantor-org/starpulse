@@ -81,8 +81,18 @@ events:
   FINISH: [{from: review, to: done}]
   ACTOR_FAULT: [{from: [backlog, in_progress, review, needs_attention], to: needs_attention}]
   START_FAILED: [{from: [backlog, in_progress, review], to: needs_attention}]
-  RESUME: [{from: needs_attention, to: in_progress}]
-  ARCHIVE: [{from: [backlog, in_progress, review, needs_attention], to: archived}]
+  # refused while the parked question is unanswered: an agent and the task actor write this one
+  RESUME:
+    - {from: needs_attention, to: in_progress, unless: {all: [{subject: event, field: ask_unanswered, op: is, value: true}]}}
+  OPERATOR_MOVE: [{from: needs_attention, to: in_progress}]
+  # the guard also refuses an agent's archive request; the operator's `DELETE` takes no edge
+  ARCHIVE:
+    - {from: [backlog, in_progress, review], to: archived}
+    - {from: needs_attention, to: archived, unless: {all: [{subject: event, field: ask_unanswered, op: is, value: true}]}}
+writers:
+  OPERATOR_MOVE:
+    - {actor: operator, trigger: "the operator takes a task out of Needs attention"}
+    - {actor: starpulse/task-actor, trigger: "needs_attention waits requests move"}
 """
 
 #: The board's lanes, spelled as `MACHINE`'s States after `new`. `archived` is no lane: an archived task leaves the board.
