@@ -16,7 +16,9 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    column,
     false,
+    table,
     text,
 )
 
@@ -58,10 +60,6 @@ tasks = Table(
     Column("archived_on", UtcDateTime, nullable=True),
     Column("title", Text, nullable=False),
     Column("type", String, nullable=False),
-    #: The `machine_states` row the Task's lane is, whose `label` is the lane the Task shows; null for a Task with none. A
-    #: state no version declares has a retired row. The key is checked at the commit: a machine write replaces its rows
-    #: under the same ids.
-    Column("state_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
     Column("priority", String, nullable=True),
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
@@ -122,14 +120,8 @@ tasks = Table(
     Column("comments", JSON, nullable=False),
     #: The item's stored UUID (the key for a stream that has none): the stream's `subject_id`.
     Column("id", String, key="uuid", primary_key=True),
-    #: The card's derived fields, restated when they change so a list reads them with no resolver pass: the phase, substate
-    #: and skill flow a working task holds in the machines (null off the working lane) as the rows that name them, its pull
-    #: requests as `[{repo, number, state}]`.
-    Column("phase_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
-    Column("substate_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
-    Column("skill_id", String(36), ForeignKey("machines.id")),
-    #: When the task entered the phase `phase_id` names; null with it, and for one entered before this column.
-    Column("phase_entered_on", UtcDateTime),
+    #: The card's derived field, restated when it changes so a list reads it with no resolver pass: its pull requests as
+    #: `[{repo, number, state}]`.
     Column("prs", JSON, nullable=False, server_default="[]"),
     *(one_of("tasks", field, allowed) for field, allowed in (ALLOWED | CHECKED).items()),
     Index("ux_tasks_id", "id", unique=True),
@@ -146,16 +138,13 @@ tasks = Table(
     ),
     #: A live Task is one never archived, or rehydrated since: `archived_on` is null. Its partial indexes serve the live reads.
     Index("ix_tasks_live_id", "id", sqlite_where=text("archived_on IS NULL")),
-    Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived_on IS NULL")),
     Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived_on IS NULL")),
     #: A milestone's task counts, archived ones included, are answered from here with no Task row read.
-    Index(
-        "ix_tasks_milestone", "milestone_id", "state_id", "archived_on", sqlite_where=text("milestone_id IS NOT NULL")
-    ),
-    #: Holds all a count of tasks by lane and time reads (`machine.history`).
-    Index("ix_tasks_entered", "entered_on", "state_id"),
+    Index("ix_tasks_milestone", "milestone_id", "uuid", "archived_on", sqlite_where=text("milestone_id IS NOT NULL")),
+    #: Holds all a count of tasks by time reads before it reaches each board row (`machine.history`).
+    Index("ix_tasks_entered", "entered_on", "uuid"),
     Index("ix_tasks_archived_on", "archived_on", sqlite_where=text("archived_on IS NOT NULL")),
-    Index("ix_tasks_live_set", "archived_on", "state_id", "updated_on", sqlite_where=text("archived_on IS NULL")),
+    Index("ix_tasks_live_set", "updated_on", "uuid", sqlite_where=text("archived_on IS NULL")),
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
@@ -177,7 +166,7 @@ Index(
     tasks.c.id,
     tasks.c.labels,
     tasks.c.title,
-    tasks.c.state_id,
+    tasks.c.uuid,
     tasks.c.entered_on,
     tasks.c.archived_on,
     tasks.c.completed_on,
@@ -192,6 +181,24 @@ Index(
     tasks.c.archived_on,
     sqlite_where=text("archived_on IS NOT NULL"),
 )
+
+#: The views over the machine rows that hold a Task's place. `task_lanes` is each Task's current board row, whose state is
+#: its lane: an insert into it moves the lane. `task_phases` is the phase, substate and skill flow of each working Task.
+lanes = table("task_lanes", column("task_id"), column("state_id"), column("entered_on"))
+phases = table("task_phases", column("task_id"), column("phase_id"), column("substate_id"), column("skill_id"))
+
+
+def lane_of(task: str) -> str:
+    """The SQL of the lane state of the Task whose UUID `task` is, null for a Task with none."""
+    return f"(SELECT state_id FROM {lanes.name} WHERE task_id = {task})"
+
+
+def placed(column_name: str, task: str) -> str:
+    """The SQL of `column_name` of `task_phases` for the working Task whose UUID `task` is, null for any other."""
+    # the view costs each row it is asked of, so only a Task in the working lane asks it
+    held = f"(SELECT {column_name} FROM {phases.name} WHERE task_id = {task})"
+    return f"CASE WHEN {lane_of(task)} = (SELECT state_id FROM working_lane) THEN {held} END"
+
 
 #: What `ix_machine_tasks_newest_step` holds of a row's `trail`: a statement reads the index only when it spells them so.
 NEWEST_AT = "CAST(round(json_extract(trail, '$[#-1].at') * 1000000) AS INTEGER)"

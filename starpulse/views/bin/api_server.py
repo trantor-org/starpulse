@@ -235,7 +235,7 @@ def serve_page(
         ).start()
     stop = StopEvent()
     bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does
-    board.attach(log, drawn=feed.machines)
+    board.attach(log)
     feed.on_swapped(
         lambda: geometry.save(log.engine, feed.machines, feed.roles.wire(), feed.phase_machine, serving=True)
     )

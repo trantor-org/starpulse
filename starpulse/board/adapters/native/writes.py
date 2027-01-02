@@ -211,7 +211,7 @@ def _made(
     """Make `edit` (an `EditTask`'s own fields) over `row`: the store's writer is sent it, and with no writer, or for an
     `audit` that appends nothing, the Board crate makes and judges it here. A task past `row` raises `StaleVersion`."""
     task, actor = str(row["id"]), edit["actor"]
-    write = history.edit_write(task, row, edit, enters)
+    write = history.edit_write(task, row, edit)
     parked = None
 
     def state() -> dict[str, Any]:

@@ -158,9 +158,6 @@ pub struct EditTask {
     /// The status an archive moves a task outside Done into, none on a board that draws no final lane.
     #[serde(default)]
     final_status: Option<String>,
-    /// Whether the task is, or was, in the working lane, so the card's phase is restated.
-    #[serde(default)]
-    phase: bool,
     #[serde(default)]
     waits: Waits,
     /// A park the write judges and plans over the task as it stands, adding what it writes to the edit.
@@ -468,10 +465,6 @@ impl EditTask {
             Vec::new()
         };
         let (version, declared) = self.save(db, &held, &made)?;
-        let working = |request: &Request| request.working.as_deref() == Some(held.state.as_str());
-        if self.phase || self.request.as_ref().is_some_and(working) {
-            log.restate_phase(db, &self.task)?;
-        }
         let mut answer = json!({ "version": version, "warnings": warnings, "declared": declared });
         if self.request.is_some() {
             answer["changed"] = json!(Self::changed(&record, &made));
@@ -540,7 +533,6 @@ impl EditTask {
         };
         let mut edit = self.clone();
         edit.park = None;
-        edit.phase = planned.phase;
         edit.changes.extend(planned.changes);
         edit.comments.insert(0, planned.comment);
         edit.events.extend(planned.events);
@@ -581,12 +573,11 @@ impl EditTask {
         let mut edit = self.clone();
         edit.reopening = None;
         edit.changes.insert("status".to_owned(), json!(status));
-        edit.phase = landing.working;
         Ok((edit, status))
     }
 
     /// The status the reopen of the edit lands in, planned for a process no writer serves over the `held` state it read
-    /// and the store `db`, as `{status, working}`, or `{refused, ...}`.
+    /// and the store `db`, as `{status}`, or `{refused, ...}`.
     ///
     /// # Errors
     ///
@@ -600,7 +591,7 @@ impl EditTask {
         let uuid = board::found(db, &self.task)?.unwrap_or_default();
         let etag = held.etag.as_deref();
         match self.reopen_planned(reopening, db, etag, Some((&uuid, &held))) {
-            Ok((edit, status)) => Ok(json!({ "status": status, "working": edit.phase })),
+            Ok((_, status)) => Ok(json!({ "status": status })),
             Err(Halt::Refused(refusal)) => Ok(refusal),
             Err(Halt::Failed(stop)) => Err(stop),
         }
@@ -672,7 +663,6 @@ impl EditTask {
         edit.moving = None;
         edit.changes.clone_from(&planned.changes);
         edit.comments.clone_from(&planned.comments);
-        edit.phase |= planned.phase;
         edit.ruleless = edit.ruleless || edit.changes.is_empty();
         let requested = planned.requested.clone();
         edit.events
@@ -1797,10 +1787,10 @@ fn recorded(text: &str, comments: &[String]) -> bool {
 fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
     let mut held = db
         .prepare_cached(&format!(
-            "SELECT (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), {CLAIMED}, t.plan_revisions, \
-             t.state_id, unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), \
+            "SELECT (SELECT s.key FROM machine_states s WHERE s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id)), {CLAIMED}, t.plan_revisions, \
+             (SELECT state_id FROM task_lanes WHERE task_id = t.id), unixepoch(substr(t.entered_on, 1, 19)) + CAST(substr(t.entered_on, 20) AS REAL), \
              t.state_times, t.archived_on IS NOT NULL, \
-             (SELECT s.label FROM machine_states s WHERE s.id = t.state_id), \
+             (SELECT s.label FROM machine_states s WHERE s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id)), \
              (SELECT s.key FROM machine_states s WHERE s.id = t.previous_id), \
              (SELECT s.label FROM machine_states s WHERE s.id = t.previous_id), t.version, {holder} \
              FROM tasks t WHERE t.id = ?1",

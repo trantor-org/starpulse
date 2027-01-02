@@ -35,7 +35,6 @@ pub(crate) struct Standing<'a> {
 /// The lane a reopen lands in.
 pub(crate) struct Landing<'a> {
     pub(crate) lane: &'a str,
-    pub(crate) working: bool,
 }
 
 impl Reopening {
@@ -80,7 +79,6 @@ impl Reopening {
         let lane = if open { &self.ready } else { &self.working };
         Ok(Landing {
             lane: lane.as_deref().unwrap_or_default(),
-            working: !open,
         })
     }
 }

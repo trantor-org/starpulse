@@ -390,7 +390,6 @@ class EditTask(Write):
     #: know.
     archived: bool | None = Field(default=None, exclude_if=lambda unset: unset is None)
     final_status: str | None = Field(default=None, exclude_if=lambda unset: unset is None)
-    phase: bool = False
     waits: dict[str, list[str]] = {}
     #: What an API edit that keeps its lane asks the writer to check, its refusals `{refused, ...}`. Sent only when set.
     request: dict[str, Any] | None = Field(default=None, exclude_if=lambda unset: unset is None)

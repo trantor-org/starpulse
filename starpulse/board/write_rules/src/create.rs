@@ -18,7 +18,7 @@ use crate::guard::{Config, Rules, Task, Verdict};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
 use crate::relations;
-use crate::save::same_profile;
+use crate::save::{place, same_profile};
 use crate::task_write::{TaskWrite, now};
 use starpulse_engine::holder::HELD_ELSEWHERE;
 use starpulse_engine::outbox::queue;
@@ -334,8 +334,8 @@ pub(crate) fn held(db: &dyn Store, name: &str) -> rusqlite::Result<Option<Held>>
         return Ok(None);
     };
     let query = format!(
-        "SELECT t.\"key\", s.key, t.archived_on IS NOT NULL, {}, {}, coalesce(t.state_id IN ({}), 0) \
-         FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id WHERE t.id = ?1",
+        "SELECT t.\"key\", s.key, t.archived_on IS NOT NULL, {}, {}, coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({}), 0) \
+         FROM tasks t LEFT JOIN machine_states s ON s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id) WHERE t.id = ?1",
         board::ARCHIVED,
         board::DEPENDENCIES,
         board::RESTING_STATE_IDS
@@ -616,9 +616,9 @@ impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
     fn checked(&self, item: &NewTask, waits: &[String]) -> Result<(), Refusal> {
         let db = self.db();
         let query = format!(
-            "SELECT t.\"key\", coalesce((SELECT s.label FROM machine_states s WHERE s.id = t.state_id), '') \
+            "SELECT t.\"key\", coalesce((SELECT s.label FROM machine_states s WHERE s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id)), '') \
              FROM tasks t WHERE t.archived_on IS NULL AND t.title = ?1 AND t.description = ?2 \
-             AND NOT coalesce(t.state_id IN ({}), 0) AND NOT {} ORDER BY t.id LIMIT 1",
+             AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({}), 0) AND NOT {} ORDER BY t.id LIMIT 1",
             board::RESTING_STATE_IDS,
             board::ARCHIVED
         );
@@ -690,7 +690,7 @@ impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
         };
         self.db()
             .query_row(
-                "SELECT t.\"key\" FROM tasks t JOIN machine_states s ON s.id = t.state_id \
+                "SELECT t.\"key\" FROM tasks t JOIN machine_states s ON s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id) \
                  WHERE t.archived_on IS NULL AND s.key = ?1 AND EXISTS (SELECT 1 FROM session_tasks c \
                  WHERE c.task_id = t.id AND c.claimed_on IS NOT NULL \
                  AND c.session IN (SELECT value FROM json_each(?2))) \
@@ -846,9 +846,6 @@ impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
             )?;
             let by = (item.actor.as_str(), item.by.as_str());
             state_changes::record(db, uuid, None, by, &["TaskCreated"])?;
-            if item.lane.as_str() == self.write.working.as_deref().unwrap_or_default() {
-                self.log.restate_phase(self.store, key)?;
-            }
             self.moved(item, key, task.now)?;
         }
         Ok(())
@@ -964,9 +961,11 @@ fn insert(db: &dyn Store, drafted: &[Drafted]) -> Result<(), Stop> {
         return Ok(());
     };
     // every row has the same columns
+    let on_row = |(name, _): &&(&str, Sql)| *name != "state_id"; // the board row holds it
     let names: Vec<String> = first
         .columns
         .iter()
+        .filter(on_row)
         .map(|(name, _)| format!("\"{name}\""))
         .collect();
     let marks = format!("({}, ?)", vec!["?"; names.len()].join(", "));
@@ -974,7 +973,8 @@ fn insert(db: &dyn Store, drafted: &[Drafted]) -> Result<(), Stop> {
     let mut values = Vec::new();
     for task in drafted {
         seq += 2;
-        values.extend(task.columns.iter().map(|(_, value)| value.clone()));
+        let held = task.columns.iter().filter(on_row);
+        values.extend(held.map(|(_, value)| value.clone()));
         values.push(Sql::Integer(seq));
     }
     db.execute(
@@ -985,6 +985,11 @@ fn insert(db: &dyn Store, drafted: &[Drafted]) -> Result<(), Stop> {
         ),
         &values,
     )?;
+    for task in drafted {
+        if let Some((_, state)) = task.columns.iter().find(|(name, _)| *name == "state_id") {
+            place(db, &task.uuid, state.clone())?;
+        }
+    }
     let criteria: Vec<(&str, &Value)> = drafted
         .iter()
         .flat_map(|task| {
@@ -1152,7 +1157,7 @@ pub(crate) fn restate_met(db: &dyn Store, uuid: Option<&str>) -> rusqlite::Resul
         &format!(
             "UPDATE task_waits SET met = NOT met WHERE depends_on_task_id IS NOT NULL \
              AND {rows_of_task} AND met IS NOT \
-             (SELECT t.archived_on IS NOT NULL OR coalesce(t.state_id IN ({ENDS}), 0) \
+             (SELECT t.archived_on IS NOT NULL OR coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({ENDS}), 0) \
              FROM tasks t WHERE t.id = task_waits.depends_on_task_id)",
             ENDS = board::END_STATE_IDS
         ),

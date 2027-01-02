@@ -5,7 +5,6 @@ import json
 import logging
 import time
 from collections.abc import Mapping
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import _starpulse_board
@@ -231,8 +230,7 @@ class Filing:
                     event = None if entry is None else json.loads(entry)
                     lanes.record_lane(event_id, task, status, at, event=event, actor=actor, connection=db)
 
-            restate = partial(self._history.restate_phase, db)
-            answers = json.loads(_starpulse_board.create_tasks(db, rules, write.model_dump_json(), restate, lane))
+            answers = json.loads(_starpulse_board.create_tasks(db, rules, write.model_dump_json(), lane))
             if lanes is None and (recorder := lane_writes.recorder()) is not None:  # one create inside a feed's write
                 for task, answer in zip(write.tasks, answers, strict=True):
                     if "refused" not in answer:

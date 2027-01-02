@@ -40,7 +40,6 @@ def create_tasks(
     connection: Connection,
     rules: Rules,
     write: str,
-    restate_phase: Callable[[str], None],
     lane: Callable[[str, str, str, float, str, str | None], None],
 ) -> str: ...
 def text_searches() -> int: ...

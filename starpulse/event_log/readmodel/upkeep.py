@@ -10,7 +10,7 @@ from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.log import changes
 from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.rows import raise_counters
-from starpulse.event_log.readmodel.tables import tasks
+from starpulse.event_log.readmodel.tables import lanes, tasks
 from starpulse.event_log.schema.tables import documents, milestones, pull_requests, stored, task_links
 from starpulse.event_log.store.board_tables import machine_states
 from starpulse.event_log.writer.writes import Write
@@ -40,10 +40,11 @@ class Prune(Write):
         return stored(entered_before)
 
     def apply(self, db: Connection) -> dict[str, Any]:
-        archived = tasks.c.state_id.in_(select(machine_states.c.id).where(machine_states.c.role == Role.FINAL))
-        gone = or_(tasks.c.state_id == state_named(self.done), archived)
+        archived = lanes.c.state_id.in_(select(machine_states.c.id).where(machine_states.c.role == Role.FINAL))
+        gone = or_(lanes.c.state_id == state_named(self.done), archived)
         entered = tasks.c.entered_on < self.entered_before
-        chosen = select(tasks.c.uuid.label("uuid")).where(gone, entered).limit(PRUNE_BATCH)
+        laned = tasks.join(lanes, lanes.c.task_id == tasks.c.uuid)
+        chosen = select(tasks.c.uuid.label("uuid")).select_from(laned).where(gone, entered).limit(PRUNE_BATCH)
         uuids = db.execute(chosen).scalars().all()
         paths = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
         newest = db.execute(select(func.max(tasks.c.seq))).scalar()

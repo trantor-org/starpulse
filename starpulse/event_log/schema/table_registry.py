@@ -63,6 +63,7 @@ CLASSES: dict[str, str] = {
     "ui_preferences": "durable",
     "validation_profile": "durable",
     "workflows": "derived",
+    "working_lane": "derived",
     "workspaces": "durable",
 }
 
@@ -146,6 +147,7 @@ READERS: dict[str, str] = {
     "ui_preferences": "the Admin page's display, theme and Board keeps",
     "validation_profile": "a reload, which keeps it when the named file is refused, and the doctor report",
     "workflows": "the pushed workflows the runs worker draws at start",
+    "working_lane": "each read of a working task's phase, substate and skill",
     "workspaces": "`GET /api/v1/tasks/{id}/workspace`, the workspace actions and a condition on the workspace",
 }
 

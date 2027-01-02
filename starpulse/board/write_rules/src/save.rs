@@ -172,12 +172,27 @@ fn ends(db: &Connection, id: Option<&str>) -> rusqlite::Result<bool> {
     )
 }
 
-/// Set `columns` on the row of the task `uuid`.
+/// Move the board row of the task `uuid` into `state`, none dropping it, entered when its row says. Call it once the
+/// row is written: a milestone the move closes is dated by the row's `updated_on`.
+pub(crate) fn place(db: &dyn Store, uuid: &str, state: Sql) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO task_lanes (task_id, state_id, entered_on) \
+         SELECT id, ?2, entered_on FROM tasks WHERE id = ?1",
+        &[Sql::Text(uuid.to_owned()), state],
+    )?;
+    Ok(())
+}
+
+/// Set `columns` on the row of the task `uuid`, `state_id` on its board row.
 pub(crate) fn update_row(
     db: &Connection,
     uuid: &str,
-    columns: Vec<(&str, Sql)>,
+    mut columns: Vec<(&str, Sql)>,
 ) -> rusqlite::Result<()> {
+    // a restore enters two lanes in one write, and the task stands in the last
+    let lane = columns.iter().rfind(|(name, _)| *name == "state_id");
+    let lane = lane.map(|(_, state)| state.clone());
+    columns.retain(|(name, _)| *name != "state_id");
     let set: Vec<String> = columns
         .iter()
         .enumerate()
@@ -189,5 +204,8 @@ pub(crate) fn update_row(
         &format!("UPDATE tasks SET {} WHERE id = ?1", set.join(", ")),
         params_from_iter(values),
     )?;
+    if let Some(state) = lane {
+        place(db, uuid, state)?;
+    }
     Ok(())
 }

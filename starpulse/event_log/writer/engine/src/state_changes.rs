@@ -47,7 +47,8 @@ impl Standing {
 /// When the store cannot be read.
 pub fn standing(db: &dyn Store, uuid: &str) -> Result<Option<Standing>> {
     db.query_row(
-        "SELECT seq, state_id, frozen, ask, stuck, start_criteria, updated_on FROM tasks WHERE id = ?1",
+        "SELECT seq, (SELECT state_id FROM task_lanes WHERE task_id = tasks.id), frozen, ask, stuck, start_criteria, \
+         updated_on FROM tasks WHERE id = ?1",
         bound![uuid],
         |row| {
             let document = |at| -> Result<Json> {

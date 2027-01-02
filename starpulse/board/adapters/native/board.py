@@ -395,7 +395,7 @@ class NativeBoard:
         project = project_board(root, settings, base, _statuses(states), document)
         config, roles = project.config, project.roles
         spelled = _Spelled(roles, config.statuses)
-        history = TaskHistory(roles.key_of)
+        history = TaskHistory()
         shelf = _Shelf(root, view, spelled, roles.resting_end, roles.final, history.writing)
         gate = replace(
             guard,
@@ -462,7 +462,7 @@ class NativeBoard:
             return store.engine
 
         self.keys, self.waits, self.roles, self.source = project.keys, project.waits, roles, project.source
-        self._base, self.document, self._drawn = base, document, None
+        self._base, self.document = base, document
         self._settings, self._store, self._view, self._doc_index, self._history = (
             settings,
             store,
@@ -521,15 +521,15 @@ class NativeBoard:
         """The workflow cues the page draws, each `{dag, ...}` with its workflow named as `qualify` does."""
         return self._cues(qualify)
 
-    def attach(self, log: EventLog, *, drawn: Mapping[str, dict] | None = None) -> None:
-        """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log:
-        given the machines the page draws, a write saves its task's row, card fields and search entry in its own transaction."""
+    def attach(self, log: EventLog) -> None:
+        """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log: a
+        write saves its task's row and search entry in its own transaction."""
         self._store.engine = log.engine  # the pull requests and links live in the view's history store
         reads_of = self._reads_of
         self._store.reads = cache(lambda: reads_of(log)) if reads_of else None
-        self._milestone_log, self._drawn = log, drawn
+        self._milestone_log = log
         self._doc_index.engine = log.engine
-        self._history.attach(log.engine, drawn=drawn, roles=self.roles)
+        self._history.attach(log.engine)
         self._governing.held = policy_store.current(
             log, self._started, compiled
         )  # a policy write governs with no reload
@@ -548,7 +548,7 @@ class NativeBoard:
         object.__setattr__(self.roles, "__dict__", dict(vars(fresh.roles)))  # one assignment: no reader sees half
         fresh.roles, fresh._reads_of = self.roles, self._reads_of
         if self._milestone_log is not None:
-            fresh.attach(self._milestone_log, drawn=self._drawn)
+            fresh.attach(self._milestone_log)
         self.__dict__ = fresh.__dict__
 
     def read_pulls_with(self, reads_of: Callable[[EventLog], PullReads]) -> None:
@@ -558,7 +558,7 @@ class NativeBoard:
 
     def start(self, feed: BoardFeed, group: str, log: EventLog) -> None:
         """Begin placing the Board's tasks on the feed; `group` is a name unique to this running view, and `log` the event log of its database."""
-        self.attach(log, drawn=feed.machines)
+        self.attach(log)
         for task, aliases in self._view.listed():
             for alias in aliases:
                 feed.alias(alias, task)

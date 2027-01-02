@@ -48,9 +48,9 @@ pub const END_STATE_IDS: &str = "SELECT id FROM board_ends";
 /// Whether a task row is archived: it holds a final state, or, on a Board that declares none, it has an archive time and
 /// is not Done.
 pub const ARCHIVED: &str = concat!(
-    "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = '",
+    "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id) AND s.role = '",
     starpulse_contracts::role!(final),
-    "') OR (t.archived_on IS NOT NULL AND NOT coalesce(t.state_id IN (",
+    "') OR (t.archived_on IS NOT NULL AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN (",
     done!(),
     "), 0) AND NOT EXISTS (SELECT 1 FROM machine_states s JOIN machines m ON m.id = s.machine_id \
     WHERE m.name = 'board' AND s.role = '",
@@ -223,8 +223,8 @@ pub fn drawn(
         .map(|(_, column)| *column)
         .collect();
     let query = format!(
-        "SELECT {}, t.size, (SELECT s.key FROM machine_states s WHERE s.id = t.state_id), \
-         (SELECT s.label FROM machine_states s WHERE s.id = t.state_id) FROM tasks t WHERE t.id = ?1",
+        "SELECT {}, t.size, (SELECT s.key FROM machine_states s WHERE s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id)), \
+         (SELECT s.label FROM machine_states s WHERE s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id)) FROM tasks t WHERE t.id = ?1",
         columns.join(", ")
     );
     let mut record = db.query_row(&query, bound![id], |row| {
@@ -310,7 +310,7 @@ pub(crate) fn linked(db: &dyn Store, uuid: &str) -> rusqlite::Result<Vec<(String
     let query = format!(
         "SELECT CASE WHEN l.role = '{cites}' AND EXISTS (SELECT 1 FROM task_links o JOIN tasks t ON t.id = o.task_id \
          WHERE o.ref = l.ref AND o.role = '{delivers}' AND t.archived_on IS NULL \
-         AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0)) THEN '{reference}' ELSE l.role END, l.ref \
+         AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({END_STATE_IDS}), 0)) THEN '{reference}' ELSE l.role END, l.ref \
          FROM task_links l WHERE l.task_id = ?1 AND l.role IN ('{delivers}', '{cites}') ORDER BY l.at",
         delivers = link_role::DELIVERS,
         cites = link_role::CITES,
@@ -347,7 +347,7 @@ impl Board for Stored<'_> {
                 return Ok(None);
             };
             db.query_row(
-                "SELECT s.key FROM tasks t JOIN machine_states s ON s.id = t.state_id WHERE t.id = ?1",
+                "SELECT s.key FROM tasks t JOIN machine_states s ON s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id) WHERE t.id = ?1",
                 bound![id],
                 |row| row.get(0),
             )
@@ -407,7 +407,7 @@ impl Board for Stored<'_> {
         // the open tasks outside the done state
         let query = format!(
             "SELECT t.\"key\", '' FROM tasks t WHERE t.archived_on IS NULL \
-             AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0) AND t.state_id IS NOT \
+             AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({END_STATE_IDS}), 0) AND (SELECT state_id FROM task_lanes WHERE task_id = t.id) IS NOT \
              (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
              WHERE m.name = 'board' AND s.key = ?1) AND {holds} ORDER BY t.\"key\""
         );
@@ -420,7 +420,7 @@ impl Board for Stored<'_> {
         let done = self.config.done.as_deref().unwrap_or_default();
         let query = format!(
             "SELECT trim(CAST(t.kind AS TEXT)), '' FROM tasks t WHERE t.archived_on IS NULL \
-             AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0) AND t.state_id IS NOT \
+             AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({END_STATE_IDS}), 0) AND (SELECT state_id FROM task_lanes WHERE task_id = t.id) IS NOT \
              (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
              WHERE m.name = 'board' AND s.key = ?1) AND lower(t.\"key\") = lower(?2) AND t.kind IS NOT NULL"
         );

@@ -24,20 +24,16 @@ fn parsed<'a, T: Deserialize<'a>>(text: &'a str) -> PyResult<T> {
     serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
-/// A machine the caller draws: `target(state, event)`, `sourced`, its `(state, machine)` `links` and `finals` states.
+/// A machine the caller draws: `target(state, event)` and `sourced`.
 struct Table {
     machine: Py<PyAny>,
     sourced: bool,
-    links: Vec<(String, String)>,
-    finals: Vec<String>,
 }
 
 impl Table {
     fn read(machine: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
             sourced: machine.getattr("sourced")?.extract()?,
-            links: machine.getattr("links")?.extract()?,
-            finals: machine.getattr("finals")?.extract()?,
             machine: machine.clone().unbind(),
         })
     }
@@ -54,20 +50,9 @@ impl Drawn for Table {
     fn sourced(&self) -> bool {
         self.sourced
     }
-
-    fn links(&self) -> Vec<(&str, &str)> {
-        self.links
-            .iter()
-            .map(|(state, machine)| (state.as_str(), machine.as_str()))
-            .collect()
-    }
-
-    fn terminal(&self, state: &str) -> bool {
-        self.finals.iter().any(|held| held == state)
-    }
 }
 
-/// The caller's `machines`: `drawn(name)`, `working()` and `is_key(task)`.
+/// The caller's `machines`: `drawn(name)` and `is_key(task)`.
 struct Machines<'a, 'py>(&'a Bound<'py, PyAny>);
 
 impl Caller for Machines<'_, '_> {
@@ -77,11 +62,6 @@ impl Caller for Machines<'_, '_> {
             return Ok(None);
         }
         Ok(Some(Rc::new(kept(Table::read(&found))?)))
-    }
-
-    fn working(&mut self) -> Result<Option<String>, Stop> {
-        let working = self.0.call_method0("working");
-        kept(working.and_then(|working| working.extract()))
     }
 
     fn is_key(&mut self, task: &str) -> Result<bool, Stop> {
@@ -101,13 +81,6 @@ fn place(
     let fields: Map<String, Value> = parsed(fields)?;
     let mut machines = Machines(machines);
     starpulse_events::place(&Connection(db), &mut machines, event_id, &fields).map_err(stopped)
-}
-
-/// `starpulse_events::restate_phase` on the connection `db`.
-#[pyfunction]
-fn restate_phase(db: &Bound<'_, PyAny>, machines: &Bound<'_, PyAny>, key: &str) -> PyResult<()> {
-    let mut machines = Machines(machines);
-    starpulse_events::restate_phase(&Connection(db), &mut machines, key).map_err(stopped)
 }
 
 /// `state_changes::standing` on the connection `db`, as JSON text.
@@ -186,7 +159,6 @@ fn events_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("TRAIL", starpulse_events::TRAIL)?;
     module.add("TRAIL_SOURCED", starpulse_events::TRAIL_SOURCED)?;
     module.add_function(wrap_pyfunction!(place, module)?)?;
-    module.add_function(wrap_pyfunction!(restate_phase, module)?)?;
     module.add_function(wrap_pyfunction!(standing, module)?)?;
     module.add_function(wrap_pyfunction!(record_changes, module)?)?;
     module.add_function(wrap_pyfunction!(copy, module)?)?;

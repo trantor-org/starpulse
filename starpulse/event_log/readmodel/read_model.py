@@ -31,7 +31,7 @@ from starpulse.event_log.machines import machine_refs
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, relations, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine.fold import agent_of, placed_agent
-from starpulse.event_log.readmodel.tables import comments, machine_tasks, tasks
+from starpulse.event_log.readmodel.tables import comments, lane_of, machine_tasks, tasks
 from starpulse.event_log.schema import fixed_sql
 from starpulse.event_log.schema.tables import BOARD_MACHINE, epoch, epoch_sql, from_stored, machine_events, stored
 from starpulse.event_log.store.board_tables import TASK_MACHINE
@@ -41,9 +41,9 @@ from starpulse.event_log.writer.writes import StoreCardPulls
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 #: `+?`: see `rows._NAMED`.
 _STUB = (
-    f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = tasks.state_id), '') AS state, {epoch_sql('updated_on')} AS updated_on, {epoch_sql('archived_on')} AS archived_on, "
+    f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = {lane_of('tasks.id')}), '') AS state, {epoch_sql('updated_on')} AS updated_on, {epoch_sql('archived_on')} AS archived_on, "
     f"{rows.ARCHIVED_SQL} AS archived, "
-    "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key, kind, size, labels, "
+    f"(SELECT s.key FROM machine_states AS s WHERE s.id = {lane_of('tasks.id')}) AS state_key, kind, size, labels, "
     f"{queries.holder_sql('tasks')} AS holder, "
     f"{queries.dependency_keys('tasks.id')} AS dependencies FROM tasks WHERE key = +? OR id = +?"
 )

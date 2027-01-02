@@ -27,7 +27,7 @@ from starpulse.event_log.readmodel.queries import (
     holder_sql,
     start_criteria,
 )
-from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, task_waits, tasks
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, lane_of, lanes, task_waits, tasks
 from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.schema import fixed_sql
 from starpulse.event_log.schema.tables import documents, from_stored, milestones, session_tasks
@@ -58,7 +58,7 @@ _CREATION = select(tasks.c.created_on, tasks.c.created_by).where(tasks.c.id == b
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
 #: model holds, empty when the Task names none; its dependencies as the JSON list of their keys, and their marks; its
 #: Start Criteria with their waits put back.
-_HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id" AND "role" = \'{{}}\')'
+_HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = {lane_of(_ID)} AND "role" = \'{{}}\')'
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
 ARCHIVED_SQL = (
@@ -69,6 +69,7 @@ ARCHIVED_SQL = (
 #: The key's parts are left unread: the row holds the key they spell.
 _COLUMNS = (
     f"{fixed_sql.columns(tasks, 'comments', 'milestone_id', 'start_criteria', 'key_label', 'key_zeros', 'key_number', 'key_suffix')}, "
+    f'{lane_of(_ID)} AS "state_id", '
     f'{start_criteria(_ID, _CRITERIA_COLUMN)} AS "start_criteria", '
     f'coalesce((SELECT "key" FROM "{milestones.name}"'
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
@@ -76,9 +77,9 @@ _COLUMNS = (
     f'{dependency_needs(_ID)} AS "dependency_needs"'
     + "".join(f', {relation_rows.related(field)} AS "{field}"' for field in relation_rows.KINDS)
     + "".join(
-        f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key",'
-        f' coalesce((SELECT "label" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id"), \'\') AS "{column}"'
-        for column in ("state", "previous")
+        f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = {held}) AS "{column}_key",'
+        f' coalesce((SELECT "label" FROM "{machine_states.name}" WHERE "id" = {held}), \'\') AS "{column}"'
+        for column, held in (("state", lane_of(_ID)), ("previous", f'"{tasks.name}"."previous_id"'))
     )
     + f', {ARCHIVED_SQL} AS "archived", '
     # the holder the task records, which a write compares against, beside the live one, which every read of the holder takes
@@ -165,7 +166,7 @@ _MARK_DONE = (
     f'UPDATE "{task_waits.name}" SET "met" = NOT "met" WHERE "depends_on_task_id" IS NOT NULL'
     f' AND ("task_id" IN (SELECT value FROM json_each(:tasks))'
     f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "met" IS NOT (SELECT "archived_on" IS NOT NULL'
-    f' OR coalesce("state_id" IN ({END_STATE_IDS}), 0) FROM "{tasks.name}"'
+    f' OR coalesce({lane_of(_ID)} IN ({END_STATE_IDS}), 0) FROM "{tasks.name}"'
     f' WHERE "{tasks.name}"."id" = "{task_waits.name}"."depends_on_task_id")'
 )
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
@@ -205,14 +206,14 @@ _STANDS = f'SELECT "version", {holder_sql(_TABLE)} AS "holder" FROM "{tasks.name
 _SWAP = f'UPDATE "{tasks.name}" SET "version" = :version WHERE "id" = :uuid AND "version" = :expected'
 #: Where a task stands: what a write's reopen check reads, without its criteria, comments or other columns.
 _PLACE = (
-    f'SELECT {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id") AS "state_key",'
+    f'SELECT {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}" WHERE "id" = {lane_of(_ID)}) AS "state_key",'
     f' (SELECT "key" FROM "{milestones.name}" WHERE "id" = "{tasks.name}"."milestone_id") AS "milestone"'
     f' FROM "{tasks.name}" WHERE {_NAMED}'
 )
 #: Whether a Task takes a comment: its key, row, archived flag and lane, without the rest of the row.
 _STANDING = (
     f'SELECT "key", "id", "version", {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}"'
-    f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE {_NAMED}'
+    f' WHERE "id" = {lane_of(_ID)}) AS "state_key" FROM "{tasks.name}" WHERE {_NAMED}'
 )
 #: A comment moves only when its Task last changed, who changed it and the position its row is folded to.
 _TOUCH = f'UPDATE "{tasks.name}" SET "updated_on" = :at, "updated_by" = :by, "seq" = :seq WHERE "id" = :uuid'
@@ -228,6 +229,11 @@ _SET_MEMORY = (
     )
 )
 _INSERT_COMMENTS = insert(comments)
+_MOVE_LANE = insert(lanes).values(
+    task_id=bindparam("task"),
+    state_id=bindparam("lane"),
+    entered_on=bindparam("entered", type_=tasks.c.entered_on.type),
+)
 
 
 _SAVE_DEPENDENCIES = upsert_changed(task_waits, ("task_id", "depends_on_task_id"), ("n", "dependency_kind", "source"))
@@ -475,6 +481,7 @@ def save_all(
                 "previous",
                 "state_key",
                 "previous_key",
+                "state_id",  # the board row holds it
                 "archived",
                 "assignee",  # the session rows hold both
                 "holder",
@@ -503,6 +510,11 @@ def save_all(
         task_uuid.move(db, moved)  # before the old row goes: its deletion cascades to every row still held under its id
         db.execute(_DROP_OLD_ROW, moved)
     db.execute(_upsert(tuple(values[0])), [value | {"comments": []} for value in values])
+    # after the row, whose `updated_on` a milestone closed by this move is dated by
+    db.execute(
+        _MOVE_LANE,
+        [{"task": uuid, "lane": row["state_id"], "entered": row["entered_on"]} for row, _, uuid in items],
+    )
     task_uuid.adopt(db, [{"key": row["id"], "uuid": uuid} for row, _, uuid in items if row["id"] not in stored])
     raise_counters(
         db, [name for row, _, _ in items for name in (*row["aliases"], *([] if row["id"] in stored else [row["id"]]))]

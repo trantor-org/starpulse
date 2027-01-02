@@ -72,8 +72,6 @@ pub struct Planned {
     pub events: Vec<(String, Value)>,
     pub drop_waits: Vec<String>,
     pub withdraw_ask: bool,
-    /// Whether the task is in the working lane, so its card's phase is restated.
-    pub phase: bool,
     /// `{state, assignee, dependencies}` of the task as it stood, and the `requested` request the park makes.
     pub before: Value,
 }
@@ -218,7 +216,6 @@ impl Park {
         }
         let before = json!({ "state": state, "assignee": holder, "dependencies": record.get("dependencies") });
         let mut planned = Planned {
-            phase: Some(state) == working,
             before,
             ..Planned::default()
         };
@@ -599,7 +596,7 @@ impl Planned {
 fn unfinished_beside(parking: &Parking, key: &str, resting: Option<&str>) -> Result<bool, Halt> {
     let query = format!(
         "SELECT EXISTS (SELECT 1 FROM tasks t JOIN milestones m ON m.id = t.milestone_id \
-         LEFT JOIN machine_states s ON s.id = t.state_id WHERE lower(m.key) = lower(?1) AND t.id != ?2 \
+         LEFT JOIN machine_states s ON s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id) WHERE lower(m.key) = lower(?1) AND t.id != ?2 \
          AND NOT {} AND coalesce(s.key, '') != coalesce(?3, ''))",
         board::ARCHIVED
     );
@@ -651,7 +648,7 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
         let elsewhere = format!(
             "SELECT EXISTS (SELECT 1 FROM task_links l JOIN tasks t ON t.id = l.task_id \
              WHERE l.ref = ?1 AND l.role = '{}' AND t.archived_on IS NULL \
-             AND NOT coalesce(t.state_id IN ({}), 0))",
+             AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({}), 0))",
             link_role::DELIVERS,
             board::END_STATE_IDS
         );

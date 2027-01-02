@@ -13,12 +13,11 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import Connection, Engine
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
 from starpulse.board.model.acceptance import evidence_of, proof_of
-from starpulse.board.model.cells import keyed
 from starpulse.board.model.judge import move_plan, park_plan, reopen_plan
 from starpulse.board.model.task_fields import RECORD_FIELDS as _OWN
 from starpulse.board.model.writes import (
@@ -51,7 +50,6 @@ from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, Stal
 
 if TYPE_CHECKING:
     from starpulse.event_log.writer.writes import EditTask
-    from starpulse.machine_engine.model.state_roles import StateRoles
 
 
 WRITER = "native-board"
@@ -193,9 +191,7 @@ def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: s
 class TaskHistory:
     """Appends a board write's Events once the log's engine is known; before that, a write records nothing."""
 
-    def __init__(self, key_of: Callable[[object], str | None] = keyed) -> None:
-        #: The key of the State a status names.
-        self.key_of = key_of
+    def __init__(self) -> None:
         self._store: EventStore | None = None
         self._engine: Engine | None = None
         self._writer = RowWriter()
@@ -205,16 +201,9 @@ class TaskHistory:
         """Give the lanes, statuses and rules (`board`) a store's writer judges a stored task's write under."""
         self._board = board
 
-    def attach(
-        self, engine: Engine, *, drawn: Mapping[str, dict] | None = None, roles: StateRoles | None = None
-    ) -> None:
-        """Append to `engine`'s History. Given the `drawn` machines, a write also saves the card
-        fields of the row it writes, with its Events, finding the Board's lanes by `roles`."""
-        self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn, roles)
-
-    def restate_phase(self, db: Connection, key: str) -> None:
-        """Set the card fields of the task `key` from the machine rows it holds, in `db`'s transaction."""
-        self._writer.restate(db, key)
+    def attach(self, engine: Engine) -> None:
+        """Append to `engine`'s History."""
+        self._store, self._engine = EventStore(engine), engine
 
     def recorded(self, write: Callable[..., Written]) -> Callable[..., Written]:
         """`write` (a verb taking a task id first) as a write of that task's History: a write whose append fails or loses
@@ -442,10 +431,9 @@ class TaskHistory:
 
         return kept.revision, refuse
 
-    def edit_write(self, task: str, row: Row | None, edit: Mapping[str, Any], enters: str = "") -> EditTask:
+    def edit_write(self, task: str, row: Row | None, edit: Mapping[str, Any]) -> EditTask:
         """The writer's record of the field edit `edit` (an `EditTask`'s own fields) over `row`, or with none over the
-        task as the writer finds it. `enters` is the status
-        of a lane the task enters that `edit` names no change to, as an archive's."""
+        task as the writer finds it."""
         from starpulse.event_log.writer.writes import EditTask  # noqa: PLC0415 -- same
 
         board = self._board
@@ -453,8 +441,6 @@ class TaskHistory:
         # an edit of no checked field was checked at no revision, and the writer compares none
         unchecked: dict[str, Any] = {"profile_revision": 0}
         edit = {**unchecked, **edit}
-        status = enters or edit["changes"].get("status")
-        moved = row if row is None or status is None else {**row, "state_key": self.key_of(status)}
         # an archive's comment is judged as the task leaving its lane, the task actor's by the rules too
         judged_as = {"audit": True, "leaving": True} if edit.get("archived") else {}
         # the request the write is made for is its task's, and a task leaving the board takes none
@@ -471,7 +457,6 @@ class TaskHistory:
             depth=str(chain_depth() or ""),
             events=_request_events() if own else [],
             event=moving_event(),
-            phase=moved is not None and self._writer.restates(row, moved),
             waits=dict(awaited()),
             request=request,
             moving=moving,
@@ -538,8 +523,7 @@ class TaskHistory:
             planned = reopen_plan(db, write.model_dump_json(), held)
         if "refused" in planned:
             raise wait_refusal(planned)
-        left = {"reopening": None, "phase": planned["working"]}
-        left["changes"] = {**write.changes, "status": planned["status"]}
+        left = {"reopening": None, "changes": {**write.changes, "status": planned["status"]}}
         return write.model_copy(update=left), planned["status"]
 
     def edit_by_writer(self, write: EditTask) -> Written | None:

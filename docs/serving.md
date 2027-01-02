@@ -649,7 +649,10 @@ folds them again, and only a migration changes them. Nothing rebuilds a row, and
   `task_comments` holds one row per comment, unique by task UUID and position, so a new comment
   writes one row; a fold does not load a Task's comments. The JSON `comments` column on
   `tasks` is frozen, kept for the release before it, and a later release drops it. A new Task field is a read-model change, not a deployment's declaration.
-- Partial indexes `WHERE archived_on IS NULL` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the archive out of the
+- A Task's place is its machine rows. Its lane is its current `board` row, which the `task_lanes` view names and a writer
+  moves by inserting into it. A working Task's phase, substate and skill flow are worked out from its rows and its
+  kind's path by the `task_phases` view. No `tasks` column holds either.
+- Partial indexes `WHERE archived_on IS NULL` (`ix_tasks_live_{id,milestone,title}`) keep the archive out of the
   live reads. Unarchived Done tasks are in that set and SQLite's counts say most Tasks are, so a live read and a list
   filtered `ended=false` wrap the predicate in `unlikely`: left to choose, SQLite scans the table and reads every Done
   row. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents`
@@ -657,12 +660,12 @@ folds them again, and only a migration changes them. Nothing rebuilds a row, and
   than scanning every row's long text.
 - `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
-  `ix_tasks_live_set` on `(archived_on, state_id, updated_on)`), `held_tasks()`,
+  `ix_tasks_live_set` on `(updated_on, id)`), `held_tasks()`,
   `ready(state, done)` (live Tasks in `state` whose every dependency is in `done`; a dependency with no row blocks) and
   `since(seq, limit)` (the delta: rows changed after a cursor, archived included). Each statement is a SQLAlchemy `Select`
   in `readmodel.queries`; its test asserts the plan uses an index and has no table scan.
   `archived(before, limit)` pages the archive newest first (partial index `ix_tasks_archived_updated`, which also holds each
-  Task's labels, title, state and lane entry, so a search and a finished count of the archive read no row) and
+  Task's labels, title and lane entry, so a search of the archive reads no task row) and
   `position()` is the highest `seq`, the cursor a cache keys on.
 - Only `readmodel` reads `readmodel.tables` (the `readmodel-table-private` import contract).
 

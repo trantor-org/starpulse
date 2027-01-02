@@ -47,10 +47,6 @@ pub trait Drawn {
     fn target(&self, current: Option<&str>, event: &str) -> Result<Option<String>, Stop>;
     /// Whether a third party moves it: its steps name their subject, and more of them are kept.
     fn sourced(&self) -> bool;
-    /// Each `(state, machine)` a state of it links to the machine that opens under it.
-    fn links(&self) -> Vec<(&str, &str)>;
-    /// Whether `state` is one the machine declares final.
-    fn terminal(&self, state: &str) -> bool;
 }
 
 /// What the caller alone knows of the machines it places on.
@@ -60,11 +56,6 @@ pub trait Caller {
     /// # Errors
     /// When the caller cannot read it.
     fn drawn(&mut self, name: &str) -> Result<Option<Rc<dyn Drawn>>, Stop>;
-    /// The lane working tasks stand in on the Board.
-    ///
-    /// # Errors
-    /// When the caller cannot read it.
-    fn working(&mut self) -> Result<Option<String>, Stop>;
     /// Whether `task` is a key of the caller's task scheme.
     ///
     /// # Errors
@@ -185,7 +176,7 @@ struct Entry {
     _source: String,
 }
 
-/// Place the entry `event_id` just appended with `fields` on its task's row and card, and mark its outbox row, so a
+/// Place the entry `event_id` just appended with `fields` on its task's row, and mark its outbox row, so a
 /// replay of it places nothing. An entry that is no machine event, or of a machine the caller does not draw, places
 /// nothing. Answers whether this call marked the row.
 ///
@@ -229,7 +220,6 @@ pub fn place(
         let task_only = entry.task.is_some();
         step(
             store,
-            caller,
             drawn.as_ref(),
             &entry.machine,
             task,
@@ -240,10 +230,9 @@ pub fn place(
     Ok(marked > 0)
 }
 
-/// Fold `event` into the row `machine` holds for `task`, which is no run's when `of_task`, and restate its card.
+/// Fold `event` into the row `machine` holds for `task`, which is no run's when `of_task`.
 fn step(
     store: &dyn Store,
-    caller: &mut dyn Caller,
     drawn: &dyn Drawn,
     machine: &str,
     task: &str,
@@ -264,10 +253,7 @@ fn step(
         return delete(store, &machine_id(store, machine)?, task);
     }
     save(store, machine, task, at, &agent)?;
-    if session {
-        return Ok(()); // no card reads a session's row
-    }
-    restate_phase(store, caller, task)
+    Ok(())
 }
 
 /// Whether a session's event at `at` was exported late, so it moves nothing: a tool or skill use older than the newest
@@ -544,148 +530,6 @@ fn save(store: &dyn Store, machine: &str, task: &str, at: f64, agent: &Agent) ->
             entered,
             opener,
         ],
-    )?;
-    Ok(())
-}
-
-/// The state a task's row of a machine holds, and when it was last active.
-fn row_of(
-    store: &dyn Store,
-    machine: &str,
-    task: &str,
-) -> rusqlite::Result<Option<(String, String)>> {
-    store
-        .query_row(
-            "SELECT s.key, t.active_on FROM machine_tasks t JOIN machine_states s ON s.id = t.state_id \
-             JOIN machines m ON m.id = t.machine_id WHERE m.name = ?1 AND t.task_id = ?2",
-            bound![machine, task],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-}
-
-/// A working task's phase, substate and skill flow, as they are read from the rows it holds, and when the row that
-/// names the phase was last active.
-struct Card {
-    phase: String,
-    substate: Option<String>,
-    skill: Option<String>,
-    active: String,
-}
-
-fn phase_of(
-    store: &dyn Store,
-    inner: &str,
-    drawn: &dyn Drawn,
-    uuid: &str,
-    entered: &str,
-) -> rusqlite::Result<Option<Card>> {
-    let row = row_of(store, inner, uuid)?;
-    let mut held = Vec::new();
-    for (state, machine) in drawn.links() {
-        if machine != inner
-            && let Some(found) = row_of(store, machine, uuid)?
-        {
-            held.push((state, machine, found));
-        }
-    }
-    // The phase machine's row names the phase, unless it finished with the task before this stay
-    let stands = row
-        .as_ref()
-        .filter(|(state, at)| !drawn.terminal(state) || at.as_str() >= entered);
-    let newest = held
-        .into_iter()
-        .filter(|(state, ..)| stands.is_none_or(|(at, _)| at == state))
-        .reduce(|best, next| if next.2.1 > best.2.1 { next } else { best });
-    Ok(match newest {
-        Some((phase, machine, (state, active))) => Some(Card {
-            phase: phase.to_owned(),
-            substate: Some(state),
-            skill: Some(machine.to_owned()),
-            // a phase entered again is newer than its step machine's row from the earlier stay
-            active: stands.map_or(active.clone(), |(_, when)| when.clone().max(active)),
-        }),
-        None => match row {
-            Some(found) => Some(found),
-            None => first_of_path(store, inner, uuid)?.zip(Some(entered.to_owned())),
-        }
-        .map(|(phase, active)| Card {
-            phase,
-            substate: None,
-            skill: None,
-            active,
-        }),
-    })
-}
-
-/// The first phase of the task's kind's path that `machine` holds; None where it holds none of it.
-fn first_of_path(store: &dyn Store, machine: &str, uuid: &str) -> rusqlite::Result<Option<String>> {
-    store
-        .query_row(
-            "SELECT p.phase FROM tasks t JOIN task_kinds k ON k.\"key\" = t.kind \
-             JOIN task_kind_paths p ON p.kind_id = k.id \
-             JOIN machines m ON m.name = ?1 JOIN machine_states s ON s.machine_id = m.id AND s.\"key\" = p.phase \
-             WHERE t.id = ?2 ORDER BY p.position LIMIT 1",
-            bound![machine, uuid],
-            |row| row.get(0),
-        )
-        .optional()
-}
-
-/// Set the card of task `key` from the machine rows it holds; null off the working lane.
-///
-/// # Errors
-/// When the store refuses a statement or the caller cannot answer.
-pub fn restate_phase(store: &dyn Store, caller: &mut dyn Caller, key: &str) -> Result<(), Stop> {
-    let held: Option<(String, Option<String>, String)> = store
-        .query_row(
-            "SELECT t.id, s.key, t.entered_on FROM tasks t LEFT JOIN machine_states s ON s.id = t.state_id \
-             WHERE t.\"key\" = ?1",
-            bound![key],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let Some((uuid, state, entered)) = held else {
-        return Ok(());
-    };
-    let Some(board) = caller.drawn("board")? else {
-        return Ok(());
-    };
-    let inner = board.links().first().map(|(_, machine)| *machine);
-    let drawn = match inner {
-        Some(name) => caller.drawn(name)?.map(|drawn| (name, drawn)),
-        None => None,
-    };
-    let phase = match drawn {
-        Some((name, drawn)) if state == caller.working()? => {
-            phase_of(store, name, drawn.as_ref(), &uuid, &entered)?
-        }
-        _ => None,
-    };
-    let (phase, substate, skill, active) = match phase {
-        Some(found) => (
-            Some(found.phase),
-            found.substate,
-            found.skill,
-            Some(found.active),
-        ),
-        None => (None, None, None, None),
-    };
-    let state_id = |machine: &str, state: &str| {
-        format!(
-            "(SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
-             WHERE m.name = {machine} AND s.key = {state})"
-        )
-    };
-    store.execute(
-        &format!(
-            "UPDATE tasks SET phase_id = {phase}, substate_id = {substate}, \
-             skill_id = (SELECT id FROM machines WHERE name = ?4), \
-             phase_entered_on = CASE WHEN phase_id IS {phase} THEN phase_entered_on ELSE ?6 END WHERE \"key\" = ?1",
-            phase = state_id("?2", "?3"),
-            substate = state_id("?4", "?5"),
-        ),
-        bound![key, inner.map(str::to_owned), phase, skill, substate, active],
     )?;
     Ok(())
 }
