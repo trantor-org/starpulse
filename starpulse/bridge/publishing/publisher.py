@@ -293,5 +293,8 @@ class Publisher:
                 pass
 
     def close(self) -> None:
-        asyncio.run_coroutine_threadsafe(self._drop(), self._loop).result(timeout=_TIMEOUT_S)
-        self._loop.call_soon_threadsafe(self._loop.stop)
+        """Drop the connection and end the loop thread, which ends too when the drop fails or outlasts its wait."""
+        try:
+            asyncio.run_coroutine_threadsafe(self._drop(), self._loop).result(timeout=_TIMEOUT_S)
+        finally:
+            self._loop.call_soon_threadsafe(self._loop.stop)
