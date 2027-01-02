@@ -164,6 +164,13 @@ Release note: the routes outside `/api/v1` are removed, but `GET /api/openapi`, 
 
 Release note: `POST /graphql` and its schema are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/v1/tasks`, `/api/v1/tasks/{id}`, `/api/v1/board`, `/api/v1/jobs`, `/api/v1/scheduler`, `/api/v1/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
 
+Release note: a rule decides every message the task actor sends on its own, the operator's answers included, on the
+`session_due` causes `answer`, `question`, `blocker_done`, `criteria_owed` and `review_refused`. The upgrade adds their
+rules to a board with a lost-session or `wake` rule. **A board with neither stops delivering answers** until its owner
+adds an `answer` rule, and says so in a comment on each answered task; so does a board whose owner applies a policy file
+saved before this release. Such a board also stops the other four messages, without a comment. `starpulse init` writes
+the five rules, which a board can copy ([Policies](endpoints/policies.md)).
+
 Release note: task search by meaning is not a StarPulse surface: the `board_search` tool reads the task search at `task_search_url`, and is not listed without one; it no longer reads `MEMORY_SEARCH_URL`.
 
 Release note: the task list's `completedOn >=` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/v1/tasks/{id}`.
