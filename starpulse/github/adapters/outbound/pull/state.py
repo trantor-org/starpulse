@@ -25,7 +25,7 @@ _JUDGED = ("MERGEABLE", "CONFLICTING")
 class GitHubState:
     """GitHub's `ForgeState`. A version's base tip is `mergeBase`, which a push that changed none of the pull request's
     files leaves behind `baseOid`; `mergeableAt` is the version the stored answer judged, and `judgingAt` the one a base
-    push's read is about to. With `reads`, a file listing the record does not hold is read when it is asked for."""
+    push's read is about to. With `reads`, a file listing the record does not hold is read when asked for, while open."""
 
     def __init__(self, pulls: AmendedPulls | None = None, reads: PullReads | None = None) -> None:
         self._pulls, self._reads = pulls, reads
@@ -85,7 +85,13 @@ class GitHubState:
     def changed_paths(self, record: Record) -> list[str] | None:
         repo, number, head = record["repo"], record["number"], record["verdict"]["head"]
         kept = self._kept(repo, number)
-        if not self._listed(kept, head) and self._pulls and self._reads and kept.get("headRefOid") == head:
+        # a pull request that is over has nothing to merge, and a replay of its history would list each one
+        if (
+            not self._listed(kept, head)
+            and self._pulls
+            and self._reads
+            and (kept.get("state"), kept.get("headRefOid")) == ("OPEN", head)
+        ):
             try:
                 read_files(self._pulls, self._reads, repo, number)
             except Exception:  # unread paths match no rule, so the pull request waits for the operator
