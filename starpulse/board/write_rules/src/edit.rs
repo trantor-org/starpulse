@@ -31,7 +31,7 @@ use crate::relations;
 use crate::reopening::{self, Reopening};
 use crate::request::{self, Allowed, Request, Standing, numbered, omitted_waits, struck};
 use crate::rules::strip;
-use crate::save::{entering, judged, milestone_id, spelling_of, stale, update_row};
+use crate::save::{entering, judged, milestone_id, same_profile, spelling_of, stale, update_row};
 use crate::task_write::{body_of, front_of, now, typed};
 use crate::waits::Waits;
 
@@ -97,6 +97,9 @@ pub struct EditTask {
     /// The task's key, and the row version the caller checked the edit against, none for one it read nothing of.
     task: String,
     head: Option<i64>,
+    /// The revision of the validation profile the edit's kind, type and description were checked at; an edit that sets
+    /// one names the `head` it was checked over.
+    profile_revision: i64,
     /// What an API edit that keeps its lane asks to be checked over the task as it stands.
     #[serde(default)]
     request: Option<Request>,
@@ -405,6 +408,22 @@ impl EditTask {
         log: &mut dyn EventLog,
         cache: &mut Cache,
     ) -> Result<Value, Stop> {
+        // only these are checked against the profile, so only a write of one was checked at a revision and a version
+        if ["kind", "type", "description"]
+            .iter()
+            .any(|field| self.changes.contains_key(*field))
+        {
+            same_profile(&**db, self.profile_revision)?;
+            if self.head.is_none() {
+                return Err(Stop::Invalid(Invalid::new(
+                    "stale_version",
+                    format!(
+                        "{}: its kind, type or description was checked over no version",
+                        self.task
+                    ),
+                )));
+            }
+        }
         if self.park.is_some() {
             return self.parked(db, log, cache);
         }

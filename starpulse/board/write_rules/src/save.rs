@@ -13,8 +13,26 @@ use crate::create::state_of;
 use crate::guard::{Config, Rules, Task};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::Invalid;
-use starpulse_engine::{Stop, machine_id};
+use starpulse_engine::{Stop, Store, bound, machine_id};
 use starpulse_machine::form;
+
+/// Refuse a write whose kind, type and description were checked against another `revision` of the validation profile
+/// than the store holds now, 0 while it holds none.
+pub(crate) fn same_profile(db: &dyn Store, revision: i64) -> Result<(), Stop> {
+    let held: i64 = db
+        .query_row("SELECT revision FROM validation_profile", bound![], |row| {
+            row.get(0)
+        })
+        .optional()?
+        .unwrap_or(0);
+    if held == revision {
+        return Ok(());
+    }
+    Err(Stop::Invalid(Invalid::new(
+        "profile_moved",
+        format!("the validation profile moved from revision {revision} to {held}"),
+    )))
+}
 
 pub(crate) fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
     let shown = stored.map_or_else(|| "none".to_owned(), |version| version.to_string());

@@ -96,7 +96,7 @@ function descriptionBody(draft: NewTaskDraft): string {
     .join("\n\n");
 }
 
-/** The form field each template section, and each blast radius axis, is typed into. */
+/** The form field each template section is typed into. */
 const REFUSABLE: Record<string, keyof NewTaskDraft> = {
   Outcome: "outcome",
   Why: "why",
@@ -106,16 +106,13 @@ const REFUSABLE: Record<string, keyof NewTaskDraft> = {
   "Blast Radius": "blastNote",
   Rollback: "rollback",
   "Stop Conditions": "stopConditions",
-  reach: "reach",
-  data: "data",
-  undo: "undo",
-  detect: "detect",
 };
 
-/** The draft field a refusal names, from the first section or axis it quotes in `The description is not readable: <rule>`; null when it names none. */
+/** The draft field a refusal names, from the first form section its `description:` fault lists, such as `## Scope: missing list`; null when it names none. */
 export function refusedField(reason: string | null): keyof NewTaskDraft | null {
-  const named = /^The description is not readable: [^`]*`([^`]+)`/.exec(reason ?? "");
-  return (named && REFUSABLE[named[1]]) || null;
+  // only a form section's name counts: a rule's own message may hold `## ` ahead of the sections it lists
+  const named = new RegExp(`\\bdescription: .*?## (${Object.keys(REFUSABLE).join("|")}): `).exec(reason ?? "");
+  return named ? REFUSABLE[named[1]] : null;
 }
 
 /** The draft names at least one nonblank acceptance criterion, which the board requires of every task. */

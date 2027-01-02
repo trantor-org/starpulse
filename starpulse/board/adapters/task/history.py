@@ -46,6 +46,7 @@ from starpulse.event_log.machines import held as held_reads
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.write_through import RowWriter
+from starpulse.event_log.state.validation_profile import kept_profile
 from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion
 
 if TYPE_CHECKING:
@@ -72,6 +73,9 @@ _KINDS = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
 
 Record = Mapping[str, Any]
 Event = tuple[str, dict[str, Any]]
+#: What the validation profile refuses of the fields a write sends over the ones the task holds, which a create gives
+#: none of: the violations, and those in words.
+ProfileJudge = Callable[[Mapping[str, Any], Mapping[str, Any] | None], tuple[list[dict[str, Any]], str]]
 
 
 def _criteria(record: Record) -> dict[str, list[dict[str, Any]]]:
@@ -424,6 +428,20 @@ class TaskHistory:
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
+    def applied_profile(self) -> tuple[int, ProfileJudge]:
+        """The applied validation profile, read once: its revision, and the judge of one write against it."""
+        if self._engine is None:
+            return 0, lambda sent, stored: ([], "")
+        from starpulse.board.model import validation_profile  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        kept = kept_profile(self._engine)
+
+        def refuse(sent: Mapping[str, Any], stored: Mapping[str, Any] | None) -> tuple[list[dict[str, Any]], str]:
+            found = validation_profile.refusals(kept.rules, kept.revision, sent, stored)
+            return found, validation_profile.said(found)
+
+        return kept.revision, refuse
+
     def edit_write(self, task: str, row: Row | None, edit: Mapping[str, Any], enters: str = "") -> EditTask:
         """The writer's record of the field edit `edit` (an `EditTask`'s own fields) over `row`, or with none over the
         task as the writer finds it. `enters` is the status
@@ -432,6 +450,9 @@ class TaskHistory:
 
         board = self._board
         assert board is not None
+        # an edit of no checked field was checked at no revision, and the writer compares none
+        unchecked: dict[str, Any] = {"profile_revision": 0}
+        edit = {**unchecked, **edit}
         status = enters or edit["changes"].get("status")
         moved = row if row is None or status is None else {**row, "state_key": self.key_of(status)}
         # an archive's comment is judged as the task leaving its lane, the task actor's by the rules too
@@ -532,7 +553,7 @@ class TaskHistory:
         try:
             sent = client.send(engine.url.database, write)
         except client.WriteInvalid as refusal:
-            if refusal.code == "stale_version":
+            if refusal.code in ("stale_version", "profile_moved"):  # either way it is read and checked again
                 raise StaleVersion(str(refusal)) from refusal
             if refusal.code == "rule_refused":
                 # marked as this process's verdict marks it: the task actor's, and any archive's

@@ -85,7 +85,7 @@ class Proposals:
             edit = _drawer(self.spelled, self.gate, self.link, self.unstarted, self.review)(
                 task, changes, comment, actor
             )(row)
-            write = EditTask(board=gate.config(), task=task, head=0, by="", depth="", **edit)
+            write = EditTask(board=gate.config(), task=task, head=0, by="", depth="", profile_revision=0, **edit)
 
             def drawn() -> dict[str, Any]:
                 return made_edit(write.model_dump_json(), held_record, _held_state(row))

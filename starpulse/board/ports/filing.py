@@ -21,5 +21,5 @@ class Filing(Protocol):
         lanes: LaneRecorder | None = None,
     ) -> list[dict[str, Any]]:
         """What was answered for each of `tasks`, each lane move kept by `lanes`; with `all_or_none` a refused one files
-        none of them."""
+        none of them. One the validation profile refuses is answered `validation_profile` with its violations."""
         ...

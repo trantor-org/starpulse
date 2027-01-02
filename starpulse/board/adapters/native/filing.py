@@ -2,6 +2,7 @@
 Board crate checks, judges and stores them (`writes.CreateTasks`), in the store's writer or, with none, in this process."""
 
 import json
+import logging
 import time
 from collections.abc import Mapping
 from functools import partial
@@ -28,6 +29,8 @@ from starpulse.machine_engine.model.state_roles import ATTENTION, READY, REVIEW,
 if TYPE_CHECKING:
     from starpulse.board.model.feed.shared import LaneRecorder
     from starpulse.event_log.writer.writes import CreateTasks
+
+logger = logging.getLogger(__name__)
 
 #: The columns of a folded row the writer draws itself.
 _DRAWN = frozenset(
@@ -126,11 +129,12 @@ class Filing:
         front = {**record["front"], "id": f"{self._config.prefix}-0"}
         return guard.verdict(None, front, record["body"], actor, typed=record["typed"])
 
-    def file(self, title: str, details: Mapping[str, Any], actor: str) -> Written:
-        """One create of a caller in this process, which names no one for its lane: a feed's recorder does."""
+    def file(self, title: str, details: Mapping[str, Any], actor: str, *, composed: bool = False) -> Written:
+        """One create of a caller in this process, which names no one for its lane: a feed's recorder does. A task
+        StarPulse `composed` itself is filed though the validation profile refuses it."""
         task = self.record(title, details, actor)
         try:
-            [answer] = self.send([task], time.time())
+            [answer] = self.send([task], time.time(), composed=composed)
         except (OSError, SQLAlchemyError) as error:  # this caller takes a refusal for a store that cannot take it
             return Written(False, f"{title}: its History could not be appended to: {error}")
         if "refused" not in answer:
@@ -145,9 +149,14 @@ class Filing:
         *,
         all_or_none: bool = False,
         lanes: LaneRecorder | None = None,
+        composed: bool = False,
+        again: bool = True,
     ) -> list[dict[str, Any]]:
         """What the Board crate answered for each of `tasks`, filed by the writer or, when none holds the store, here,
-        each lane move then kept by `lanes`. With `all_or_none` a refused one files none of them."""
+        each lane move then kept by `lanes`. With `all_or_none` a refused one files none of them.
+
+        Each is checked against the validation profile first; one it refuses is answered `validation_profile` with its
+        violations, unless `composed`, which only logs them. A profile that moves before the commit is checked `again`."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
         from starpulse.event_log.writer.writes import CreateTasks  # noqa: PLC0415 -- same
 
@@ -162,21 +171,54 @@ class Filing:
             roles.meant(REVIEW),
             roles.meant(ATTENTION),
         )
+        revision, refused = self._refused(tasks)
+        if composed:
+            for at, answer in refused.items():
+                logger.warning(
+                    "%s is filed though the validation profile refuses it: %s", tasks[at]["title"], answer["error"]
+                )
+            refused = {}
         write = CreateTasks(
             board=board,
             prefix=self._config.prefix,
             cohort_milestone=self._cohort,
             since=since,
+            profile_revision=revision,
             working=roles.meant(WORKING),
             blockable=[lane for lane in blockable if lane],
-            tasks=tasks,
+            # a refused one keeps its place, which a later create's `after` counts, and the Board crate files nothing of it
+            tasks=[task | {"unfit": refused[at]["error"]} if at in refused else task for at, task in enumerate(tasks)],
             all_or_none=all_or_none,
         )
-        if (answer := client.send(engine.url.database, write)) is None:
-            answer = self._filed_here(write, lanes)
+        try:
+            if (answer := client.send(engine.url.database, write)) is None:
+                answer = self._filed_here(write, lanes)
+        except client.WriteInvalid as moved:
+            if moved.code != "profile_moved" or not again:
+                raise
+            return self.send(tasks, since, all_or_none=all_or_none, lanes=lanes, composed=composed, again=False)
         held_reads.drop(engine)
         self._view.release()
-        return answer
+        return [refused.get(at, filed) for at, filed in enumerate(answer)]
+
+    def _refused(self, tasks: list[dict[str, Any]]) -> tuple[int, dict[int, dict[str, Any]]]:
+        """The revision of the validation profile `tasks` are checked at, and the answer for each it refuses, by its
+        place. A task an earlier send filed is not checked."""
+        revision, judge = self._history.applied_profile()
+        refused = {}
+        for at, task in enumerate(tasks):
+            if task["unfit"] or task["filed"] is not None:
+                continue
+            front = task["front"]  # what the create names, without the default the row takes for a field it leaves out
+            sent = {"kind": front.get("kind"), "type": front.get("type"), "description": task["description"]}
+            violations, why = judge(sent, None)
+            if violations:
+                refused[at] = {
+                    "refused": "validation_profile",
+                    "violations": violations,
+                    "error": f"{task['title']}: {why}",
+                }
+        return revision, refused
 
     def _filed_here(self, write: CreateTasks, lanes: LaneRecorder | None) -> list[dict[str, Any]]:
         engine = self._history.engine

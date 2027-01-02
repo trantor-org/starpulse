@@ -16,7 +16,7 @@ from pydantic import (
     with_config,
 )
 
-from starpulse.contracts.api._base import board_value
+from starpulse.contracts.api._base import CustomField, board_value
 from starpulse.contracts.api.dto.task.relations import Relations
 from starpulse.contracts.documents.doc_links import PATTERN, doc_link
 from starpulse.contracts.requests.tool_arguments import Checkpoint
@@ -138,12 +138,12 @@ def _proven_item(item: ChecklistItem) -> ChecklistItem:
 
 
 class _Fields(TypedDict, total=False):
-    description: str
+    description: Annotated[str, CustomField("description")]
     plan: str
     notes: str
     finalSummary: str
     assignee: str
-    kind: Kind | None
+    kind: Annotated[Kind, CustomField("kind")] | None
     size: Size | None
     model: Model | None
     effort: Effort | None
@@ -173,7 +173,7 @@ class _Fields(TypedDict, total=False):
 
 class _Described(_Fields, total=False):
     documentation: list[DocLink] | None
-    type: Type
+    type: Annotated[Type, CustomField("type")]
     #: A priority, impact, urgency or tier is one of its set, or blank to clear it.
     priority: Priority | Literal[""]
     impact: Level | Literal[""]

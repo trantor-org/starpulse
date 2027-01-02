@@ -200,15 +200,13 @@ describe("the New task form", () => {
 
 describe("a refusal naming a template section", () => {
   it("shows beside that field, not beside another", () => {
-    const html = draw({
-      refused: "The description is not readable: expected heading `Why`, found `Current State` (line 3)",
-    });
+    const html = draw({ refused: "description: ## Why: missing section" });
     const why = html.slice(html.indexOf('aria-label="Why"'), html.indexOf('aria-label="Current state"'));
 
-    expect(why).toContain("expected heading `Why`");
+    expect(why).toContain("## Why: missing section");
     expect(why).toContain('aria-describedby="nt-why-err"');
     expect(html.slice(html.indexOf('aria-label="Outcome"'), html.indexOf('aria-label="Why"'))).not.toContain(
-      "expected heading",
+      "missing section",
     );
   });
 });

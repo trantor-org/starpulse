@@ -666,14 +666,17 @@ class NativeBoard:
         what the request says of itself, refused by too."""
         return self._reopen(task, reason, actor=actor, asked=asked)
 
-    def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR) -> Written:
+    def create(
+        self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, *, composed: bool = False
+    ) -> Written:
         """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled
         (`description`, `priority`, `impact`, `urgency`, `tier`, `labels`, `milestone`, `assignee`, `dependencies`,
         `acceptanceCriteria`); a caller in the same process may pass any other field `edit` sets. A successful
-        `Written.output` is the new task's id."""
+        `Written.output` is the new task's id. A task StarPulse `composed` itself is filed though the validation profile
+        refuses it, which is logged."""
         if (filing := self.filing()) is None:
             return Written(False, f"{title}: the board has no History to file it in", unavailable=True)
-        return filing.file(title, details, actor)
+        return filing.file(title, details, actor, composed=composed)
 
     def spell(self, field: str, value: str) -> str:
         """The `status`, `type` or `kind` of the board that `value` spells, in any spelling, else `value` as sent."""

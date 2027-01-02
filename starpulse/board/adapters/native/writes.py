@@ -42,7 +42,7 @@ from starpulse.board.adapters.native.record import (
 from starpulse.board.adapters.native.scan import (
     _strings,
 )
-from starpulse.board.adapters.task.history import TaskHistory
+from starpulse.board.adapters.task.history import ProfileJudge, TaskHistory
 from starpulse.board.adapters.task.view import TaskView
 from starpulse.board.model import start_criteria, write_steps
 from starpulse.board.model.acceptance import ADD_CRITERION, proof_of
@@ -75,6 +75,8 @@ if TYPE_CHECKING:
 
 #: The judge of a write no rules of a board bind.
 _NO_RULES = Judge()
+#: The fields the validation profile checks, as `validation_profile.FIELDS`, which loading a native board does not import.
+_CHECKED = frozenset({"kind", "type", "description"})
 
 
 class _Shelf(NamedTuple):
@@ -405,7 +407,7 @@ def _editor(
     leaves the archive.
     """
     spelled = shelf.spelled
-    drawer = _drawer(spelled, guard, link, unstarted, review, shelf)
+    drawer = _drawer(spelled, guard, link, unstarted, review, shelf, history.applied_profile)
 
     def edit(
         task: str, changes: Mapping[str, Any], comment: str | Sequence[str], /, actor: str = OPERATOR, over: str = ""
@@ -416,7 +418,9 @@ def _editor(
             asked = checked_request()
             moving = asked is not None and "moving" in asked
             judged_there = asked is not None or park_request() is not None
-            if judged_there and not audit and (moving or not changes.get("status")) and history.routed():
+            # one the profile checks is read here, to be checked over the row the write names
+            unchecked = not changes.keys() & _CHECKED
+            if judged_there and unchecked and not audit and (moving or not changes.get("status")) and history.routed():
                 write = history.edit_write(task, None, edit_of({}))
                 if (written := history.edit_by_writer(write)) is not None:
                     write_steps.step("land")
@@ -445,9 +449,13 @@ def _drawer(
     unstarted: frozenset[str],
     review: str | None,
     shelf: _Shelf | None = None,
+    applied: Callable[[], tuple[int, ProfileJudge]] | None = None,
 ) -> Callable[[str, Mapping[str, Any], str | Sequence[str], str], Callable[[Row], dict[str, Any]]]:
     """An edit of a task, as `_editor` takes it, made into what draws its `EditTask` fields from the task's row. Only
-    adding a criterion reads the `shelf`, which a proposed write has none of."""
+    adding a criterion reads the `shelf`, which a proposed write has none of.
+
+    A kind, type or description the edit sends is checked against the `applied` validation profile over the row, and the
+    fields name the revision checked at; a refused one raises ValueError. A proposed write gives none."""
 
     def draw(
         task: str, changes: Mapping[str, Any], comment: str | Sequence[str], actor: str
@@ -495,8 +503,14 @@ def _drawer(
                 marked = {"dependency_kinds": dict(row["dependency_kinds"])}
                 _set_front(marked, "incidentParks", fields.pop("incidentParks"), spelled)
                 fields["dependencyKinds"] = marked["dependency_kinds"]
+            checked: dict[str, int] = {}
+            if applied is not None and fields.keys() & _CHECKED:
+                checked["profile_revision"], judge = applied()
+                refused, why = judge(fields, row)  # what is sent: a cleared type is stored as the board's default
+                if refused:
+                    raise ValueError(why)
             values = _column_values(link(fields), spelled)
-            return {
+            return checked | {
                 "actor": actor,
                 "changes": values,
                 "append_notes": added,

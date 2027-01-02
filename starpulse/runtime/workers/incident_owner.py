@@ -67,7 +67,7 @@ def owner_creator(board: NativeBoard, actor: str) -> Callable[[str, str, str], s
 
     def create(title: str, source: str, report: str) -> str | None:
         try:
-            written = board.create(title, owner_details(source, report), actor=actor)
+            written = board.create(title, owner_details(source, report), actor=actor, composed=True)
         except Exception:  # a board that raises refuses like one that answers no
             logger.exception("the owner of the incident %s was not filed", source)
             return None
