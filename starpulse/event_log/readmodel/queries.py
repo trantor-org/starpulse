@@ -33,7 +33,15 @@ from sqlalchemy import (
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import SessionState
-from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, task_waits, tasks, wait_criteria
+from starpulse.event_log.readmodel.tables import (
+    PLAIN_KIND,
+    criteria,
+    lane_of,
+    placed,
+    task_waits,
+    tasks,
+    wait_criteria,
+)
 from starpulse.event_log.schema.tables import (
     machine_events,
     milestones,
@@ -160,28 +168,33 @@ def state_named(key: str | BindParameter[str]) -> ColumnElement[str]:
     )
 
 
-def _in_done(done: str, table: Any = tasks) -> ColumnElement[bool]:
-    return table.c.state_id == state_named(done)
+#: The id of the lane state the enclosing statement's Task is in: its current board row's.
+LANE: ColumnElement[str] = literal_column(lane_of(f'"{tasks.name}"."id"'))
 
 
-#: The key of the state a Task's `state_id` names and of its `previous_id`, null for none.
-STATE_KEY, PREVIOUS_KEY = _key_of(tasks.c.state_id, "state_key"), _key_of(tasks.c.previous_id, "previous_key")
-#: The lane a Task shows as the label of its `state_id` and `previous_id`, empty for none, as the Task model holds them,
-#: and the phase, substate and skill flow its `phase_id`, `substate_id` and `skill_id` name, null for none.
-STATE = func.coalesce(
-    select(machine_states.c.label).where(machine_states.c.id == tasks.c.state_id).scalar_subquery(), ""
-).label("state")
+def _in_done(done: str) -> ColumnElement[bool]:
+    return state_named(done) == LANE
+
+
+#: The key of the lane state of a Task and of its `previous_id`, null for none.
+STATE_KEY, PREVIOUS_KEY = _key_of(LANE, "state_key"), _key_of(tasks.c.previous_id, "previous_key")
+#: The lane a Task shows as the label of its lane state and `previous_id`, empty for none, as the Task model holds them,
+#: and the phase, substate and skill flow of a working Task (`task_phases`), null for none.
+STATE = func.coalesce(select(machine_states.c.label).where(machine_states.c.id == LANE).scalar_subquery(), "").label(
+    "state"
+)
 PREVIOUS = func.coalesce(
     select(machine_states.c.label).where(machine_states.c.id == tasks.c.previous_id).scalar_subquery(), ""
 ).label("previous")
-PHASE, SUBSTATE = _key_of(tasks.c.phase_id, "phase"), _key_of(tasks.c.substate_id, "substate")
-SKILL = select(machines.c.name).where(machines.c.id == tasks.c.skill_id).scalar_subquery().label("skill")
+_PLACED = {
+    name: literal_column(placed(name, f'"{tasks.name}"."id"')) for name in ("phase_id", "substate_id", "skill_id")
+}
+PHASE, SUBSTATE = _key_of(_PLACED["phase_id"], "phase"), _key_of(_PLACED["substate_id"], "substate")
+SKILL = select(machines.c.name).where(machines.c.id == _PLACED["skill_id"]).scalar_subquery().label("skill")
 
 
 def _holds(role: str) -> ColumnElement[bool]:
-    return exists(
-        select(machine_states.c.id).where(machine_states.c.id == tasks.c.state_id, machine_states.c.role == role)
-    )
+    return exists(select(machine_states.c.id).where(machine_states.c.id == LANE, machine_states.c.role == role))
 
 
 _BOARD_DRAWS_FINAL = exists(
@@ -258,14 +271,13 @@ def unarchived() -> ColumnElement[bool]:
 def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     """The live Tasks: unarchived, and either outside the done lanes or changed at or after `since`.
 
-    The partial index `ix_tasks_live_set` on `(state_id, updated_on)` serves it, so a Done Task
-    changed before `since` costs the read nothing.
+    A Task changed since is kept from its own row; any other seeks its board row.
     """
-    return and_(unarchived(), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_on >= since))
+    return and_(unarchived(), or_(tasks.c.updated_on >= since, LANE.is_not(state_named(done))))
 
 
 #: Whether the Task's state is one its machine marks as an end, final or resting.
-_AT_END = literal_column(f'coalesce("{tasks.name}"."state_id" IN ({END_STATE_IDS}), 0)', Boolean())
+_AT_END = literal_column(f"coalesce({lane_of(f'"{tasks.name}"."id"')} IN ({END_STATE_IDS}), 0)", Boolean())
 
 
 def is_open() -> ColumnElement[bool]:
@@ -285,10 +297,10 @@ def delivered_by_open(ref: ColumnElement[str]) -> ColumnElement[bool]:
 
 def open_task(done: str) -> ColumnElement[bool]:
     """The open Tasks (`is_open`) outside the done lane, whatever their age."""
-    return and_(is_open(), tasks.c.state_id.is_not(state_named(done)))
+    return and_(is_open(), LANE.is_not(state_named(done)))
 
 
-_FINISHED = tasks.c.state_id == state_named(bindparam("finished"))
+_FINISHED = state_named(bindparam("finished")) == LANE
 
 #: A milestone's unarchived tasks and its tasks in the lane the parameter `finished` names (a Done task holds no archive
 #: time), as the JSON array `[total, finished]`: one seek of the milestone's tasks answers both. A column of a `select`
@@ -403,7 +415,7 @@ def citers(refs: Collection[str], done: str | None = None) -> Select[Any]:
     `done` lane when given: a seek of the links' reference per ref."""
     linked = select(task_links.c.task_id).where(task_links.c.ref.in_(refs), task_links.c.role == TaskLinkRole.CITES)
     found = select(tasks.c.id).where(tasks.c.uuid.in_(linked)).order_by(tasks.c.id)
-    return found if done is None else found.where(tasks.c.state_id.is_not(state_named(done)))
+    return found if done is None else found.where(LANE.is_not(state_named(done)))
 
 
 def _cold(done: str, since: float) -> ColumnElement[bool]:
@@ -468,7 +480,7 @@ def unblocked(done: str) -> ColumnElement[bool]:
         .where(
             task_waits.c.task_id == tasks.c.uuid,
             target.c.archived_on.is_(None),
-            target.c.state_id.is_not(state_named(done)),
+            literal_column(lane_of('target."id"')).is_not(state_named(done)),
         )
     )
     return ~exists(blocked.correlate(tasks))
@@ -508,7 +520,7 @@ def archived_since(since: float) -> Select[Any]:
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The Done Tasks completed or archived at or after `since`, unordered, with the columns a `settled` entry draws;
     `only` limits them to one."""
-    entry = (ID, _key_of(tasks.c.state_id, "state"), tasks.c.updated_on, tasks.c.title, MILESTONE, tasks.c.labels)
+    entry = (ID, _key_of(LANE, "state"), tasks.c.updated_on, tasks.c.title, MILESTONE, tasks.c.labels)
     return _settled(done, since, only, *entry, tasks.c.kind, tasks.c.size, tasks.c.model, tasks.c.effort)
 
 

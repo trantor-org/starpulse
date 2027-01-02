@@ -1,17 +1,15 @@
 """A task command's row: written in the transaction that appends the command's Events, from the row it loaded, not a replay."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from copy import deepcopy
 
 from sqlalchemy import Connection
 
-from starpulse.contracts.values.state_values import Role
-from starpulse.event_log.readmodel import card_fields, rows, state_changes
+from starpulse.event_log.readmodel import rows, state_changes
 from starpulse.event_log.readmodel.fold import Row, fold_into, note
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
-from starpulse.machine_engine.model.state_roles import StateRoles
 
 
 def _children(row: Row) -> tuple[list, list, dict, list, list]:
@@ -19,12 +17,8 @@ def _children(row: Row) -> tuple[list, list, dict, list, list]:
 
 
 class RowWriter:
-    """Folds the Events a command appended onto its Task's row and saves the row, its criteria, comments and card fields
-    in the caller's transaction. The row remembers the position it folded to, so a second fold skips them."""
-
-    def __init__(self, drawn: Mapping[str, dict] | None = None, roles: StateRoles | None = None) -> None:
-        self._drawn = drawn
-        self._roles = roles
+    """Folds the Events a command appended onto its Task's row and saves the row, its criteria and comments in the
+    caller's transaction. The row remembers the position it folded to, so a second fold skips them."""
 
     def write(self, db: Connection, appended: Sequence[StoredEvent], row: Row | None, seq: int) -> None:
         """Fold `appended`, a Task's new Events, onto `row` (None for its first Event) folded to `seq`, and save it. A row
@@ -43,18 +37,6 @@ class RowWriter:
         with state_changes.recording(db, held, appended):
             rows.save_all(db, held, replaced=listed, unchanged=unchanged)
             session_tasks.recorded(db, appended)  # a row may name the session row this makes
-        saved = [folded["id"] for folded, _ in held.values() if folded is not None and self.restates(row, folded)]
-        card_fields.restate_phase(db, saved, self._drawn, self._roles)
-
-    def restate(self, db: Connection, key: str) -> None:
-        """Set the card fields of the Task `key` from the machine rows it holds."""
-        card_fields.restate_phase(db, [key], self._drawn, self._roles)
-
-    def restates(self, before: Row | None, after: Row) -> bool:
-        """Whether a Task folded from `before` (None: new) to `after` has a phase to set or clear: it is in the working
-        lane, or was."""
-        working = self._roles and self._roles.meant(Role.WORKING)
-        return after["state_key"] == working or (before is not None and before["state_key"] == working)
 
     @staticmethod
     def write_comments(db: Connection, appended: Sequence[StoredEvent]) -> None:

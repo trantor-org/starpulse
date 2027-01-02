@@ -281,8 +281,8 @@ def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Native
     """The assembled board and feed over the read model, attached to `log` and ready, with no follower started."""
     model = ReadModel(log.engine)
     board, feed = assemble(config, base, None, model)
-    # A write saves its row, card fields and search entry beside its History events, so this worker's writes (the task actor's moves) need the drawn machines and the index.
-    board.attach(log, drawn=feed.machines)
+    # A write saves its row and search entry beside its History events, so this worker's writes (the task actor's moves) need the log.
+    board.attach(log)
     feed.ready.set()
     return board, feed, model
 

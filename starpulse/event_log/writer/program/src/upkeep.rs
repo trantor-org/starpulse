@@ -85,11 +85,12 @@ impl Prune {
     pub(crate) fn apply(&self, transaction: &Transaction) -> Result<Value, Stop> {
         let chosen: Vec<String> = transaction
             .prepare(concat!(
-                "SELECT id FROM tasks WHERE (state_id = (SELECT s.id FROM machine_states s \
+                "SELECT id FROM tasks JOIN task_lanes l ON l.task_id = id \
+                 WHERE (l.state_id = (SELECT s.id FROM machine_states s \
                  JOIN machines m ON m.id = s.machine_id WHERE m.name = 'board' AND s.key = ?1) \
-                 OR state_id IN (SELECT id FROM machine_states WHERE role = '",
+                 OR l.state_id IN (SELECT id FROM machine_states WHERE role = '",
                 starpulse_contracts::role!(final),
-                "')) AND entered_on < ?2 LIMIT ?3",
+                "')) AND tasks.entered_on < ?2 LIMIT ?3",
             ))?
             .query_map(
                 params![self.done, self.entered_before, PRUNE_BATCH],

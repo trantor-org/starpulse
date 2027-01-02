@@ -93,7 +93,7 @@ def start(
     store = history_store(config, base, feed.machines)
     feed.ready.set()
     feed.record_lanes(store, log)  # the lane each write makes is recorded by `serve`; the Board child places none
-    board.attach(log, drawn=feed.machines)
+    board.attach(log)
     follow_board(config, base, board, feed, log, stop)
     held = HeldSnapshot(feed, store=None if go else snapshots)
     stop.listen(held.retire)  # a stream open tells its page the Board is stale from here until a writer stores again

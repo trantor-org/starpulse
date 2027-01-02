@@ -36,7 +36,11 @@ from starpulse.event_log.readmodel.queries import (
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import (
     criteria,
+    lane_of,
+    lanes,
     machine_tasks,
+    phases,
+    placed,
     task_relations,
     task_waits,
     tasks,
@@ -99,8 +103,14 @@ def done_params(done: str) -> dict[str, str]:
 
 def _column(field: str, table: str = _T) -> str:
     """The stored column of the Task model's `field`, of the tasks table or the alias `table`; the recorded holder,
-    which no column stores, as its session row names it."""
-    return claimed_sql(table) if field == "assignee" else f'{table}."{tasks.c[field].name}"'
+    which no column stores, as its session row names it, and its place, as its machine rows hold it."""
+    if field == "assignee":
+        return claimed_sql(table)
+    if field == "state_id":
+        return lane_of(f'{table}."id"')
+    if field in ("phase_id", "substate_id", "skill_id"):
+        return placed(field, f'{table}."id"')
+    return f'{table}."{tasks.c[field].name}"'
 
 
 #: Whether the Task has ended: archived, or in a state its machine marks as an end. The `ended` filter, `finished`
@@ -112,7 +122,9 @@ _UNARCHIVED = f"unlikely({_column('archived_on')} IS NULL)"
 #: Whether the Task is open, `_ENDED` turned over: `queries.is_open`.
 _OPEN = f"{_UNARCHIVED} AND NOT coalesce({_column('state_id')} IN ({END_STATE_IDS}), 0)"
 #: `_ENDED` of the Task a dependency names, joined as `target`.
-_TARGET_ENDED = f'(target."archived_on" IS NOT NULL OR coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
+_TARGET_ENDED = (
+    f'(target."archived_on" IS NOT NULL OR coalesce({_column("state_id", "target")} IN ({END_STATE_IDS}), 0))'
+)
 
 
 def _named(field: str) -> str:
@@ -150,13 +162,30 @@ def _q(text: str) -> str:
 #: neither archived nor ended blocks it.
 _UNBLOCKED = (
     f'NOT EXISTS (SELECT 1 FROM "{task_waits.name}" JOIN {_T} AS target ON target."id" = "{task_waits.name}"."depends_on_task_id" '
-    f'WHERE "{task_waits.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND NOT coalesce(target."state_id" IN ({END_STATE_IDS}), 0))'
+    f'WHERE "{task_waits.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND NOT coalesce({_column("state_id", "target")} IN ({END_STATE_IDS}), 0))'
 )
-#: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
-#: index `ix_tasks_live_set` on `(state_id, updated_on)` serves it.
-_LIVE = f'{_UNARCHIVED} AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_on" >= :since)'
 
-_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_OPEN} AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
+
+def _in_lanes(states: str) -> str:
+    """Whether the Task's board row is in a state the SQL `states` answers, asked as one set read from those rows: what a
+    scan asks, since reading each Task's lane costs it a query. A read of named Tasks reads their lanes instead."""
+    return f'{_column("uuid")} IN (SELECT "task_id" FROM {lanes.name} WHERE "state_id" IN {states})'
+
+
+#: `_ENDED` as a scan asks it.
+_ENDED_AMONG_ALL = f"({_column('archived_on')} IS NOT NULL OR {_in_lanes(f'({END_STATE_IDS})')})"
+#: `_OPEN` as a scan asks it: from the board rows in states that end no Task, so it costs the open Tasks alone, however
+#: many have finished. A Task holds a board row from its create. `CROSS JOIN` has each state seek its rows: asked as
+#: `state_id IN`, the planner's counts make it walk every row.
+_OPEN_AMONG_ALL = (
+    f'{_UNARCHIVED} AND {_column("uuid")} IN (SELECT r."task_id" FROM "{machine_states.name}" AS s '
+    f'CROSS JOIN {lanes.name} AS r ON r."state_id" = s."id" WHERE s."id" NOT IN ({END_STATE_IDS}))'
+)
+#: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. A scan asks it
+#: of each Task too: the set of Done Tasks would gather the archived ones, which this never reads.
+_LIVE = f'{_UNARCHIVED} AND ({_T}."updated_on" >= :since OR ({_column("state_id")} IS NOT {_DONE}))'
+
+_READY = f"SELECT {_column('id')} FROM {_T} WHERE {_OPEN} AND {_in_lanes(f'({_state_id("state")})')} AND {_UNBLOCKED}"
 _READY_ONE = f"{_READY} AND {_column('id')} = :only ORDER BY {_column('id')}"
 _READY_ALL = f"{_READY} ORDER BY {_column('id')}"
 
@@ -750,23 +779,20 @@ _PLACE = (
     f'r."left_on" IS NULL AND (r."parent_state_id" IS NOT NULL OR r."machine_id" = '
     f'(SELECT "id" FROM "{machines.name}" WHERE "name" = {_q(TASK_MACHINE)}))'
 )
-#: The working lane's state, whose live Tasks show a phase, which each has before its first step gives the phase a row.
-_WORKING = f'(SELECT "id" FROM {_STATES} WHERE "role" = {_q(Role.WORKING)})'
 #: Whether the Task holds one of the values of the list `{0}`, by the filter field that names it.
 _HELD_IN = {
     # `CROSS JOIN` reads the named states first; the index is named, since a long-run store's statistics pick the one
-    # that also holds every row a task has left
+    # that also holds every row a task has left. A working Task has a phase before its first step gives it a row
     "machineStateId": (
         f'{_column("uuid")} IN (SELECT r."task_id" FROM {_STATES} AS s CROSS JOIN "{machine_tasks.name}" AS r '
         'INDEXED BY ix_machine_tasks_current ON r."machine_id" = s."machine_id" AND r."state_id" = s."id" '
-        f'WHERE s."id" IN {{0}} AND {_PLACE} UNION ALL SELECT {_column("uuid", "w")} FROM {_STATES} AS ws '
-        f'CROSS JOIN {_T} AS w INDEXED BY ix_tasks_live_state ON {_column("state_id", "w")} = ws."id" '
-        f'WHERE ws."id" IN {_WORKING} AND {_column("archived_on", "w")} IS NULL AND {_column("phase_id", "w")} IN {{0}})'
+        f'WHERE s."id" IN {{0}} AND {_PLACE} UNION ALL SELECT p."task_id" FROM {phases.name} AS p '
+        f'JOIN {_T} AS w ON w."id" = p."task_id" WHERE w."archived_on" IS NULL AND p."phase_id" IN {{0}})'
     ),
     "id": f"({_column('id')} IN {{0}} OR {_column('uuid')} IN {{0}})",
-    "state": (
-        f'{_column("state_id")} IN (SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m '
-        'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN {0})'
+    "state": _in_lanes(
+        f'(SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m ON m."id" = s."machine_id" '
+        'WHERE m."name" = :machine AND s."key" IN {0})'
     ),
     # A session holds the Tasks it is the stored holder of, and each Task another id holds whose newest session link is its
     # own: the id a resume or model switch gave it, linked before the holder is re-pinned. An unheld Task holds `''`.
@@ -803,7 +829,7 @@ def _term(term: Term, name: str, params: dict[str, Any]) -> str:
     if field == "archived":
         return f"{_column('archived_on')} IS {'NOT NULL' if value else 'NULL'}"
     if field == "ended":
-        return _ENDED if value else f"NOT {_ENDED}"
+        return _ENDED_AMONG_ALL if value else _OPEN_AMONG_ALL
     if column := _TIME_COLUMNS.get(field):
         params[name] = stored(value)
         return f"{_column(column)} {op} :{name}"
@@ -831,7 +857,7 @@ FILTER_FACTS = (
     f"'ended', json(CASE WHEN {_ENDED} THEN 'true' ELSE 'false' END), "
     f'\'states\', json((SELECT json_group_array(r."state_id") FROM "{machine_tasks.name}" AS r '
     f'WHERE r."task_id" = {_column("uuid")} AND {_PLACE})), '
-    f"'phase', CASE WHEN {_UNARCHIVED} AND {_column('state_id')} IN {_WORKING} THEN {_column('phase_id')} END, "
+    f"'phase', CASE WHEN {_UNARCHIVED} THEN {_column('phase_id')} END, "
     f'\'pulls\', json((SELECT json_group_array(lower("ref")) FROM "{task_links.name}" '
     f'WHERE "task_id" = {_column("uuid")} AND "role" IN ({_LINK_ROLES}) AND {_OPEN})), '
     f"'completed', {_column('completed_on')}, 'updated', {_column('updated_on')}, 'archived', {_column('archived_on')})) "

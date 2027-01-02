@@ -79,7 +79,7 @@ class _Drawn:
 
     @cached_property
     def _table(self) -> Table:
-        """Built at the first event: a Board is asked for its links alone."""
+        """Built at the first event: most machines drawn get none."""
         return Table(dict(self._machine))
 
     def target(self, current: str | None, event: str) -> str | None:
@@ -87,8 +87,7 @@ class _Drawn:
 
 
 class Machines:
-    """The machines `drawn`, as `_starpulse_events` asks for them: a task is a key by `keys`, any with none, and works in
-    the Board lane `roles` names."""
+    """The machines `drawn`, as `_starpulse_events` asks for them: a task is a key by `keys`, any with none."""
 
     def __init__(
         self, drawn: Mapping[str, dict], keys: TaskKeys | None = None, roles: StateRoles | None = None

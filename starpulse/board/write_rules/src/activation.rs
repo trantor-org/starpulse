@@ -5,12 +5,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::OptionalExtension;
+use rusqlite::types::Value as Sql;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::create::{mark_done, raise, restate_met, touched};
 use crate::milestones::restate_closed;
+use crate::save::place;
 use crate::task_write::now;
 use starpulse_engine::refusal::{Invalid, repr};
 use starpulse_engine::state_changes;
@@ -215,20 +217,24 @@ impl ActivateMachine {
         let before = state_changes::standing(db, &task.uuid)?;
         let version = touched(db, &task.uuid, 1, &at, &self.by)?;
         db.execute(
-            "UPDATE tasks SET state_id = (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
-             WHERE m.name = ?2 AND s.\"key\" = ?3), \
-             completed_on = CASE WHEN ?4 IS ?7 THEN completed_on WHEN ?6 THEN coalesce(completed_on, ?5) END, \
-             seed = iif(?6 AND ?4 IS NOT ?7, 'null', seed) WHERE id = ?1",
+            "UPDATE tasks SET \
+             completed_on = CASE WHEN ?2 IS ?5 THEN completed_on WHEN ?4 THEN coalesce(completed_on, ?3) END, \
+             seed = iif(?4 AND ?2 IS NOT ?5, 'null', seed) WHERE id = ?1",
             bound![
                 task.uuid.as_str(),
-                BOARD,
-                to,
                 role.map(str::to_owned),
                 at,
                 machine.ends(to),
                 starpulse_contracts::role!(final)
             ],
         )?;
+        let state = db.query_row(
+            "SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
+             WHERE m.name = ?1 AND s.\"key\" = ?2",
+            bound![BOARD, to],
+            |row| row.get::<Option<String>>(0),
+        )?;
+        place(db, &task.uuid, state.map_or(Sql::Null, Sql::Text))?;
         mark_done(db, &task.uuid)?;
         let by = ("starpulse", self.by.as_str());
         state_changes::record(db, &task.uuid, before.as_ref(), by, &["Remapped"])?;
@@ -387,7 +393,7 @@ fn check_parents(db: &dyn Store, machine: &str, document: &Map<String, Value>) -
 
 fn standing(db: &dyn Store) -> rusqlite::Result<Vec<Live>> {
     db.query_map(
-        "SELECT t.id, t.\"key\", s.\"key\", s.label FROM tasks t JOIN machine_states s ON s.id = t.state_id \
+        "SELECT t.id, t.\"key\", s.\"key\", s.label FROM tasks t JOIN machine_states s ON s.id = (SELECT state_id FROM task_lanes WHERE task_id = t.id) \
          WHERE t.archived_on IS NULL AND s.label != '' ORDER BY length(t.\"key\"), t.\"key\"",
         bound![],
         |row| {
@@ -633,10 +639,11 @@ fn resolve_held(db: &dyn Store, states: &Map<String, Value>) -> rusqlite::Result
                 .or_insert_with(|| row.key.clone());
         }
     }
-    for column in ["state_id", "previous_id"] {
+    // `task_lanes` moves each board row it is told of; a task row holds the lane left last itself
+    for (column, held) in [("state_id", "task_lanes"), ("previous_id", "tasks")] {
         let retired = db.query_map(
             &format!(
-                "SELECT id, label FROM machine_states WHERE role IS NULL AND id IN (SELECT {column} FROM tasks)"
+                "SELECT id, label FROM machine_states WHERE role IS NULL AND id IN (SELECT {column} FROM {held})"
             ),
             bound![],
             |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?)),
@@ -645,10 +652,13 @@ fn resolve_held(db: &dyn Store, states: &Map<String, Value>) -> rusqlite::Result
             let key = names.get(&label.trim().to_lowercase());
             let found = key.and_then(|key| rows.iter().find(|row| row.key == *key));
             if let Some(found) = found.filter(|row| row.id != old) {
-                db.execute(
-                    &format!("UPDATE tasks SET {column} = ?2 WHERE {column} = ?1"),
-                    bound![old.as_str(), found.id.as_str()],
-                )?;
+                let moved = if held == "tasks" {
+                    "UPDATE tasks SET previous_id = ?2 WHERE previous_id = ?1"
+                } else {
+                    "INSERT INTO task_lanes (task_id, state_id, entered_on) \
+                     SELECT task_id, ?2, entered_on FROM task_lanes WHERE state_id = ?1"
+                };
+                db.execute(moved, bound![old.as_str(), found.id.as_str()])?;
             }
         }
     }

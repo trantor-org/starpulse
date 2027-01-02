@@ -240,19 +240,13 @@ fn made_edit(write: &str, record: &str, held: &str) -> PyResult<String> {
     spelled(&made.map_err(PyValueError::new_err)?)
 }
 
-/// The event code of a create made in this process: the caller's `restate_phase` and `lane`, which write on the
-/// connection the create runs on.
+/// The event code of a create made in this process: the caller's `lane`, which writes on the connection the create
+/// runs on.
 struct Told<'a, 'py> {
-    restate_phase: &'a Bound<'py, PyAny>,
     lane: &'a Bound<'py, PyAny>,
 }
 
 impl<'py> FilingLog<Caller<'_, 'py>> for Told<'_, 'py> {
-    fn restate_phase(&mut self, _db: &Caller<'_, 'py>, key: &str) -> Result<(), Stop> {
-        self.restate_phase.call1((key,)).map_err(carried)?;
-        Ok(())
-    }
-
     fn lane(
         &mut self,
         _db: &Caller<'_, 'py>,
@@ -307,14 +301,10 @@ fn create_tasks(
     connection: &Bound<'_, PyAny>,
     rules: &Bound<'_, Rules>,
     write: &str,
-    restate_phase: &Bound<'_, PyAny>,
     lane: &Bound<'_, PyAny>,
 ) -> PyResult<String> {
     let write: CreateTasks = parsed(write)?;
-    let mut log = Told {
-        restate_phase,
-        lane,
-    };
+    let mut log = Told { lane };
     let filed = write.file(&Caller(connection), &mut log, &rules.get().0, None);
     spelled(&filed.map_err(stopped)?)
 }

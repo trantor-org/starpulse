@@ -530,6 +530,14 @@ board_ends = Table(
     Column("position", Integer, nullable=False),
 )
 
+#: The state of the Board lane working tasks stand in, none while it has no such lane: worked out from the Board
+#: document and the policies' role names, and rewritten by triggers on each write of either.
+working_lane = Table(
+    "working_lane",
+    metadata,
+    Column("state_id", String(36), primary_key=True),
+)
+
 #: The owner's role list, applied whole: a key never changes and its label can. A dropped role keeps its row, `retired`,
 #: for the history that names it; `position` orders the listed ones and `version` counts the applies.
 roles = Table(

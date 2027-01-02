@@ -6,9 +6,6 @@ use serde_json::{Map, Value};
 use starpulse_engine::Stop;
 
 pub trait EventLog {
-    /// Set the card of task `key` from the machine rows it holds.
-    fn restate_phase(&mut self, transaction: &Transaction, key: &str) -> Result<(), Stop>;
-
     /// Record the move `(event_id, task, status)` into the lane `status` at `at`, logging `entry` when the move is
     /// logged.
     fn lane(
@@ -33,9 +30,6 @@ pub trait EventLog {
 /// The part of the event code a create asks for, on the store `Db` it writes: the writer's `EventLog` on its
 /// transaction, or a Python caller's on its connection.
 pub trait FilingLog<Db: ?Sized> {
-    /// `EventLog::restate_phase`.
-    fn restate_phase(&mut self, db: &Db, key: &str) -> Result<(), Stop>;
-
     /// `EventLog::lane`.
     fn lane(
         &mut self,
@@ -48,10 +42,6 @@ pub trait FilingLog<Db: ?Sized> {
 }
 
 impl<'t, L: EventLog + ?Sized> FilingLog<Transaction<'t>> for L {
-    fn restate_phase(&mut self, db: &Transaction<'t>, key: &str) -> Result<(), Stop> {
-        EventLog::restate_phase(self, db, key)
-    }
-
     fn lane(
         &mut self,
         db: &Transaction<'t>,

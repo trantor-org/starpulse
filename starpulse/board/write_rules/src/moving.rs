@@ -69,8 +69,6 @@ pub struct Planned {
     pub requested: Option<Value>,
     /// The writes the board's rules judge before the edit is made, the task actor making that move later.
     pub trials: Vec<Trial>,
-    /// Whether the task is, or was, in the working lane.
-    pub phase: bool,
     /// Whether the edit carries a close's comment, so a note of a session that does not hold the task is not added.
     pub closing: bool,
 }
@@ -144,7 +142,6 @@ impl Moving {
         }
         let mut planned = Planned {
             changes: changes.clone(),
-            phase: at(&self.lanes.working, source) || at(&self.lanes.working, lane),
             closing,
             ..Planned::default()
         };

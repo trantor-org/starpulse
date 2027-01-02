@@ -90,7 +90,7 @@ class NullBoard(NativeBoard):
     def start(self, feed: BoardFeed, group: str, log: EventLog) -> None:
         pass
 
-    def attach(self, log: EventLog, *, drawn: Mapping[str, dict] | None = None) -> None:
+    def attach(self, log: EventLog) -> None:
         pass
 
     def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:

@@ -203,7 +203,7 @@ impl UpdateMilestone {
         let open = db.query_map(
             &format!(
                 "SELECT t.\"key\" FROM tasks t WHERE t.milestone_id = ?1 AND t.archived_on IS NULL \
-                 AND NOT coalesce(t.state_id IN ({END_STATE_IDS}), 0) ORDER BY length(t.\"key\"), t.\"key\""
+                 AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({END_STATE_IDS}), 0) ORDER BY length(t.\"key\"), t.\"key\""
             ),
             bound![self.uuid],
             |row| row.get::<String>(0),
@@ -228,7 +228,7 @@ impl UpdateMilestone {
 /// changes which states end a task and moves no task row, so no trigger on `tasks` follows it.
 pub(crate) fn restate_closed(db: &dyn Store) -> Result<(), Stop> {
     let ended = format!(
-        "(held.archived_on IS NOT NULL OR coalesce(held.state_id IN ({END_STATE_IDS}), 0))"
+        "(held.archived_on IS NOT NULL OR coalesce((SELECT state_id FROM task_lanes WHERE task_id = held.id) IN ({END_STATE_IDS}), 0))"
     );
     let open = format!(
         "EXISTS (SELECT 1 FROM tasks held WHERE held.milestone_id = milestones.id AND NOT {ended})"

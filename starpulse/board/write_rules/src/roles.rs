@@ -19,9 +19,9 @@ const NAMED: &str = "WITH dropped AS (SELECT \"key\" AS role FROM roles WHERE NO
     JOIN machine_active a ON a.machine_id = m.id JOIN machine_versions v ON v.id = a.machine_version_id, \
     json_each(v.document, '$.states') j WHERE json_extract(j.value, '$.role') = d.role \
     UNION ALL SELECT d.role, 'open task', t.\"key\" FROM dropped d, tasks t WHERE t.archived_on IS NULL \
-    AND NOT coalesce(t.state_id IN ({ENDS}), 0) \
-    AND EXISTS (SELECT 1 FROM machine_states s WHERE s.role = d.role AND (s.id = t.state_id \
-    OR s.id IN (SELECT state_id FROM machine_tasks WHERE task_id = t.id))) \
+    AND NOT coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({ENDS}), 0) \
+    AND EXISTS (SELECT 1 FROM machine_states s WHERE s.role = d.role \
+    AND s.id IN (SELECT state_id FROM machine_tasks WHERE task_id = t.id)) \
     UNION ALL SELECT d.role, 'policy', p.name FROM dropped d, policies p JOIN policy_versions v \
     ON v.policy_id = p.id AND v.hash = p.hash, json_each(v.document, '$.roles') r WHERE r.value = d.role LIMIT 1";
 

@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Connection
 
 from starpulse.contracts.requests.filters import Term
-from starpulse.event_log.readmodel.tables import NEWEST_AT, NEWEST_EVENT
+from starpulse.event_log.readmodel.tables import NEWEST_AT, NEWEST_EVENT, lane_of
 from starpulse.event_log.schema.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, micros_sql, stored
 
 __all__ = ["EPOCH", "Kept", "Place", "page"]
@@ -270,7 +270,7 @@ def _count_every(db: Connection, kept: Kept, params: dict[str, Any]) -> int | No
     if kept.terms:
         states = f"machine_states AS s ON s.machine_id = m.id AND s.id IN ({_FINALS}) CROSS JOIN "
         index, sought = "state", " AND mt.state_id = s.id"
-        laned += f" AND t.state_id IN ({_FINALS})"
+        laned += f" AND {lane_of('t.id')} IN ({_FINALS})"
     count = _ESTIMATE.format(index=index, states=states, sought=sought, placed=placed, laned=laned)
     return db.exec_driver_sql(count, params).scalar_one()
 
