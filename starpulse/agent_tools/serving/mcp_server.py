@@ -683,9 +683,13 @@ def command_tools(
         except MultiplexerError as exc:
             raise api_client.CliError("refused", f"nothing ran: {exc}") from exc
 
-    def session_root(route: Multiplexer) -> Path | None:
+    def deadline() -> float:
+        """When the caller of the call being answered stops waiting, which each read of its folders must beat."""
+        return _CALLED_AT.get(time.monotonic()) + answer_within(harness())
+
+    def session_root(route: Multiplexer, by: float) -> Path | None:
         """`root`, checked at each call, so a route that is down fails it by its reason."""
-        return root if root and _is_session_folder(root, route) else None
+        return root if root and _is_session_folder(root, route, by) else None
 
     def answered(
         arguments: dict[str, Any], step: Callable[[Path, Multiplexer, Mapping[str, str]], dict[str, Any]]
@@ -694,16 +698,17 @@ def command_tools(
             if why := refused():
                 raise api_client.CliError("refused", why)
             route, environ = reached()
-            mine = session_root(route)
+            by = deadline()
+            mine = session_root(route, by)
             if not (named := arguments.get("cwd") or mine):
                 raise api_client.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
             directory = Path(named)
             # the session's own folder passes; any other must be a git checkout, of the same repository
             if directory != mine and (
                 not directory.is_absolute()
-                or not _repository(directory, route)
+                or not _repository(directory, route, by)
                 or mine
-                and not _same_repository(directory, mine, route)
+                and not _same_repository(directory, mine, route, by)
             ):
                 raise api_client.CliError("refused", f"cwd {directory} is no checkout of the repository at {mine}")
             document = step(directory, route, environ)
@@ -714,7 +719,7 @@ def command_tools(
     def again(arguments: dict[str, Any], name: str = "") -> bool:
         try:
             route, _ = reached()
-            directory = arguments.get("cwd") or session_root(route)
+            directory = arguments.get("cwd") or session_root(route, deadline())
             return bool(directory) and command_steps.may_call_again(Path(directory), name or arguments["name"], route)
         except api_client.CliError:
             return False
@@ -749,7 +754,8 @@ def command_tools(
     template = None
     # a caller nothing reaches is named none here; each step says why
     with contextlib.suppress(api_client.CliError):
-        if root and (mine := session_root(route := reached()[0])) and (found := command_steps.pr_template(mine, route)):
+        route, by = reached()[0], deadline()
+        if (mine := session_root(route, by)) and (found := command_steps.pr_template(mine, route, _left(by))):
             template = found.relative_to(mine).as_posix()
     return {
         "command_run": LocalTool(
@@ -777,33 +783,38 @@ def command_tools(
     }
 
 
-def _git(directory: Path, *args: str, route: Multiplexer) -> str:
-    """What `git -C directory` prints on `route`'s machine, empty when it fails."""
+def _left(deadline: float) -> float:
+    return max(0.0, deadline - time.monotonic())
+
+
+def _git(directory: Path, *args: str, route: Multiplexer, by: float) -> str:
+    """What `git -C directory` prints on `route`'s machine, empty when it fails; one still running at `by` is refused."""
     # an adapter merges standard error into the output, so it is dropped there
-    ran = command_steps.asked(route, ["sh", "-c", 'exec "$@" 2>/dev/null', "sh", "git", "-C", str(directory), *args])
+    command = ["sh", "-c", 'exec "$@" 2>/dev/null', "sh", "git", "-C", str(directory), *args]
+    ran = command_steps.asked(route, command, timeout=_left(by))
     return "" if ran.exit_code else ran.output.strip()
 
 
-def _is_session_folder(directory: Path, route: Multiplexer) -> bool:
+def _is_session_folder(directory: Path, route: Multiplexer, by: float) -> bool:
     """Whether a header's `directory` can be its session's root: a folder holding a settings file, or the top of a git
     checkout, on `route`'s machine. Any other path is no root."""
-    return command_steps.holds_project(directory, route) or (
-        _git(directory, "rev-parse", "--show-toplevel", route=route) == str(directory)
+    return command_steps.holds_project(directory, route, _left(by)) or (
+        _git(directory, "rev-parse", "--show-toplevel", route=route, by=by) == str(directory)
     )
 
 
-def _repository(directory: Path, route: Multiplexer) -> str:
+def _repository(directory: Path, route: Multiplexer, by: float) -> str:
     """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
-    return _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir", route=route)
+    return _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir", route=route, by=by)
 
 
-def _same_repository(directory: Path, root: Path, route: Multiplexer) -> bool:
+def _same_repository(directory: Path, root: Path, route: Multiplexer, by: float) -> bool:
     """Whether two checkouts are of one repository: worktrees share a git directory, clones the URL `origin` resolves
     to, as a clone made from a rewritten URL stores it."""
-    if _repository(directory, route) == _repository(root, route):
+    if _repository(directory, route, by) == _repository(root, route, by):
         return True
-    origin = _git(directory, "remote", "get-url", "origin", route=route)
-    return bool(origin) and origin == _git(root, "remote", "get-url", "origin", route=route)
+    origin = _git(directory, "remote", "get-url", "origin", route=route, by=by)
+    return bool(origin) and origin == _git(root, "remote", "get-url", "origin", route=route, by=by)
 
 
 def _unreached(caller: Caller | None = None) -> NoReturn:
