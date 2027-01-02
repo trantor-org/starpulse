@@ -1,61 +1,36 @@
-"""The one reader of Claude Code's transcripts for StarPulse.
+"""What the lines of a Claude Code transcript say, read on the machine of its session's account through that account's
+adapter; StarPulse opens none on its own disk.
 
-Claude Code keeps one transcript per session, `<transcripts>/<project>/<session>.jsonl`. A turn is a `user` or
-`assistant` entry of it; Claude Code ends each agent turn with a `system` entry (`turn_duration`) and writes an interrupt
-as a user entry. Nothing here says whether a session or its turn runs.
+Claude Code keeps one transcript per session, `<config>/projects/<project>/<session>.jsonl`. A turn is a `user` or
+`assistant` entry of it; an interrupt is written as a user entry. Nothing here says whether a session or its turn runs.
 """
 
-import functools
 import json
-import os
 import re
-import threading
-import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-import _starpulse_sessions
-
 __all__ = [
-    "DEFAULT_TRANSCRIPTS",
-    "last_message",
-    "last_turn",
-    "listed_turns",
+    "backgrounds",
+    "last_active",
+    "last_typed",
+    "process_started",
+    "report_of",
     "stopped_at",
     "terminal_halt",
-    "user_wrote_at",
+    "turn_of",
 ]
-
-DEFAULT_TRANSCRIPTS = "~/.claude/projects"
-"""Where Claude Code writes each session's transcript, read for a terminal halt: `[board] transcripts`."""
 
 TURNS = frozenset({"user", "assistant"})
 """The `type` of a transcript entry that is a turn."""
-TURN_END = "turn_duration"
-"""The `subtype` of the `system` entry that closes a turn."""
 INTERRUPT = "[Request interrupted"
-SESSION_ID = re.compile(r"[\w-]+")
 TAIL_BYTES = 64 * 1024
 BACKGROUND_TAIL_BYTES = 4 * 1024 * 1024
-"""How far back `background_active_at` looks for a launch: one request's records outgrow `TAIL_BYTES`."""
+"""How far back a launch of background work is looked for: one request's records outgrow `TAIL_BYTES`."""
 TASK_ID = re.compile(r"<task-id>([\w-]+)</task-id>")
 MESSAGE_CHARS = 2000
-"""How much of a holder's latest report `last_report` carries before an ellipsis."""
-MISS_TTL_S = 30.0
-"""How long a session with no transcript stays unlooked-for."""
-LISTING_TTL_S = 2.0
-"""How old a listing of the transcripts may be and still answer for a session it does not hold."""
-_MISSES: dict[tuple[Path, str], float] = {}
-_LISTINGS: dict[Path, tuple[float, dict[str, list[Path]]]] = {}
-"""Each transcripts directory's last listing: when it was made and where it found each session's transcripts."""
-_PROJECTS: dict[Path, dict[str, tuple[int, list[tuple[str, Path]]]]] = {}
-"""Each transcripts directory's project directories as last scanned: the modification time each had, and its transcripts."""
-SETTLE_NS = 2_000_000_000
-"""A project directory modified this recently is scanned again: a second file may land before its timestamp ticks."""
-_LISTING = threading.Lock()
-_clock = time.monotonic
+"""How much of a holder's latest report `report_of` carries before an ellipsis."""
 
 
 def _seconds(stamp: str) -> float:
@@ -71,95 +46,8 @@ def _text(entry: dict[str, Any]) -> str:
     return " ".join(part.get("text", "") for part in parts if isinstance(part, dict))
 
 
-def tail(path: Path, size: int) -> list[str]:
-    """The whole lines in the last `size` bytes of `path`."""
-    with path.open("rb") as transcript:
-        start = max(0, path.stat().st_size - size)
-        transcript.seek(max(0, start - 1))  # the byte before says whether `start` begins a line
-        lines = transcript.read().decode(errors="replace").splitlines()
-    return lines[1:] if start else lines
-
-
-def _entries(folder: Path | str) -> list[os.DirEntry[str]] | None:
-    """What `folder` holds, or None when it cannot be read (absent, unreadable or not a directory)."""
-    try:
-        with os.scandir(folder) as entries:
-            return list(entries)
-    except OSError:
-        return None
-
-
-def _list_transcripts(
-    root: Path, session: str, gone: Path | None, max_age: float = LISTING_TTL_S
-) -> tuple[float, dict[str, list[Path]]]:
-    """The last listing of the transcripts under `root`, made anew once it is `max_age` old or while it still holds
-    `session` at `gone`, a path found missing.
-
-    One listing answers every session asked for: a board read asks after thousands of them, and a search of every
-    project directory for each would hold the interpreter lock for tens of seconds after a restart. A listing reads again
-    only the project directories whose modification time moved since the last, since a transcript created or removed in
-    one moves it.
-    """
-    with _LISTING:
-        kept = _LISTINGS.get(root)
-        stale = kept is None or _clock() >= kept[0] + max_age
-        if stale or (gone is not None and gone in kept[1].get(session, ())):
-            listed, paths = _clock(), {}
-            scanned = _PROJECTS.get(root, {})
-            projects = _PROJECTS[root] = {}
-            settled = time.time_ns() - SETTLE_NS
-            for project in _entries(root) or ():
-                try:
-                    changed = project.stat().st_mtime_ns
-                except OSError:
-                    continue  # removed since it was listed
-                before = scanned.get(project.path)
-                if before is None or before[0] != changed or changed > settled:
-                    if (
-                        entries := _entries(project.path)
-                    ) is None:  # keep what was known; the next listing reads it again
-                        before = (-1, before[1] if before else [])
-                    else:
-                        found = [
-                            (entry.name.removesuffix(".jsonl"), Path(entry.path))
-                            for entry in entries
-                            if entry.name.endswith(".jsonl")
-                        ]
-                        before = (changed, found)
-                projects[project.path] = before
-                for name, path in before[1]:
-                    paths.setdefault(name, []).append(path)
-            kept = _LISTINGS[root] = (listed, paths)
-        return kept
-
-
-def transcript_path(root: Path, session: str) -> Path | None:
-    """`session`'s transcript under `root`, or None; a miss stands for `MISS_TTL_S` before it is looked for again."""
-    if not SESSION_ID.fullmatch(session):
-        return None
-    key = (root, session)
-    kept = _LISTINGS.get(root)
-    known = next(iter(kept[1].get(session, ())), None) if kept else None
-    if known is not None and known.exists():
-        return known
-    if known is None and (missed := _MISSES.get(key)) is not None and _clock() < missed + MISS_TTL_S:
-        return None
-    listed, paths = _list_transcripts(root, session, known)
-    path = next(iter(paths.get(session, ())), None)
-    if path is None:
-        _MISSES[key] = listed
-    return path
-
-
-def last_turn(root: Path, session: str, *, size: int = TAIL_BYTES, ends: bool = False) -> dict[str, Any] | None:
-    """The newest timestamped turn of `session`'s transcript under `root`, or with `ends` the `system` entry that closes
-    one; None when it has no transcript or none of its last `size` bytes is one (a transcript reaches 100 MB)."""
-    path = transcript_path(root, session)
-    return None if path is None else turn_of(tail(path, size), ends=ends)
-
-
-def turn_of(lines: Sequence[str], *, ends: bool = False) -> dict[str, Any] | None:
-    """`last_turn` of a transcript's last `lines`."""
+def turn_of(lines: Sequence[str]) -> dict[str, Any] | None:
+    """The newest timestamped turn among a transcript's last `lines`; None when none is one."""
     for line in reversed(lines):
         try:
             entry = json.loads(line)
@@ -167,7 +55,7 @@ def turn_of(lines: Sequence[str], *, ends: bool = False) -> dict[str, Any] | Non
             continue
         if not isinstance(entry, dict) or not entry.get("timestamp"):
             continue
-        if entry.get("type") in TURNS or (ends and entry.get("type") == "system" and entry.get("subtype") == TURN_END):
+        if entry.get("type") in TURNS:
             return entry
     return None
 
@@ -221,22 +109,9 @@ def stopped_at(newest_first: Iterable[dict[str, Any]]) -> float | None:
     return None
 
 
-def user_wrote_at(root: Path, session: str, *, since: float, size: int = TAIL_BYTES) -> float | None:
-    """When the user last typed a message in `session`, None when not after `since`. The transcript is read from its end,
-    `size` bytes and then more, only as far back as `since`."""
-    try:
-        path = transcript_path(root, session)
-        if path is None:  # a miss kept from before the transcript appeared would end a session its user just wrote in
-            path = next(iter(_list_transcripts(root, session, None, 0.0)[1].get(session, ())), None)
-        if path is None or path.stat().st_mtime <= since:
-            return None
-        return last_typed(functools.partial(tail, path), path.stat().st_size, since=since, size=size)
-    except OSError:  # removed since it was listed
-        return None
-
-
 def last_typed(end_of: Callable[[int], list[str]], whole: int, *, since: float, size: int = TAIL_BYTES) -> float | None:
-    """`user_wrote_at` of a transcript of `whole` bytes, the whole lines of whose last bytes `end_of` reads."""
+    """When the user last typed a message in a transcript of `whole` bytes, the whole lines of whose last bytes `end_of`
+    reads; None when not after `since`. It is read from its end, `size` bytes and then more, only as far back as `since`."""
     while True:
         for line in reversed(end_of(size)):
             try:
@@ -255,15 +130,9 @@ def last_typed(end_of: Callable[[int], list[str]], whole: int, *, since: float, 
         size *= 8
 
 
-def last_report(root: Path, session: str, *, size: int = TAIL_BYTES) -> dict[str, str]:
-    """`{"last_message", "last_message_at"}` of the newest assistant entry of `session`'s transcript that holds text,
-    the text cut to `MESSAGE_CHARS`; empty when none of its last `size` bytes holds one."""
-    path = transcript_path(root, session)
-    return report_of(tail(path, size) if path is not None else [])
-
-
 def report_of(lines: Sequence[str]) -> dict[str, str]:
-    """`last_report` of a transcript's last `lines`."""
+    """`{"last_message", "last_message_at"}` of the newest assistant entry among a transcript's last `lines` that holds
+    text, the text cut to `MESSAGE_CHARS`; empty when none does."""
     for line in reversed(lines):
         try:
             entry = json.loads(line)
@@ -279,75 +148,16 @@ def report_of(lines: Sequence[str]) -> dict[str, str]:
     return {}
 
 
-@functools.lru_cache(maxsize=512)
-def _read_turn(root: Path, session: str, mtime_ns: int, size: int) -> str | None:
-    """When the last turn of `session` was written, keyed by its transcript's mtime and size: unchanged, it is read once."""
-    entry = last_turn(root, session, ends=True)
-    return entry["timestamp"] if entry else None
-
-
-@functools.lru_cache(maxsize=512)
-def _read_report(root: Path, session: str, mtime_ns: int, size: int) -> dict[str, str]:
-    """`last_report`, kept as `_read_turn` is."""
-    return last_report(root, session)
-
-
-def _versions(paths: Sequence[Path]) -> list[tuple[int, int] | None]:
-    """The `(mtime_ns, size)` of each of `paths`, None for one that cannot be read. One pass stats them all: a `stat`
-    each would give up the interpreter lock and wait for it again each time."""
-    return _starpulse_sessions.stats(paths) if paths else []
-
-
-def last_message(root: Path, session: str) -> dict[str, str]:
-    """`last_report` of `session`, empty when it has no transcript under `root`; read once for each change of its mtime or
-    size."""
-    path = transcript_path(root, session)
-    version = _versions([path])[0] if path else None
-    return dict(_read_report(root, session, *version)) if version else {}
-
-
 #: The start hooks of a process; a `/clear` or a compaction runs one in the same process.
 _PROCESS_STARTS = frozenset({"SessionStart:startup", "SessionStart:resume"})
 #: What a line about a background command or subagent holds.
 BACKGROUND_MARKS = ('"backgroundTaskId"', '"async_launched"', '"resumedAgentId"', "<task-id>", '"task_id"')
 
 
-def background_active_at(root: Path, session: str, *, since: float) -> float | None:
-    """When a command or subagent `session` runs in the background last wrote its output file, its launch when the file
-    is gone; None when it runs none. One runs when `session` put it in the background since `since`, when its running
-    process started, and it has not ended: its transcript holds the launch and no completion notice or stop of it after.
-    A launch of an earlier process died with that process. A command a subagent launches is recorded in the subagent's
-    own transcript, and a launch more than `BACKGROUND_TAIL_BYTES` back is past the read: both read as none running."""
-    running = _backgrounds(root, session, since=since).values()
-    return last_active((launched, _modified(output)) for launched, output in running)
-
-
 def last_active(running: Iterable[tuple[float, float | None]]) -> float | None:
     """When the newest of background work was last active, from each one's launch and its output file's last write: the
     later of the two, the launch when the file is gone and the write None. None when nothing runs."""
     return max((max(launched, written or launched) for launched, written in running), default=None)
-
-
-def _modified(output: str) -> float | None:
-    try:
-        return Path(output).stat().st_mtime if output else None
-    except OSError:
-        return None
-
-
-def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[float, str]]:
-    """`backgrounds` of `session`'s transcript under `root`."""
-    path = transcript_path(root, session)
-
-    def entries() -> Iterator[dict[str, Any]]:
-        for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
-            if any(mark in line for mark in BACKGROUND_MARKS):
-                try:
-                    yield json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-
-    return backgrounds(entries(), since=since)
 
 
 def process_started(entries: Iterable[dict[str, Any]]) -> float:
@@ -380,31 +190,3 @@ def backgrounds(entries: Iterable[dict[str, Any]], *, since: float) -> dict[str,
                 ended.add(done)
                 running.pop(done, None)
     return running
-
-
-def _kept(root: Path, sessions: Collection[str]) -> dict[str, tuple[int, int]]:
-    """The `(mtime_ns, size)` of each of `sessions`' transcripts the last listing holds and that is still there."""
-    listed = [(session, path) for session in sessions for path in _LISTINGS[root][1].get(session, ())]
-    found = zip(listed, _versions([path for _, path in listed]), strict=True)
-    # reversed, so of a session with two transcripts the first listed stands
-    return {session: version for (session, _), version in reversed(list(found)) if version}
-
-
-def listed_turns(transcripts: Path, asked: Sequence[tuple[str, float]]) -> list[str | None]:
-    """The `last_turn_at` of each `(session, missing_for)` asked, for a read of every session: one with no transcript
-    costs no listing of every project directory. The last listing answers. One it does not hold is listed for again when
-    that listing is `missing_for` seconds old."""
-    known = {session for session, _ in asked if SESSION_ID.fullmatch(session)}
-    if known and transcripts not in _LISTINGS:
-        _list_transcripts(transcripts, "", None)
-    found = _kept(transcripts, known) if known else {}
-    for session, missing_for in asked:
-        if session not in known or session in found:
-            continue
-        _list_transcripts(transcripts, session, None, missing_for)
-        found |= _kept(transcripts, [session])
-    versions = (found.get(session) for session, _ in asked)
-    return [
-        _read_turn(transcripts, session, *version) if version else None
-        for (session, _), version in zip(asked, versions, strict=True)
-    ]

@@ -152,8 +152,8 @@ Cursor has no inbox. While its turn runs, its [hooks](cli.md) are answered with 
 `postToolUse` with `additional_context`, and the turn's `stop` with a `followup_message`, which starts another turn in
 the same process. A `stop` that was aborted or failed, or that follows five follow-up turns, is given nothing, since
 Cursor would drop it. What a hook gave up on before its answer was sent waits for the next one. Once the session is
-idle, its chat is closed and resumed there with what waits as the prompt. Its transcript says when a turn ended, so
-StarPulse must be able to read it.
+idle, its chat is closed and resumed there with what waits as the prompt. Its transcript says when a turn ended,
+read on the machine of its account, so the account must name an adapter.
 
 A long Cursor turn that writes no text slows each of its own steps, since Cursor redraws every tool call made since
 the turn's last text at every update. So the `postToolUse` answer of every 25th finished tool call of a session also asks

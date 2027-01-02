@@ -12,7 +12,7 @@ DEFAULT = Harness.CLAUDE_CODE
 ADAPTER_MODULES = tuple(target.partition(":")[0] for target in ADAPTERS.values())
 
 
-def configured(name: str, environ: Mapping[str, str], transcripts: str | None = None) -> SessionHarness:
+def configured(name: str, environ: Mapping[str, str]) -> SessionHarness:
     """The adapter `name` names, built over `environ`; a `KeyError` when no adapter has that name."""
     module, _, cls = ADAPTERS[name].partition(":")
-    return getattr(import_module(module), cls)(environ, transcripts)
+    return getattr(import_module(module), cls)(environ)

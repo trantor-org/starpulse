@@ -5,18 +5,14 @@ hook prints, so startup text rides the launch command, as `--rules`.
 """
 
 import json
-import os
-import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from starpulse.event_log.sessions import grok_sessions
 from starpulse.sessions.adapters.outbound import transcript_records
 from starpulse.sessions.adapters.outbound.grok_build import models as grok_models
 from starpulse.sessions.adapters.outbound.grok_build import notify as grok_notify
-from starpulse.sessions.adapters.outbound.grok_build.identity import GrokBuildIdentity
 from starpulse.sessions.adapters.outbound.resumed_sessions import ResumedSessions
 from starpulse.sessions.ports.harness import (
     Account,
@@ -41,22 +37,14 @@ class GrokBuildSessions(ResumedSessions):
     last_flag = "--always-approve"
     saved_after_launch = True
 
-    def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
+    def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         super().__init__(transcript_records.grok_written_through)
-        home = (os.environ if environ is None else environ).get("GROK_HOME") or "~/.grok"
-        self.transcripts = Path(transcripts or f"{home}/agent-host/projects").expanduser()
-        self._agents = self.transcripts.parent
 
     def account_usage(self, account: Account, usage: Mapping[str, Windows], model: str | None = None) -> AccountUsage:
         return AccountUsage()  # nothing posts its usage, so every account has room
 
-    def identity(self) -> GrokBuildIdentity:
-        return GrokBuildIdentity(self._agents)
-
     def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
-        session = str(uuid.uuid4())
-        self._created[session] = time.time()
-        return session
+        return str(uuid.uuid4())
 
     def models(self, run: Callable[..., Any], cwd: Path) -> Sequence[DetectedModel]:
         done = run(["grok", "models"], cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
@@ -106,29 +94,13 @@ class GrokBuildSessions(ResumedSessions):
     ) -> list[str] | None:
         return grok_notify.reopening(session, agent, prompt)
 
-    def _written(self, session: str) -> float | None:
-        return grok_sessions.written(self._agents, session)
-
-    def _holds(self, session: str) -> bool:
-        return self._written(session) is not None
-
-    def _turn_over_here(self, session: str) -> bool:
-        return grok_sessions.turn_over(self._agents, session)
-
     def _turn_over_far(self, route: Multiplexer, env: Mapping[str, str], session: str) -> bool:
         return transcript_records.grok_over_through(route, env, session)
-
-    def _helper_over_here(self, session: str, helper: str, since: float) -> bool:
-        # a session with no folder here has no helper to read, so each reads ended
-        return not self._holds(session) or grok_sessions.helper_over(self._agents, session, helper, since)
 
     def _helper_far(
         self, route: Multiplexer, env: Mapping[str, str], session: str, helper: str
     ) -> tuple[int | None, list[str]] | None:
         return transcript_records.grok_helper_through(route, env, session, helper)
-
-    def _last_turn_at(self, session: str) -> str | None:
-        return grok_sessions.last_turn_at(self._agents, session)
 
     def _resume(
         self, routes: SessionReach, agent: Callable[[str], tuple[str, str | None] | None]

@@ -764,7 +764,6 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # timezone = "UTC"           # the IANA zone the board's day starts at midnight in: a card kept "Until midnight" leaves then; a name that is no zone is refused at load
 # render_approval = "Operator approved the render:"  # a criterion opening with this (any case) is the render approval: it lifts a `standard` default model to `deep` at effort `high`, and merging every pull request the task waits for checks it; unset, no criterion is one
 # machine = "../board.yaml"  # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
-# transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, or, for a session whose account names an adapter, on that account's machine, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
 # Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
 # of size to a `{ model, effort }` cell: the size, model and effort are checked at load and must be in their sets. A kind here or under
 # time_budgets that the kind list (GET /api/v1/taskKinds) lacks refuses the board's start, naming it.
@@ -926,7 +925,7 @@ Control session.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
 - `overlapping_rules` (`"refuse"` or `"report"`, default `"refuse"`): What a policy or board machine save does with two rules that could move one task at once. `refuse`: the save is refused, naming each pair. `report`: it is stored and the server logs each pair. Restart `serve` after changing it.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the task actor then starts a Ready one itself, past the session cap. Unset: it does not.
-- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. `claude-code`, `cursor`, `grok` ship.
+- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions and inbox sockets are reached through it. `claude-code`, `cursor`, `grok` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers, per-harness models and each harness's `usage_period`.
 - `validation_profile_file` (text): A JSON file, relative to this one, of the rules for a task's fields (Validation profile). `serve` reads it at each start and reload; a refused file leaves the applied rules in force.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
@@ -1110,7 +1109,6 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_BOARD_ALERT_RULES`: `alert_rules` under `[board]`
 - `STARPULSE_CONFIG_BOARD_TIMEZONE`: `timezone` under `[board]`
 - `STARPULSE_CONFIG_BOARD_RENDER_APPROVAL`: `render_approval` under `[board]`
-- `STARPULSE_CONFIG_BOARD_TRANSCRIPTS`: `transcripts` under `[board]`
 - `STARPULSE_CONFIG_BOARD_COHORT_MILESTONE`: `cohort_milestone` under `[board]`
 - `STARPULSE_CONFIG_BOARD_PHASE_MACHINE`: `phase_machine` under `[board]`
 - `STARPULSE_CONFIG_BOARD_DELIVERY_PHASE`: `delivery_phase` under `[board]`
@@ -2009,8 +2007,9 @@ A message the user typed in a session keeps it for 30 minutes: a `sleep`, a `sto
 `teardown` of an ended task wait until then, across a restart too, and a later message starts the 30 minutes
 again. A session that asked for its own task's move to the waiting lane after that message is not kept. A `wake`
 of a task back at work ends a `sleep` that still waits. Claude Code's transcript says who typed a prompt, read through
-the account's adapter where it names one, else on this machine, so a session whose machine cannot be read is not kept.
-Cursor's transcript does not say, so a prompt its `beforeSubmitPrompt` hook reports counts as typed when that hook came,
+the account's adapter, so a session whose machine cannot be read is not kept.
+Cursor's transcript does not say, and no transcript is read for an account naming no adapter, so a prompt a session's
+prompt hook reports counts as typed when that hook came,
 unless it opens with the board's automated notice, or StarPulse put the same text on a command that launched or reopened
 the session. Both are kept in the session registry's folder (`sessions_dir`): what builds such a command writes `.sent`,
 the server's hook route writes `.typed`, and the task actor's host reads it. A second StarPulse, a worktree or a test run
@@ -2255,7 +2254,8 @@ session on a `board_take` call, and post each prompt, each tool call as it start
 session's exit: Cursor exports no telemetry, so those posts are all StarPulse hears of a session, and one that posts
 none is taken as never started. A turn that ends while a helper the session started in the background still runs reads as
 working, and the lines waiting for the session stay until the helper ends. The helper is judged from its transcript, on
-StarPulse's disk or else on the machine of the session's account; one on a machine that cannot be read counts as running.
+the machine of the session's account; one on a machine that cannot be read counts as running, and with no account that
+names an adapter it counts as ended.
 A shell command left in the background is not seen.
 Cursor runs no hook for a killed session or a closed terminal, so the bridge ends a
 session it opened when its terminal does, as it ends a Claude Code one; over SSH, which tells of no end, it finds out at

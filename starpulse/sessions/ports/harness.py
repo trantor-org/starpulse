@@ -179,8 +179,6 @@ class SessionHarness(Protocol):
     """Whether a session `launch` starts can be reopened only once `conversation` finds it, rather than at once."""
     start_message_limit: int
     """The most bytes `launch` hands a new session as its first message; a task's brief that does not fit is left out."""
-    transcripts: Path
-    """The directory the harness writes each session's transcript under."""
     skills_dir: str
     """Where the harness discovers skills, relative to a project or the home directory."""
 
@@ -265,25 +263,20 @@ class SessionHarness(Protocol):
         redraw: Callable[[], object] = lambda: None,
     ) -> dict[str, str]:
         """`{"last_message", "last_message_at"}` of the newest message `session`'s transcript holds; empty for none.
-        Where `reach` finds the session's machine, the transcript is read there without the caller waiting: the answer
-        is the message last read, once for each `turn` and again after a while, and `redraw` is called when a read
-        finds another."""
+        The transcript is read where `reach` finds the session's machine, and nowhere else, without the caller waiting:
+        the answer is the message last read, once for each `turn` and again after a while, and `redraw` is called when a
+        read finds another."""
         ...
 
     def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
-        """When the background command the session holding a task runs last wrote its output; None when it runs none.
-        The transcript is read where `reach` finds the session's machine, else on this disk."""
+        """When the background command the session holding a task runs last wrote its output; None when it runs none, or
+        `reach` finds no machine of the session's or it cannot be read."""
         ...
 
     def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
         """Whether the `helper` that `session` launched in the background at `since` has ended; asked only of a harness
-        whose turn end names no background work. A session with no transcript on this disk is read where `reach` finds
-        its machine."""
-        ...
-
-    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
-        """The `last_turn_at` each asked session's transcript says, whether or not it runs; None when it says none.
-        Each is a session and the moment since which a transcript it lacks is known to be missing."""
+        whose turn end names no background work. It is read where `reach` finds the session's machine; with none it
+        reads ended."""
         ...
 
     def transcript_written(self, session: str, reach: Reach = NO_MACHINE, since: float | None = None) -> float | None:
@@ -295,8 +288,8 @@ class SessionHarness(Protocol):
 
     def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool | None:
         """Whether `session`'s last turn has ended, for a harness whose running session takes no message, so it is told
-        between turns by reopening it; None for a harness that takes them. A session with no transcript on this disk is
-        read where `reach` finds its machine; one that cannot be read has not ended."""
+        between turns by reopening it; None for a harness that takes them. It is read where `reach` finds the session's
+        machine; one with no machine or one that cannot be read has not ended."""
         ...
 
     def user_stopped_through(
@@ -313,15 +306,11 @@ class SessionHarness(Protocol):
         command, which closing the session would end."""
         ...
 
-    def user_wrote_at(self, session: str, since: float) -> float | None:
-        """When the user last typed a message in the session, None when not after `since` or the harness does not say."""
-        ...
-
     def user_wrote_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float
     ) -> float | None:
-        """`user_wrote_at` as the account's machine, reached by `route`, says. Raises `MultiplexerError` when it cannot
-        be read."""
+        """When the user last typed a message in the session, as the account's machine, reached by `route`, says; None
+        when not after `since` or the harness does not say. Raises `MultiplexerError` when it cannot be read."""
         ...
 
     def owner(

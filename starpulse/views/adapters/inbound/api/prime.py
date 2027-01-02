@@ -17,11 +17,11 @@ from starpulse.views.model.machine_shape import BOARD
 
 def prime(api: Api) -> None:
     """Answer the reads the page opens with (`web/index.html`) and keep only what a request would: the machine records
-    and the Board's drawing, the store's connections, its compiled SQL and what the sessions read keeps of the
-    transcripts. The first viewer would otherwise wait for each of them."""
+    and the Board's drawing, the store's connections, its compiled SQL and what the sessions read keeps.
+    The first viewer would otherwise wait for each of them."""
     day = iso(time.time() - 86_400)
     reads: list[Callable[[], object]] = []
-    if api.services.sessions:  # its first read lists every transcript directory
+    if api.services.sessions:
         reads.append(partial(api.services.sessions, None))
     views = TaskViews(api.feed, api.board.read_listed, api.board.read_full, api.services.harness_config)
     for kept in ("", f'completedOn >= "{day}"', f'archivedOn >= "{day}"'):

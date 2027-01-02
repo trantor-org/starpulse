@@ -1,8 +1,7 @@
 """Every harness's sessions bound to a task, each with the state its row holds, and the changes of that state."""
 
 import threading
-import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -18,28 +17,18 @@ from starpulse.event_log.readmodel.machine.fold import event_of
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.schema.stamps import iso
 from starpulse.event_log.sessions import tasks as session_tasks
-from starpulse.event_log.sessions.claude_sessions import MISS_TTL_S
 from starpulse.event_log.sessions.tasks import PAIRS_SIGNAL
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
 from starpulse.sessions.identity import conversation
-from starpulse.sessions.ports.harness import NO_MACHINE, Account, Reach, SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Reach, SessionHarness
 
 __all__ = ["SessionChanges", "SessionStates", "holder_activity"]
 
 
-def _asked(bound: Any, now: float) -> tuple[str, float]:
-    """The id `bound` runs under, and the moment since which a missing transcript is known to be missing: when it settled
-    or ended, else halfway back to when it was bound, so one that never appears is looked for ever less often."""
-    if stopped := max(filter(None, (bound.settled_on, bound.ended_on)), default=None):
-        return bound.runs, stopped.timestamp()
-    since = bound.bound_on.timestamp() if bound.bound_on else 0.0
-    return bound.runs, now - max((now - since) / 2, MISS_TTL_S)
-
-
-def _last_start(engine: Engine, task: str, ids: Collection[str | None]) -> str | None:
-    """When a session of `ids` last started a turn, by the harness trail of `task`."""
-    trail = (ReadModel(engine).machine_task(HARNESS.name, task) or {}).get("trail") or ()
+def _last_start(agent: Mapping[str, Any] | None, ids: Collection[str | None]) -> str | None:
+    """When a session of `ids` last started a turn, by the trail of its task's harness `agent`."""
+    trail = (agent or {}).get("trail") or ()
     starts = [  # the task's trail also holds other sessions' starts
         step["at"]
         for step in trail
@@ -72,27 +61,26 @@ def holder_activity(
     if row.state == SessionState.SETTLED:
         idle_s = max(0, int(now - row.settled_on.timestamp()))
         return {"state": Activity.IDLE, "last_turn_at": iso(row.settled_on), "idle_s": idle_s, **said}
-    started = _last_start(engine, row.task, {row.session, *(row.harness_ids or ()), None})
+    agent = ReadModel(engine).machine_task(HARNESS.name, row.task)
+    started = _last_start(agent, {row.session, *(row.harness_ids or ()), None})
     return {"state": Activity.WORKING, **({"last_turn_at": started} if started else {}), **said}
 
 
 class SessionStates:
     """`rows`: `{id, session, harness, task, state, lastTurnAt, abilities}` of each session, `state` its row's: `working`,
     `settled`, `stopped` (ended, and its task kept it) or `ended`; `abilities` what its harness can do. A settled
-    one also has `stopsOn`, when `planned` says its task's session is stopped. A session on one of `accounts` that
-    names an adapter runs on a machine this disk says nothing of: its last turn is its hooks'."""
+    one also has `stopsOn`, when `planned` says its task's session is stopped. A session's last turn is what its hooks
+    said."""
 
     def __init__(
         self,
         engine: Engine,
         harnesses: Mapping[str, SessionHarness],
         planned: Callable[[], Mapping[str, float]] = lambda: {},
-        accounts: Sequence[Account] = (),
         unreachable: Callable[[], Mapping[str, str]] = lambda: {},
     ) -> None:
         self._engine, self._harnesses, self._planned = engine, harnesses, planned
         self._unreachable = unreachable
-        self._reached = frozenset((account.harness, account.name) for account in accounts if account.adapter)
 
     def pairs_since(self, since: int) -> tuple[int, set[str]]:
         """The newest change of a session's pair, and each task a session of which changed its pair after `since`."""
@@ -109,7 +97,6 @@ class SessionStates:
         """The sessions bound to `task` (a key or a UUID), or to any open task, oldest binding first; with no `task`,
         then those of each ended task whose session is still to be stopped. With `ids` (row UUIDs) or `sessions` (the
         ids a harness calls them now), only those, whatever their task's state."""
-        now = time.time()
         planned, unreachable = self._planned(), self._unreachable()
         if ids or sessions:
             listed = session_tasks.named(self._engine, ids, sessions)
@@ -127,13 +114,11 @@ class SessionStates:
                     for bound in session_tasks.listed(self._engine, name, detailed=True)
                 ]
             records = listed
-        turns = {
-            name: iter(harness.last_turns([_asked(bound, now) for bound in listed if bound.harness == name], now))
-            for name, harness in self._harnesses.items()
-        }
         replaced = {(bound.uuid, name): bound.id for bound in records for name in (bound.session, bound.runs)}
+        working = [bound.key for bound in listed if bound.state == SessionState.WORKING]
+        agents = ReadModel(self._engine).machine_agents(HARNESS.name, working)  # one read however many work
         return [
-            self._row(bound, next(turns[bound.harness]), planned.get(bound.key), unreachable.get(bound.session))
+            self._row(bound, agents.get(bound.key), planned.get(bound.key), unreachable.get(bound.session))
             | {
                 "id": bound.id,
                 "replacesId": replaced.get((bound.uuid, bound.replaces)),
@@ -148,14 +133,13 @@ class SessionStates:
         ]
 
     def _row(
-        self, bound: Any, last_turn_at: str | None, stops_at: float | None, unreachable: str | None
+        self, bound: Any, agent: Mapping[str, Any] | None, stops_at: float | None, unreachable: str | None
     ) -> dict[str, Any]:
-        if (bound.harness, bound.account) in self._reached:  # a copy of its transcript on this disk may be stale
-            working = bound.state == SessionState.WORKING
-            started = _last_start(self._engine, bound.key, {bound.session, bound.runs, None}) if working else None
-            ended = bound.settled_on or bound.ended_on
-            # where the hooks told no start of a turn it works, their last end of one stands
-            last_turn_at = started or (ended and iso(ended))
+        working = bound.state == SessionState.WORKING
+        started = _last_start(agent, {bound.session, bound.runs, None}) if working else None
+        ended = bound.settled_on or bound.ended_on
+        # where the hooks told no start of a turn it works, their last end of one stands
+        last_turn_at = started or (ended and iso(ended))
         return {
             "id": bound.id,
             "session": bound.session,

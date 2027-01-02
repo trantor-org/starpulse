@@ -70,7 +70,7 @@ def memory_limit(context: str, table: MemoryFile) -> tuple[int, int]:
 #: in them. A key that holds a list or a table is not one.
 PARSED_VALUES: dict[tuple[str, ...], dict[str, str]] = {
     ("board",): {
-        **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "render_approval", "transcripts"), "string"),
+        **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "render_approval"), "string"),
         "cohort_milestone": "boolean",
         **dict.fromkeys(("phase_machine", "delivery_phase"), "string"),
     },
@@ -790,7 +790,7 @@ class ConfigFile(_Table):
     )
     harness: str = Field(
         default=DEFAULT_HARNESS,
-        description="The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. "
+        description="The harness adapter a session runs in: its running sessions and inbox sockets are reached through it. "
         f"{', '.join(f'`{name}`' for name in ADAPTERS)} ship.",
     )
     harnesses_file: str | None = Field(

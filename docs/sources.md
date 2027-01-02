@@ -45,7 +45,8 @@ reply and tool text is never stored.
 
 ## Know whether a session runs
 
-StarPulse opens no session record and reads no process id from a file. Two sources answer:
+StarPulse opens no session file on its own disk, and reads no process id from one. What neither a session's hooks nor its
+account's adapter tells, it does not answer. Two sources say what runs:
 
 - **Whether the session runs** comes from what opened it. The account's multiplexer adapter answers for a session it
   opened. For any other Claude Code session, Claude Code's own listing does (`claude agents --json`, run on StarPulse's
@@ -54,7 +55,10 @@ StarPulse opens no session record and reads no process id from a file. Two sourc
   registration, and the task actor's holder check, restarts and policy actions all do. With no adapter having opened it,
   nothing stops it there, so a stop or restart of it is refused. The listing takes about 0.4 s of CPU, so nothing asks it on a timer, and the questions
   of one second share an answer. While Claude Code does not answer, a session counts as running. A machine without
-  `claude` runs none. A Cursor session runs while its transcript is written.
+  `claude` runs none. StarPulse has no listing for a Cursor or Grok session, so one no adapter opened runs while its
+  account's machine, read through the adapter, shows its transcript written in the last 10 minutes; a bound one whose
+  machine cannot be read counts as running. With no account that names an adapter it counts as not running, so it cannot
+  claim a new task, and another session can take the task it holds.
 - **Whether a turn runs** comes from the session's hooks alone: `UserPromptSubmit` opens one and `Stop` settles it.
   A card's working or idle state, and since when, is what they last told. No hook tells of a turn the user interrupted,
   so that turn reads as running until the next hook. A restart asked for after an interrupt waits until the session is
@@ -84,19 +88,18 @@ ends while StarPulse is down stays shown as running.
 The MCP tool `board_session_records` answers a Claude Code session's transcript records, each tool call's input and
 result among them, grouped by the task each belongs to. The files are read when asked, and no record is stored.
 
-- A session on an account that names a multiplexer adapter is read on that account's machine, through the adapter, from
-  `CLAUDE_CONFIG_DIR` (the account's `env`, else that machine's own), else `~/.claude`. That machine needs `sh`, `tail`,
-  `head`, `tr` and `base64`. A large transcript is read in pieces and answered whole. A machine that cannot be read
-  answers the reason, not an empty list.
-- Any other session is read from `[board] transcripts` on StarPulse's machine.
-- The tool's `transcripts` argument reads the directory it names on StarPulse's machine.
+- A session is read on its account's machine, through the adapter, from `CLAUDE_CONFIG_DIR` (the account's `env`, else
+  that machine's own), else `~/.claude`. That machine needs `sh`, `tail`, `head`, `tr` and `base64`. A large transcript
+  is read in pieces and answered whole. A machine that cannot be read answers the reason, not an empty list.
+- A session that no account with an adapter holds is not found.
 
-## See a session whose files are on another machine
+## See what a session's files say
 
-A Claude Code session's terminal halt, last message and background commands come from its transcript. For a session on
-an account that names a multiplexer adapter, StarPulse reads it on that account's machine, through the adapter, never
-from its own disk; any other session is read from `[board] transcripts`. That machine needs `sh`, `ls`, `tail`, `grep`,
-`stat`, `base64` and `tr`.
+A Claude Code session's terminal halt, last message and background commands come from its transcript, and whether a
+Cursor or Grok session's turn or background helper has ended comes from its harness's files. StarPulse reads them on the
+machine of the session's account, through that account's multiplexer adapter, and looks for a session no adapter opened
+on each account that names one. That machine needs `sh`, `ls`, `tail`, `grep`, `stat`, `base64` and `tr`. With no such
+account there is no halt, last message or background command to show, and a Cursor or Grok session is not resumed.
 
 - A halt is read once as each turn settles. While the machine cannot be read, it is read again later, for a report over
   the API and a `Stop` export alike.
@@ -104,8 +107,8 @@ from its own disk; any other session is read from `[board] transcripts`. That ma
   read finds another. One is read as a turn starts or ends, else at most every 30 seconds, and none is shown once a read
   fails.
 - Background commands are read when the task actor asks whether a silent holder still works.
-- In the session list, the last turn of a session on an account that names an adapter is what its hooks said: the newest
-  start of a working one, else the last end.
+- In the session list, a session's last turn is what its hooks said: the newest start of a working one, else the last
+  end.
 
 ## Fold what each session did
 

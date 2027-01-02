@@ -87,9 +87,7 @@ class ClaudeCodeSessions:
     #: six.
     start_message_limit = 150_000
 
-    def __init__(
-        self, environ: Mapping[str, str], transcripts: str | None = None, freezer: CgroupFreezer | None = None
-    ) -> None:
+    def __init__(self, environ: Mapping[str, str], freezer: CgroupFreezer | None = None) -> None:
         self._freezer = freezer or CgroupFreezer()
         self._listing = listing_of(environ)
         self._unlisted: set[str] = set()
@@ -97,7 +95,6 @@ class ClaudeCodeSessions:
         self._said: dict[str, tuple[str, float, dict[str, str]]] = {}
         #: The sessions and turns a thread reads the message of now.
         self._reading: set[tuple[str, str]] = set()
-        self.transcripts = Path(transcripts or claude_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._launch = ClaudeHarness().launch
         self._written = WrittenReads(written_through)
 
@@ -182,29 +179,28 @@ class ClaudeCodeSessions:
     def last_message(
         self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
     ) -> dict[str, str]:
-        if machine := reach(session):
-            return dict(self._far_message(session, *machine, turn, redraw))
-        return claude_sessions.last_message(self.transcripts, session)
-
-    def _far_message(
-        self, session: str, account: Account, route: Multiplexer, turn: str, redraw: Callable[[], object]
-    ) -> dict[str, str]:
         """The message last read of `session`, none before its first read. A card is drawn often and never waits on a
-        machine: one read for another `turn`, or `_KEPT_S` ago, is read again on a thread."""
+        machine: one read for another `turn`, or `_KEPT_S` ago, is read again on a thread, which also finds it."""
+        if reach is NO_MACHINE:
+            return {}
         read_for, read_at, said = self._said.get(session) or ("", -math.inf, {})
         stale = read_for != turn or time.monotonic() - read_at >= _KEPT_S
         if stale and (session, turn) not in self._reading:
             self._reading.add((session, turn))
-            args = (session, account, route, turn, redraw)
+            args = (session, reach, turn, redraw)
             threading.Thread(target=self._read_message, args=args, name="last-message", daemon=True).start()
-        return said
+        return dict(said)
 
-    def _read_message(
-        self, session: str, account: Account, route: Multiplexer, turn: str, redraw: Callable[[], object]
-    ) -> None:
-        """Keep the message `route` reads, none where the machine cannot be read, and `redraw` when it differs."""
+    def _read_message(self, session: str, reach: Reach, turn: str, redraw: Callable[[], object]) -> None:
+        """Keep the message read where `reach` finds `session`'s machine, none where it cannot be read, and `redraw`
+        when it differs. Nothing is kept where it finds no machine, so a card drawn before its session's account is
+        known asks again at its next draw."""
         try:
             try:
+                if not (machine := reach(session)):
+                    self._said.pop(session, None)
+                    return
+                account, route = machine
                 lines = tail_through(route, account.env, session, claude_sessions.TAIL_BYTES)
                 said = claude_sessions.report_of(lines)
             except MultiplexerError as error:
@@ -217,19 +213,15 @@ class ClaudeCodeSessions:
         if said != before:
             redraw()
 
-    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
-        return claude_sessions.listed_turns(self.transcripts, [(session, now - since) for session, since in asked])
-
     def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
-        if machine := reach(assignee):
-            account, route = machine
-            try:
-                return background_active_through(route, account.env, assignee)
-            except MultiplexerError as error:
-                logger.warning("cannot read the background commands of session %s: %s", assignee, error)
+        try:
+            if not (machine := reach(assignee)):
                 return None
-        since = self.started(assignee)
-        return None if since is None else claude_sessions.background_active_at(self.transcripts, assignee, since=since)
+            account, route = machine
+            return background_active_through(route, account.env, assignee)
+        except MultiplexerError as error:
+            logger.warning("cannot read the background commands of session %s: %s", assignee, error)
+            return None
 
     def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
         return True  # its `Stop` input lists what still runs, so no helper of it is kept
@@ -247,9 +239,6 @@ class ClaudeCodeSessions:
         if spare_jobs and claude_sessions.backgrounds(records, since=claude_sessions.process_started(records)):
             return None
         return claude_sessions.stopped_at(reversed(records))
-
-    def user_wrote_at(self, session: str, since: float) -> float | None:
-        return claude_sessions.user_wrote_at(self.transcripts, session, since=since)
 
     def user_wrote_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float

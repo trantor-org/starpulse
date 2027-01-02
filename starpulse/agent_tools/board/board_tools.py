@@ -37,7 +37,7 @@ lazy from starpulse.machine_engine import import_file, load_machine, read_docume
 lazy from starpulse.machine_engine.model.compiled import MachineDefinitionError
 lazy from starpulse.runtime.config.file import SettingsMovedError, from_environment
 lazy from starpulse.runtime.config.loading import Config, ConfigError, discover, load
-lazy from starpulse.sessions import records_by_task, session_records, session_records_through
+lazy from starpulse.sessions import records_by_task, session_records_through
 lazy from starpulse.sessions.ports.harness import Account
 lazy from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
@@ -276,28 +276,23 @@ def import_mermaid(source: Path, out: Path | None = None) -> dict[str, Any]:
 
 def records_of_session(
     session: str,
-    transcripts: Path | None = None,
     config: Path | None = None,
     *,
     machine_of: Callable[[str], tuple[Account, Multiplexer] | None] = lambda session: None,
 ) -> dict[str, Any]:
     """One session's transcript records grouped by the task each belongs to, in the order the tasks are first named.
 
-    They are read from the files under `transcripts`; else on the machine `machine_of` names for the session, through
-    its account's adapter; else under `[board] transcripts`, else in Claude Code's own directory."""
+    They are read on the machine `machine_of` names for the session, through its account's adapter, and nowhere else."""
     path, loaded = _loaded(config)
-    if transcripts is None and (machine := machine_of(session)):
+    try:
+        if not (machine := machine_of(session)):
+            raise api_client.CliError("not_found", f"no account's adapter reaches the transcript of session {session}")
         account, route = machine
-        try:
-            records = session_records_through(route, account.env, session)
-        except MultiplexerError as error:
-            raise api_client.CliError("unavailable", str(error)) from error
-        where = f"on account {account.name}"
-    else:
-        root = loaded.session_harness(str(transcripts) if transcripts else None).transcripts
-        records, where = session_records(root, session), f"under {root}"
+        records = session_records_through(route, account.env, session)
+    except MultiplexerError as error:
+        raise api_client.CliError("unavailable", str(error)) from error
     if records is None:
-        raise api_client.CliError("not_found", f"no transcript of session {session} {where}")
+        raise api_client.CliError("not_found", f"no transcript of session {session} on account {account.name}")
     keys = (loaded.claude_code or ClaudeCode()).keys(task_keys(loaded.board, path.parent if path else Path.cwd()))
     groups = records_by_task(records, keys, loaded.analytics or Analytics())
     return {
@@ -354,9 +349,6 @@ class _Incident(BaseModel):
 
 class _SessionRecords(BaseModel):
     session: Text = Field(description="the Claude Code session id")
-    transcripts: Text | SkipJsonSchema[None] = Field(
-        None, description=f"the directory of `<project>/<session>.jsonl` files{_RELATIVE}"
-    )
 
 
 class _Validate(BaseModel):
@@ -464,7 +456,7 @@ def tools(
         "board_session_records": _tool(
             "A Claude Code session's transcript records, grouped by the task each belongs to.",
             _SessionRecords,
-            lambda a: records_of_session(a["session"], path(a.get("transcripts")), machine_of=machine_of),
+            lambda a: records_of_session(a["session"], machine_of=machine_of),
         ),
         "machine_validate": _tool(
             "Check machine files; `ok` false names each refusal with its file and line.",

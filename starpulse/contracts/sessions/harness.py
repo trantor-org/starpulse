@@ -20,7 +20,7 @@ __all__ = [
     "session_ref",
 ]
 
-#: The adapters that ship, each a `module:class` taking the environment and the transcripts directory. A session is
+#: The adapters that ship, each a `module:class` taking the environment. A session is
 #: stored only under a harness named here: the database holds no list of its own.
 ADAPTERS: dict[str, str] = {
     Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code.sessions:ClaudeCodeSessions",

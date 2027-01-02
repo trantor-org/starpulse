@@ -1,7 +1,7 @@
 """Whether a session holds a task, by the id the board stored as its holder; the harness adapter says what runs."""
 
 import os
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -17,9 +17,9 @@ _identity: SessionIdentity | None = None
 
 
 class _EveryHarness:
-    """A session judged by every adapter this install ships: live while any one of them confirms it, so a Cursor id
-    is confirmed by its own transcript and a Claude id by Claude's own listing, with no env to say in advance which
-    harness a given session runs under (the fleet mixes both against one server)."""
+    """A session judged by every adapter this install ships: live while any one of them confirms it, so a Claude id is
+    confirmed by Claude's own listing with no env to say in advance which harness a given session runs under (the fleet
+    mixes several against one server). A harness that lists none confirms none: its account's adapter says."""
 
     def __init__(self, identities: tuple[SessionIdentity, ...]) -> None:
         self._identities = identities
@@ -47,6 +47,24 @@ def using(identity: SessionIdentity) -> Iterator[None]:
         yield
     finally:
         _identity = previous
+
+
+def live_through(opened: Callable[[str], bool | None]) -> Callable[[str], bool]:
+    """Whether a session runs: as `opened` says, the answer of the account's adapter for a session of a harness that
+    lists no running sessions; where that answers None, as its harness confirms."""
+
+    def live(session: str) -> bool:
+        says = opened(session)
+        return current().live(session) if says is None else says
+
+    return live
+
+
+def running_through(
+    opened: Callable[[str], bool | None], sessions: Callable[[], Collection[str]]
+) -> Callable[[], set[str]]:
+    """Every id the running sessions go by: those the harnesses list, and those of `sessions` that `opened` says run."""
+    return lambda: current().running() | {session for session in sessions() if opened(session)}
 
 
 def harness_of(session: str, default: str) -> str:

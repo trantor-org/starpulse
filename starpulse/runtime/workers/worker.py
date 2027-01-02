@@ -46,6 +46,7 @@ lazy from starpulse.runtime.serving.readiness import readiness
 lazy from starpulse.runtime.sessions.cursor_spend import binds as cursor_spend
 lazy from starpulse.runtime.sessions.mail import collectors
 lazy from starpulse.runtime.sessions.opening import harness_move, opens_new_work
+lazy from starpulse.runtime.sessions.reopen import reaching_machine, running_unlisted, session_harness
 lazy from starpulse.runtime.supervising.hold import BOOT_ENV, CONTEXTS_METRICS_FD_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.workers import metrics_listen
 lazy from starpulse.runtime.workers.contexts import contexts_of
@@ -172,6 +173,9 @@ def main(argv: list[str] | None = None, parser: argparse.ArgumentParser | None =
             detected_models=DetectedModels,
             inbox_registration=capacity.inbox_registration,
             harness_move=harness_move,
+            reaching_machine=reaching_machine,
+            running_unlisted=running_unlisted,
+            session_harness=session_harness,
             collectors=collectors,
             stored_pulls=StoredPulls,
             restater=restater,

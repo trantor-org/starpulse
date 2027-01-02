@@ -25,11 +25,11 @@ def cleared(state: Bucket, session: str) -> None:
 @dataclass(frozen=True, slots=True)
 class Helpers:
     """The background helpers of every session, each judged by the one of `harnesses` that launched it, on the machine
-    `reach` finds for a session that runs on another. Every method raises `stream.Unavailable`."""
+    `reach` finds for its session. Every method raises `stream.Unavailable`."""
 
     state: Bucket
     harnesses: Mapping[str, _Harness]
-    reach: Callable[[str], Any] = lambda _session: None
+    reach: Callable[[str], Any]
 
     def launched(self, harness: str, session: str, helper: str, at: float) -> None:
         """Keep the `helper` that `session` of `harness` launched at `at`."""

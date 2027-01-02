@@ -2,9 +2,9 @@
 files on its account's machine, Cursor's and Grok Build's among them.
 
 The signals StarPulse stores keep no tool arguments and no message text, so a consumer that needs a tool call's input
-and result reads the transcript: `<transcripts>/<project>/<session>.jsonl`, in `[board] transcripts`, or on the machine
-of the session's account, through that account's multiplexer adapter. Nothing is stored; the files are read when asked
-(Transcript Records Are Read From the Files, Not Stored ADR).
+and result reads the transcript, `<config>/projects/<project>/<session>.jsonl` on the machine of the session's account,
+through that account's multiplexer adapter; StarPulse opens no session file on its own disk. Nothing is stored; the files
+are read when asked (Transcript Records Are Read From the Files, Not Stored ADR).
 
 Attribution is `session_health.attributed`'s: a record's `gitBranch` that names a task, and a shell command or a
 `Skill` call's arguments that an `[analytics] claims` pattern matches, claim that task for the records after them, and
@@ -12,7 +12,6 @@ the records before the first claim join the first task. A session that names no 
 """
 
 import base64
-import glob
 import json
 from collections.abc import Callable, Mapping
 from functools import partial
@@ -41,7 +40,6 @@ __all__ = [
     "last_turn",
     "owner_through",
     "records_by_task",
-    "session_records",
     "session_records_through",
     "tail_through",
     "user_wrote_through",
@@ -127,7 +125,7 @@ _GROK_WRITTEN_AGO = (
 """
     + _AGE
 )
-#: Prints `over` where the Grok session `$2` has begun a turn and none runs (`grok_sessions.turn_over`).
+#: Prints `over` where the Grok session `$2` has begun a turn and none runs.
 _GROK_OVER = (
     _GROK
     + f"""folder="$agents/sessions/$2"
@@ -158,19 +156,10 @@ class CommandFailed(MultiplexerError):
     """The machine ran the command of a read, which failed or said something else: the machine itself answers."""
 
 
-def session_records(root: Path, session: str) -> list[dict[str, Any]] | None:
-    """One session's records across every copy of its transcript under `root`, or None when it has none."""
-    if not _names_a_file(session):
-        return None
-    return _merged(
-        [_parsed(path.read_bytes()) for path in sorted(root.glob(f"*/{glob.escape(session)}.jsonl"))],
-    )
-
-
 def session_records_through(route: Multiplexer, env: Mapping[str, str], session: str) -> list[dict[str, Any]] | None:
-    """`session_records` of the machine `route` reaches, under the Claude Code config directory there that the account's
-    `env` names, else that machine's own. A file of any size is read whole, in pieces. Raises `MultiplexerError` when
-    the machine cannot be read."""
+    """One session's records across every copy of its transcript on the machine `route` reaches, or None when it has
+    none there, under the Claude Code config directory there that the account's `env` names, else that machine's own. A
+    file of any size is read whole, in pieces. Raises `MultiplexerError` when the machine cannot be read."""
     if not _names_a_file(session):
         return None
     found, piece = _copies_through(route, env, session)
@@ -185,8 +174,9 @@ def session_records_through(route: Multiplexer, env: Mapping[str, str], session:
 def user_wrote_through(
     route: Multiplexer, env: Mapping[str, str], session: str, *, since: float, size: int = claude_sessions.TAIL_BYTES
 ) -> float | None:
-    """`claude_sessions.user_wrote_at` of the machine `route` reaches. Each copy is read from its end, `size` bytes and
-    then more, only as far back as `since`. Raises `MultiplexerError` when the machine cannot be read."""
+    """When the user last typed a message in `session` on the machine `route` reaches, None when not after `since`. Each
+    copy is read from its end, `size` bytes and then more, only as far back as `since`. Raises `MultiplexerError` when the
+    machine cannot be read."""
     if not _names_a_file(session):
         return None
     found, piece = _copies_through(route, env, session)
@@ -286,18 +276,22 @@ def tail_through(route: Multiplexer, env: Mapping[str, str], session: str, size:
     return _lines(route, _TAIL, env.get("CLAUDE_CONFIG_DIR", ""), session, str(size))
 
 
-def last_turn(root: Path, session: str, *, reach: Reach) -> dict[str, Any] | None:
-    """`claude_sessions.last_turn`, read where `reach` finds `session`'s machine, else under `root`. Raises
-    `MultiplexerError` when that machine cannot be read."""
-    if machine := reach(session):
-        account, route = machine
-        return claude_sessions.turn_of(tail_through(route, account.env, session, claude_sessions.TAIL_BYTES))
-    return claude_sessions.last_turn(root, session)
+def last_turn(session: str, *, reach: Reach) -> dict[str, Any] | None:
+    """The newest turn of `session`'s transcript, read where `reach` finds its machine; None where it finds none or the
+    transcript holds none. Raises `MultiplexerError` when that machine cannot be read."""
+    if not (machine := reach(session)):
+        return None
+    account, route = machine
+    return claude_sessions.turn_of(tail_through(route, account.env, session, claude_sessions.TAIL_BYTES))
 
 
 def background_active_through(route: Multiplexer, env: Mapping[str, str], session: str) -> float | None:
-    """`claude_sessions.background_active_at` on the machine `route` reaches, since the newest process its transcript
-    starts. Raises `MultiplexerError` when that machine cannot be read."""
+    """When a command or subagent `session` runs in the background on the machine `route` reaches last wrote its output
+    file, its launch when the file is gone; None when it runs none. One runs when `session` put it in the background since
+    the newest process its transcript starts, and it has not ended: the transcript holds the launch and no completion
+    notice or stop of it after. A command a subagent launches is recorded in the subagent's own transcript, and a launch
+    more than `BACKGROUND_TAIL_BYTES` back is past the read: both read as none running. Raises `MultiplexerError` when
+    that machine cannot be read."""
     if not _names_a_file(session):
         return None
     lines = _lines(
@@ -345,7 +339,8 @@ def grok_written_through(route: Multiplexer, env: Mapping[str, str], session: st
 
 
 def grok_over_through(route: Multiplexer, env: Mapping[str, str], session: str) -> bool:
-    """`grok_sessions.turn_over` of the machine `route` reaches. Raises `MultiplexerError` when it cannot be read."""
+    """Whether the Grok `session` on the machine `route` reaches has begun a turn and none runs. Raises
+    `MultiplexerError` when that machine cannot be read."""
     return _ran(route, _GROK_OVER, _grok_home(env), session).strip() == "over"
 
 
