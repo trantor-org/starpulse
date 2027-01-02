@@ -122,7 +122,8 @@ class Publisher:
         self._sending: set[asyncio.Task[None]] = (
             set()
         )  # held until done: a task nothing refers to may be collected mid-run
-        threading.Thread(target=self._loop.run_forever, name="bridge-nats", daemon=True).start()
+        self._thread = threading.Thread(target=self._loop.run_forever, name="bridge-nats", daemon=True)
+        self._thread.start()
 
     def publish(self, subject: str, body: bytes, msg_id: str, headers: Mapping[str, str] | None = None) -> PubAck:
         """Publish `body` and return the stream's ack; `msg_id` makes a republish within the duplicate window a no-op,
@@ -292,9 +293,20 @@ class Publisher:
             except NatsError, OSError:
                 pass
 
-    def close(self) -> None:
-        """Drop the connection and end the loop thread, which ends too when the drop fails or outlasts its wait."""
+    async def _end(self) -> None:
         try:
-            asyncio.run_coroutine_threadsafe(self._drop(), self._loop).result(timeout=_TIMEOUT_S)
+            await self._drop()
+        finally:
+            await self._loop.shutdown_default_executor()  # the threads `run_in_executor` and `to_thread` started
+
+    def close(self) -> None:
+        """Drop the connection and end the loop thread, which ends too when the drop fails or outlasts its wait.
+
+        Returns once the thread and those it ran work on have ended; closing again does nothing."""
+        if not self._thread.is_alive():
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(self._end(), self._loop).result(timeout=_TIMEOUT_S)
         finally:
             self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join(timeout=_TIMEOUT_S)

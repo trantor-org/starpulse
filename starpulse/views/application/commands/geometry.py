@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from typing import Any
 
 from sqlalchemy import Engine
@@ -34,17 +35,29 @@ def saved(engine: Engine, machines: Machines, roles: Mapping[str, Any], phase: s
 
 
 def save(
-    engine: Engine, machines: Machines, roles: Mapping[str, Any], phase: str | None, *, serving: bool = False
+    engine: Engine,
+    machines: Machines,
+    roles: Mapping[str, Any],
+    phase: str | None,
+    *,
+    serving: bool = False,
+    stop: Event | None = None,
 ) -> None:
     """Work out and store each level the store holds for other machines or code. With `serving`, this process draws these
-    machines, so it holds what it works out too; without, what it holds stays as it was."""
+    machines, so it holds what it works out too; without, what it holds stays as it was. Once `stop` is set, a serving
+    process starts no further level."""
     stored = geometry.versions(engine)
     stale = [level for level in _levels(machines, roles, phase) if stored.get(level.name) != level.version]
-    # Each `work` runs in its own interpreter, under its own GIL, so threads run the searches side by side. A serving
-    # process takes them one at a time: a pool's threads are joined at exit, so its stop would wait for them.
+    if serving:
+        # one at a time: a pool's threads are joined at exit, so this process's stop would wait for all of them
+        for level in stale:
+            if stop and stop.is_set():
+                return
+            geometry.keep(engine, level.name, level.version, level.layout())
+        return
+    # each `work` runs in its own interpreter, under its own GIL, so threads run the searches side by side
     with ThreadPoolExecutor() as pool:
-        worked = map(Level.layout, stale) if serving else pool.map(lambda level: level.work(), stale)
-        for level, layout in zip(stale, worked, strict=True):
+        for level, layout in zip(stale, pool.map(lambda level: level.work(), stale), strict=True):
             geometry.keep(engine, level.name, level.version, layout)
 
 
