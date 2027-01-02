@@ -7,12 +7,12 @@ import json
 from collections.abc import Iterable
 from pathlib import PurePath, PurePosixPath
 
+from starpulse.contracts.values.state_values import HarnessTool
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
 __all__ = ["NATIVE", "scope_through"]
 
-#: The harness tools a lane's `tools` allow or leave out; a tool not listed here is never denied.
-NATIVE = ("Agent", "Bash", "Edit", "Glob", "Grep", "NotebookEdit", "Read", "WebFetch", "WebSearch", "Write")
+NATIVE = tuple(tool.value for tool in HarnessTool)
 
 
 # Prints the settings and the ledger, each ended by a NUL, and nothing when the worktree folder is not there

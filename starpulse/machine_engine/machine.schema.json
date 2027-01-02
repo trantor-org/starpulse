@@ -217,6 +217,7 @@
           "type": "string",
           "minLength": 1
         },
+        "tools": {"description": "The harness tools the lane allows a session holding a task in it: every other native tool is denied in its worktree's local settings. A state without it denies nothing.", "type": "array", "items": {"enum": ["Agent", "Bash", "Edit", "Glob", "Grep", "NotebookEdit", "Read", "WebFetch", "WebSearch", "Write"]}, "minItems": 1, "uniqueItems": true},
         "uuid": {
           "description": "The stored state's id. Carry it to keep the id when the state is re-keyed; a state without one keeps the id its key held.",
           "type": "string",

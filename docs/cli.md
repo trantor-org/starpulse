@@ -155,7 +155,8 @@ the command tools, no exit tool, and its harness tools are not scoped. A header 
 `instructions`. It lists only that lane's exit tools and API tools and refuses any other call before anything runs. An exit that lands the
 task in a lane answers with that lane's name, sends `notifications/tools/list_changed`, and rewrites the
 worktree's `.claude/settings.local.json` `permissions.deny` so the harness's own tools (`Agent`, `Bash`, `Edit`, …) are the
-lane's `tools` and no more. A lane that declares no tools denies nothing. A denial the
+lane's `tools` and no more. A lane's `tools` is a list on its state of the Board machine (`tools: [Read, Grep]`), taken from `Agent`, `Bash`,
+`Edit`, `Glob`, `Grep`, `NotebookEdit`, `Read`, `WebFetch`, `WebSearch` and `Write`. A lane that declares none denies nothing. A denial the
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
 A caller names its account by its settings folder, empty for the default account, and one that sends no header is

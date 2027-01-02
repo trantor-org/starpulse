@@ -56,7 +56,8 @@ def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
             exits.setdefault(
                 name, ExitTool(name, writer["event"], leaving[writer["event"]], schema_of(arguments_of(name)))
             )
-    return LaneSurface(exits=tuple(exits.values()))
+    allowed = next((state.get("tools", ()) for state in machine["states"] if state["id"] == lane), ())
+    return LaneSurface(tools=tuple(allowed), exits=tuple(exits.values()))
 
 
 def lanes_of(machine: Mapping[str, Any]) -> dict[str, dict[str, Any]]:

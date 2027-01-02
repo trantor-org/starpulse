@@ -17,7 +17,7 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api, _Request
-from starpulse.contracts.values.state_values import MachineTypeName, StepKindName
+from starpulse.contracts.values.state_values import HarnessTool, MachineTypeName, StepKindName
 from starpulse.contracts.values.task_values import Resolution
 
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
@@ -101,6 +101,7 @@ class MachineState(_Request):
     outcome: Text | None = None
     pulls: Literal["ready", "resolved"] | None = None
     skill: Text | None = None
+    tools: Annotated[list[HarnessTool], Field(min_length=1)] | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
 
