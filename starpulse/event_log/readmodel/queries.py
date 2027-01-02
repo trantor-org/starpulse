@@ -291,6 +291,11 @@ MILESTONE_COUNTS = (
 )
 
 
+def open_milestone_counts() -> Select:
+    """The key and `MILESTONE_COUNTS` of each milestone not archived."""
+    return select(milestones.c.key, MILESTONE_COUNTS).where(milestones.c.archived.is_(False))
+
+
 def held_tasks(finished: bool = False) -> Select[Any, Any, str]:
     """The key and State of each open Task (`is_open`); with `finished`, of each unarchived one, ended ones of any age
     included, which is every Task a machine change must still find a State for."""
