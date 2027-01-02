@@ -31,6 +31,7 @@ from typing import Any
 from starpulse.board.model import declared_views
 from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts.requests.writer import CLOUD_TOKEN_ENV
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log.asks import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.metrics import child_cpu
@@ -41,7 +42,7 @@ from starpulse.event_log.sessions.helpers import Helpers
 from starpulse.event_log.sessions.planned_stops import PlannedStops
 from starpulse.event_log.sessions.tool_calls import ToolCalls
 from starpulse.event_log.sessions.unreached import Unreached
-from starpulse.event_log.state import served_tools
+from starpulse.event_log.state import declared, served_tools
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.display_settings import DisplaySettings
 from starpulse.event_log.state.validation_profile import kept_profile
@@ -280,6 +281,9 @@ def serve_page(
         else host.scheduler(log, state)
     )
     answers = link_events.Answers(log, stop)
+    # settings and the program name these; each takes a row here, before any request asks its `id`
+    account_keys = [(account.harness, account.name) for account in config.accounts]
+    declared.keep(log.engine, account_keys, list(Harness), CATALOG)
     accounts, routes = host.account_seams(config, log, feed)
     registrations = inbox.registry_of(path, config.bridge.sessions_dir)
     report_session = session.publisher(f"nats://127.0.0.1:{config.bridge.port}")

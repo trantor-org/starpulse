@@ -10,6 +10,7 @@ from collections.abc import Iterable
 
 KINDS = ("durable", "derived", "ephemeral", "dead")
 CLASSES: dict[str, str] = {
+    "accounts": "durable",
     "actor_history": "durable",
     "adapter_config": "durable",
     "board_ends": "derived",
@@ -18,6 +19,7 @@ CLASSES: dict[str, str] = {
     "event_outbox": "ephemeral",
     "github_pulls": "durable",
     "harness_config": "durable",
+    "harnesses": "durable",
     "machine_active": "durable",
     "machine_event_old_states": "durable",
     "machine_events": "durable",
@@ -91,6 +93,7 @@ UNREAD_ROLES = frozenset[str]()
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
 #: package names the script.
 READERS: dict[str, str] = {
+    "accounts": "the `id` `GET /api/v1/accounts` answers",
     "actor_history": "`GET /api/v1/actor/history` and the task actor, which closes the actions a restart cut off",
     "adapter_config": "the adapters the Admin API configures and the config loader runs",
     "board_ends": "each write and read that asks whether a task's state ends it, and the milestone triggers",
@@ -99,6 +102,7 @@ READERS: dict[str, str] = {
     "event_outbox": "the event log's publish to JetStream",
     "github_pulls": "the GitHub adapter's pull request working values",
     "harness_config": "the harness config an operator kept",
+    "harnesses": "the `id` `GET /api/v1/harnesses` answers",
     "machine_active": "the machine registry",
     "machine_event_old_states": "the downgrade of revision d6f1b9c3a7e2, which puts each corrected entry's old state back",
     "machine_events": "machine state, lane history, the board import and session delivery",

@@ -289,6 +289,23 @@ harness_config = Table(
     one_of("harness_config", "usage_period", list(map(str, UsagePeriod))),
 )
 
+#: Each account settings have named and each harness the program runs, which gives it the `id` the API answers. Settings
+#: and the program say what each is; the row only names it.
+accounts = Table(
+    "accounts",
+    metadata,
+    uuid_id(),
+    Column("harness", String, nullable=False),
+    Column("name", String, nullable=False),
+    UniqueConstraint("harness", "name"),
+)
+harnesses = Table(
+    "harnesses",
+    metadata,
+    uuid_id(),
+    Column("name", String, nullable=False, unique=True),
+)
+
 #: The rules of the owner's validation profile as last applied, in one row, with the revision that rises when they
 #: change, and the file last refused while it is. No row means no rule.
 validation_profile = Table(

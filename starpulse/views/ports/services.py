@@ -158,3 +158,7 @@ class Services:
     def harness_config(self) -> Harnesses | None:
         """The harness config `GET /api/v1/harnesses` answers and `:start` checks: the kept one, else the declared one."""
         return self.harness_settings.read() if self.harness_settings else self.harnesses
+
+    def harness_ids(self) -> Mapping[str, str]:
+        """The id of each harness's row, by its name; none where the server keeps no harness config."""
+        return self.harness_settings.ids() if self.harness_settings else {}

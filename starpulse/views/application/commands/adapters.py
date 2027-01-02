@@ -31,7 +31,7 @@ def _known[T](adapters: Adapters, name: str, act: Callable[[], T]) -> T:
 
 
 def _model(stored: Stored) -> AdapterConfig:
-    return AdapterConfig(name=stored.name, enabled=stored.enabled, settings=stored.settings)
+    return AdapterConfig.model_validate(stored._asdict())  # refused with no `id`: a server keeps every row
 
 
 def adapters_list(adapters: Adapters | None) -> AdapterConfigs:

@@ -193,6 +193,7 @@ from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
+    from starpulse.views.ports.services import Services
 
 _tracer = trace.get_tracer("starpulse")
 #: A `pageToken`'s parts: the session and harness the page ended on, and its filter.
@@ -427,14 +428,17 @@ def reconnect_account(request: Request) -> AccountV1:
     return AccountV1.model_validate(record)
 
 
-def _harnesses_body(kept: dict[str, Any]) -> HarnessesV1:
-    return etagged(HarnessesV1, kept, include={"tiers", "harnesses"})
+def _harnesses_body(services: Services, kept: dict[str, Any]) -> HarnessesV1:
+    ids = services.harness_ids()
+    listed = [{**harness, "id": ids[harness["name"]]} for harness in kept["harnesses"]]
+    return etagged(HarnessesV1, {**kept, "harnesses": listed}, include={"tiers", "harnesses"})
 
 
 @answers("v1_harnesses")
 def harnesses(request: Request) -> HarnessesV1:
-    kept = seams(request).services.harness_config()
-    return _harnesses_body(kept.as_json() if kept else {"tiers": [], "harnesses": []})
+    services = seams(request).services
+    kept = services.harness_config()
+    return _harnesses_body(services, kept.as_json() if kept else {"tiers": [], "harnesses": []})
 
 
 @answers("v1_harness_models")
@@ -733,7 +737,7 @@ def routes(api: Api) -> list[ApiRoute]:
     def change(request: Request) -> HarnessesV1:
         sent = whole(request)
         written = put_harnesses(client(request), sent, settings, api.services.scheduler, HarnessesRequestV1)
-        return _harnesses_body(written.model_dump(exclude_unset=True))
+        return _harnesses_body(services, written.model_dump(exclude_unset=True))
 
     event_stream = ("200", "text/event-stream")
     asked = ("202", "application/json")

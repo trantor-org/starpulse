@@ -837,7 +837,7 @@ rows replace the `[github]` and `[claude_code]` tables of `starpulse.toml`, whic
 (`[github] removed: adapters are configured through the Admin API`). The Admin API writes them:
 
 ```
-GET /api/v1/admin/adapters          every adapter the server knows, enabled or not: {adapters: [{name, enabled, settings}], total}
+GET /api/v1/admin/adapters          every adapter the server knows, enabled or not: {adapters: [{id, name, enabled, settings}], total}
 GET /api/v1/admin/adapters/{name}   one adapter; a known adapter never configured is off with no settings, an unknown name is 404
 PATCH /api/v1/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, disable or configure; an omitted field stays as stored
 ```

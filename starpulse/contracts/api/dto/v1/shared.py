@@ -6,7 +6,7 @@
 from typing import Any, ClassVar, Literal, get_args
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request
@@ -223,6 +223,7 @@ class HarnessTierV1(HarnessTier):
 class HarnessBodyV1(HarnessBody):
     """A harness and its tiers."""
 
+    id: UUID = Field(description="The UUID of its row. Output only.", json_schema_extra={"readOnly": True})
     tiers: dict[str, HarnessTierV1] = Field(description="What each tier runs on this harness, by the tier's name.")
     usage_period: UsagePeriod | None = Field(
         None, alias="usagePeriod", description="How its usage renews; omitted when none is declared."
@@ -253,6 +254,7 @@ class HarnessBodyRequestV1(HarnessBodyRequest):
     """A harness as a PATCH takes it, whole, as GET answers it."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=False)
+    id: JsonValue = Field(None, exclude=True, json_schema_extra={"readOnly": True})
     tiers: dict[str, HarnessTierRequestV1]
     usage_period: UsagePeriod | None = Field(None, alias="usagePeriod")
     reset_day: int | None = Field(None, alias="resetDay")
