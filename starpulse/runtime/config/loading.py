@@ -743,10 +743,7 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
             file.bridge.port,
             file.bridge.store_dir,
             file.bridge.board,
-            # An empty table skips the call, so a test loading a config without one never runs the bridge's rules.
-            parse_rules({kind: rules.model_dump() for kind, rules in file.bridge.subscriptions.items()})
-            if file.bridge.subscriptions
-            else {},
+            parse_rules({kind: rules.model_dump() for kind, rules in file.bridge.subscriptions.items()}),
             file.bridge.sessions_dir,
             {topic: tuple(table.requires) for topic, table in file.bridge.topics.items()},
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},

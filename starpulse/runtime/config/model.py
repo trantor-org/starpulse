@@ -363,11 +363,12 @@ class BridgeFile(_Table):
         description="The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.",
     )
     subscriptions: dict[str, SubscriptionRulesFile] = Field(
-        default_factory=dict,
+        default_factory=lambda: {"default": SubscriptionRulesFile(claim=["task.{task}.>"])},
         description=(
             "The subjects a session subscribes to, by the `kind` field of the task it holds, "
             "`[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` "
-            "table's, or nothing without one; a session leaving the task drops the task's subjects."
+            "table's, or nothing without one; a session leaving the task drops the task's subjects. A file declaring no "
+            'table has a `default` of `claim = ["task.{task}.>"]`; an empty `[bridge.subscriptions.default]` turns it off.'
         ),
     )
 
