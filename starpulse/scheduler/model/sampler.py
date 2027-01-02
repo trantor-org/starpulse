@@ -25,6 +25,8 @@ class Reading:
     name: str
     use: float
     limit: float
+    #: For `sessions`, the slots in `use` held by starts still waiting.
+    waiting: int = 0
 
     @property
     def full(self) -> bool:

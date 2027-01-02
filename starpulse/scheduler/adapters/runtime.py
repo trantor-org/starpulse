@@ -129,9 +129,12 @@ class Runtime:
         gate = {r.name: r for r in self.loop.readings(selected)} if self.loop is not None and readings else {}
         dimensions = []
         for reading in readings:
-            judged = gate.get(reading.name, reading)
-            limit = self.policy.session_limit(selected) if reading.name == Dimension.SESSIONS else reading.limit
-            dimensions.append({"name": reading.name, "use": judged.use, "limit": limit})
+            use, limit = gate.get(reading.name, reading).use, reading.limit
+            if reading.name == Dimension.SESSIONS:
+                limit = self.policy.session_limit(selected)
+                # running sessions only: what admission judges also holds a slot for each waiting start
+                use = by[selected]["use"] if self.loop is not None else use
+            dimensions.append({"name": reading.name, "use": use, "limit": limit})
         body: dict[str, Any] = {
             "enabled": self.toggle.get(),
             "harness": selected,

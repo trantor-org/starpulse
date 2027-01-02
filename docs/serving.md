@@ -1341,7 +1341,7 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
   `[scheduler] cpu_excluded_groups` lists control groups (cgroup v2) whose use `cpu` leaves out, for work that runs at idle
   priority and yields to a session. Each covers the groups under it, so one inside another is refused. A group that does not
   exist counts as no use, so a mistyped path changes nothing, and `memory` always counts the whole host.
-- `sessions` counts the tasks with an active harness session; with a dispatch loop it counts the selected harness's `inFlight` sessions that are active, so a session stopped between a reply and its next tool result frees its slot.
+- `sessions` counts the tasks with an active harness session; with a dispatch loop it is the selected harness's `sessionsByHarness` use: running sessions only, without the starts still waiting.
 - `review` sums the `size-N` labels of the tasks in `review_lane`; a task without one counts 3.
 
 `inFlight`, `next`, `launching`, `pauses` and `needsOperator` come from the dispatch loop, so a server that runs none leaves them out.
@@ -1370,11 +1370,12 @@ Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `s
   last (see Fit and Order); its session frames the choice and parks for the operator's answer. It is `[]` when there
   are none.
 - `blockedBy` lists every gate holding admission back now, each as `{name, use, limit}` for `sessions`, `cpu`, `memory` or
-  `review`, in that order (`next.reason` still names the first). While the starter refuses a start with "N of M task
+  `review`, in that order (`next.reason` still names the first). The `sessions` use includes a slot for each waiting start, so it may exceed the `sessions` dimension's; its row then has `waiting`, the number of those starts. While the starter refuses a start with "N of M task
   sessions are live" it adds `{name: "start-limit", use: N, limit: M, count}`, where `count` is the refusals since the
   last accepted start. It is `[]` when nothing holds.
 - `gateHistory` is the last 20 gate readings (`at`, `dimensions`, `blockedBy`) the loop kept in its event log, newest
-  last. A row is added when the blocking gates change, or five minutes after the last row; the log keeps 100.
+  last. A row is added when the blocking gates change, or five minutes after the last row; the log keeps 100. A row's
+  `sessions` use is what admission judged, so it includes the waiting starts.
   It is the loop's own record and needs no Prometheus.
 
 `PATCH /api/v1/admin` with `{"autopilot": true}` or `{"autopilot": false}` sets the switch, and with
@@ -1392,7 +1393,7 @@ to at or over it, or back, logs one `StarPulse scheduler: <dimension> is full|fr
 StarPulse Admin's Scheduler card shows it: the switch with **On** or **Paused**, a meter per dimension (amber from
 80% of its limit, red past it, dimmed while the switch is off), the next pick as text (its task, title and `starting`
 in green or `waits: <reason>` in yellow, or, with no next pick, `Starting TASK-1 and 3 more` for the
-`launching` tasks and **Nothing eligible** when there are none), the count of sessions in flight (the selected
+`launching` tasks and **Nothing eligible** when there are none), the Blocked by row (when starts wait, sessions reads `sessions: 2 running, 13 waiting to start`), the count of sessions in flight (the selected
 harness's `sessionsByHarness` use, else the Sessions dimension's, else the length of `inFlight`), the session cap row, the CPU and memory limit rows, and the quiet hours row. A click on the switch sends the
 `PATCH` with no dialog, and a refusal shows its reason under the switch. The card reads `next` from the same body when it
 carries it, and shows no pick without it. It reads once when Admin opens and follows the `scheduler`
@@ -1549,8 +1550,8 @@ A Ready pick never queues for a slot: the task actor withdraws one the open slot
 work again, ranked afresh with the rest once its start cooldown ends. A pick refused for headroom, an account or a pause keeps
 waiting. The scheduler's admission, unlike Sessions, counts a slot as taken for each waiting start that needs one and for
 each live session on an eligible-lane task, both on the harness the pick opens on, so a sent pick's session holds its
-slot before its task is `in_progress`. The `scheduler` status's `blockedBy` counts those slots on that harness and its
-`sessions` dimension on the selected one; `sessionsByHarness` counts none of them.
+slot before its task is `in_progress`. The `scheduler` status's `blockedBy` counts those slots on that harness; its
+`sessions` dimension and `sessionsByHarness` count running sessions and none of the waiting starts.
 
 ### Dispatch
 

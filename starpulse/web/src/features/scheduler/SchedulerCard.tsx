@@ -42,7 +42,11 @@ function Meter({ d }: { d: Dimension }) {
 
 const why = (next: NextPick) => (upper(next.verdict) === "STARTING" ? "starting" : `waits: ${next.reason}`);
 
-const blockText = (b: Block) => [b.name, " ", b.use, "/", b.limit, b.count === null ? "" : " ×" + b.count].join("");
+/** One holding gate. A sessions gate also counts the slots held for starts not yet running, so it then says both apart. */
+const blockText = (b: Block) => {
+  if (b.waiting) return `${b.name}: ${b.use - b.waiting} running, ${b.waiting} waiting to start`;
+  return [b.name, " ", b.use, "/", b.limit, b.count === null ? "" : " ×" + b.count].join("");
+};
 
 /** The next pick as text: green when it starts, yellow with what it waits on; with none, the picked tasks still launching. */
 function Next({ on, next, launching }: { on: boolean; next: NextPick | null; launching: string[] }) {
@@ -313,7 +317,6 @@ export function SchedulerCard({
     );
   }
   const { on, dimensions, inFlight, next, launching, harness, pauses, fullAccounts } = current;
-  // the Sessions dimension also counts slots held for starts not yet running
   const running =
     current.sessionsByHarness[harness]?.use ??
     dimensions.find((d) => upper(d.name) === "SESSIONS")?.used ??
