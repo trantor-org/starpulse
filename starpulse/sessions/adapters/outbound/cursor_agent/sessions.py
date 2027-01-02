@@ -115,12 +115,13 @@ class CursorAgentSessions(ResumedSessions):
         hold: Callable[[str], None],  # Cursor takes no message: its line is its prompt
         worktree: str = "",
         text: str = "",
+        quiet: bool = False,
     ) -> list[str]:
         # --force skips the interactive allowlist stall in a non-interactive terminal.
         model = cursor_agent_notify.model_flags(agent)
         own = ["--worktree", worktree] if worktree else []
         line = f"{verb} {task}\n{text}" if text else f"{verb} {task}"
-        command = ["cursor-agent", "--resume", session, *model, *own, "--force", line]
+        command = ["cursor-agent", "--resume", session, *model, *own, "--force", *([] if quiet else [line])]
         return cursor_agent_notify.naming_worktree(command, worktree) if worktree else command
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:
