@@ -60,7 +60,7 @@ import re
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import suppress
-from functools import partial
+from functools import cache, partial
 from typing import TYPE_CHECKING
 
 from starpulse.board.adapters.holder_idle import gone_id
@@ -284,6 +284,14 @@ def _parked(event: Event, lane_of: Callable[[str], str | None] | None, roles: St
     if lane == roles.attention and _held_answer(event):
         return False
     return lane not in (roles.working, "unknown")
+
+
+def _judged_lane(event: Event, lane_of: Callable[[str], str | None] | None) -> str:
+    """The lane a holder's wake was judged by, empty for any other event."""
+    parts = event.subject.split(".")
+    if lane_of is None or parts[-1] not in _HOLDER_WAKES or len(parts) < 5:
+        return ""
+    return lane_of(parts[-2]) or ""
 
 
 def _unblocking(
@@ -634,7 +642,8 @@ def handing(state: Bucket, feed: Callable[[], BoardFeed | None]) -> HandOver:
         newest = {line.subject: line for line in lines}  # as a notifier posts them: what is counted is what is handed
         texts = {subject: line.text for subject, line in newest.items()}
         parts = {subject: (line.payload, line.asked) for subject, line in newest.items()}
-        start_requests.hand_events(state, task, session, texts, reason, parts)
+        lanes = {line.text: line.lane for line in newest.values() if line.lane}
+        start_requests.hand_events(state, task, session, texts, reason, parts, lanes)
         return True
 
     return hand
@@ -758,6 +767,8 @@ def route(
                     waking(own, reason)
 
             stated = roles()
+            # one read for each task: the filters and the count of what is sent judge the same lane
+            judged = None if lane_of is None else cache(lane_of)
             received = seen[key] = seen.pop(key, {})
             sent = worth_telling(
                 events,
@@ -768,7 +779,7 @@ def route(
                 quiet=quiet or {},
                 quiet_checks=quiet_checks,
                 head=head,
-                lane_of=lane_of,
+                lane_of=judged,
                 open_pull=open_pull,
                 closed=closed,
                 waiting=None if waiting is None else partial(waiting, session),
@@ -776,7 +787,10 @@ def route(
             )
             held = [event for event in sent if held_back(event, frozen)]
             sent = [event for event in sent if event not in held]
-            lines = [dataclasses.replace(line_for(event), asked=_subscribed(event)) for event in sent]
+            lines = [
+                dataclasses.replace(line_for(event), asked=_subscribed(event), lane=_judged_lane(event, judged))
+                for event in sent
+            ]
             before = dict(received)
 
             def remember() -> None:

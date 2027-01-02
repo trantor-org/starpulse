@@ -69,7 +69,8 @@ class AwaitingReport:
         if waits and self.running(session):
             return False
         sending = {subject: (line.text, line.payload, line.asked) for subject, line in rest.items()}
-        prompted.sent(self.state, session, sending, time.time(), done)
+        lanes = {line.text: line.lane for line in rest.values() if line.lane}
+        prompted.sent(self.state, session, sending, time.time(), done, lanes)
         if self.inner.notify(registration, list(rest.values())):
             self.woke(session)
         else:

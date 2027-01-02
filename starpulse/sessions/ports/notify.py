@@ -16,12 +16,14 @@ DIRECTORY = "starpulse-sessions"
 @dataclass(frozen=True)
 class Line:
     """One event as one line of text, on the subject it was published to, a `session-line`'s with a digest of its text;
-    `payload` is the text without the event id. `asked` is whether only the session's own `board_subscribe` brought it, no claim of its."""
+    `payload` is the text without the event id. `asked` is whether only the session's own `board_subscribe` brought it, no claim of its. `lane` is the lane
+    delivery judged a holder's wake by, empty for a line counted by the lane its task is in then."""
 
     subject: str
     text: str
     payload: str = field(default="", compare=False)
     asked: bool = field(default=False, compare=False)
+    lane: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)

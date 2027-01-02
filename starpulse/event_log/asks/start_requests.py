@@ -156,20 +156,25 @@ def hand_events(
     lines: Mapping[str, str],
     reason: str,
     parts: Mapping[str, Sequence[object]] | None = None,
+    lanes: Mapping[str, str] | None = None,
 ) -> None:
     """Hand the task actor the event `lines` of `task`, by subject, whose ended `session` the bridge leaves alone,
     beside those it has not sent yet: the newest of a subject replaces the one before. Lines `hold_handed` keeps stay
-    kept. `parts` are each line's `[payload, asked]`, for its count once a session has it."""
+    kept. `parts` are each line's `[payload, asked]` and `lanes`, by text, each judged line's lane, for its count once a
+    session has it."""
 
     def add(row: object) -> dict[str, Any]:
         before = row if isinstance(row, dict) else {"lines": {}}
         kept_parts = {**before.get("parts", {}), **{subject: list(part) for subject, part in (parts or {}).items()}}
+        kept_lines = {**before["lines"], **lines}
+        judged = {**before.get("lanes", {}), **(lanes or {})}
         return {
             **before,
             "session": session,
             "reason": reason,
-            "lines": {**before["lines"], **lines},
+            "lines": kept_lines,
             "parts": kept_parts,
+            "lanes": {text: lane for text, lane in judged.items() if text in kept_lines.values()},
         }
 
     kept.swap_entry(state, HANDED, task, add)
