@@ -786,7 +786,11 @@ class Loop:
         return out
 
     def _decide(
-        self, readings: list[Reading], skipped: set[str], log: bool = True
+        self,
+        readings: list[Reading],
+        skipped: set[str],
+        log: bool = True,
+        progress: Mapping[str, tuple[int, int]] | None = None,
     ) -> tuple[list[dict[str, Any]], list[Decision]]:
         """The open tasks with the running, `skipped` and merged ones unworkable, and `decide`'s verdict on them over
         `readings`, for the eligible lane."""
@@ -801,6 +805,7 @@ class Loop:
             readings,
             self._policy,
             log=log,
+            progress=self._feed.milestone_progress() if progress is None else progress,
             refusals_logged=self._refusals_logged,
             incidents=self._feed.open_incidents(),
         )
@@ -951,8 +956,9 @@ class Loop:
         self._slots_logged = False
         last: tuple[list[Reading], list[Decision]] | None = None
         skipped = set(start_requests.failed(self._bucket))  # the task actor parks these
+        progress = self._feed.milestone_progress()  # once a pass, however many it starts
         while readings := self.readings():
-            tasks, decisions = self._decide(readings, skipped)
+            tasks, decisions = self._decide(readings, skipped, progress=progress)
             last = (readings, decisions)
             if (picked := next((d for d in decisions if d.admitted), None)) is None:
                 break

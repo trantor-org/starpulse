@@ -3,9 +3,9 @@
 A task's demand is its prior: its points times its tier's weight. A `BLOCKER` task goes first and holds the room
 it needs from every other Ready task, so it takes the next room that frees, never past a limit. The tasks that fit go in
 the order of the task's `derived_tier` (a `regression` label, a bug, the rest, a `decide` task), except that a task high
-on both Impact and Urgency goes directly after the regressions. Then come the heaviest Priority weight, the most open
-tasks it holds alone (those whose unfinished dependencies lead back to it and no other task), the deepest critical path
-and the id; no count lifts a task across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other
+on both Impact and Urgency goes directly after the regressions. Then come the heaviest Priority weight, the share done
+of a milestone at 90% or more, the most open tasks it holds alone (those whose unfinished dependencies lead back to it
+and no other task), the deepest critical path and the id; no count lifts a task across tiers. A task in a `LEFTOVER_TIERS` tier (`decide`) ranks after every other
 task and is priced against the headroom less the demand of every other task admitted, so it takes only the room the
 others leave. Its session frames the choice and parks for the operator.
 
@@ -152,9 +152,18 @@ def _held_alone(tasks: Collection[Mapping[str, Any]]) -> Counter[str]:
     return Counter(root for task_id, roots in reached.items() if len(roots) == 1 for root in roots if root != task_id)
 
 
-def _enforced_key(task: Mapping[str, Any], held_alone: int, weight: float, depth: int) -> tuple[Any, ...]:
+def _nearly_done(task: Mapping[str, Any], progress: Mapping[str, tuple[int, int]]) -> float:
+    """The share of `task`'s milestone that is done when that is 90% or more, else 0."""
+    done, total = progress.get(task.get("milestone") or "", (0, 0))
+    return done / total if total and 10 * done >= 9 * total else 0.0
+
+
+def _enforced_key(
+    task: Mapping[str, Any], nearly_done: float, held_alone: int, weight: float, depth: int
+) -> tuple[Any, ...]:
     """Where `task` goes in the enforced order, a lower key first: a blocker, then a leftover tier last. Of the others,
-    a regression, then a task high on both Impact and Urgency; then tier, weight, tasks held alone, depth and id."""
+    a regression, then a task high on both Impact and Urgency; then tier, weight, its milestone's share
+    (`_nearly_done`), tasks held alone, depth and id."""
     return (
         not _blocker(task),
         _leftover(task),
@@ -162,6 +171,7 @@ def _enforced_key(task: Mapping[str, Any], held_alone: int, weight: float, depth
         not _high_on_both(task),
         TIERS.index(_rank(task)),
         -weight,
+        -nearly_done,
         -held_alone,
         -depth,
         task["id"],
@@ -188,11 +198,19 @@ def _depths(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
     return {task["id"]: depth(task["id"], frozenset()) for task in tasks}
 
 
-def places(tasks: Collection[Mapping[str, Any]], policy: Scheduler) -> dict[str, tuple[Any, ...]]:
+def places(
+    tasks: Collection[Mapping[str, Any]], policy: Scheduler, progress: Mapping[str, tuple[int, int]]
+) -> dict[str, tuple[Any, ...]]:
     """Each open task's place in the enforced order, a lower one going first: the order the held picks launch in."""
     depths, held_alone = _depths(tasks), _held_alone(tasks)
     return {
-        task["id"]: _enforced_key(task, held_alone[task["id"]], policy.priority_of(task)[1], depths[task["id"]])
+        task["id"]: _enforced_key(
+            task,
+            _nearly_done(task, progress),
+            held_alone[task["id"]],
+            policy.priority_of(task)[1],
+            depths[task["id"]],
+        )
         for task in tasks
     }
 
@@ -238,6 +256,7 @@ def decide(
     log: bool = True,
     refusals_logged: dict[str, str | None] | None = None,
     incidents: Collection[Mapping[str, Any]] = (),
+    progress: Mapping[str, tuple[int, int]] | None = None,
 ) -> list[Decision]:
     """A decision for each workable task of `tasks` in `lane`, the admitted first in enforced order, then the refused.
 
@@ -298,7 +317,8 @@ def decide(
         decision = Decision(
             task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit
         )
-        keys[decision.task] = _enforced_key(task, held_alone[decision.task], weight, decision.depth)
+        nearly_done = _nearly_done(task, progress or {})
+        keys[decision.task] = _enforced_key(task, nearly_done, held_alone[decision.task], weight, decision.depth)
         decisions.append(decision)
     admitted = [d for d in decisions if d.admitted]
     enforced = sorted(admitted, key=lambda d: keys[d.task])

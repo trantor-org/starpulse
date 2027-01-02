@@ -267,8 +267,9 @@ def read_model_detail(
 
 
 class ViewMethods:
-    _read_model: ReadModel  # `BoardFeed` sets all five
+    _read_model: ReadModel  # `BoardFeed` sets all six
     _clock: Callable[[], float]
+    _turned: dict[str, str]
     _drawn: Mapping[str, dict]
     _delivery_phase: str | None
     row_revision: int
@@ -417,6 +418,10 @@ class ViewMethods:
     def milestone_counts(self) -> dict[str, int]:
         """How many unarchived Done Tasks off the board each milestone holds."""
         return self._read_model.milestone_done(self._roles.resting_end, self.done_since())
+
+    def milestone_progress(self) -> dict[str, tuple[int, int]]:
+        """Each open milestone's `done` and `total` task counts, by its key."""
+        return self._read_model.milestone_progress(self._roles.resting_end)
 
     def archived_today(self) -> int:
         """How many Tasks of the Archived lane were archived since the board's midnight."""

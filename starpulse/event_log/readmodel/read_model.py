@@ -463,6 +463,13 @@ class ReadModel:
         with self._reading() as db:
             return {milestone: count for milestone, count in db.execute(queries.milestone_done(done, since))}
 
+    def milestone_progress(self, done: str) -> dict[str, tuple[int, int]]:
+        """The done and total unarchived Tasks of each milestone not archived, counted as the milestones API counts."""
+        with self._reading() as db:
+            rows = db.execute(queries.open_milestone_counts(), {"finished": done})
+            counted = {row.key: from_json(row.counts) for row in rows}
+        return {key: (finished, total) for key, (total, finished) in counted.items()}
+
     def cold_done(self, done: str, since: float, only: str | None = None) -> dict[str, str]:
         """The milestone of each Done Task `milestone_done` counts, by id; `only` limits them to one Task."""
         with self._reading() as db:
