@@ -207,7 +207,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "open_turn", "op": "unset" },
@@ -239,7 +241,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "ask" }] },
@@ -272,7 +276,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "open_turn", "op": "unset" },
@@ -303,7 +309,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
@@ -320,7 +328,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
@@ -340,7 +350,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
@@ -369,7 +381,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "open_turn", "op": "unset" },
@@ -386,7 +400,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           {
@@ -408,7 +424,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "dispatch_in", "op": "set" }
@@ -424,7 +442,9 @@
           {
             "none": [
               { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
-              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
             ]
           },
           { "subject": "task", "field": "dispatch_in", "op": "set" }
@@ -437,7 +457,13 @@
       "hook": { "point": "condition", "lane": "backlog" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+            ]
+          },
           { "subject": "task", "field": "requests", "op": "has", "value": "move" }
         ]
       },
@@ -448,7 +474,13 @@
       "hook": { "point": "condition", "lane": "in_progress" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+            ]
+          },
           { "subject": "task", "field": "requests", "op": "has", "value": "move" }
         ]
       },
@@ -459,7 +491,13 @@
       "hook": { "point": "condition", "lane": "review" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+            ]
+          },
           { "subject": "task", "field": "requests", "op": "has", "value": "move" }
         ]
       },
@@ -470,11 +508,125 @@
       "hook": { "point": "condition", "lane": "needs_attention" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+            ]
+          },
           { "subject": "task", "field": "requests", "op": "has", "value": "move" }
         ]
       },
       "action": { "kind": "post_event", "machine": "board", "event": "OPERATOR_MOVE" }
+    },
+    {
+      "name": "backlog-freeze_requested",
+      "hook": { "point": "condition", "lane": "backlog" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "FREEZE" }
+    },
+    {
+      "name": "in_progress-freeze_requested",
+      "hook": { "point": "condition", "lane": "in_progress" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "FREEZE" }
+    },
+    {
+      "name": "review-freeze_requested",
+      "hook": { "point": "condition", "lane": "review" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "FREEZE" }
+    },
+    {
+      "name": "needs_attention-freeze_requested",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "FREEZE" }
+    },
+    {
+      "name": "backlog-unfreeze_requested",
+      "hook": { "point": "condition", "lane": "backlog" },
+      "condition": {
+        "all": [
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+            ]
+          },
+          { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "UNFREEZE" }
+    },
+    {
+      "name": "in_progress-unfreeze_requested",
+      "hook": { "point": "condition", "lane": "in_progress" },
+      "condition": {
+        "all": [
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+            ]
+          },
+          { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "UNFREEZE" }
+    },
+    {
+      "name": "review-unfreeze_requested",
+      "hook": { "point": "condition", "lane": "review" },
+      "condition": {
+        "all": [
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+            ]
+          },
+          { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "UNFREEZE" }
+    },
+    {
+      "name": "needs_attention-unfreeze_requested",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "freeze" }
+            ]
+          },
+          { "subject": "task", "field": "requests", "op": "has", "value": "unfreeze" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "UNFREEZE" }
     }
   ],
   "roles": {

@@ -2266,7 +2266,10 @@ rules every other rule of a lane gives way to, since running `init` again change
 Progress task moves it to Needs attention once its turn ends; an install whose `board.yaml` has no `DEFER` move adds
 `DEFER: [{from: in_progress, to: needs_attention}]` and the `in_progress-ask_requested` binding of a new install's
 `session-steps` policy, since running `init` again changes
-neither. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
+neither. A freeze or unfreeze request is carried out by the board's `FREEZE` and `UNFREEZE` moves, which keep the
+State, and the rule of the task's lane; an install without them, where the request is recorded and never carried out,
+takes both from a new install's `board.yaml` and `session-steps` policy, including the conditions by which the other
+rules give way to them. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
 `role: waiting`. A task a session takes moves from Backlog to In Progress; an install whose policy predates that rule
 adds the `backlog-dispatch_in` binding of a new install's `session-steps`, since running `init` again leaves its policy
 alone. Policy writes refuse two rules that could move one task at once, so a rule you add from a new install's policy
