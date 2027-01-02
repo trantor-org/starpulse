@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlalchemy import MetaData, Table, insert
 
 from starpulse.contracts.tasks.classification import CHECKED
+from starpulse.contracts.tasks.keys import key_parts
 from starpulse.event_log.machines import machine_refs
 from starpulse.history import HistoryStore
 from starpulse.testing.store.event_log import migrated
@@ -28,7 +29,12 @@ def lane_history(base: Path, task: str, moves: Sequence[tuple[float, str]]) -> H
         for column in tasks.c
         if not column.nullable and column.server_default is None
     }
-    row = blank | {field: values[0] for field, values in CHECKED.items() if field in blank} | {"key": task, "id": task}
+    row = (
+        blank
+        | {field: values[0] for field, values in CHECKED.items() if field in blank}
+        | key_parts(task)
+        | {"id": task}
+    )
     with store.engine.begin() as db:
         db.execute(insert(tasks), [row])
         machine_refs.declare(db, "board", list(dict.fromkeys(lane for _at, lane in moves)))

@@ -902,6 +902,11 @@ fn columns(
     now: f64,
 ) -> Result<Vec<(&'static str, Sql)>, Stop> {
     let at = stored(db, now)?;
+    // the key `file` drew is `<prefix>-<number>`: the store holds the two beside it
+    let (label, number) = key
+        .rsplit_once('-')
+        .and_then(|(label, number)| Some((label, number.parse::<i64>().ok()?)))
+        .ok_or_else(|| Stop::Malformed(format!("{key} is not a task key")))?;
     let done: bool = db.query_row(
         &format!("SELECT coalesce(?1 IN ({}), 0)", board::RESTING_STATE_IDS),
         bound![state.map(str::to_owned)],
@@ -923,6 +928,8 @@ fn columns(
     let mut columns: Vec<(&'static str, Sql)> = vec![
         ("id", Sql::Text(uuid.to_owned())),
         ("key", Sql::Text(key.to_owned())),
+        ("key_label", Sql::Text(label.to_owned())),
+        ("key_number", Sql::Integer(number)),
         ("version", Sql::Integer(2)),
         ("created_on", Sql::Text(at.clone())),
         ("updated_on", Sql::Text(at.clone())),
