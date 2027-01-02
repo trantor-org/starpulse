@@ -142,6 +142,7 @@ def park_task(
         "by": who.created_by,
         "lanes": {name: roles.meant(role) for name, role in roles_of.items()} | {"resting": roles.resting_end},
         "alerts": published(feed.alert_rules) if feed.alert_rules else None,
+        "board_name": feed.board_name,
     }
     refusal = partial(_park_refusal, feed, task)
     with feed.recording_of(task), parking(park), awaiting({}, refusal):

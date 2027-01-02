@@ -26,6 +26,7 @@ from starpulse.board.model.writes import (
     LaneRequest,
     Written,
     answer_task,
+    answers_waits,
     awaited,
     chain_depth,
     checked_request,
@@ -547,6 +548,8 @@ class TaskHistory:
         if sent is None:
             return None
         if "refused" in sent:
+            if not answers_waits():  # no request to answer in its own words, as a direct board edit is
+                return Written(False, f"{task}: {sent.get('reason') or sent['refused']}")
             raise wait_refusal(sent)
         if sent.get("declared"):  # the board machine's held table lacks the state the writer declared for the move
             held_reads.drop(engine)

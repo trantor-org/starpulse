@@ -25,7 +25,7 @@ use crate::event_log::EventLog;
 use crate::guard::{Config, Task};
 use crate::loaded::{Cache, loaded};
 use crate::moving::{self, Moved, Moving};
-use crate::park::{Halt, Park};
+use crate::park::{self, Halt, Park};
 use crate::refusal::{Invalid, truthy};
 use crate::relations;
 use crate::reopening::{self, Reopening};
@@ -162,6 +162,9 @@ pub struct EditTask {
     /// A park the write judges and plans over the task as it stands, adding what it writes to the edit.
     #[serde(default)]
     park: Option<Park>,
+    /// Set on the edit a park adds up to, whose waits the park judged.
+    #[serde(skip)]
+    parked_waits: bool,
     /// A lane move, or one asked of the task actor, the write judges and plans over the task as it stands.
     #[serde(default)]
     moving: Option<Moving>,
@@ -435,6 +438,9 @@ impl EditTask {
             Err(refusal) => return Ok(refusal),
         };
         let made = self.made(&record, &held, &allowed).map_err(refused)?;
+        if let Some(refusal) = self.unreleasable(db, cache, &record, &held, &made)? {
+            return Ok(refusal);
+        }
         // a request that changes nothing writes nothing, so no rule judges it
         let idle = self.request.is_some() && made.events.is_empty();
         let warnings = if self.judged_by_rules() && !idle {
@@ -453,6 +459,42 @@ impl EditTask {
             answer["card"] = json!(card.transpose()?);
         }
         Ok(answer)
+    }
+
+    /// Why a park would refuse an event wait the edit adds to a Waiting task, as `{refused, ...}`.
+    fn unreleasable(
+        &self,
+        db: &Transaction,
+        cache: &mut Cache,
+        record: &Map<String, Value>,
+        held: &Held,
+        made: &Made,
+    ) -> Result<Option<Value>, Stop> {
+        let waiting = self.board.waiting.as_ref();
+        if self.parked_waits || waiting != Some(&held.state) {
+            return Ok(None);
+        }
+        let before = items(record, "startCriteria");
+        let added: Vec<Value> = items(&made.record, "startCriteria")
+            .iter()
+            .filter(|each| each["kind"] == criteria_kind::EVENT)
+            .filter(|each| !before.iter().any(|old| old["subject"] == each["subject"]))
+            .cloned()
+            .collect();
+        if added.is_empty() {
+            return Ok(None);
+        }
+        let sent = self.request.as_ref();
+        let alerts = sent.and_then(|sent| sent.alerts.as_deref());
+        let board_name = sent.and_then(|sent| sent.board_name.as_deref());
+        let awaits = awaits_merge(db, cache, record)?;
+        match park::event_waits(
+            db, &held.uuid, &self.task, awaits, &added, alerts, board_name,
+        ) {
+            Ok(()) => Ok(None),
+            Err(Halt::Refused(refusal)) => Ok(Some(refusal)),
+            Err(Halt::Failed(stop)) => Err(stop),
+        }
     }
 
     /// The park of the edit, planned for a process no writer serves over the `record` and `held` state it read and the
@@ -511,6 +553,7 @@ impl EditTask {
         };
         let mut edit = self.clone();
         edit.park = None;
+        edit.parked_waits = true;
         edit.changes.extend(planned.changes);
         edit.comments.insert(0, planned.comment);
         edit.events.extend(planned.events);

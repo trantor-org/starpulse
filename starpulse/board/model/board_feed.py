@@ -107,6 +107,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         sequences: Mapping[str, Sequence[str]] | None = None,
         timezone: str = "UTC",
         render_approval: str = "",
+        board_name: str | None = None,
     ) -> None:
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
@@ -160,6 +161,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self.changes = changes
         #: The file declaring the alert rules a park may wait on (`[board] alert_rules`); None: any rule.
         self.alert_rules = alert_rules
+        #: The board name the bridge publishes under (`[bridge] board`), which an event wait must name; None: any.
+        self.board_name = board_name
         self._lock = threading.RLock()
         #: Each task's `recording_of`, made on first use.
         self._recording_of: dict[str, threading.RLock] = {}
