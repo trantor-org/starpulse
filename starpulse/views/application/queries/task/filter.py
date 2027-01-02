@@ -21,6 +21,7 @@ _COMPARED = dict(zip(ORDERS, (lt, le, gt, ge), strict=True))
 TAKES = {
     "id": Takes((*EQUALS, ":"), "with this key or id"),
     "state": Takes(EQUALS, "in this lane"),
+    "machineStateId": Takes(EQUALS, "in the machine state with this UUID, or one nested under it"),
     "assignee": Takes(EQUALS, "held by this session"),
     "sessionId": Takes(EQUALS, "held by the session with this UUID"),
     "source.producer": Takes(EQUALS, "filed by this program"),
@@ -162,6 +163,8 @@ def _values(field: str, listed: Mapping[str, Any]) -> tuple[str, ...]:
     card = listed["card"]
     if field == "id":
         return card["key"], card["id"]
+    if field == "machineStateId":
+        return (*listed["states"], listed["phase"])
     if field.startswith("source."):
         return ((card["source"] or {}).get(field.removeprefix("source."), ""),)
     if field == "milestoneId":

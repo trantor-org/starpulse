@@ -168,7 +168,8 @@ class TaskChangesV1:
 
     def change(self, position: int, kind: str, data: dict) -> bytes | None:
         """The `TaskChangeV1` at `position` as JSON: a Task's card, or none for the page to remove one the filter no
-        longer keeps; a move of a Task it keeps. None for any other change."""
+        longer keeps; a move of a Task it keeps. A move that can change whether a `machineStateId` filter keeps the Task
+        is its card or removal too. None for any other change."""
         if kind not in TASK_CHANGES:
             return None
         if outdated(kind, data):
@@ -176,10 +177,22 @@ class TaskChangesV1:
         # a Task with no row or no UUID has nothing to name it by
         if not (listed := data["listed"]) or not (uuid := listed["card"]["id"]):
             return None
-        kept = keeps(self._selection(), listed, self._feed.roles.resting_end or "")
-        if kind == "move":
+        selection = self._selection()
+        kept = keeps(selection, listed, self._feed.roles.resting_end or "")
+        if kind == "move" and not self._replaces(selection, data["machine"]):
             return _change(position, uuid, to_json({"taskId": uuid} | self._moved(data)), b"null") if kept else None
         return _change(position, uuid, b"null", to_json(listed["card"]) if kept else b"null")
+
+    def _replaces(self, selection: Selection, machine: str) -> bool:
+        """Whether a step on `machine` can put a Task in or out of `selection` with no change of its row: it filters on
+        `machineStateId`, and a link opens `machine` under a state."""
+        if not any(term.field == "machineStateId" for group in selection.terms for term in group):
+            return False
+        return any(
+            link["machine"] == machine
+            for definition in self._feed.machines.values()
+            for link in definition.get("submachines", ())
+        )
 
     def _selection(self) -> Selection:
         return filtered(self._filter, self._feed)

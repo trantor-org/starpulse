@@ -22,13 +22,13 @@ class Outdated(Exception):
 
 
 def outdated(kind: str, data: dict) -> bool:
-    """Whether `data` is a Task change with no `listed`, or whose card lacks a field added since."""
+    """Whether `data` is a Task change with no `listed`, or one that lacks a card or filter field added since."""
     if kind not in TASK_CHANGES:
         return False
     if "listed" not in data:
         return True
     listed = data["listed"]
-    return listed is not None and "sessionId" not in listed["card"]
+    return listed is not None and ("sessionId" not in listed["card"] or "states" not in listed)
 
 
 #: What `attach` answers: the changes after the position, the queue of each one after those (a `None` on it: the

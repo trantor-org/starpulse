@@ -11,7 +11,10 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    `<`, `<=`, `>` or `>=`. `id`, `archived` and the two times choose which Tasks are in reach, so each joins
                    by `OR` only with itself. `id` adds the archived ones. `ended` only narrows: `ended=true` alone keeps the
                    done tasks, and reaches the archived ones with `archived=true`; no task read says whether the task has
-                   ended. `assignee` is a session id: it keeps the tasks that session is the stored holder of, and each task
+                   ended. `machineStateId` takes a machine state's UUID (`uuid` of a state of `GET /api/v1/machines`)
+                   with `=` and `!=`: it keeps the tasks whose current state is that one or is nested under it, so a
+                   lane's state keeps that lane and a state of a linked machine the tasks in it. A machine no link
+                   opens holds no task's place, and no task read carries the place. `assignee` is a session id: it keeps the tasks that session is the stored holder of, and each task
                    another id holds whose newest session link is its own; no session file is read. `assignee=""` keeps the tasks no
                    session holds, and `assignee!=""` the held ones. `sessionId` is a session's UUID and keeps the task that session
                    holds now, with `sessionId=""` and `sessionId!=""` as for `assignee`. With no term that reaches
@@ -23,8 +26,9 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    card}` for each later change. `id` is the task's UUID, `event` the machine event that moved a Task the
                    same `filter` keeps (`{taskId, machine, event, from, to, at}`), and then `card` is null; else `card` is
                    its `BASIC` view as the change was stored, and null when the `filter` does not keep the Task, so a
-                   reader removes it: one it never held is sent too. A change carries the Task, so sending it reads no
-                   database. `from` a change's `position` resumes after it. 422 for no usable `from`,
+                   reader removes it: one it never held is sent too. Under a `machineStateId` filter a move on a linked
+                   machine is sent as such a `card` too, with no `event`, since no other change follows it. A change
+                   carries the Task, so sending it reads no database. `from` a change's `position` resumes after it. 422 for no usable `from`,
                    410 (reason `REREAD`) when the position is no longer held or a change after it was stored by an older
                    server
 GET /api/v1/tasks/{id}

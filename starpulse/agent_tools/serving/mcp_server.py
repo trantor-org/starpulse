@@ -719,8 +719,11 @@ def command_tools(
     def again(arguments: dict[str, Any], name: str = "") -> bool:
         try:
             route, _ = reached()
-            directory = arguments.get("cwd") or session_root(route, deadline())
-            return bool(directory) and command_steps.may_call_again(Path(directory), name or arguments["name"], route)
+            by = deadline()
+            directory = arguments.get("cwd") or session_root(route, by)
+            return bool(directory) and command_steps.may_call_again(
+                Path(directory), name or arguments["name"], route, by
+            )
         except api_client.CliError:
             return False
 
@@ -744,7 +747,9 @@ def command_tools(
     def show(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         return answered(
             arguments,
-            lambda directory, route, _: command_steps.show(directory, arguments["name"], route, arguments.get("cwd")),
+            lambda directory, route, _: command_steps.show(
+                directory, arguments["name"], route, arguments.get("cwd"), deadline()
+            ),
         )
 
     def deliver(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
