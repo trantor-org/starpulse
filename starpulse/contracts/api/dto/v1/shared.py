@@ -156,7 +156,12 @@ def error_response(status: int, refusal: ApiError) -> ErrorResponse:
     metadata = {to_camel(name): value for name, value in fields.items() if value is not None}
     detail = ErrorDetail(reason=reason, metadata=metadata or None)
     return ErrorResponse(
-        error=ErrorStatus(code=status, status=_STATUS_NAMES[status], message=message, details=[detail])
+        error=ErrorStatus(
+            code=status,
+            status=getattr(refusal, "status_name", _STATUS_NAMES[status]),
+            message=message,
+            details=[detail],
+        )
     )
 
 

@@ -3,7 +3,7 @@ A body's is held by the name of its schema, so every operation that sends or tak
 
 from typing import Any
 
-from starpulse.contracts.api.examples import records, runtime, samples, tasks
+from starpulse.contracts.api.examples import documents, records, runtime, samples, tasks
 from starpulse.contracts.values.store_values import ActionOutcome
 
 __all__ = ["add_examples"]
@@ -132,6 +132,7 @@ def add_examples(document: dict[str, Any]) -> None:
                         content["examples"] = {view: {"value": shown} for view, shown in (first | views).items()}
                     elif (shown := _body(operation["operationId"], where, content)) is not None:
                         content["example"] = shown
+    documents.describe(document)
 
 
 def _parameter(path: str, parameter: dict[str, Any]) -> Any:

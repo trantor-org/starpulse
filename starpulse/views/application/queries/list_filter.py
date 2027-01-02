@@ -23,6 +23,11 @@ TAKES: Mapping[str, Mapping[str, Takes]] = {
         "type": Takes(EQUALS, "of this type", TYPES),
         **_ARCHIVED,
     },
+    "documents": {
+        "id": Takes(EQUALS, "with this UUID"),
+        "type": Takes(EQUALS, "of this type", ("SPEC", "POSTMORTEM", "REFERENCE", "OTHER")),
+        **_ARCHIVED,
+    },
     "milestones": {
         "id": Takes(EQUALS, "with this key or id"),
         "closed": Takes(EQUALS, "closed or not", bool),

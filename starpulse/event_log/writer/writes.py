@@ -672,7 +672,8 @@ class PutDocs(Write):
     """Write the doc index `rows`, each replacing the row of its path, and drop the row of `replacing`. With `filed`
     (`since`, the least id to match, and `besides`), a create of one row: the answer is `{held}` for the doc its owner
     already filed under the title, or `{taken}` when another doc holds its number. Else it is true. `archived` is the
-    `machine:events` entry queued with rows that archive a doc, and `reason` why they do."""
+    `machine:events` entry queued with rows that archive a doc, and `reason` why they do. With `single_spec`, an open
+    specification of a milestone that has another one writes nothing and is answered `{spec}`."""
 
     name: ClassVar[str] = "put_docs"
     repeatable: ClassVar[bool] = True
@@ -681,6 +682,7 @@ class PutDocs(Write):
     by: str
     filed: dict[str, Any] | None
     archived: dict[str, Any] | None
+    single_spec: bool = False
     reason: str | None
 
 

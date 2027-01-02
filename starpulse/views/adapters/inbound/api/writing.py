@@ -196,13 +196,19 @@ def whole(request: Request) -> bytes:
     return read
 
 
-def _request_key(request: Request) -> str | None:
-    """The `requestId` the write was sent under, its query's else its body's; raises a 422 for a query's of a length no
-    `requestId` has. A body's is judged by its route's model, which refuses the write before it is kept."""
-    if (asked := query(request).get("requestId")) is not None:
-        if not 1 <= len(asked[-1]) <= REQUEST_ID_MAX:
-            raise Unprocessable(error=f"requestId is 1 to {REQUEST_ID_MAX} characters").refused()
-        return asked[-1]
+def request_key(request: Request) -> str | None:
+    """The retry key the write was sent under: its `Idempotency-Key` header's, else the `requestId` of its query, else of
+    its body; raises a 422 for a header's or a query's of a length no key has. A body's is judged by its route's model,
+    which refuses the write before it is kept."""
+    asked = query(request).get("requestId")
+    for name, sent in (
+        ("Idempotency-Key", request.headers.get("Idempotency-Key")),
+        ("requestId", asked[-1] if asked else None),
+    ):
+        if sent is not None:
+            if not 1 <= len(sent) <= REQUEST_ID_MAX:
+                raise Unprocessable(error=f"{name} is 1 to {REQUEST_ID_MAX} characters").refused()
+            return sent
     try:
         sent = from_json(whole(request) or b"{}")
     except ValueError:
@@ -221,7 +227,7 @@ def _once(
     writes, answered = Replays(), Replays()
 
     def run(request: Request) -> Any:
-        key = _request_key(request)
+        key = request_key(request)
         if read is None:
             return writes.run(key, lambda: work(request), keeps)
         return answered.run(key, lambda: read(writes.run(key, lambda: work(request), keeps)))

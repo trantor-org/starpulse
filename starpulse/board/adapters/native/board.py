@@ -123,6 +123,7 @@ _SETTINGS = {
     "warn_actors",
     "policy_rows",
     "cohort_milestone",
+    "one_spec_per_milestone",
     "phase_machine",
     "delivery_phase",
     "attended_label",  # retired: the setting does nothing
@@ -478,6 +479,8 @@ class NativeBoard:
         self._full, self._full_listed = _full(stored), _full_listed(stored)
         self._writer = reopening(history.recorded(_writer(shelf, history, roles, gate)))
         cohort = bool(settings.get("cohort_milestone"))
+        #: Whether a milestone keeps one SPEC, which a deployment turns off; a write the API judges by it asks for it.
+        self.one_spec = bool(settings.get("one_spec_per_milestone", True))
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
         history.judged_by(self._filing.board)
         self._edit = edit_recorded
@@ -743,29 +746,40 @@ class NativeBoard:
         return self._docs(kind, offset, limit)
 
     def create_doc(
-        self, title: str, details: Mapping[str, Any], *, since: float | None = None, besides: Collection[str] = ()
+        self,
+        title: str,
+        details: Mapping[str, Any],
+        *,
+        since: float | None = None,
+        besides: Collection[str] = (),
+        request_key: str | None = None,
     ) -> Written:
         """File a doc with this title and details: `task` or `milestone`, exactly one, naming the existing owner; and
         optionally `type` (`specification`, `postmortem` or `other`, the default), `folder` under the
         board's `docs/`, `extension` and `body`. A successful `Written.output` is the new doc's id.
 
-        With `since`, epoch seconds, an open doc of this title and owner filed since, and not one `besides` names,
-        answers its id and files nothing."""
-        return self._create_doc(title, details, since=since, besides=besides)
+        With `since`, epoch seconds, and a `request_key`, the doc its owner filed under that key since then answers
+        its id and files nothing. With `since` and no key, an open doc of this title and owner filed since, and not one `besides` names,
+        answers its id and files nothing.
+
+        A `reference` names its `target`: one of `path`, `url` and `documentId`. With `single_spec`, a milestone's second
+        open `specification` is refused under the rule `one_spec`."""
+        return self._create_doc(title, details, since=since, besides=besides, request_key=request_key)
 
     def edit_doc(self, doc: str, changes: Mapping[str, Any]) -> Written:
-        """Replace the `title`, `type` or `body` a doc is given, keeping the rest."""
+        """Replace the `title`, `type`, `body` or a reference's `target` a doc is given, keeping the rest."""
         return self._edit_doc(doc, changes)
 
     def archive_doc(self, doc: str, reason: str | None = None) -> Written:
         """Archive a doc, keeping `reason`."""
         return self._archive_doc(doc, reason)
 
-    def restore_doc(self, doc: str, folder: str | None = None, /) -> Written:
+    def restore_doc(self, doc: str, folder: str | None = None, /, *, single_spec: bool = False) -> Written:
         """Return an archived doc's file, unchanged, to the board's docs under `folder` (a path of plain names under
         `docs/`, `docs/` itself when blank, the folder it was archived from when None); a doc with no archived file, one
-        whose id is already open, or whose destination file exists is refused."""
-        return self._restore_doc(doc, folder)
+        whose id is already open, or whose destination file exists is refused, and with `single_spec` so is a
+        `specification` whose milestone has another open one."""
+        return self._restore_doc(doc, folder, single_spec=single_spec)
 
     def move_doc(self, doc: str, folder: str, /) -> Written:
         """Move an open doc's file to `folder` (a path of plain names under `docs/`, `docs/` itself when blank), keeping

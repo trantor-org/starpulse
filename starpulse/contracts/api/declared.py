@@ -27,6 +27,7 @@ from starpulse.contracts.api.dto.task.graph import (
 from starpulse.contracts.api.dto.task.record import TaskRecordV1
 from starpulse.contracts.api.dto.v1.accounts import AccountsV1, AccountV1
 from starpulse.contracts.api.dto.v1.actor_history import ActorHistoryV1
+from starpulse.contracts.api.dto.v1.documents import DocumentRecordV1, DocumentSummaryV1, DocumentsV1
 from starpulse.contracts.api.dto.v1.judge import TaskVerdictV1
 from starpulse.contracts.api.dto.v1.lists import TaskKindListV1
 from starpulse.contracts.api.dto.v1.records import (
@@ -126,6 +127,9 @@ BODIES: dict[str, Any] = {
     "v1_task_workspace": WorkspaceV1,
     "v1_task_spend_records": TaskSpendRecordListV1,
     "v1_actor_history": ActorHistoryV1,
+    "v1_documents": DocumentsV1,
+    "v1_document": DocumentRecordV1 | DocumentSummaryV1,
+    "v1_document_written": DocumentSummaryV1,
     "v1_docs": DocsV1,
     "v1_doc": DocRecordV1 | DocSummaryV1,
     "v1_doc_written": DocSummaryV1,
@@ -227,6 +231,8 @@ TAGS = {
         "taskRelations": ("Task relations", "How tasks wait on and follow each other"),
         "incidents": ("Incidents", "Incident tasks, opened through the task actor"),
         "milestones": ("Milestones", "Milestones"),
+        "taskDocuments": ("Task documents", "The documents of one task"),
+        "milestoneDocuments": ("Milestone documents", "The documents of one milestone"),
         "docs": ("Docs", "Docs"),
     },
     "Lifecycle": {
@@ -264,8 +270,11 @@ _ACTIONS = ":actions"
 
 
 def tag(path: str) -> str:
-    """The resource of `path`, or the tag of that resource's actions when `path` ends in a custom method."""
+    """The resource of `path`, or the tag of that resource's actions when `path` ends in a custom method. A parent's
+    documents are a resource of their own, `taskDocuments` or `milestoneDocuments`."""
     resource = path.removeprefix("/api/v1").split("/")[1].split(":")[0]  # `tasks:batchCreate` is tasks
+    if found := re.match(r"/api/v1/(task|milestone)s/\{\w+\}/documents\b", path):
+        resource = f"{found[1]}Documents"
     return resource + _ACTIONS if re.search(r":\w+$", path) else resource
 
 

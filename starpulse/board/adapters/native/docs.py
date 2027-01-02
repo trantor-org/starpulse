@@ -25,16 +25,18 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native.doc_index import ARCHIVE, DocIndex, Entry
-from starpulse.board.model.writes import Written
+from starpulse.board.model.writes import ONE_SPEC, Written
 from starpulse.contracts.documents.doc_links import doc_id, doc_link, upcast
 from starpulse.contracts.documents.doc_types import TYPES as _TYPES
 from starpulse.contracts.documents.doc_types import WRITTEN as _WRITTEN
 from starpulse.event_log.schema.tables import uuid_floor
 from starpulse.yaml_load import load_yaml
 
-_CREATE = {"type", "folder", "body", "extension", "task", "milestone"}
-_EDIT = {"title", "type", "body"}
+_CREATE = {"type", "folder", "body", "extension", "task", "milestone", "target", "single_spec"}
+_EDIT = {"title", "type", "body", "target"}
 _FOLDER = re.compile(r"[\w -]+(/[\w -]+)*")
+#: A reference's `target` names one of these, each the column of its row that holds it.
+_TARGETS = {"path": "target_path", "url": "target_url", "documentId": "target_document_id"}
 
 
 def _stamp() -> str:
@@ -268,6 +270,11 @@ def _kind(value: Any) -> str:
     return value
 
 
+def _columns(target: Mapping[str, str] | None) -> dict[str, Any]:
+    """The target columns of a row citing `target`, every one None with no target."""
+    return {column: (target or {}).get(name) for name, column in _TARGETS.items()}
+
+
 def _write(path: Path, data: str | bytes, *, new: bool = False) -> None:
     # Unique per write, so concurrent writers never share a scratch file; not a `.md` file, so a scan never reads it half written.
     scratch = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
@@ -348,12 +355,18 @@ def _owner(index: DocIndex, details: Mapping[str, Any]) -> tuple[str | None, str
 def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
     """A board writer that files a doc: the next id, `<id> - <title as a slug>.<extension>`, in the folder it names under
     `docs/`, and its index row. A Markdown doc (the default) holds front matter; any other extension holds the body alone.
-    With `since`, a doc its owner filed under the title since then is answered instead, as the row's write finds it."""
+    With `since`, a doc its owner filed under `request_key` since then is answered instead, or under the title where
+    there is no key, as the row's write finds it."""
     lock = threading.Lock()  # two creates must not both read the same highest id
     seen: dict[str, _Scan] = {}
 
     def create(
-        title: str, details: Mapping[str, Any], /, since: float | None = None, besides: Collection[str] = ()
+        title: str,
+        details: Mapping[str, Any],
+        /,
+        since: float | None = None,
+        besides: Collection[str] = (),
+        request_key: str | None = None,
     ) -> Written:
         if not title.strip():
             return Written(False, "a doc needs a title")
@@ -362,7 +375,9 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
                 raise ValueError(f"{unknown[0]} is not a doc detail")
             folder, extension = details.get("folder", ""), details.get("extension") or "md"
             filed_as_spec = isinstance(folder, str) and folder.split("/")[0] == "specs"
-            kind = _kind(details.get("type", "specification" if filed_as_spec else "other"))
+            target = details.get("target")
+            kind = details.get("type", "specification" if filed_as_spec else "other")
+            kind = kind if target else _kind(kind)  # only a reference cites a target, which makes it one
             body = _body(details.get("body", ""))
             if folder and not (isinstance(folder, str) and _FOLDER.fullmatch(folder)):
                 raise ValueError("folder must be a path of plain names under docs/")
@@ -390,9 +405,15 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
                     _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body, new=True)
                 except FileExistsError:  # another process drew the number: its file stays
                     return filed(int(doc.removeprefix("doc-")))
+                entry = Entry(_rel(root, path), doc, title.strip(), kind, names, task_id, milestone_id)
                 answer = index.put(
-                    [Entry(_rel(root, path), doc, title.strip(), kind, names, task_id, milestone_id)],
-                    filed={"since": None if since is None else uuid_floor(since), "besides": sorted(besides)},
+                    [entry._replace(**_columns(target))],
+                    filed={
+                        "since": None if since is None else uuid_floor(since),
+                        "besides": sorted(besides),
+                        "request_key": request_key,
+                    },
+                    single_spec=bool(details.get("single_spec")),
                 )
             except _UNSTORED as error:
                 if path is not None:
@@ -401,6 +422,8 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
             if answer is None:
                 return Written(True, doc)
             path.unlink()
+            if answer.get("spec"):
+                return Written(False, f"{details['milestone']} already has a specification", rule=ONE_SPEC)
             if held := answer.get("held"):
                 return Written(True, held)
             return filed(int(doc.removeprefix("doc-")))
@@ -437,11 +460,12 @@ def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Wr
                 kind = _kind(changes["type"])
             if "body" in changes:
                 body = _body(changes["body"])
+            cites = entry._replace(**_columns(changes["target"])) if "target" in changes else entry
         except ValueError as refusal:  # raised before any file is written, so a refusal writes nothing
             return Written(False, f"{doc}: {refusal}")
         was = _record(f"{root / 'docs'}/", path, frontmatter)
         was_kind = was["type"] or entry.type  # a doc with no type in its front matter has its row's
-        if (title, kind, body) == (was["title"], was_kind, text):
+        if (title, kind, body, cites) == (was["title"], was_kind, text, entry):
             return Written(True, f"Updated doc {doc}")
         markdown = path.suffix.lower() == ".md"
         if markdown:
@@ -461,7 +485,7 @@ def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Wr
             elif renamed:
                 os.link(path, target)  # a title alone leaves the bytes as they are, a file that is not text included
             try:
-                index.put([entry._replace(path=_rel(root, target), title=title, type=kind)], replacing=entry.path)
+                index.put([cites._replace(path=_rel(root, target), title=title, type=kind)], replacing=entry.path)
             except _UNSTORED:
                 if original is None:
                     target.unlink(missing_ok=True)
@@ -492,16 +516,22 @@ def archiver(root: Path, index: DocIndex) -> Callable[..., Written]:
     return archive
 
 
-def _relink(root: Path, index: DocIndex, found: _Doc, target: Path, reason: str | None = None) -> Written | None:
+def _relink(
+    root: Path, index: DocIndex, found: _Doc, target: Path, reason: str | None = None, *, single_spec: bool = False
+) -> Written | None:
     """Move the doc's file to `target`, never replacing a file already there, and its row with it; a refusal, else None."""
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         os.link(found.path, target)
         try:
-            index.put([found.entry._replace(path=_rel(root, target))], replacing=found.entry.path, reason=reason)
+            moved = found.entry._replace(path=_rel(root, target))
+            answer = index.put([moved], replacing=found.entry.path, reason=reason, single_spec=single_spec)
         except _UNSTORED:
             target.unlink()
             raise
+        if answer:  # only a second specification is answered rather than written
+            target.unlink()
+            return Written(False, f"{found.entry.key}: its milestone already has a specification", rule=ONE_SPEC)
         found.path.unlink()
     except FileExistsError:
         return Written(False, f"{found.entry.key}: {target} already exists")
@@ -514,7 +544,7 @@ def restorer(root: Path, index: DocIndex) -> Callable[..., Written]:
     """A board writer that returns an archived doc's file, unchanged, to the folder it names under `docs/`, or, naming
     none, to the one it was archived from."""
 
-    def restore(doc: str, folder: str | None = None, /) -> Written:
+    def restore(doc: str, folder: str | None = None, /, *, single_spec: bool = False) -> Written:
         if folder and not (isinstance(folder, str) and _FOLDER.fullmatch(folder)):
             return Written(False, "folder must be a path of plain names under docs/")
         if (either := _either(root, index, doc)) is None:
@@ -524,7 +554,7 @@ def restorer(root: Path, index: DocIndex) -> Callable[..., Written]:
             return Written(False, f"{doc} is already on the board at {found.path}")
         was = found.path.parent.relative_to(root / "archive" / "docs")
         target = root / "docs" / (was if folder is None else folder) / found.path.name
-        return _relink(root, index, found, target) or Written(True, f"Restored doc {doc}")
+        return _relink(root, index, found, target, single_spec=single_spec) or Written(True, f"Restored doc {doc}")
 
     return restore
 

@@ -78,7 +78,7 @@ def size_of(maximum: int, asked: int | None) -> int:
 
 def doc_view(record: Mapping[str, Any], view: str) -> DocSummaryV1:
     """`record` as the board reads a doc, in `view`."""
-    stamps = {"createdOn": _stamped(record["created_date"]), "updatedOn": _stamped(record["updated_date"])}
+    stamps = {"createdOn": stamped(record["created_date"]), "updatedOn": stamped(record["updated_date"])}
     model = DocRecordV1 if view == "FULL" else DocSummaryV1
     written = _camel_cased(record, "archived_on", "archive_reason", "created_by", "updated_by")
     return model.model_validate(served(record) | stamps | written | {"etag": doc_etag(record)})
@@ -96,7 +96,7 @@ def _camel_cased(record: Mapping[str, Any], *fields: str) -> dict[str, Any]:
     return {_camel(field): record[field] for field in fields}
 
 
-def _stamped(written: str) -> datetime | None:
+def stamped(written: str) -> datetime | None:
     """The time a doc's front matter writes, in UTC when it names no offset; None for one it does not write."""
     try:
         at = datetime.fromisoformat(written)

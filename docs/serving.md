@@ -763,6 +763,7 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # path = "board"             # the board's directory, relative to this file; default the project's .starpulse/board
 # timezone = "UTC"           # the IANA zone the board's day starts at midnight in: a card kept "Until midnight" leaves then; a name that is no zone is refused at load
 # render_approval = "Operator approved the render:"  # a criterion opening with this (any case) is the render approval: it lifts a `standard` default model to `deep` at effort `high`, and merging every pull request the task waits for checks it; unset, no criterion is one
+# one_spec_per_milestone = true   # a milestone keeps one open SPEC document: the documents API refuses a second one, and unarchiving a second one; false lets it keep several
 # machine = "../board.yaml"  # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
 # of size to a `{ model, effort }` cell: the size, model and effort are checked at load and must be in their sets. A kind here or under
@@ -1110,6 +1111,7 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_BOARD_TIMEZONE`: `timezone` under `[board]`
 - `STARPULSE_CONFIG_BOARD_RENDER_APPROVAL`: `render_approval` under `[board]`
 - `STARPULSE_CONFIG_BOARD_COHORT_MILESTONE`: `cohort_milestone` under `[board]`
+- `STARPULSE_CONFIG_BOARD_ONE_SPEC_PER_MILESTONE`: `one_spec_per_milestone` under `[board]`
 - `STARPULSE_CONFIG_BOARD_PHASE_MACHINE`: `phase_machine` under `[board]`
 - `STARPULSE_CONFIG_BOARD_DELIVERY_PHASE`: `delivery_phase` under `[board]`
 - `STARPULSE_CONFIG_BOARD_ACTOR_REPO`: `repo` under `[board.actor]`
