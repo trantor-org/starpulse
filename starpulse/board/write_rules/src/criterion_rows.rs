@@ -146,7 +146,7 @@ pub(crate) fn save_criteria(
         db.execute(
             &format!(
                 "UPDATE tasks SET version = version + 1, seq = (SELECT max(seq) FROM tasks) + 1 WHERE id IN \
-                 (SELECT d.task_id FROM task_wait_criteria w JOIN task_waits d ON d.id = w.task_wait_id \
+                 (SELECT d.task_id FROM task_wait_criteria w JOIN task_relations d ON d.id = w.task_wait_id \
                  WHERE w.task_acceptance_criterion_id IN {CHANGED})"
             ),
             bound![to_text(&changed)],
@@ -256,7 +256,7 @@ pub(crate) fn save_waits(
     if held {
         db.execute(
             "DELETE FROM task_wait_criteria WHERE task_wait_id IN \
-             (SELECT id FROM task_waits WHERE task_id = ?1)",
+             (SELECT id FROM task_relations WHERE task_id = ?1)",
             bound![uuid],
         )?;
     }
@@ -267,9 +267,9 @@ pub(crate) fn save_waits(
         };
         db.execute(
             "INSERT INTO task_wait_criteria (id, task_wait_id, task_acceptance_criterion_id) \
-             SELECT ?1, d.id, c.id FROM task_waits d JOIN task_acceptance_criteria c \
-             ON c.task_id = d.depends_on_task_id AND c.n = ?4 \
-             WHERE d.task_id = ?2 AND d.depends_on_task_id = ?3 \
+             SELECT ?1, d.id, c.id FROM task_relations d JOIN task_acceptance_criteria c \
+             ON c.task_id = d.related_task_id AND c.n = ?4 \
+             WHERE d.task_id = ?2 AND d.related_task_id = ?3 AND d.type = 'DEPENDS_ON_TASK' \
              ON CONFLICT (task_wait_id, task_acceptance_criterion_id) DO NOTHING",
             bound![Uuid::now_v7().to_string(), uuid, target, number],
         )?;

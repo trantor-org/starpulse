@@ -307,45 +307,13 @@ comments = Table(
 #: The `dependency_kind` of a dependency no incident parked the task on.
 PLAIN_KIND = "task"
 
-#: The one list of what a Task waits on: a row per task it depends on (`kind` `task`) and per `event` or `milestone`
-#: entry of its Start Criteria, held whole in `entry`. `n` is a dependency's place in the Task's list, or an entry's place
-#: in its Start Criteria, so a read gives both lists back as written. Both ends are `tasks.id` and cascade, so deleting a
-#: task deletes the rows that name it on either side, and `ix_task_waits_depends_on` finds a task's dependents with no
-#: scan of the tasks. The checks wait for the commit: a Task that takes its UUID late moves the rows that name it before
-#: its new row is written. Archiving a task keeps the rows that name it.
-task_waits = Table(
-    "task_waits",
-    metadata,
-    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column(
-        "task_id",
-        String,
-        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
-        nullable=False,
-    ),
-    Column("kind", String, nullable=False),
-    Column("n", Integer, nullable=False),
-    #: Whether the wait has cleared. Each save of either end restates a dependency's: finished, archived or in a done
-    #: state.
-    Column("met", Boolean, nullable=False, server_default=false()),
-    Column(
-        "depends_on_task_id",
-        String,
-        ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
-        nullable=True,
-    ),
-    #: `dependency_kind` and `source` tell an incident's park from a plain dependency.
-    Column("dependency_kind", String, nullable=False, server_default=PLAIN_KIND),
-    Column("source", String, nullable=True),
-    Column("entry", JSON, nullable=True),
-    UniqueConstraint("task_id", "depends_on_task_id"),
-    CheckConstraint("(kind = 'task') = (depends_on_task_id IS NOT NULL)", name="ck_task_waits_target"),
-    Index("ix_task_waits_depends_on", "depends_on_task_id"),
-)
-
-#: One row per non-blocking relation: `task_id` follows `related_task_id` (`FOLLOWS`) or was caused by it (`CAUSED_BY`),
-#: at most one of each per Task. Both columns name a Task, so the second takes the API's `relatedTaskId`. Deleting either
-#: Task removes the row; archiving keeps it. The checks wait for the commit, as `task_waits`' do.
+#: One row per tie of a Task: what holds it back, a `DependencyType`, and its links to other Tasks (`FOLLOWS`,
+#: `CAUSED_BY`, at most one of each). A dependency or a link names the other Task in `related_task_id`, which takes the
+#: API's `relatedTaskId`; a dependency on an event or a milestone holds its Start Criteria entry whole in `entry`. Both
+#: ends are `tasks.id` and cascade, so deleting a task deletes the rows that name it on either side, and
+#: `ix_task_relations_related` finds a task's dependents with no scan of the tasks. The checks wait for the commit: a
+#: Task that takes its UUID late moves the rows that name it before its new row is written. Archiving a task keeps the
+#: rows that name it.
 task_relations = Table(
     "task_relations",
     metadata,
@@ -355,19 +323,37 @@ task_relations = Table(
             name,
             String,
             ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
-            nullable=False,
+            nullable=nullable,
         )
-        for name in ("task_id", "related_task_id")
+        for name, nullable in (("task_id", False), ("related_task_id", True))
     ),
+    #: Open: no check lists the types, so a new link type needs no migration.
     Column("type", String, nullable=False),
+    #: A dependency's place in the Task's list, or an entry's place in its Start Criteria, so a read gives both lists back
+    #: as written; null for a link.
+    Column("n", Integer, nullable=True),
+    #: When a dependency stopped holding its Task back; null while it does, and always on a link. Each save of either end
+    #: restates a dependency on a Task, finished once that Task is archived or in a done state; one on a milestone is
+    #: released by the trigger on the milestone's close.
+    Column("released_on", UtcDateTime, nullable=True),
+    #: `dependency_kind` and `source` tell an incident's park from a plain dependency.
+    Column("dependency_kind", String, nullable=False, server_default=PLAIN_KIND),
+    Column("source", String, nullable=True),
+    Column("entry", JSON(none_as_null=True), nullable=True),
     UniqueConstraint("task_id", "related_task_id", "type"),
-    CheckConstraint("type IN ('FOLLOWS', 'CAUSED_BY')", name="ck_task_relations_type"),
+    CheckConstraint("(related_task_id IS NULL) != (entry IS NULL)", name="ck_task_relations_target"),
     CheckConstraint("task_id != related_task_id", name="ck_task_relations_self"),
     *(
         Index(f"ux_task_relations_{kind.lower()}", "task_id", unique=True, sqlite_where=text(f"type = '{kind}'"))
         for kind in ("FOLLOWS", "CAUSED_BY")
     ),
     Index("ix_task_relations_related", "related_task_id"),
+    #: The dependencies on one milestone, which its close releases.
+    Index(
+        "ix_task_relations_milestone",
+        text("lower(entry ->> 'subject')"),
+        sqlite_where=text("type = 'DEPENDS_ON_MILESTONE'"),
+    ),
 )
 
 #: One row per acceptance criterion a Task waits for, beside the dependency it narrows. The criterion is named by its
@@ -377,7 +363,7 @@ wait_criteria = Table(
     "task_wait_criteria",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("task_wait_id", String, ForeignKey(task_waits.c.id, ondelete="CASCADE"), nullable=False),
+    Column("task_wait_id", String, ForeignKey(task_relations.c.id, ondelete="CASCADE"), nullable=False),
     Column("task_acceptance_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
     UniqueConstraint("task_wait_id", "task_acceptance_criterion_id"),
     Index("ix_task_wait_criteria_criterion", "task_acceptance_criterion_id"),

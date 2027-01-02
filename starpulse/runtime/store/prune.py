@@ -1,5 +1,6 @@
 """`starpulse prune`: one pass of the retention prune, which deletes each task Done 30 days ago with every row naming it,
-each pull request closed that long ago and each milestone closed or archived that long ago that holds no task, and prints
+each pull request closed that long ago and each milestone closed or archived that long ago that holds no task and that
+no unmet wait names, and prints
 `prune: N tasks and pull requests`, then `; milestones m-1, m-2` naming each milestone it deleted."""
 
 import argparse

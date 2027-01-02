@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from starpulse.contracts.values.pull_values import TaskLinkRole
-from starpulse.contracts.values.task_values import CriteriaKind, EffortLevel, ProofKind
+from starpulse.contracts.values.task_values import CriteriaKind, DependencyType, EffortLevel, ProofKind
 
 __all__ = [
     "Ability",
@@ -199,8 +199,11 @@ Proof = Literal[ProofKind.WORD, ProofKind.EVENT, ProofKind.SIGN_OFF]
 ProofType = Literal["WORD", "EVENT", "SIGN_OFF", "PUSHBACK"]
 #: What a write does to an Acceptance Criterion that its writer may not do.
 Deed = Literal["check", "strike", "removal", "rewording", "no_reason", "approval"]
-#: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.
-ENTRY_WAITS = (CriteriaKind.EVENT, CriteriaKind.MILESTONE)
+#: The Start Criteria kinds a Waiting task waits on, each held as a `task_relations` row of the type named here.
+ENTRY_WAITS = {
+    CriteriaKind.EVENT: DependencyType.DEPENDS_ON_EVENT,
+    CriteriaKind.MILESTONE: DependencyType.DEPENDS_ON_MILESTONE,
+}
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
 #: The modes a session start takes; `interactive` is the default.
 START_MODES = ("interactive", "headless")

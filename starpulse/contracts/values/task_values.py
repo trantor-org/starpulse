@@ -7,6 +7,7 @@ __all__ = [
     "AskCase",
     "Choice",
     "CriteriaKind",
+    "DependencyType",
     "EffortLevel",
     "Gate",
     "LiftName",
@@ -86,6 +87,15 @@ class CriteriaKind(_Word):
     PUSHBACK = "pushback"
     MILESTONE = "milestone"
     REJECTED_FINDING = "rejected_finding"
+
+
+class DependencyType(_Word):
+    """The types of `task_relations` row that hold their Task back until the row's release time. A row of any other
+    type is a link, which holds nothing."""
+
+    DEPENDS_ON_TASK = "DEPENDS_ON_TASK"
+    DEPENDS_ON_EVENT = "DEPENDS_ON_EVENT"
+    DEPENDS_ON_MILESTONE = "DEPENDS_ON_MILESTONE"
 
 
 class Gate(_Word):

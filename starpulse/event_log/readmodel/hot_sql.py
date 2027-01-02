@@ -20,11 +20,12 @@ from starpulse.contracts.sessions.harness import ADAPTERS
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import SessionState
-from starpulse.contracts.values.task_values import CriteriaKind, Gate
+from starpulse.contracts.values.task_values import CriteriaKind, DependencyType, Gate
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
     CARD,
     CRITERION_ITEMS,
+    ON_TASK,
     claimed_sql,
     dependency_keys,
     dependency_marks,
@@ -42,7 +43,6 @@ from starpulse.event_log.readmodel.tables import (
     phases,
     placed,
     task_relations,
-    task_waits,
     tasks,
     wait_criteria,
 )
@@ -158,11 +158,12 @@ def _q(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-#: Whether the Task has no dependency still running: each one is a Task some row holds (a foreign key), so one that is
-#: neither archived nor ended blocks it.
+#: The types that hold a Task back, as a SQL list.
+_HOLDING = ", ".join(f"'{kind}'" for kind in DependencyType)
+#: Whether nothing holds the Task back: it has no row of a holding type still unreleased.
 _UNBLOCKED = (
-    f'NOT EXISTS (SELECT 1 FROM "{task_waits.name}" JOIN {_T} AS target ON target."id" = "{task_waits.name}"."depends_on_task_id" '
-    f'WHERE "{task_waits.name}"."task_id" = {_column("uuid")} AND target."archived_on" IS NULL AND NOT coalesce({_column("state_id", "target")} IN ({END_STATE_IDS}), 0))'
+    f'NOT EXISTS (SELECT 1 FROM "{task_relations.name}" AS held WHERE held."task_id" = {_column("uuid")} '
+    f'AND held."type" IN ({_HOLDING}) AND held."released_on" IS NULL)'
 )
 
 
@@ -393,7 +394,7 @@ def _milestone_key() -> str:
 
 
 def _card_dependencies(shape: Shape) -> str:
-    """The dependencies as the `dependencies` resolver draws them, one per `task_waits` row naming a Task."""
+    """The dependencies as the `dependencies` resolver draws them, one per `DEPENDS_ON_TASK` row."""
     fixed = {
         "id": 'dependency."link"',
         "kind": "upper(dependency.kind)",
@@ -417,10 +418,11 @@ def _card_dependencies(shape: Shape) -> str:
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
     rows = (
         f'SELECT target."key" AS "value", {_column("uuid", "target")} AS "uuid", d."n" AS "n", d."dependency_kind" AS "kind", '
-        f'd."source" AS "source", d."met" AS "done", d."id" AS "link", {_column("title", "target")} AS "title", '
+        f'd."source" AS "source", d."released_on" IS NOT NULL AS "done", d."id" AS "link", '
+        f'{_column("title", "target")} AS "title", '
         f"""coalesce({_key_of(_column("state_id", "target"))}, '') AS "lane" """
-        f'FROM "{task_waits.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
-        f'WHERE d."task_id" = {_column("uuid")}'
+        f'FROM "{task_relations.name}" AS d JOIN {_T} AS target ON target."id" = d."related_task_id" '
+        f'WHERE d."task_id" = {_column("uuid")} AND {ON_TASK}'
     )
     built = (
         f'json((SELECT json_group_array({item} ORDER BY dependency."n", dependency."value") '
@@ -430,12 +432,12 @@ def _card_dependencies(shape: Shape) -> str:
 
 
 #: Whether the Task depends on any: most of a page do not, and each list built for none costs as much as a real one.
-_DEPENDS = f'EXISTS (SELECT 1 FROM "{task_waits.name}" WHERE "task_id" = {_column("uuid")} AND "depends_on_task_id" IS NOT NULL)'
+_DEPENDS = f'EXISTS (SELECT 1 FROM "{task_relations.name}" AS d WHERE d."task_id" = {_column("uuid")} AND {ON_TASK})'
 #: Those of its dependencies that no longer block it: each archived or ended.
 _FINISHED = (
-    f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_waits.name}" AS d '
-    f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
-    f"AND {_TARGET_ENDED}"
+    f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_relations.name}" AS d '
+    f'JOIN {_T} AS target ON target."id" = d."related_task_id" WHERE d."task_id" = {_column("uuid")} '
+    f"AND {ON_TASK} AND {_TARGET_ENDED}"
 )
 #: The columns of the fields a caller can edit; the lane, the holder, the freeze and what the board stamps are none. The
 #: task actor's memory is left out too: its own saves must not make a caller's read stale.
@@ -499,13 +501,15 @@ EDITABLE = "json_array({})".format(
             *map(_editable, _EDITABLE),
             _owned(CRITERION_ITEMS, '"kind", "n", "text", "checked", "evidence", "proof", "machine", "event"', '"n"'),
             _owned(
-                f'"{task_waits.name}"',
-                '"depends_on_task_id"',
-                '"depends_on_task_id"',
-                ' AND "depends_on_task_id" IS NOT NULL',
+                f'"{task_relations.name}"',
+                '"related_task_id"',
+                '"related_task_id"',
+                f" AND \"type\" = '{DependencyType.DEPENDS_ON_TASK}'",
             ),
             f"({dependency_needs(_column('uuid'))} || '')",
-            _owned(f'"{task_relations.name}"', '"type", "related_task_id"', '"type"'),
+            _owned(
+                f'"{task_relations.name}"', '"type", "related_task_id"', '"type"', f' AND "type" NOT IN ({_HOLDING})'
+            ),
         )
     )
 )

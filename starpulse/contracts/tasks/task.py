@@ -17,7 +17,7 @@ from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.tiers import Override
 
-__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskWait"]
+__all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskRelationRow"]
 
 
 class Comment(TypedDict):
@@ -86,18 +86,19 @@ class Task(BaseModel):
     updated_by: str = ""
 
 
-class TaskWait(BaseModel):
-    """One thing a task waits on, as the `task_waits` table stores it: `kind` `task` naming the task by `id`, `n` its
-    place in the dependencies, or `event` or `milestone` holding the Start Criteria `entry`, `n` its place in them."""
+class TaskRelationRow(BaseModel):
+    """One tie of a task, as the `task_relations` table stores it. A dependency on a task or a link names the other task
+    by `related_task_id`; a dependency on an event or a milestone holds the Start Criteria `entry`. `n` is a
+    dependency's place in its list, `released_on` when it stopped holding the task back."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
     task_id: str
-    kind: str
-    n: int
-    met: bool
-    depends_on_task_id: str | None
+    related_task_id: str | None
+    type: str
+    n: int | None
+    released_on: AwareDatetime | None
     dependency_kind: str
     source: str | None
     entry: dict[str, JsonValue] | None

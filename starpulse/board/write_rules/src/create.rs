@@ -1036,7 +1036,7 @@ fn children(
         false,
     )?;
     let entries = row.get("start_criteria").unwrap_or(&Value::Null);
-    add_entry_waits(db, uuid, entries)?;
+    add_entry_waits(db, uuid, entries, &HashMap::new())?;
     criterion_rows::save_pushbacks(db, uuid, entries)?;
     // none waits on a task just filed
     if !dependencies.is_empty() {
@@ -1098,7 +1098,7 @@ fn edited(
         .flatten()
     {
         let n = db.query_row(
-            "SELECT coalesce(max(n) + 1, 0) FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NOT NULL",
+            "SELECT coalesce(max(n) + 1, 0) FROM task_relations WHERE task_id = ?1 AND type = 'DEPENDS_ON_TASK'",
             bound![uuid],
             |row| row.get(0),
         )?;
@@ -1142,7 +1142,7 @@ pub fn touched(
 /// Make the task `uuid` wait on `target`, its `n`th dependency.
 pub(crate) fn depend(db: &dyn Store, uuid: &str, target: &str, n: i64) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO task_waits (task_id, depends_on_task_id, n, kind, id) VALUES (?1, ?2, ?3, 'task', ?4)",
+        "INSERT INTO task_relations (task_id, related_task_id, n, type, id) VALUES (?1, ?2, ?3, 'DEPENDS_ON_TASK', ?4)",
         bound![uuid, target, n, Uuid::now_v7().to_string()],
     )?;
     Ok(())
@@ -1157,15 +1157,16 @@ pub fn mark_done(db: &dyn Store, uuid: &str) -> rusqlite::Result<()> {
 pub(crate) fn restate_met(db: &dyn Store, uuid: Option<&str>) -> rusqlite::Result<()> {
     // one task's rows are found by index, which an `?1 IS NULL OR` in front of them would turn into a scan of every wait
     let rows_of_task = match uuid {
-        Some(_) => "(task_id = ?1 OR depends_on_task_id = ?1)",
+        Some(_) => "(task_id = ?1 OR related_task_id = ?1)",
         None => "?1 IS NULL",
     };
     db.execute(
         &format!(
-            "UPDATE task_waits SET met = NOT met WHERE depends_on_task_id IS NOT NULL \
-             AND {rows_of_task} AND met IS NOT \
+            "UPDATE task_relations SET released_on = CASE WHEN released_on IS NULL THEN \
+             (SELECT coalesce(completed_on, archived_on, updated_on) FROM tasks WHERE id = task_relations.related_task_id) END \
+             WHERE type = 'DEPENDS_ON_TASK' AND {rows_of_task} AND (released_on IS NOT NULL) IS NOT \
              (SELECT t.archived_on IS NOT NULL OR coalesce((SELECT state_id FROM task_lanes WHERE task_id = t.id) IN ({ENDS}), 0) \
-             FROM tasks t WHERE t.id = task_waits.depends_on_task_id)",
+             FROM tasks t WHERE t.id = task_relations.related_task_id)",
             ENDS = board::END_STATE_IDS
         ),
         bound![uuid.map(str::to_owned)],
@@ -1173,12 +1174,18 @@ pub(crate) fn restate_met(db: &dyn Store, uuid: Option<&str>) -> rusqlite::Resul
     Ok(())
 }
 
-/// Whether the Start Criteria entry is a wait: a `task_waits` row holds it, and `tasks.start_criteria` does not.
+/// Whether the Start Criteria entry is a wait: a `task_relations` row holds it, and `tasks.start_criteria` does not.
 fn is_wait(entry: &Value) -> bool {
-    matches!(
-        entry["kind"].as_str(),
-        Some(criteria_kind::EVENT | criteria_kind::MILESTONE)
-    )
+    dependency_type(entry).is_some()
+}
+
+/// The `task_relations` type of the row that holds the wait `entry`, none for an entry that is no wait.
+fn dependency_type(entry: &Value) -> Option<&'static str> {
+    match entry["kind"].as_str() {
+        Some(criteria_kind::EVENT) => Some("DEPENDS_ON_EVENT"),
+        Some(criteria_kind::MILESTONE) => Some("DEPENDS_ON_MILESTONE"),
+        _ => None,
+    }
 }
 
 /// The Start Criteria `held` as `tasks.start_criteria` stores them, without the waits and pushbacks.
@@ -1195,28 +1202,46 @@ pub(crate) fn kept(held: &Value) -> Value {
 
 /// Make the wait and pushback rows of the task `uuid` the entries the Start Criteria `held` hold, each at its place.
 pub(crate) fn save_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusqlite::Result<()> {
+    // the release time each released entry holds, which this save keeps
+    let released: HashMap<String, String> = db
+        .query_map(
+            "SELECT entry ->> 'id', released_on FROM task_relations WHERE task_id = ?1 \
+             AND type IN ('DEPENDS_ON_EVENT', 'DEPENDS_ON_MILESTONE') AND released_on IS NOT NULL",
+            bound![uuid],
+            |row| Ok((row.get::<String>(0)?, row.get::<String>(1)?)),
+        )?
+        .into_iter()
+        .collect();
     db.execute(
-        "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NULL",
+        "DELETE FROM task_relations WHERE task_id = ?1 AND type IN ('DEPENDS_ON_EVENT', 'DEPENDS_ON_MILESTONE')",
         bound![uuid],
     )?;
-    add_entry_waits(db, uuid, held)?;
+    add_entry_waits(db, uuid, held, &released)?;
     criterion_rows::save_pushbacks(db, uuid, held)
 }
 
-/// `save_entry_waits` of a task that holds no such rows.
-fn add_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusqlite::Result<()> {
+/// `save_entry_waits` of a task that holds no such rows. A met entry keeps the release time `released` holds for its
+/// id, and takes the task's last change time when it holds none.
+fn add_entry_waits(
+    db: &dyn Store,
+    uuid: &str,
+    held: &Value,
+    released: &HashMap<String, String>,
+) -> rusqlite::Result<()> {
     for (n, entry) in (0_i64..).zip(held.as_array().into_iter().flatten()) {
-        if !is_wait(entry) {
+        let Some(kind) = dependency_type(entry) else {
             continue;
-        }
+        };
         db.execute(
-            "INSERT INTO task_waits (id, task_id, kind, n, met, entry) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO task_relations (id, task_id, type, n, released_on, entry) VALUES (?1, ?2, ?3, ?4, \
+             CASE WHEN ?5 THEN coalesce(?6, (SELECT updated_on FROM tasks WHERE id = ?2)) END, ?7)",
             bound![
                 Uuid::now_v7().to_string(),
                 uuid,
-                entry["kind"].as_str().map(str::to_owned),
+                kind,
                 n,
                 truthy(&entry["met"]),
+                entry["id"].as_str().and_then(|id| released.get(id)).cloned(),
                 to_text(entry),
             ],
         )?;
@@ -1359,8 +1384,8 @@ pub(crate) fn child_rows(
             .and_then(|mark| mark["source"].as_str())
             .map(str::to_owned);
         db.execute(
-            "INSERT INTO task_waits (task_id, depends_on_task_id, n, dependency_kind, source, id, kind) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'task') ON CONFLICT (task_id, depends_on_task_id) DO UPDATE SET \
+            "INSERT INTO task_relations (task_id, related_task_id, n, dependency_kind, source, id, type) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'DEPENDS_ON_TASK') ON CONFLICT (task_id, related_task_id, type) DO UPDATE SET \
              n = excluded.n, dependency_kind = excluded.dependency_kind, source = excluded.source",
             bound![
                 uuid,
@@ -1375,7 +1400,7 @@ pub(crate) fn child_rows(
     if held {
         let kept: Vec<&String> = targets.iter().map(|(target, _)| target).collect();
         db.execute(
-            "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NOT NULL AND depends_on_task_id NOT IN \
+            "DELETE FROM task_relations WHERE task_id = ?1 AND type = 'DEPENDS_ON_TASK' AND related_task_id NOT IN \
              (SELECT value FROM json_each(?2))",
             bound![uuid, to_text(&kept)],
         )?;
