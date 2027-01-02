@@ -22,6 +22,7 @@ TAKES = {
     "id": Takes((*EQUALS, ":"), "with this key or id"),
     "state": Takes(EQUALS, "in this lane"),
     "assignee": Takes(EQUALS, "held by this session"),
+    "sessionId": Takes(EQUALS, "held by the session with this UUID"),
     "source.producer": Takes(EQUALS, "filed by this program"),
     "source.key": Takes(EQUALS, "filed under this key of its program"),
     "milestoneId": Takes(EQUALS, "in this milestone"),
@@ -36,7 +37,8 @@ TAKES = {
 #: What the document says of the filter below the table of its fields.
 RULE = (
     "`q` searches the key, title and labels. `milestoneId` takes a key or an id, `pull` a URL or `owner/name#12`, and "
-    '`assignee=""` keeps the tasks no session holds, and `source.producer=""` those with no source.\n\n'
+    '`assignee=""` and `sessionId=""` keep the tasks no session holds, `sessionId!=""` those any session does, and '
+    '`source.producer=""` those with no source.\n\n'
     "Left out, the list holds every task that is not archived. `id=`, `archived`, `completedOn` and `archivedOn` reach "
     "archived tasks too, and `OR` joins each of these four fields only with itself."
 )
@@ -166,6 +168,8 @@ def _values(field: str, listed: Mapping[str, Any]) -> tuple[str, ...]:
         return card["milestoneId"], listed["milestone"]
     if field == "labels":
         return tuple(card["labels"])
+    if field == "sessionId":
+        return (card["sessionId"] or "",)
     if field == "assignee":
         if not (holder := listed["holder"]):
             return (holder,)

@@ -20,6 +20,7 @@ from starpulse.contracts.sessions.harness import ADAPTERS
 from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
+from starpulse.contracts.values.store_values import SessionState
 from starpulse.contracts.values.task_values import CriteriaKind, Gate, TierName
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
@@ -29,6 +30,7 @@ from starpulse.event_log.readmodel.queries import (
     dependency_marks,
     dependency_needs,
     holder_sql,
+    session_id_sql,
     start_criteria,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
@@ -497,6 +499,7 @@ _PLAIN: dict[str, str] = {
     f"WHEN {_column('type')} = 'bug' THEN {_q(TierName.BUG)} "
     f"WHEN {_column('kind')} = 'decide' THEN {_q(TierName.DECIDE)} ELSE {_q(DEFAULT_TIER)} END",
     "assignee": holder_sql(_T),
+    "sessionId": session_id_sql(_T),
     "labels": f"json({_column('labels')})",
     "type": _column("type"),
     "kind": _column("kind"),
@@ -755,6 +758,11 @@ _HELD_IN = {
         'AND (s."session" IN {0} OR EXISTS (SELECT 1 FROM json_each(s."harness_ids") WHERE value IN {0})) '
         f"AND {_NEWEST_LINK})))"
     ),
+    # sought by the row's id, not through `session_id_sql`, which would read every Task
+    "sessionId": (
+        f'{_column("uuid")} IN (SELECT s."task_id" FROM "{session_tasks.name}" AS s '
+        f'WHERE s."id" IN {{0}} AND s."state" <> \'{SessionState.ENDED}\')'
+    ),
     "source": f"{_text('source')} IN {{0}}",
     # the two halves of the stored `producer:key`, each empty for a Task with no source
     "source.producer": f"substr({_text('source')}, 1, instr({_text('source')}, ':') - 1) IN {{0}}",
@@ -788,6 +796,8 @@ def _term(term: Term, name: str, params: dict[str, Any]) -> str:
     held = _HELD_IN[field].format(f"(SELECT value FROM json_each(:{name}))")
     if field == "labels":
         held = _prefiltered(held, value, name, params)
+    if field == "sessionId" and "" in value:  # no row's id names them: the Tasks with no live session
+        held = f"({held} OR {session_id_sql(_T)} IS NULL)"
     return f"({held}) IS NOT TRUE" if op == "!=" else held  # a Task holding none of the field meets `!=`
 
 
