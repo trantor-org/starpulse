@@ -76,6 +76,118 @@ BACKGROUND_FIELDS = ("id", "type", "status", "command")
 #: The slash commands whose `user_prompt` ends the session rather than starting a turn, so it reads as a reply: no later
 #: record ends that turn, and a settle would count as the holder going idle again.
 EXIT_COMMANDS = frozenset({"exit", "quit"})
+#: The built-in slash commands, aliases as typed, Claude Code runs with no model turn: their `user_prompt` is dropped,
+#: since no record ends a turn it would start, and a reply would stop a turn already running. A command not listed here
+#: or in `BARE_LOCAL_COMMANDS` starts one.
+LOCAL_COMMANDS = frozenset(
+    [
+        "access",
+        "add-dir",
+        "advisor",
+        "agents",
+        "allowed-tools",
+        "android",
+        "app",
+        "artifacts",
+        "autocompact",
+        "bashes",
+        "branch",
+        "btw",
+        "buddy",
+        "bug",
+        "cd",
+        "changelog",
+        "checkpoint",
+        "chrome",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "context",
+        "continue",
+        "copy",
+        "cost",
+        "desktop",
+        "diff",
+        "effort",
+        "export",
+        "extra-usage",
+        "fast",
+        "feedback",
+        "focus",
+        "fork",
+        "heapdump",
+        "help",
+        "hooks",
+        "ide",
+        "import",
+        "install-github-app",
+        "install-slack-app",
+        "ios",
+        "keybindings",
+        "list-agents",
+        "login",
+        "logout",
+        "marketplace",
+        "mcp",
+        "memory",
+        "mobile",
+        "model",
+        "new",
+        "output-style",
+        "passes",
+        "peers",
+        "permissions",
+        "plugin",
+        "plugins",
+        "powerup",
+        "privacy-settings",
+        "radio",
+        "rate-limit-options",
+        "rc",
+        "recap",
+        "release-notes",
+        "reload-plugins",
+        "reload-skills",
+        "remote-control",
+        "remote-env",
+        "rename",
+        "reset",
+        "restart",
+        "resume",
+        "rewind",
+        "sandbox",
+        "scroll-speed",
+        "settings",
+        "setup-bedrock",
+        "setup-vertex",
+        "share",
+        "skill-doctor",
+        "skills",
+        "stats",
+        "status",
+        "stickers",
+        "stop",
+        "tasks",
+        "teleport",
+        "terminal-setup",
+        "theme",
+        "tp",
+        "tui",
+        "undo",
+        "update",
+        "upgrade",
+        "usage",
+        "usage-credits",
+        "vim",
+        "voice",
+        "web-setup",
+        "workflows",
+    ]
+)
+#: The built-ins that run with no model turn only when typed alone: an argument can start one. The record redacts the
+#: prompt, so its `prompt_length`, the slash and the name, tells the two apart.
+BARE_LOCAL_COMMANDS = frozenset({"background", "bg", "goal", "plan"})
 _KINDS = {
     spelling: kind
     for kind in (USER_PROMPT, TOOL_RESULT, SKILL_ACTIVATED, ASSISTANT_RESPONSE)
@@ -170,8 +282,16 @@ def _tool_input(raw: Any) -> dict[str, Any]:
 
 def _kind(record: dict[str, Any], attributes: dict[str, Any]) -> str | None:
     name = str(attributes.get("event.name") or _value(record.get("body")))
-    kind = _KINDS.get(name)
-    return ASSISTANT_RESPONSE if kind == USER_PROMPT and attributes.get("command_name") in EXIT_COMMANDS else kind
+    kind, command = _KINDS.get(name), attributes.get("command_name")
+    if kind != USER_PROMPT:
+        return kind
+    if command in EXIT_COMMANDS:
+        return ASSISTANT_RESPONSE
+    # a skill or command of the user's own may share a built-in's name
+    if attributes.get("command_source") != "builtin":
+        return kind
+    bare = command in BARE_LOCAL_COMMANDS and str(attributes.get("prompt_length")) == str(len(f"/{command}"))
+    return None if bare or command in LOCAL_COMMANDS else kind
 
 
 def parse(payload: dict[str, Any]) -> list[LogEvent]:
