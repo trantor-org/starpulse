@@ -21,6 +21,7 @@ When a consumer needs a field a record lacks, the field is added to the record.
 | `runs:events` | `run-events` | a workflow run, or one of its steps, starting or ending, or a workflow declared or changed |
 | `runs:pipelines` | `pipeline-events` | a CI pipeline's status or a workflow's state changing, as the Woodpecker runs adapter reads it ([Connect sources](sources.md)) |
 | `task:link-requests` | `link-requests` | a session's ask that a pull request be linked to, or unlinked from, its task |
+| `task:cite-requests` | `cite-requests` | the pull requests a task's `REFERENCE` document names, for the task actor to link |
 | `task:intents` | `start-intents` | a hand-started session's intent to take its task |
 | `task:moments` | `task-moments` | a task Event raised for the policies bound to it, or `OverNorm`, which no Event made |
 | `task:pruned` | `pruned-tasks` | the ids of one batch of tasks the retention prune ([command line](cli.md)) deleted, committed with the deletion; a run writes one entry for each batch of up to 200, and none when it deletes no task |
@@ -73,6 +74,7 @@ CONTRACTS = {
     "runs:events": "run-events",
     "runs:pipelines": "pipeline-events",
     "task:link-requests": "link-requests",
+    "task:cite-requests": "cite-requests",
     "task:intents": "start-intents",
     "task:moments": "task-moments",
     "task:pruned": "pruned-tasks",

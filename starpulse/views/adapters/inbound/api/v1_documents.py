@@ -39,6 +39,7 @@ from starpulse.views.application.queries.documents_v1 import (
     list_documents,
 )
 from starpulse.views.application.queries.list_filter import TAKES
+from starpulse.views.application.queries.task.filter import pull_ref
 from starpulse.views.model.documents import Parent, held_document
 
 if TYPE_CHECKING:  # annotation only
@@ -56,6 +57,12 @@ def _milestone(request: Request) -> Parent:
     if (record := seams(request).board.read_milestone(ref)) is None:
         raise NotHere(noun="milestone", ref=ref).refused()
     return Parent("milestone", record["id"], record["uuid"])
+
+
+def _linked(request: Request, parent: Parent, url: str) -> None:
+    cite, feed = seams(request).services.cite, seams(request).feed
+    if cite and parent.kind == "task" and (ref := pull_ref(feed, url)):
+        cite(parent.key, parent.id, [ref])
 
 
 def _view(request: Request) -> str:
@@ -82,13 +89,14 @@ def _routes(one: str, of: Callable[[Request], Parent]) -> list[ApiRoute]:
     def created(request: Request) -> tuple[Request, Parent, str, str]:
         sent = model_body(request, DocumentCreateRequestV1)
         parent = of(request)
-        ref = create_document(sent, parent, seams(request).board, request_key(request))
+        ref = create_document(sent, parent, seams(request).board, request_key(request), partial(_linked, request))
         return request, parent, ref, "BASIC"
 
     def edited(request: Request) -> tuple[Request, Parent, str, str]:
         sent = model_body(request, DocumentPatchRequestV1)
         parent = of(request)
-        ref = edit_document(sent, request.path_params["documentId"], parent, seams(request).board)
+        board, linked = seams(request).board, partial(_linked, request)
+        ref = edit_document(sent, request.path_params["documentId"], parent, board, linked)
         return request, parent, ref, "BASIC"
 
     def moved(write: Callable[..., str], request: Request) -> tuple[Request, Parent, str, str]:

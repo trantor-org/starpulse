@@ -1,6 +1,7 @@
 """The writes of one task's or milestone's documents: create, edit, archive and unarchive, each a write of a doc of the
 board, which this judges by the document's rules."""
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -34,7 +35,13 @@ if TYPE_CHECKING:  # annotation only
 _URL: TypeAdapter[AnyUrl] = TypeAdapter(AnyUrl)
 
 
-def create_document(request: DocumentCreateRequestV1, parent: Parent, board: NativeBoard, key: str | None) -> str:
+#: Told the parent and the URL of each reference written, so a task is linked to the pull request it names.
+Linked = Callable[[Parent, str], None]
+
+
+def create_document(
+    request: DocumentCreateRequestV1, parent: Parent, board: NativeBoard, key: str | None, linked: Linked
+) -> str:
     """File the document `request` names under `parent` and answer its doc's key. A send under a retry `key`, which a
     client may repeat after a restart, answers the doc its parent already filed under that key within the last hour."""
     if not request.title.strip():
@@ -51,10 +58,12 @@ def create_document(request: DocumentCreateRequestV1, parent: Parent, board: Nat
     write_steps.step("land")
     if not _unless_second_spec(written, parent).ok:  # a detail the writer cannot store, or a title it cannot file
         raise SkillBadRequest(error=written.output, skill=written.skill).refused()
+    if request.target is not None and request.target.url is not None:
+        linked(parent, request.target.url)
     return written.output
 
 
-def edit_document(request: DocumentPatchRequestV1, ref: str, parent: Parent, board: NativeBoard) -> str:
+def edit_document(request: DocumentPatchRequestV1, ref: str, parent: Parent, board: NativeBoard, linked: Linked) -> str:
     """Write the fields `request` names into the open document `ref` of `parent`, if its etag still is the one read."""
     with PATCH_LOCK:
         write_steps.step("lock")
@@ -73,6 +82,8 @@ def edit_document(request: DocumentPatchRequestV1, ref: str, parent: Parent, boa
             raise BadRequest(error="a REFERENCE has no body").refused()
         write_doc(board, {**current, "target": target_of(current)}, fields)
         write_steps.step("land")
+    if target is not None and target.url is not None:
+        linked(parent, target.url)
     return current["uuid"]
 
 

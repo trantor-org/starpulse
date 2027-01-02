@@ -9,6 +9,7 @@ use starpulse_engine::time::stored;
 
 use crate::board::END_STATE_IDS;
 use crate::event_log::EventLog;
+use crate::listed::{self, Parent};
 use crate::refusal::Invalid;
 use crate::task_write::now;
 use starpulse_engine::{Stop, Store, bound, to_text};
@@ -109,7 +110,10 @@ impl CreateMilestone {
                 self.by
             ],
         )?;
-        Ok(())
+        if self.adrs.is_empty() {
+            return Ok(());
+        }
+        listed::restate(db, Parent::Milestone(&self.uuid), &self.by)
     }
 }
 
@@ -186,6 +190,9 @@ impl UpdateMilestone {
             &values,
         )?;
         if swapped == 1 {
+            if changes.adrs.is_some() {
+                listed::restate(db, Parent::Milestone(&self.uuid), &self.by)?;
+            }
             return Ok(Value::Bool(true));
         }
         // the row already holds this very write when it is one sent again

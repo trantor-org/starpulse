@@ -13,7 +13,8 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import Engine
+import _starpulse_board
+from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
@@ -47,7 +48,7 @@ from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.write_through import RowWriter
 from starpulse.event_log.state.validation_profile import kept_profile
-from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion
+from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion, StoredEvent
 
 if TYPE_CHECKING:
     from starpulse.event_log.writer.writes import EditTask
@@ -139,6 +140,17 @@ def _request_events() -> list[Event]:
     if (version := request_settled()) is not None:
         events.append(("LaneRequestSettled", {"request": version}))
     return events
+
+
+def _relist(db: Connection, appended: Sequence[StoredEvent]) -> None:
+    # the writer restates inside its own edit; one appended here does so in this transaction
+    for event in appended:
+        changed = event.payload.get("changes", event.payload)
+        if isinstance(changed, dict) and {"references", "documentation"} & changed.keys():
+            held = rows.head(db, event.subject_id)
+            assert held is not None
+            _starpulse_board.restate_listed(db, held[0], event.actor)
+            return
 
 
 class Refused(Exception):
@@ -364,6 +376,7 @@ class TaskHistory:
             appended = self._store.append(KIND, task, head, events, connection=db, fold=False)
             row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
             self._writer.write(db, appended, row, seq)
+            _relist(db, appended)
 
     def elsewhere(self, task: str, session: str) -> str | None:
         """The key of another task whose session row names `session`, which so takes no second task; None for none, or
@@ -406,6 +419,7 @@ class TaskHistory:
                 record = None if moved is None or recorder is None else recorder(task, moved, at, row["type"])
                 appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False, standing=standing)
                 self._writer.write(db, appended, row, seq)
+                _relist(db, appended)
                 if record is not None:
                     record(db)  # the move and its lane row land together, or neither does
         except (OSError, SQLAlchemyError, InvalidPayload) as error:

@@ -27,6 +27,8 @@ MOMENTS = "policy-moments"
 TASK_ACTOR = "task-actor"
 #: The task actor's follower of the machine events a parked task waits on.
 UNTIL = "task-actor-until"
+#: The task actor's follower of the pull requests to link that `REFERENCE` documents name (`link_events.CITES`).
+TASK_CITES = "task-actor-cites"
 
 #: The streams the Delivery worker applies to its pull request store: machine events, and the CI jobs.
 PULL_STREAMS = ("machine:events", "ci:jobs")
@@ -48,6 +50,7 @@ DURABLE: dict[str, tuple[str, ...]] = {
     MOMENTS: ("task:moments", "machine:moves", changes.POLICY),
     TASK_ACTOR: (changes.TASKS, changes.PULLS, changes.POLICY, changes.CHECKS, "machine:moves"),
     UNTIL: ("machine:events",),
+    TASK_CITES: ("task:cite-requests",),
     BRIDGE: BRIDGE_STREAMS,
     **{pull_events(stream): (stream,) for stream in PULL_STREAMS},
 }

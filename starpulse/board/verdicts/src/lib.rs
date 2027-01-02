@@ -29,7 +29,7 @@ use starpulse_board::roles::PutRoles;
 use starpulse_board::rules::Board;
 use starpulse_board::task_lists::{PutTaskKinds, PutTaskTypes};
 use starpulse_board::workspaces::{EndWorkspace, KeepWorkspace};
-use starpulse_board::{criteria, entry, links, sections};
+use starpulse_board::{criteria, entry, links, listed, sections};
 use starpulse_board::{overlaps, policy_checks};
 use starpulse_engine::{Stop, Store};
 
@@ -394,6 +394,18 @@ fn next_milestone(connection: &Bound<'_, PyAny>) -> PyResult<String> {
     milestones::next_key(&Caller(connection)).map_err(stopped)
 }
 
+/// `starpulse_board::listed::body`.
+#[pyfunction]
+fn listed_body(connection: &Bound<'_, PyAny>, document: &str) -> PyResult<String> {
+    listed::body(&Caller(connection), document).map_err(stopped)
+}
+
+/// `starpulse_board::listed::restate` of the task `task`, by UUID, for an edit this process appended itself.
+#[pyfunction]
+fn restate_listed(connection: &Bound<'_, PyAny>, task: &str, by: &str) -> PyResult<()> {
+    listed::restate(&Caller(connection), listed::Parent::Task(task), by).map_err(stopped)
+}
+
 /// `CreateMilestone::insert` of the writer's `create_milestone` record under `key`.
 #[pyfunction]
 fn create_milestone(connection: &Bound<'_, PyAny>, record: &str, key: &str) -> PyResult<()> {
@@ -575,6 +587,8 @@ fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(withdrawn, module)?,
         wrap_pyfunction!(meet_answer, module)?,
         wrap_pyfunction!(section_items, module)?,
+        wrap_pyfunction!(listed_body, module)?,
+        wrap_pyfunction!(restate_listed, module)?,
         wrap_pyfunction!(next_milestone, module)?,
         wrap_pyfunction!(create_milestone, module)?,
         wrap_pyfunction!(update_milestone, module)?,

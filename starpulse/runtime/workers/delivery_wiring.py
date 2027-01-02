@@ -1062,6 +1062,7 @@ def start_delivery(
         follow_filled(actor.usage_filled, state, stop)
         follow_requested(actor.incidents_requested, state, stop)
         link_events.follow(actor.link_requested, log, stop)
+        link_events.follow_cites(cite_by_ref(TaskLinks(log.engine), feed.relinked), log, stop)
         start_intents.follow(actor.start_requested, log, stop)
     projected = None
     if config.pull_requests:

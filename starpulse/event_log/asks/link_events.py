@@ -13,11 +13,15 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from starpulse.event_log.log import events as machine_events
+from starpulse.event_log.readers import readers
 from starpulse.event_log.wakes.wake import StopEvent
 
 if TYPE_CHECKING:
@@ -26,6 +30,8 @@ if TYPE_CHECKING:
 __all__ = ["REFUSED"]
 
 STREAM = "task:link-requests"
+#: The stream of the pull requests to link that `REFERENCE` documents name.
+CITES = readers.DURABLE[readers.TASK_CITES][0]
 #: How long the actor has to answer before an ask is unconfirmed.
 WAIT_S = 10.0
 #: The CloudEvents `type` of a link ask, which carries `task`, `role`, one of `ref` and `url`, `session` and `harness` in `data`.
@@ -38,6 +44,26 @@ WRITTEN = "link-written"
 REMOVED = "link-removed"
 REFUSED = "link-refused"
 logger = logging.getLogger(__name__)
+
+
+def cite(log: EventLog, task: str, uuid: str, refs: Sequence[str]) -> None:
+    """Ask the task actor to link the task `task`, of UUID `uuid`, to `refs`, the pull requests a `REFERENCE` document of
+    it names. Nothing waits for it: the actor reads the ask durably, so one sent while it is down is linked later."""
+    log.publish(CITES, {"task": task, "uuid": uuid, "refs": list(refs), "time": time.time()})
+
+
+def follow_cites(cited: Callable[[str, str, Sequence[str]], None], log: EventLog, stop: StopEvent) -> threading.Thread:
+    """Call `cited` with each `cite` ask, from where its reader last stopped, on a thread until `stop`; one the store
+    cannot take yet is tried again."""
+
+    def handle(entry: Entry) -> None:
+        cited(entry.fields["task"], entry.fields["uuid"], entry.fields["refs"])
+
+    reader = log.read(readers.TASK_CITES, readers.DURABLE[readers.TASK_CITES])
+    run = partial(reader.run, handle, stop, transient=(OSError, SQLAlchemyError))
+    thread = threading.Thread(target=run, name=readers.TASK_CITES, daemon=True)
+    thread.start()
+    return thread
 
 
 def entry(request: str, data: Mapping[str, Any], at: float, source: str, event: str = EVENT) -> dict[str, Any]:

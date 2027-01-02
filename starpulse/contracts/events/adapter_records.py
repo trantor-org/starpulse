@@ -32,6 +32,7 @@ __all__ = [
     "BoardTask",
     "BridgeMessage",
     "ChangeRef",
+    "CiteRequest",
     "CloudEvent",
     "CommitRef",
     "Dag",
@@ -540,6 +541,16 @@ class LinkRequest(Contract):
     )
 
 
+class CiteRequest(Contract):
+    """The pull requests a task's `REFERENCE` documents name, for the task actor to link; the `task:cite-requests` entry's
+    fields."""
+
+    task: str = Field(min_length=1, description="The task key.")
+    uuid: str = Field(min_length=1, description="The task's UUID, which its links are keyed by.")
+    refs: list[str] = Field(min_length=1, description="The pull requests' refs (`change:<adapter>:<id>`).")
+    time: float = Field(ge=0, allow_inf_nan=False, description="When the ask was sent, in epoch seconds.")
+
+
 class StartIntent(Contract):
     """A hand-started session's intent to take its task; the `task:intents` entry's fields."""
 
@@ -676,6 +687,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "lane-events": LaneEvent,
     "pipeline-events": PipelineEvent,
     "link-requests": LinkRequest,
+    "cite-requests": CiteRequest,
     "start-intents": StartIntent,
     "task-moments": TaskMoment,
     "pruned-tasks": PrunedTasks,
@@ -697,6 +709,7 @@ EVENT_STREAMS: dict[str, str] = {
     "runs:pipelines": "pipeline-events",
     "board:lanes": "lane-events",
     "task:link-requests": "link-requests",
+    "task:cite-requests": "cite-requests",
     "task:intents": "start-intents",
     "task:moments": "task-moments",
     "task:pruned": "pruned-tasks",

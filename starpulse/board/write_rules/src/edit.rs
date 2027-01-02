@@ -23,6 +23,7 @@ use crate::criteria;
 use crate::criterion_rows;
 use crate::event_log::EventLog;
 use crate::guard::{Config, Task};
+use crate::listed::{self, Parent};
 use crate::loaded::{Cache, loaded};
 use crate::moving::{self, Moved, Moving};
 use crate::park::{self, Halt, Park};
@@ -1553,7 +1554,13 @@ impl EditTask {
         }
         Self::pinned(db, held, made, time, version, &mut columns)?;
         Self::hold_row(db, held, made)?;
+        let relisted = columns
+            .iter()
+            .any(|(name, _)| matches!(*name, "references" | "documentation"));
         update_row(db, &held.uuid, columns)?;
+        if relisted {
+            listed::restate(db, Parent::Task(&held.uuid), &self.by)?;
+        }
         Self::save_children(db, held, made)?;
         if let Some(criteria) = made.fields.get("start_criteria") {
             save_entry_waits(db, &held.uuid, criteria)?;

@@ -1,0 +1,41 @@
+{
+  "additionalProperties": false,
+  "description": "The pull requests a task's `REFERENCE` documents name, for the task actor to link; the `task:cite-requests` entry's\nfields.",
+  "properties": {
+    "task": {
+      "description": "The task key.",
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "uuid": {
+      "description": "The task's UUID, which its links are keyed by.",
+      "minLength": 1,
+      "title": "Uuid",
+      "type": "string"
+    },
+    "refs": {
+      "description": "The pull requests' refs (`change:<adapter>:<id>`).",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Refs",
+      "type": "array"
+    },
+    "time": {
+      "description": "When the ask was sent, in epoch seconds.",
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    }
+  },
+  "required": [
+    "task",
+    "uuid",
+    "refs",
+    "time"
+  ],
+  "title": "CiteRequest",
+  "type": "object"
+}

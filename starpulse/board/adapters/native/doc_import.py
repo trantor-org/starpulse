@@ -11,6 +11,7 @@ from pathlib import Path
 
 from starpulse.board.adapters.native import docs as native_docs
 from starpulse.board.adapters.native.doc_index import DocIndex
+from starpulse.contracts.documents.doc_links import LISTED
 
 _DOC = re.compile(r"(doc-\d+) - (.+)\.([A-Za-z0-9]+)")
 
@@ -45,7 +46,7 @@ def _found(root: Path) -> set[str]:
 
 def check(root: Path, index: DocIndex) -> tuple[list[str], list[str]]:
     """The doc files with no row and the rows with no file, as paths relative to `root`, each sorted."""
-    found, held = _found(root), {entry.path for entry in index.entries()}
+    found, held = _found(root), {entry.path for entry in index.entries() if not entry.path.startswith(LISTED)}
     return sorted(found - held), sorted(held - found)
 
 

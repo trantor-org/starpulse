@@ -1,6 +1,6 @@
 """The collaborators a deployment may leave unconfigured, which the request handler's routes read from one place."""
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -79,6 +79,8 @@ class Services:
     ask_link: Callable[[Mapping[str, Any], str], tuple[str, dict[str, Any]] | None] | None = None
     """Hands the task actor a pull request link ask `(data, type)` and returns its answer, None when none comes in time;
     None with no task actor."""
+    cite: Callable[[str, str, Sequence[str]], None] | None = None
+    """Links the task `(key, uuid)` to each pull request reference a `REFERENCE` document of it names."""
     #: Asks the task actor to hold a task for a session that takes it, and returns its answer.
     ask_take: Callable[[Mapping[str, Any]], tuple[str, dict[str, Any]] | None] | None = None
     #: Asks the task actor to move a held task's session to another account, and returns its answer.

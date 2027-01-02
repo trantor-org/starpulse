@@ -90,6 +90,16 @@ number past every file in `docs/` and `archive/docs/`; an update rewrites only t
 changes nothing; an archive moves the file to `archive/docs/` under the same folder, and a restore moves it back
 unchanged into the folder it names under `docs/` (the one it was archived from by default), never replacing a file
 there.
+
+Each entry of a task's `references` and `documentation` and of a milestone's `adrs` is also a document of that task or
+milestone, changed in the transaction of the write that changes the list. A path, a URL or a doc's id is a `reference`
+to it (an id to that doc's UUID), a task key a `reference` to the task's page, and a parent with an entry that is none
+of these has one `other` document titled "References" that lists them. Their rows lie under `docs/listed/` and have no
+file; the per-task and per-milestone document routes answer them and refuse to write them, and other reads of docs
+leave them out. For a task's `reference` filed or edited through those routes to a pull request's URL, the server asks
+the task actor to link the task to that pull request (`task:cite-requests`); a server with no task actor links nothing,
+and neither does an entry added to a list.
+
 The native board's task `edit` appends every field of Backlog.md's task record and only the one it is given: the front
 matter's `title`, `type`, `status` (spelled as the board's lane), `priority`, `impact`, `urgency` (each `low`, `medium` or `high`, or empty), `milestone`, assignee (`model` and `effort`),
 `labels`, `dependencies`, `references`, `documentation` and `modifiedFiles` (an empty one of the last three leaves its
