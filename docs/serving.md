@@ -1539,8 +1539,8 @@ start will open on (Dispatch, below). A live session counts against its own harn
 and a waiting start against the cap of the harness it will open on. Admission is asked only where a process would start: a Ready pick, a restart,
 a resume or revive of a task with no live session and the launch for an unheld task the operator moved to
 `in_progress`. A nudge, a resume into a live session and a lane move ask nothing, so they need no running scheduler.
-A task already `in_progress` waits for no slot, `cpu` or `memory`: its resume, revive, restart, launch, policy or
-usage-limit start is held only while every account is out of usage (`account_room_alert`, which speaks for Claude Code's
+A task already `in_progress` and a start asked for by hand (`POST /api/v1/tasks/{id}:start`) wait for no slot,
+`cpu` or `memory`: such a resume, revive, restart, launch, policy, usage-limit or asked start is held only while every account is out of usage (`account_room_alert`, which speaks for Claude Code's
 accounts alone, lifted by `fullAccounts`) or its harness is paused (`pauses`, below, which `fullAccounts` does not
 lift), in place, and sent once that ends. A Ready pick and a release from `waiting` wait for a slot, and every start for a
 paused harness waits for the pause, an alert owner's included.
@@ -1667,13 +1667,14 @@ hook's input with the session's inbox socket and token to
 
 A rule of the policy decides each start the task actor makes: the scheduler's pick, the Start
 button, a task moved back to In Progress and a resume. A start waits among the stored start requests until there is room
-under the scheduler's session limit. The `launch` machine then records `START_ASKED`, `ROOM_FOUND` and, once a
+(Session capacity, above). The `launch` machine then records `START_ASKED`, `ROOM_FOUND` and, once a
 `make_workspace` rule has run, `WORKSPACE_READY`. A `make_workspace` or `launch` rule on one of these, by a `transition`
 hook, runs as it is recorded and leaves an actor history entry; the scaffolded policy makes the workspace on `ROOM_FOUND` and
 launches on `WORKSPACE_READY`. A start the config cannot make records nothing.
 The session opens in the workspace, else in the config directory, and the `harness` machine records `SESSION_STARTED`.
 A failed workspace records `WORKSPACE_FAILED` and launches nothing. With no `launch` rule no session starts, and the
-task says so as any failed start does. The Start button waits for room here.
+task says so as any failed start does. The Start button waits here only while no account of its
+harness has room: the session cap and the CPU and memory limits hold the scheduler's picks, never it.
 A task that finishes while its start is on the way gets no session: the starter asks before the workspace is made and
 again before the session opens, and that refusal counts as no failure. A restart asks too, before it resumes the
 session it stopped.
