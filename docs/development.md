@@ -218,6 +218,28 @@ Each JSON body and each path or query parameter shows an example, written by han
 a body's is named by its schema, a read whose `BASIC` and `FULL` replies differ shows one of each (`VIEWS`), and `samples.py` holds the task, milestone and doc they share.
 `tests/unit/contracts/test_openapi_examples.py` fails on a body or parameter with none, or one its schema does not take.
 
+Adding or removing an API route or field also touches these; read them before the first edit:
+
+- The module in `starpulse/views/adapters/inbound/api/` that holds the route: add or remove the route there, and its
+  handler in that module or the one it imports it from.
+  - `v1.py`: the board and runtime routes, such as task writes.
+  - `v1_records.py`: the lists and reads of the records, and the writes of docs, milestones, machines and policies
+    (`/v1/docs` and the like).
+  - `v1_documents.py`: the documents under one task or milestone (`/v1/tasks/{taskId}/documents`).
+  - `admin.py`: the Admin settings and adapters, and `accountPick`.
+  - `incidents.py`: the incident opens.
+  - `openapi.py`: the OpenAPI document's own route.
+- `starpulse/views/adapters/inbound/api/routing.py`: a new route module is added to `api_routes`.
+- [`docs/endpoints/`](endpoints): the route group's file describes its routes, payloads and refusals.
+- `starpulse/contracts/api/declared.py`: the models the document lists with no route answering them, and a new first
+  path segment's tag in `TAGS`.
+- `tests/unit/contracts/test_v1_document.py`: asserts the document's `/api/v1` names, refusal shape, write request ids
+  and some fields by name. Change the assertions that name what changed.
+- [`ci/demo_recording.py`](../ci/demo_recording.py): a read the page newly makes is recorded here (`READS`, `_kanban`
+  or `crawl`), and one it no longer makes is dropped, or the public demo cannot answer it.
+- `starpulse/web/redocly.yaml`: a list that is not paged goes in `unpaged`, and a removed one comes out; the same for
+  the names `kept` by a `v1/` rule.
+
 [`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demo: the page
 is the normal multi-file build replaying a recording of a seeded server's reads, read-only
 ([`ci/demo_recording.py`](../ci/demo_recording.py) crawls the server and [`ci/replay.js`](../ci/replay.js) answers the page's `/api`
