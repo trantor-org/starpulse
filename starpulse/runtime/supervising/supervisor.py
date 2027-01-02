@@ -157,6 +157,14 @@ class _Beside:
     tries: int = 0
 
 
+def _program(pid: int) -> str:
+    """The name of the program process `pid` runs, empty for one that cannot be read."""
+    try:
+        return psutil.Process(pid).name()
+    except psutil.Error:
+        return ""
+
+
 class Supervisor:
     """Keeps one child per command running, from `start` until `stop`."""
 
@@ -183,7 +191,9 @@ class Supervisor:
         refuse: Callable[[str], None] | None = None,
         standby: Collection[str] = (),
         on_exit: Callable[[str, int | None], None] | None = None,
+        tells: Mapping[str, str] | None = None,
     ) -> None:
+        self._tells = dict(tells or {})  # each child a reload hears the start of, with the program it then becomes
         self._standby = frozenset(standby)
         self._on_exit = on_exit
         self._refuse = refuse
@@ -412,7 +422,7 @@ class Supervisor:
         """Replace every child together from the release now behind the launcher, but for a running one in `keeps`, and
         report "re-executed", with the `seconds` it took: the caller sends that report, then calls `reexec`, and the next image adopts every
         replacement, which stays running across the exec, so no child starts cold and no context's ready stamp is
-        dropped.
+        dropped. The report's `refused` is what a child in `tells` refused of its config, or why that is unknown.
 
         Each child that can run beside its old one (the Page API, and a standby one) is started beside it, all before
         any is waited on; each old one ends once its replacement is serving, and after `hold` (no old one) the same
@@ -427,7 +437,7 @@ class Supervisor:
             self._nudge()  # a reload that fails must find `_run` watching again
             os.environ[RESTARTED_ENV] = str(time.time())  # the replacements' `serve` events time the restart from here
             kept = {n for n, c in self._children.items() if n in self._keeps and c.proc and c.proc.poll() is None}
-            self._replace_all(kept)
+            refused = self._replace_all(kept)
             self._handed.update(self._children)
             self._halt.set()  # only once every replacement held: `_run` ends on it, and a failed reload must leave it running
         seconds = round(time.monotonic() - started, 1)
@@ -437,10 +447,12 @@ class Supervisor:
             "reads": "launcher",
             "seconds": seconds,
             "children": {name: "kept" if name in kept else "replaced" for name in self._children},
+            **({"refused": refused} if refused else {}),
         }
 
-    def _replace_all(self, kept: Collection[str] = ()) -> None:
+    def _replace_all(self, kept: Collection[str] = ()) -> str:
         beside: list[_Beside] = []
+        telling: dict[str, int] = {}  # each child in `tells` replaced here, with its readiness pipe's read end
         try:
             for name, child in self._children.items():
                 child.failures = 0
@@ -450,14 +462,55 @@ class Supervisor:
                 if name not in kept and not any(pending.child is child for pending in beside):
                     if child.proc is not None:
                         self._end({name: child.proc})
-                    self._launch(name, child, time.monotonic())
+                    if name in self._tells:
+                        telling[name] = self._launch_telling(name, child)
+                    else:
+                        self._launch(name, child, time.monotonic())
                     if name in self._keeps:  # it runs the release now behind the launcher, which this stamp predates
                         self._keeps[name] = None
         except BaseException:
             for pending in beside:
                 self._abandon(pending)
+            for end in telling.values():
+                os.close(end)
             raise
-        self._finish_beside(beside)
+        try:
+            self._finish_beside(beside)
+            return "; ".join(said for name, end in telling.items() if (said := self._told(name, end)))
+        finally:
+            for end in telling.values():
+                os.close(end)
+
+    def _launch_telling(self, name: str, child: _Child) -> int:
+        """Start `child` with a readiness pipe, and answer its read end."""
+        read_end, write_end = os.pipe()
+        try:
+            self._launch(name, child, time.monotonic(), write_end)
+        except BaseException:
+            os.close(read_end)
+            raise
+        finally:
+            os.close(write_end)
+        return read_end
+
+    def _told(self, name: str, pipe: int) -> str:
+        """What child `name` refused of its config, as it said over `pipe` before becoming its program; empty for nothing.
+        A child of a release from before says nothing and holds the pipe, so its program running ends the wait."""
+        child = self._children[name]
+        program = self._tells[name]
+        readable = select.poll()
+        readable.register(pipe, select.POLLIN)
+        while not readable.poll(100) and child.proc.poll() is None:
+            # it writes before it execs, so one more look finds what a new child said
+            if _program(child.proc.pid) == program and not readable.poll(0):
+                return ""
+            if time.monotonic() >= child.started + self._warm:
+                return (
+                    f"{name}: had not applied the config after {self._warm:.0f}s; `starpulse doctor` says what it did"
+                )
+        if readable.poll(0) and (said := os.read(pipe, select.PIPE_BUF)):
+            return said[1:].decode(errors="replace")
+        return f"{name}: exited before it applied the config; see the serve log"
 
     def _beside(self, name: str) -> bool:
         return name in self._sockets or name in self._standby

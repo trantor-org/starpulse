@@ -58,6 +58,7 @@ CLASSES: dict[str, str] = {
     "task_waits": "durable",
     "tasks": "durable",
     "ui_preferences": "durable",
+    "validation_profile": "durable",
     "workflows": "derived",
     "workspaces": "durable",
 }
@@ -137,6 +138,7 @@ READERS: dict[str, str] = {
     "task_waits": "the task view, the Board's ready check and the task actor",
     "tasks": "the Board and task views",
     "ui_preferences": "the Admin page's display, theme and Board keeps",
+    "validation_profile": "a reload, which keeps it when the named file is refused, and the doctor report",
     "workflows": "the pushed workflows the runs worker draws at start",
     "workspaces": "`GET /api/v1/tasks/{id}/workspace`, the workspace actions and a condition on the workspace",
 }
