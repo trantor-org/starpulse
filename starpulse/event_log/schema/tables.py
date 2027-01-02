@@ -535,7 +535,8 @@ board_ends = Table(
 working_lane = Table(
     "working_lane",
     metadata,
-    Column("state_id", String(36), primary_key=True),
+    uuid_id(),
+    Column("state_id", String(36), nullable=False, unique=True),
 )
 
 #: The owner's role list, applied whole: a key never changes and its label can. A dropped role keeps its row, `retired`,
