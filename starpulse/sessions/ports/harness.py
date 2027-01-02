@@ -217,12 +217,14 @@ class SessionHarness(Protocol):
         hold: Callable[[str], None],
         worktree: str = "",
         text: str = "",
+        quiet: bool = False,
     ) -> list[str]:
         """The command that starts `task`'s session under the id `session` that `new_session` answered, `agent` the
         harness's `(model, effort)`. The session is handed the one line `verb task`, then `text`: a harness with an inbox
         gives `hold` the line, which StarPulse writes there once the session registers it. `server` is StarPulse's
         address as the session's machine reaches it, for a harness that takes its hooks and tool server on the command.
-        A `worktree` named starts it in the harness's own worktree of that name."""
+        A `worktree` named starts it in the harness's own worktree of that name. A `quiet` one is handed neither the
+        line nor `text`: it opens with nothing to read."""
         ...
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:

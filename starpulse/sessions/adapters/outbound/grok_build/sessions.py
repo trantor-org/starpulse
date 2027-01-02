@@ -82,10 +82,12 @@ class GrokBuildSessions(ResumedSessions):
         hold: Callable[[str], None],  # Grok takes no message: its line is its prompt
         worktree: str = "",
         text: str = "",
+        quiet: bool = False,
     ) -> list[str]:
         rules = ["--rules", text] if text else []
         model = grok_models.model_flags(agent)
-        command = ["grok", "--session-id", session, *model, *rules, *grok_notify.UNATTENDED, f"{verb} {task}"]
+        prompt = [] if quiet else [f"{verb} {task}"]
+        command = ["grok", "--session-id", session, *model, *rules, *grok_notify.UNATTENDED, *prompt]
         return grok_notify.naming_worktree(command, worktree) if worktree else command
 
     def conversation(self, session: str, run: Callable[..., Any], cwd: Path) -> Path | None:

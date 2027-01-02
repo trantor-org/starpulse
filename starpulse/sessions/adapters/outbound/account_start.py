@@ -233,6 +233,8 @@ def account_starter(
     `reopen` names an ended session of the task, under any of its ids: its conversation is reopened on the account its
     row records, and its row's id answered, while that account may be taken and the harness can still resume it; else a new
     session starts, on the account `choice` picks as for any other. `answer` is submitted to the reopened one as its user's prompt, and is a new one's `text`.
+    A `quiet` start gives the session nothing to read, neither a prompt nor a line, whether it reopens a conversation or
+    starts a new one.
     A task `finished` names gets no session and raises, asked before its workspace is made and again just before its
     session opens, as a task can finish while its start is on the way.
     `mode`, which `POST /api/v1/tasks/{id}:start` may name, is ignored. `verb` is the prompt's verb (`Start`,
@@ -349,8 +351,8 @@ def account_starter(
         reason: str | None = None,
     ) -> str:
         _ = mode
-        if quiet:  # every session opened here is given something to read
-            raise StartFailedError("the built-in starter reopens no conversation quietly")
+        if quiet:  # it waits for an answer still to come: nothing it is handed may set it working
+            text = answer = None
         chosen = adapter if harness in (None, adapter.name) else others.get(harness)
         if chosen is None:
             raise StartFailedError(f"the built-in starter has no adapter for {harness}")
@@ -421,6 +423,7 @@ def account_starter(
                 closing,
                 reopens,
                 answer,
+                bool(quiet),
             )
             try:
                 refuse_finished(task)
@@ -460,6 +463,7 @@ def account_starter(
         closing: Callable[[], None] | None,
         reopens: Reopen | None,
         answer: str | None,
+        quiet: bool,
     ) -> str:
         opens_in, worktree = folder(task)
         route = routes.adapters[account.harness, account.name]
@@ -474,7 +478,7 @@ def account_starter(
             said = said[1:]
         text = "\n".join(filter(None, (answer, "\n".join(said))))
         briefed = "\n".join(filter(None, (text, brief(task))))
-        if len(f"{verb} {task}\n{briefed}".encode()) <= chosen.start_message_limit:
+        if not quiet and len(f"{verb} {task}\n{briefed}".encode()) <= chosen.start_message_limit:
             text = briefed
         try:
             session = chosen.new_session(runner(account), opens_in)
@@ -482,9 +486,9 @@ def account_starter(
                 name = f"{name}-{session[-8:]}"
             hold = partial(held_lines.hold, lines, chosen.name, account.name, session)
             launch = chosen.launch(
-                task, verb, runs.agent, session, routes.reached(account, server), hold, worktree, text
+                task, verb, runs.agent, session, routes.reached(account, server), hold, worktree, text, quiet
             )
-            typed_prompts.sent(lines, session, chosen.command_prompt(launch))
+            typed_prompts.sent(lines, session, "" if quiet else chosen.command_prompt(launch))
             try:
                 refuse_finished(task)  # the new session's command can take seconds to make
                 if closing:

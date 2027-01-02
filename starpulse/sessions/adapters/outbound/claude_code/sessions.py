@@ -131,10 +131,12 @@ class ClaudeCodeSessions:
         hold: Callable[[str], None],
         worktree: str = "",
         text: str = "",
+        quiet: bool = False,
     ) -> list[str]:
         # The line comes through the inbox, once the session's start hook posts it: a prompt on the command reads as typed.
         *command, line = self._launch(task, verb, agent, session)
-        hold(f"{line}\n{text}" if text else line)
+        if not quiet:
+            hold(f"{line}\n{text}" if text else line)
         own = ["--worktree", worktree] if worktree else []
         return [*command, *own, *self._reporting("startup", server)]
 

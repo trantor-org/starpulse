@@ -341,20 +341,25 @@ class HolderIdleMixin:
             self._queue(name, partial(self._follow_answer, name, answer["evidence"]))
 
     def _tell_question(self: TaskActor, name: str) -> None:
-        """Send the board's open question on `name` to its running session, once per stay in Needs attention, for the
-        agent to write in its chat. With no running session it goes to the one reopened."""
+        """Send the open question on `name` to its running session, once per stay in Needs attention, for the agent to
+        write in its chat: the board's own, or anyone's to a session newly started for the parked task. With no running
+        session it goes to the one reopened."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
         if self._log is None or agent is None or agent.get("frozen") or agent["state"] != self._feed.roles.attention:
             return
-        if not (agent.get("stuck") and (ask := derivation.unanswered(agent))):
-            return  # no question of the board's: its holder is not read
+        stay, had = self._memory.of(name).get("parked_start") or (None, [])
+        newly = stay == derivation.entered(agent)
+        if not ((agent.get("stuck") or newly) and (ask := derivation.unanswered(agent))):
+            return  # no question to send: its holder is not read
         # only a session known to run and typed to: the bridge passes any other's line as its prompt. One stopped on its
         # usage limit reads none: the session that replaces it is sent the question
         if not (holder := self._holder(name)) or self._port.alive(name) is not True or not self._takes_typed(holder):
             return
         if self._limit_stop(name):
             return
+        if not agent.get("stuck") and (holder in had or (self._memory.of(name).get("asked") or [None])[0] == stay):
+            return  # its conversation holds the question, or it was already sent one this stay
         line = chat_line(name, ask)
         asked = [derivation.entered(agent), line]
         with self._lock:  # one send, and no other write of the memory lost
@@ -631,7 +636,8 @@ class HolderIdleMixin:
         woken = stop.get("wake", "") if stop else ""  # what a wake of the session being replaced said
         parked = agent is not None and agent["state"] == self._feed.roles.attention
         if parked and not woken and not derivation.held_answer(agent):  # an answered holder has its answer to act on
-            # reopened to be there for the operator's answer, not to work: its start gives it nothing to read
+            # there for the operator's answer, not to work: its start gives it nothing to read
+            self._keep_parked_start(name, derivation.entered(agent))
             self._resumer(name, quiet="1", **said)
             self.queued(name, partial(self._tell_question, name))
             return
@@ -654,6 +660,15 @@ class HolderIdleMixin:
         self._start_with_handed(name, self._resumer, steps, handed, said)
         if parked and woken:
             self.queued(name, partial(self._tell_question, name))  # the stopped session's question, if still open
+
+    def _keep_parked_start(self: TaskActor, name: str, stay: float) -> None:
+        """Keep the sessions `name` had before its first quiet start of this `stay`: any other holder is new to it."""
+        if self._log is None or (self._memory.of(name).get("parked_start") or [None])[0] == stay:
+            return
+        rows = session_tasks.listed(self._log.engine, name)
+        had = [self._holder(name), *(each for row in rows for each in (row.session, row.runs))]
+        with self._lock:
+            self._memory.keep(name, parked_start=[stay, list(filter(None, had))])
 
     def _start_with_handed(
         self: TaskActor,
