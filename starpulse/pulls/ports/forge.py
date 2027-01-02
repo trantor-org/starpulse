@@ -130,7 +130,7 @@ class ForgeState(Protocol):
 
     def changed_paths(self, record: Record) -> list[str] | None:
         """The paths the record's head changes against its base, a rename's old path among them, read from the
-        forge when the record holds no listing for them; None when that read fails or the listing is cut short."""
+        forge when an open pull request's record holds none; None when unread, the read fails or it is cut short."""
         ...
 
     def moved_head(self, record: Record, head: str, at: float) -> Record:
