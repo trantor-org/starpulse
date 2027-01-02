@@ -4,8 +4,8 @@
 GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks in key order, `archived=true` ones newest
                    archived first. The query is `view` (`BASIC`, the default, or `FULL`), `pageSize` (default 50; at most
                    250, or 5 in `FULL`), `pageToken` (of the same `filter`) and `filter`; any other parameter is 400.
-                   `filter` compares `state`, `assignee`, `source.producer`, `source.key` and `milestoneId` (UUID or key)
-                   with `=` and `!=`, `id`
+                   `filter` compares `state`, `assignee`, `sessionId`, `source.producer`, `source.key` and `milestoneId`
+                   (UUID or key) with `=` and `!=`, `id`
                    (UUID or key) with those or `:`, `labels` and `q` (text in a key, title or label) with `:`, `pull` with
                    `=`, `archived` and `ended` with `=` or `!=` of `true` or `false`, and `completedOn` and `archivedOn` with
                    `<`, `<=`, `>` or `>=`. `id`, `archived` and the two times choose which Tasks are in reach, so each joins
@@ -13,7 +13,8 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    done tasks, and reaches the archived ones with `archived=true`; no task read says whether the task has
                    ended. `assignee` is a session id: it keeps the tasks that session is the stored holder of, and each task
                    another id holds whose newest session link is its own; no session file is read. `assignee=""` keeps the tasks no
-                   session holds, and `assignee!=""` the held ones. With no term that reaches
+                   session holds, and `assignee!=""` the held ones. `sessionId` is a session's UUID and keeps the task that session
+                   holds now, with `sessionId=""` and `sessionId!=""` as for `assignee`. With no term that reaches
                    further, the list holds every Task not archived, a done one of any age among them, so a caller that wants
                    the open ones says `ended=false`. `position` is the stream position the page was read at; 503 when the
                    Board's changes are unavailable. A `BASIC` task here carries no `dependencies`: `GET /api/v1/taskRelations`
@@ -29,6 +30,9 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
 GET /api/v1/tasks/{id}
                    One Task by key, alias or UUID, an archived one too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is
                    the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident.
+                   `assignee` is the holder's session id as its harness names it, and `sessionId` the UUID of that
+                   session (`GET /api/v1/sessions/{id}`), which is working, settled or stopped; with no holder they are
+                   empty and null. Both are output only, here and in every list, write answer and change.
                    `FULL` also adds `risks`, the task's named risks in the order written, each `{name, state, proof, summary, task, words,
                    citation}`: `state` is `OPEN` or `CLEARED`, `task` the one filed for work left undone, `words` what the
                    operator said and `citation` where. A `PATCH` of `changes.risks` replaces the list; an entry names its

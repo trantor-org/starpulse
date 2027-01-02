@@ -50,13 +50,23 @@ from starpulse.event_log.store.state_rows import END_STATE_IDS
 ID, UUID = tasks.c.id.label("id"), tasks.c.uuid.label("uuid")
 
 
+def _live_session(table: str, column: str) -> str:
+    """The SQL of `column` of the live session row of the Task of `table`, null with none: a Task has at most one."""
+    return (
+        f'(SELECT h."{column}" FROM "{session_tasks.name}" AS h '
+        f'WHERE h."task_id" = {table}."{tasks.c.uuid.name}" AND h."state" <> \'{SessionState.ENDED}\')'
+    )
+
+
 def holder_sql(table: str) -> str:
     """The SQL of the session holding the Task of `table`, a row of the tasks table: its live session row's, empty with
     none."""
-    return (
-        f'coalesce((SELECT h."session" FROM "{session_tasks.name}" AS h '
-        f'WHERE h."task_id" = {table}."{tasks.c.uuid.name}" AND h."state" <> \'{SessionState.ENDED}\'), \'\')'
-    )
+    return f"coalesce({_live_session(table, 'session')}, '')"
+
+
+def session_id_sql(table: str) -> str:
+    """The SQL of the UUID of the session row holding the Task of `table`, null with none."""
+    return _live_session(table, "id")
 
 
 def claimed_sql(table: str) -> str:

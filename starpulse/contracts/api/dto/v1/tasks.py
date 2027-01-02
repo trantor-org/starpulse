@@ -129,6 +129,11 @@ class TaskListedV1(_Api):
         json_schema_extra=_SET,
     )
     assignee: str = Field(..., description="The session holding the Task, empty for none.", json_schema_extra=_SET)
+    sessionId: UUID | None = Field(
+        ...,
+        description="The `id` of the session holding the Task, which is working, settled or stopped; null when none does.",
+        json_schema_extra=_SET,
+    )
     milestoneId: UUID | None = Field(
         ..., description="The milestone it belongs to; null when it is in none.", json_schema_extra=_SET
     )

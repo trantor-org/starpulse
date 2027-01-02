@@ -18,11 +18,17 @@ TASK_CHANGES = ("task", "move")
 
 
 class Outdated(Exception):
-    """A Task change with no `listed`, stored by a writer older than its reader, which the reader cannot send."""
+    """A Task change stored by a writer older than its reader, which the reader cannot send."""
 
 
 def outdated(kind: str, data: dict) -> bool:
-    return kind in TASK_CHANGES and "listed" not in data
+    """Whether `data` is a Task change with no `listed`, or whose card lacks a field added since."""
+    if kind not in TASK_CHANGES:
+        return False
+    if "listed" not in data:
+        return True
+    listed = data["listed"]
+    return listed is not None and "sessionId" not in listed["card"]
 
 
 #: What `attach` answers: the changes after the position, the queue of each one after those (a `None` on it: the

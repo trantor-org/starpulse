@@ -325,6 +325,10 @@ request with neither it nor an agent key is the operator's. A write no request m
 `POST /api/v1/tasks/{id}:start` takes an optional `actor` and calls a board writer's
 `assign` with it only when named. It answers 202 with the task's `BASIC` view, `etag` included, before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
+Every task answer names its holding session twice: `assignee`, the harness's session id, and `sessionId`, the UUID of
+that session, null when none holds it. `sessionId` is output only, and the list filter `sessionId` takes that UUID, or
+`""` for tasks with no session (`!=""` for any).
+
 The `assignee` filter of `GET /api/v1/tasks` keeps the tasks a session holds under any id the harness knows it by (its
 session id, or one a branch or resume gave it). `POST /api/v1/tasks/{id}:restart` hands the restart of the session holding
 the task to the task actor, which comments a `Restart checkpoint` as the holder, ends the session's process and reopens
