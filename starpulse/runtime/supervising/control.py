@@ -246,4 +246,7 @@ def _print(result: dict[str, Any]) -> int:
         sys.stderr.write(f"starpulse reload: {result['error']}\n")
         return FAILED
     sys.stdout.write(json.dumps(result["report"]) + "\n")
+    if refused := result["report"].get("refused"):  # the rest of the reload stands
+        sys.stderr.write(f"starpulse reload: {refused}\n")
+        return FAILED
     return 0

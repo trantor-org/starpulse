@@ -176,6 +176,8 @@ class Config:
     runs: tuple[RunsInstance, ...] = ()
     harnesses: Harnesses | None = None
     """The tiers and per-harness models `harnesses_file` declares; none when the config names no file."""
+    validation_profile: Path | None = None
+    """The file `validation_profile_file` names, unread: the writer child applies it and a refused one stops no start."""
     board: Mapping[str, object] = field(default_factory=dict)
     """The `[board]` table, the native board's settings."""
     database_url: str | None = None
@@ -703,6 +705,7 @@ def load(path: Path | None, *, adapters: bool = True, named: Path | None = None)
     config = Config(
         tuple(_instance(table, _folder(path)) for table in file.runs),
         harnesses,
+        validation_profile=_folder(path) / file.validation_profile_file if file.validation_profile_file else None,
         board=board,
         database_url=file.database_url,
         source_rules=tuple((rule.match, rule.producer, rule.key) for rule in file.store.source_rules)

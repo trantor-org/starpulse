@@ -921,6 +921,7 @@ Control session.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the task actor then starts a Ready one itself, past the session cap. Unset: it does not.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. `claude-code`, `cursor`, `grok` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers, per-harness models and each harness's `usage_period`.
+- `validation_profile_file` (text): A JSON file, relative to this one, of the rules for a task's fields (Validation profile). `serve` reads it at each start and reload; a refused file leaves the applied rules in force.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
@@ -1074,6 +1075,7 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_ALERT_OWNER_PREFIX`: `alert_owner_prefix`
 - `STARPULSE_CONFIG_HARNESS`: `harness`
 - `STARPULSE_CONFIG_HARNESSES_FILE`: `harnesses_file`
+- `STARPULSE_CONFIG_VALIDATION_PROFILE_FILE`: `validation_profile_file`
 - `STARPULSE_CONFIG_PULL_REQUESTS`: `pull_requests`
 - `STARPULSE_CONFIG_WEBHOOK_TOKEN_ENV`: `webhook_token_env`
 - `STARPULSE_CONFIG_GITHUB_TOKEN_ENV`: `github_token_env`
@@ -1125,6 +1127,60 @@ variable that names no setting is logged as the config loads and ignored.
 - `STARPULSE_CONFIG_ANALYTICS_LABELLER_TIMEOUT`: `timeout` under `[analytics.labeller]`
 
 <!-- config-reference:end -->
+
+## Validation profile
+
+A validation profile is one JSON file of rules for a task's fields, which the owner of a deployment keeps with their
+other settings. `validation_profile_file` names it:
+
+```toml
+validation_profile_file = "validation-profile.json"
+```
+
+StarPulse loads the file, checks it and keeps the rules. It does not yet check a task write against them.
+
+```json
+{
+  "formatVersion": 1,
+  "fields": {
+    "kind": {"template": "ENUM", "params": {"values": ["code", "docs"]}, "severity": "REJECT"},
+    "description": {
+      "template": "MARKDOWN",
+      "params": {"template": "## Outcome\n\nWhat is true afterwards.\n\n## Scope\n\n- One change\n"},
+      "severity": "WARN",
+      "message": "Write the sections the team asks for."
+    }
+  }
+}
+```
+
+`fields` maps a field to one rule, or to a list of 1 to 10. A rule names a `template` that StarPulse defines, gives
+that template's `params`, and a `severity` of `REJECT` or `WARN`; `message` is optional. `templateVersion` is optional,
+and a rule that names none means version 1 for good: a template that comes to accept something else is a new version.
+
+| Template | Fields | `params` | A value passes when |
+| --- | --- | --- | --- |
+| `ENUM` | `kind`, `type` | `values`: the allowed strings, at least one, each once | It is one of them, exactly. |
+| `MARKDOWN` | `description` | `template`: example Markdown holding a heading or a block | It holds what the template holds. |
+
+`MARKDOWN` reads both texts as CommonMark with tables, and compares structure alone, never words:
+
+- Every heading of the template is in the value with the same level and title, in any order; an HTML comment is no part
+  of a title. A section runs to the next heading of its level or a higher one.
+- A list, table, code block or quote under a template heading requires one of that type under that heading.
+- A template section with only text requires a section that is not empty; HTML comments and rules do not count.
+- Extra sections and blocks are allowed, and a heading inside a code block is code.
+
+### Applying it
+
+`serve` reads the file at each start and each `starpulse reload`, and keeps the rules in its store with a revision that
+rises when they change. A config that names no file has no rules.
+
+A file that cannot be read, or that holds an unknown template, version, field or parameter, or an `ENUM` with no value,
+is refused whole, and the applied rules stay in force. A start still serves. A reload takes the rest of the new config,
+then exits 2 with why, as the writer child that applied the file says it; it also exits 2 when that child ends, or takes
+too long, before it says. `starpulse doctor` and `GET /api/v1/doctor` fail their `validation-profile` check, naming the
+file, until a start or reload takes it.
 
 ## Tracing
 

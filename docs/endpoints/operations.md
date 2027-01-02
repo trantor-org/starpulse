@@ -7,7 +7,8 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
                    restart. Its request and write durations and garbage collections are there too. The board's figures and
                    the workers' counters are on the `contexts` and `pulls` children's own `/metrics`: see Serving StarPulse
 GET /api/v1/doctor {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
-                   each {check, status (pass, warn, fail), reason}, held for a minute.
+                   and `validation-profile` once a profile was applied or refused, each {check, status (pass, warn,
+                   fail), reason}, held for a minute.
                    No checks (and ok) when the server runs with no config to check
 GET /api/openapi   The OpenAPI 3.2 document FastAPI generates from the routes it serves, built on the first read and kept
                    (no file is read or tracked). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON

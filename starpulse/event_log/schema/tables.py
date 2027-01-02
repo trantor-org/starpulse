@@ -288,6 +288,20 @@ harness_config = Table(
     one_of("harness_config", "usage_period", list(map(str, UsagePeriod))),
 )
 
+#: The rules of the owner's validation profile as last applied, in one row, with the revision that rises when they
+#: change, and the file last refused while it is. No row means no rule.
+validation_profile = Table(
+    "validation_profile",
+    metadata,
+    uuid_id(),
+    Column("slot", Integer, nullable=False, unique=True),
+    Column("revision", Integer, nullable=False),
+    Column("rules", JSON, nullable=False),
+    Column("refused_file", String),
+    Column("refused_reason", String),
+    CheckConstraint("slot = 1", name="ck_validation_profile_one_row"),
+)
+
 #: An adapter's settings, one row per adapter name: whether it runs and the settings its kind validates. A secret is
 #: held by the name of its environment variable, never its value. A missing row means the adapter is off.
 adapter_config = Table(

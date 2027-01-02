@@ -42,6 +42,7 @@ from starpulse.runtime.supervising.hold import (
     LISTEN_FD_ENV,
     RESTARTED_ENV,
     WRITER_FD_ENV,
+    WRITER_PROGRAM,
     adopted_from_env,
     boot_token,
 )
@@ -205,6 +206,7 @@ def main(argv: list[str] | None = None) -> None:
         adopted=adopted or None,
         refuse=refuse,
         on_exit=record,
+        tells={"writer": WRITER_PROGRAM},
     )
     supervisor.start()
     # after the start: on a full restart the NATS server is up only now, and no process writes these two maps

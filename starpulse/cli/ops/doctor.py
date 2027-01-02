@@ -14,10 +14,13 @@ from typing import Any
 
 from starpulse.agent_tools.client import api_client
 from starpulse.contracts.values.store_values import Ability, CheckStatus
+from starpulse.event_log.state.validation_profile import KeptProfile
 from starpulse.runs.model.config import RunsInstance
 from starpulse.runtime.config.loading import Config, runs_adapter
 from starpulse.sessions.ports.harness import ACTION_ABILITIES
 
+#: The check that reports the validation profile the server keeps.
+PROFILE_CHECK = "validation-profile"
 #: Seconds a command may take.
 _COMMAND_TIMEOUT = 10
 
@@ -172,13 +175,32 @@ def _rules(policies: list[dict[str, Any]] | str | None, config: Config | str) ->
     return found
 
 
+def _profile(kept: KeptProfile | None) -> list[dict[str, str]]:
+    """The validation profile: failed while the named file is refused, absent where none was ever applied."""
+    if kept is None:
+        return []
+    if kept.refused_file:
+        reason = f"{kept.refused_file} is refused: {kept.refused_reason}; revision {kept.revision} stays applied"
+        return [_result(PROFILE_CHECK, False, reason)]
+    return [_result(PROFILE_CHECK, True, f"revision {kept.revision} applied")] if kept.revision else []
+
+
+def _served(served: list[dict[str, str]] | str | None) -> list[dict[str, str]]:
+    if isinstance(served, str):
+        return [_result(PROFILE_CHECK, False, served)]
+    return [check for check in served or () if check["check"] == PROFILE_CHECK]
+
+
 def _report(checks: list[dict[str, str]]) -> dict[str, Any]:
     return {"ok": all(c["status"] != CheckStatus.FAIL for c in checks), "checks": checks}
 
 
-def contract(snapshot: dict[str, Any], config: Config, probes: Probes) -> dict[str, Any]:
-    """The cue and repository checks alone, as `run_checks` reports them: what `GET /api/v1/doctor` serves."""
-    return _report(_contract(snapshot, config, probes))
+def contract(
+    snapshot: dict[str, Any], config: Config, probes: Probes, profile: KeptProfile | None = None
+) -> dict[str, Any]:
+    """The cue and repository checks, as `run_checks` reports them, and the validation profile the store keeps: what
+    `GET /api/v1/doctor` serves."""
+    return _report([*_contract(snapshot, config, probes), *_profile(profile)])
 
 
 def run_checks(
@@ -188,13 +210,15 @@ def run_checks(
     server: str,
     ready: tuple[int, Any] | None = None,
     policies: list[dict[str, Any]] | str | None = None,
+    served: list[dict[str, str]] | str | None = None,
 ) -> dict[str, Any]:
     """Every check as `{ok, checks: [{check, status, reason}]}`.
 
     `snapshot` is the server's snapshot, or the reason it could not be read; `config` is the loaded config, or the
     reason it could not be loaded; `server` is the address the snapshot was read from; `ready` is
     the status and body of its `/api/v1/health`, which the `ready` check judges; `policies` is its
-    `/api/v1/policies`, or the reason they could not be read."""
+    `/api/v1/policies`, or the reason they could not be read; `served` is the checks of its `/api/v1/doctor`, of which
+    the validation profile is taken as the server judged it, or the reason they could not be read."""
     checks = [
         _result(
             "config", *((False, config) if isinstance(config, str) else (True, f"{len(config.runs)} runs instances"))
@@ -204,5 +228,6 @@ def run_checks(
         *_adapters(snapshot, config),
         *_contract(snapshot, config, probes),
         *_rules(policies, config),
+        *_served(served),
     ]
     return _report(checks)

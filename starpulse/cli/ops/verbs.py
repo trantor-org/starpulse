@@ -73,7 +73,7 @@ def _doctor(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
         config = load(path)
     except (OSError, ValueError) as exc:
         config = f"{path}: {exc}"
-    ready = policies = None
+    ready = policies = served = None
     try:
         snapshot: dict[str, Any] | str = api_client.get_checked(base)
         ready = api_client.get(base, "/api/v1/health")
@@ -84,7 +84,11 @@ def _doctor(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, A
             policies = api_client.get_policies(base)
         except api_client.CliError as exc:
             policies = str(exc)
-    return doctor.run_checks(snapshot, config, doctor.LIVE, base, ready, policies)
+        try:
+            served = api_client.read_json(base, "/api/v1/doctor")["checks"]
+        except api_client.CliError as exc:
+            served = str(exc)
+    return doctor.run_checks(snapshot, config, doctor.LIVE, base, ready, policies, served)
 
 
 def _skills_root(args: argparse.Namespace, environ: Mapping[str, str]) -> tuple[str, Path]:

@@ -400,7 +400,7 @@ It prints one JSON object, which a `serve` that re-executes writes before it rep
 | ---- | ------- |
 | 0 | The reload ran; the JSON names what each did. |
 | 1 | No supervisor is running: the config's state file is absent or names a process that is gone. Says so on stderr. |
-| 2 | The reload failed, such as a replacement that exited before serving; the reason is on stderr. Also: `serve` exited or did not answer before the result, or may not be signalled. |
+| 2 | The reload failed, such as a replacement that exited before serving; the reason is on stderr. Also: `serve` exited or did not answer before the result, or may not be signalled. A reload that ran but whose [validation profile](serving.md#validation-profile) is refused, or whose writer child did not say whether it was, prints its JSON, then exits 2 with why. |
 
 ## Describing a release and deploying it
 

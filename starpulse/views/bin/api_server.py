@@ -44,6 +44,7 @@ from starpulse.event_log.sessions.unreached import Unreached
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.state.display_settings import DisplaySettings
+from starpulse.event_log.state.validation_profile import kept_profile
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harnesses import Harnesses
@@ -349,7 +350,7 @@ def serve_page(
         scheduler=scheduler,
         display=DisplaySettings(log),
         faro_url=config.faro_url,
-        contract=lambda: host.contract(read_job_names(feed, host.jobs), config, host.probes),
+        contract=lambda: host.contract(read_job_names(feed, host.jobs), config, host.probes, kept_profile(log.engine)),
         ready=host.readiness(log, feed, config),
         pulls=pulls,
         telemetry=signal_folds,

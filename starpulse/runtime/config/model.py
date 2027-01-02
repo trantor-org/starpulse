@@ -783,6 +783,11 @@ class ConfigFile(_Table):
         description="A file, relative to this one, that declares the tiers, per-harness models and each harness's "
         "`usage_period`.",
     )
+    validation_profile_file: str | None = Field(
+        default=None,
+        description="A JSON file, relative to this one, of the rules for a task's fields (Validation profile). `serve` "
+        "reads it at each start and reload; a refused file leaves the applied rules in force.",
+    )
     pull_requests: bool = Field(
         default=True,
         description=(

@@ -6,6 +6,7 @@ A worker `serve` supervises also stops when its stdin pipe from `serve` closes, 
 
 import gc
 import os
+import select
 import signal
 import subprocess
 import threading
@@ -61,6 +62,9 @@ READY_FD_ENV = "STARPULSE_READY_FD"
 #: Set to a descriptor number in a standby child (`Supervisor`'s `standby`): the read end of a pipe `serve` closes once the
 #: child's predecessor has ended, which is the child's go to take over its writer and leases (`await_go`).
 GO_FD_ENV = "STARPULSE_GO_FD"
+
+#: The program the writer child becomes (`runtime.workers.writer_exec`), installed beside the interpreter.
+WRITER_PROGRAM = "starpulse-writer"
 
 _DESCRIPTOR_ENVS = frozenset(
     {
@@ -183,13 +187,15 @@ def adopted_from_env(environ: MutableMapping[str, str]) -> dict[str, Adopted]:
     return adopted
 
 
-def announce_ready(environ: MutableMapping[str, str]) -> None:
-    """Tell the supervisor this child is about to serve, when it asked to be told; a closed pipe is no reason to stop."""
+def announce_ready(environ: MutableMapping[str, str], refused: str = "") -> None:
+    """Tell the supervisor this child is about to serve, when it asked to be told, and what of its config it `refused`; a
+    closed pipe is no reason to stop."""
     fd = environ.pop(READY_FD_ENV, None)
     if fd is None:
         return
     try:
-        os.write(int(fd), b"1")
+        # one write of at most `PIPE_BUF` is whole and never waits for its reader
+        os.write(int(fd), (b"1" + refused.encode(errors="backslashreplace"))[: select.PIPE_BUF])
         os.close(int(fd))
     except OSError, ValueError:
         pass
