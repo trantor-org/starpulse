@@ -1188,7 +1188,7 @@ rises when they change. A config that names no file has no rules.
 A file that cannot be read, or that holds an unknown template, version, field or parameter, or an `ENUM` with no value,
 is refused whole, and the applied rules stay in force. A start still serves. A reload takes the rest of the new config,
 then exits 2 with why, as the writer child that applied the file says it; it also exits 2 when that child ends, or takes
-too long, before it says. `starpulse doctor` and `GET /api/v1/doctor` fail their `validation-profile` check, naming the
+too long, before it says or before it serves. `starpulse doctor` and `GET /api/v1/doctor` fail their `validation-profile` check, naming the
 file, until a start or reload takes it.
 
 ### Checking a write

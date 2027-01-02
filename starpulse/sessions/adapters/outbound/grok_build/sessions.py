@@ -73,7 +73,7 @@ class GrokBuildSessions(ResumedSessions):
         text: str = "",
         quiet: bool = False,
     ) -> list[str]:
-        rules = ["--rules", text] if text else []
+        rules = ["--rules", text] if text and not quiet else []
         model = grok_models.model_flags(agent)
         prompt = [] if quiet else [f"{verb} {task}"]
         command = ["grok", "--session-id", session, *model, *rules, *grok_notify.UNATTENDED, *prompt]

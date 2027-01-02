@@ -4,6 +4,7 @@ A worker `serve` supervises also stops when its stdin pipe from `serve` closes, 
 `watch_supervisor` starts that watch as the process starts, so a worker still starting when `serve` dies ends too.
 """
 
+import contextlib
 import gc
 import os
 import select
@@ -58,6 +59,11 @@ CONTEXTS_METRICS_FD_ENV = "STARPULSE_CONTEXTS_METRICS_FD"
 #: Set to a descriptor number in the Page API child a replacing `serve` starts beside the old one: the child writes a byte
 #: to it when it is about to serve, and `serve` ends the old child on that byte (`announce_ready`).
 READY_FD_ENV = "STARPULSE_READY_FD"
+
+#: Opens the message of a child that keeps the readiness pipe open into the program it becomes, which writes `SERVED`
+#: once it serves (`event_log/writer/program`); a pipe closed without it means the program never did.
+SERVES_LATER = b"2"
+SERVED = b"\0"
 
 #: Set to a descriptor number in a standby child (`Supervisor`'s `standby`): the read end of a pipe `serve` closes once the
 #: child's predecessor has ended, which is the child's go to take over its writer and leases (`await_go`).
@@ -133,10 +139,8 @@ class Adopted:
             self.fd = -1
 
     def send_signal(self, number: int) -> None:
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.kill(self.pid, number)
-        except ProcessLookupError:
-            pass
 
     def terminate(self) -> None:
         self.send_signal(signal.SIGTERM)
@@ -194,11 +198,23 @@ def announce_ready(environ: MutableMapping[str, str], refused: str = "") -> None
     if fd is None:
         return
     try:
-        # one write of at most `PIPE_BUF` is whole and never waits for its reader
-        os.write(int(fd), (b"1" + refused.encode(errors="backslashreplace"))[: select.PIPE_BUF])
+        _say(int(fd), b"1", refused)
         os.close(int(fd))
     except OSError, ValueError:
         pass
+
+
+def announce_becoming(environ: Mapping[str, str], refused: str = "") -> None:
+    """As `announce_ready`, for a child about to exec its program, which inherits the pipe and says when it serves."""
+    if (fd := environ.get(READY_FD_ENV)) is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        _say(int(fd), SERVES_LATER, refused)
+
+
+def _say(fd: int, kind: bytes, refused: str) -> None:
+    # one write of at most `PIPE_BUF` is whole and never waits for its reader
+    os.write(fd, (kind + refused.encode(errors="backslashreplace"))[: select.PIPE_BUF])
 
 
 def go_event(environ: MutableMapping[str, str]) -> threading.Event | None:
