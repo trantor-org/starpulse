@@ -280,6 +280,9 @@ class AccountRoutes:
         def of(session: str, config_dir: str | None) -> Multiplexer:
             return self.reaching(engine, mine, session, config_dir)[1]
 
+        def machine(session: str, config_dir: str | None) -> tuple[Account, Multiplexer] | None:
+            return self.machine_of(engine, session, mine, config_dir, harness)
+
         def starting(session: str) -> tuple[Account, Multiplexer] | None:
             account = named.get(session_tasks.account_of(engine, harness, session))
             route = self.of(account) if starts else None
@@ -302,10 +305,7 @@ class AccountRoutes:
             found = starting(session) if usable else None
             return not (usable and found) or usable(found[0], session)
 
-        def machine(session: str) -> tuple[Account, Multiplexer] | None:
-            return self.machine_of(engine, session, mine, harness=harness)
-
-        reach = SessionReach(of, partial(self.running, engine), start, close, usable=has_usage, machine=machine)
+        reach = SessionReach(of, machine, partial(self.running, engine), start, close, usable=has_usage)
         return reach if state is None else replace(reach, reopening=partial(reopened.reopening, state))
 
     def holding(

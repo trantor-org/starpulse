@@ -5,7 +5,6 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine
@@ -34,11 +33,10 @@ logger = logging.getLogger(__name__)
 
 
 def transcript_halts(config: Any, engine: Engine) -> Callable[[str], tuple[float, str] | None]:
-    """A reader of a Claude Code session's terminal halt, from its transcript as its account's adapter reads it, else,
-    for an account naming none, as this disk holds it. Raises `MultiplexerError` when that machine cannot be read."""
-    transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
+    """A reader of a Claude Code session's terminal halt, from its transcript as its account's adapter reads it; none is
+    told for a session whose account names no adapter. Raises `MultiplexerError` when that machine cannot be read."""
     reach = session_reopen.reaching_machine(config, engine)
-    return claude_sessions.terminal_halt(partial(transcript_records.last_turn, transcripts, reach=reach))
+    return claude_sessions.terminal_halt(partial(transcript_records.last_turn, reach=reach))
 
 
 def receiver_halts(config: Any, engine: Engine) -> Callable[[str], tuple[float, str] | None]:

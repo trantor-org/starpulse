@@ -89,7 +89,10 @@ from starpulse.runtime.sessions.reopen import (
     reaching_machine,
     reopener,
     restarts,
+    running_elsewhere,
+    running_unlisted,
     served,
+    session_harness,
     session_model,
     session_reach,
 )
@@ -495,7 +498,10 @@ def _resumer(
     def turn_ended_if_inboxless(row: session_tasks.Listed) -> bool | None:
         """Whether `row`'s last turn has ended and left no background helper running, for a session told only by
         reopening it; None for any other."""
-        return turn_done(config, buckets.state(config), row, reaching_machine(config, log.engine, row.harness))
+        if routes is None:  # nothing reads its transcript, so its turn is never seen to end
+            return None
+        reach = partial(routes.machine_of, log.engine, accounts=config.accounts, harness=row.harness)
+        return turn_done(config, buckets.state(config), row, reach)
 
     def takes_no_message(on: str, session: str) -> bool:
         """Whether harness `on` has no inbox, so a session on it reads the start's prompt as its user's turn."""
@@ -528,11 +534,14 @@ def _resumer(
                 except MultiplexerError as error:
                     logger.warning("%s turned session %s away, which did not close: %s", task, session, error)
 
+    unlisted = running_unlisted(config, log.engine, routes) if routes else lambda session: None
+    session_live = identity.live_through(unlisted)
+
     def holds_already(task: str, holder: str, session: str) -> bool:
         """Whether `holder`'s conversation runs and is `session`'s. Another that runs keeps the task, so it raises."""
         continuation = feed.continuation(task) if holder else ""
         ids = identity.conversation(holder, continuation)
-        if left(holder) or not any(identity.current().live(each) for each in ids):
+        if left(holder) or not any(map(session_live, ids)):
             return False
         if identity.holds(holder, harness.local_id(session), continuation):
             return True
@@ -544,7 +553,7 @@ def _resumer(
     def reused(routes: AccountRoutes, task: str, bound: session_tasks.Listed, text: str | None, words: str) -> bool:
         """Whether `bound` runs, and so took `text` in its inbox and the pin the board may lack. With no `text`, one whose
         turn has ended is told `words`."""
-        if not still_runs(log, routes, bound):
+        if not still_runs(log, routes, bound, unlisted):
             return False
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
@@ -599,7 +608,7 @@ def _resumer(
         if routes is not None and "answer" not in asked:
             if not (bound := bound_to(log, task)):
                 if (last := ended_last(log, task)) and not moved_off(last):
-                    if not identity.current().live(last.runs):
+                    if not session_live(last.runs):
                         earlier = last  # a wake reopens its conversation, unless that runs elsewhere
                     elif halted_for_good(last) and routes.running(log.engine, last.session) is not False:
                         # it takes no turn again, though its process is still up
@@ -755,13 +764,15 @@ def _host(
         ),
         reach=machine,
         routes=reach,
-        others=_other_ids(config, harness),
+        elsewhere=running_elsewhere(config, log.engine, routes, harness.name),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
         queue=partial(session_lines.publish, log),
         hand_over=lambda session, lines: hand(session, (), lines, "message"),
         holding=partial(routes.holding, log.engine, config.accounts),
         task_routes=partial(routes.task_routes, log.engine, config.accounts, harness.name),
-        machine_of=lambda session, config_dir: routes.machine_of(log.engine, session, config.accounts, config_dir),
+        machine_of=lambda session, config_dir: (
+            routes.machine_of(log.engine, session, config.accounts, config_dir) or machine(session)
+        ),
     )
 
 
@@ -843,13 +854,16 @@ def start_delivery(
         briefed = partial(task_brief, feed, board, config.harnesses)
         registry = inbox.registry_in(folder, config.bridge.sessions_dir)
         routes = account_routes(config)
+        session_live = identity.live_through(running_unlisted(config, log.engine, routes))
+        holder_harness = session_harness(config, log.engine)
+
         commands = commands_in or project_folder(folder)
         rules = policy_actions(config, board, feed, edit, log, pulls, harness, folder, reads_kept, state, commands)
         launched = rules.launch if rules else None  # how the built-in starter opens a session
         switching = partial(
             answer_switch,
             feed=feed,
-            dispatch=dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
+            dispatch=dispatcher(log, harness.local_id, holder_harness),
             started=lambda task: started(log.engine, task),
             start=_starter(config, harness, folder, feed, log, launched, brief=briefed),
             opened=partial(session_tasks.opened_by, log.engine),
@@ -911,16 +925,16 @@ def start_delivery(
                     LogIngest(log),
                     PullLinks(feed),
                 ),
-                identity.current().live,
+                session_live,
                 relink,
                 beside,
             ),
             answer_start=lambda ask: answer_start(
                 ask,
                 feed,
-                dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
+                dispatcher(log, harness.local_id, holder_harness),
                 lambda task: started(log.engine, task),
-                identity.current().live,
+                session_live,
                 partial(inbox.entrypoint, registry),
                 row_of=partial(session_tasks.task_of, log.engine),
             ),

@@ -23,13 +23,13 @@ from starpulse.event_log.sessions import helpers, switched
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.runtime.config.loading import Config
-from starpulse.runtime.sessions.reopen import has_usage, opens_sessions, usage_of
+from starpulse.runtime.sessions.reopen import has_usage, opens_sessions, running_unlisted, usage_of
 from starpulse.scheduler.model.account_pick import AccountPickSetting
 from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.scheduler.model.state import USAGE_LIMIT, SchedulerState
 from starpulse.sessions import identity
 from starpulse.sessions.ports.accounts import SessionRoutes
-from starpulse.sessions.ports.harness import FULL_AT, NO_MACHINE, Account, AccountUsage, Reach, unreset
+from starpulse.sessions.ports.harness import FULL_AT, Account, AccountUsage, Reach, unreset
 from starpulse.views.application.commands.moves import lane_refusal
 
 
@@ -65,13 +65,16 @@ def stopped_on_limit(state: Bucket, task: str, row: session_tasks.Listed) -> boo
     return stop.get("session") in (row.session, row.runs)
 
 
-def still_runs(log: EventLog, routes: SessionRoutes, row: session_tasks.Listed) -> bool:
-    """Whether `row`'s session runs: as the adapter it was opened through says, else whether it runs here."""
+def still_runs(
+    log: EventLog, routes: SessionRoutes, row: session_tasks.Listed, unlisted: Callable[[str], bool | None]
+) -> bool:
+    """Whether `row`'s session runs: as the adapter it was opened through says, else as `unlisted`
+    (`reopen.running_unlisted`) says, else whether its harness lists it."""
     runs = routes.running(log.engine, row.session)
-    return identity.current().live(row.runs) if runs is None else runs
+    return identity.live_through(unlisted)(row.runs) if runs is None else runs
 
 
-def turn_done(config: Config, state: Bucket, row: session_tasks.Listed, reach: Reach = NO_MACHINE) -> bool | None:
+def turn_done(config: Config, state: Bucket, row: session_tasks.Listed, reach: Reach) -> bool | None:
     """Whether `row`'s last turn has ended and left no background helper running, both read where `reach` finds its
     machine; None for a harness that does not say when a turn ends."""
     harnesses = config.session_harnesses()
@@ -80,7 +83,13 @@ def turn_done(config: Config, state: Bucket, row: session_tasks.Listed, reach: R
 
 
 def _held_elsewhere(
-    log: EventLog, routes: SessionRoutes, state: Bucket, feed: BoardFeed, task: str, bound: session_tasks.Listed
+    log: EventLog,
+    routes: SessionRoutes,
+    state: Bucket,
+    feed: BoardFeed,
+    task: str,
+    bound: session_tasks.Listed,
+    unlisted: Callable[[str], bool | None],
 ) -> str:
     """Who the board shows as holding `task` that a move off `bound` would take it from, else "": a running session, or
     a holder that is no session of it, as a person."""
@@ -90,7 +99,7 @@ def _held_elsewhere(
     if session_tasks.task_of(log.engine, holder) != task:
         return holder
     rows = session_tasks.listed(log.engine, task)
-    if identity.current().live(next((row.runs for row in rows if row.session == holder), holder)):
+    if identity.live_through(unlisted)(next((row.runs for row in rows if row.session == holder), holder)):
         return f"running session {holder}"
     # the adapter of a terminal `holder` shares with `bound` answers for `bound`'s process
     opened = session_tasks.opened_by(log.engine, holder)
@@ -103,7 +112,12 @@ def harness_move(
 ) -> str | None:
     """Whether a start of `task` naming `harness` moves it off its running session: None when no session of another
     harness runs for it, else why it cannot be moved, "" when it can."""
-    if (bound := bound_to(log, task)) is None or bound.harness == harness or not still_runs(log, routes, bound):
+    unlisted = running_unlisted(config, log.engine, routes)
+    if (
+        (bound := bound_to(log, task)) is None
+        or bound.harness == harness
+        or not still_runs(log, routes, bound, unlisted)
+    ):
         return None
     if (card := feed.task(task, lean=True)) is None:
         return None
@@ -114,7 +128,7 @@ def harness_move(
         return f"{task} is frozen by {frozen['by']}: {frozen['reason']}"
     if session_tasks.opened_by(log.engine, bound.session) is None:
         return f"StarPulse opened {task}'s session through no account's adapter, so it cannot close it"
-    if holder := _held_elsewhere(log, routes, state, feed, task, bound):
+    if holder := _held_elsewhere(log, routes, state, feed, task, bound, unlisted):
         return f"{task} is held by {holder}, so a start naming {harness} does not move it"
     if stopped_on_limit(state, task, bound):  # it takes no turn until its account resets
         return ""

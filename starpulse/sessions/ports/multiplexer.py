@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from starpulse.event_log.wakes.wake import StopEvent
 
-if TYPE_CHECKING:  # annotation only
-    from starpulse.sessions.ports.harness import Reach
+if TYPE_CHECKING:  # annotation only: the harness port imports this one
+    from starpulse.sessions.ports.harness import Account
 
 #: The task and the reason of the calls made here, each empty where none is named (`called_for`).
 CALLED_FOR: ContextVar[tuple[str, str]] = ContextVar("multiplexer_called_for", default=("", ""))
@@ -112,6 +112,10 @@ def _asking_none(session: str) -> None:
     return None
 
 
+def _finding_none(session: str, config_dir: str | None = None) -> None:
+    return None
+
+
 def _starting_none(session: str, command: Sequence[str], cwd: PurePosixPath) -> bool:
     return False
 
@@ -124,10 +128,6 @@ def _reopening_none(session: str) -> AbstractContextManager[None]:
     return nullcontext()
 
 
-def _finding_none(session: str) -> None:
-    return None
-
-
 @dataclass(frozen=True)
 class SessionReach:
     """What reaches each session on its account's machine; by default no session is reached."""
@@ -135,6 +135,9 @@ class SessionReach:
     #: The adapter a session's machine is reached through, by its id and the harness's settings folder it says it runs
     #: under; `MultiplexerError` says why nothing reaches it.
     of: Callable[[str, str | None], Multiplexer] = _reaching_none
+    #: The account and adapter of the machine `of` reaches a session through, for a read of its files there; None where
+    #: none reaches it.
+    machine: Callable[[str, str | None], tuple[Account, Multiplexer] | None] = _finding_none
     #: Whether a session an adapter opened still runs, None for one opened through none.
     running: Callable[[str], bool | None] = _asking_none
     #: Starts `command` in `cwd` on the machine of a session `of` reaches, under the session's name and with its
@@ -147,8 +150,6 @@ class SessionReach:
     reopening: Callable[[str], AbstractContextManager[None]] = _reopening_none
     #: Whether the account a session `start` starts has usage left for it to be resumed on.
     usable: Callable[[str], bool] = lambda session: True
-    #: The account a session runs on and its adapter, for reading what only that machine holds.
-    machine: Reach = _finding_none
 
     def reaches(self, session: str, config_dir: str | None) -> bool:
         """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""

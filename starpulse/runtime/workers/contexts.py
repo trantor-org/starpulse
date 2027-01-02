@@ -197,7 +197,7 @@ def default_starters(
         return board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
             follow_board=follow_board, ready=shared.publish,
-            followers=feed_followers(buckets.state(config), config.session_harnesses(), config.accounts),
+            followers=feed_followers(buckets.state(config), config.session_harnesses()),
             snapshots=BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board), go=go,
         )  # fmt: skip
 

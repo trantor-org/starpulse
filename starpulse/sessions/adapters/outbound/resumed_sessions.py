@@ -1,9 +1,9 @@
 """What the adapters of a harness that keeps no process registry and opens no messaging socket share: Cursor Agent's and
 Grok Build's.
 
-Such a session counts as running while its harness still writes of it, is read on its account's machine where this one
-holds nothing of it, and is sent events by resuming it with them as its next turn. Nothing here reads a process's
-``/proc/<pid>/environ`` to guess at what the harness does not say.
+Such a session counts as running as its account's adapter says, is read on its account's machine and nowhere else, and
+is sent events by resuming it with them as its next turn. Nothing here reads a process's ``/proc/<pid>/environ`` to guess
+at what the harness does not say.
 """
 
 import logging
@@ -42,7 +42,11 @@ def resume_through(
         session = registration.session
         routes.of(session, registration.config_dir)
         up = routes.running(session)
-        if (up and not turn_over(session, routes.machine)) or not routes.usable(session):  # refused before the close
+
+        def reach(each: str) -> tuple[Account, Multiplexer] | None:
+            return routes.machine(each, registration.config_dir)
+
+        if (up and not turn_over(session, reach)) or not routes.usable(session):  # refused before the close
             return False
         resumed = command(session, prompt)
         with routes.reopening(session) if up else nullcontext():
@@ -82,6 +86,16 @@ class ResumedNotifier:
         return True
 
 
+class _Unlisted:
+    """The identity of a harness that lists no running sessions: its account's adapter says which run."""
+
+    def live(self, session: str) -> bool:
+        return False
+
+    def running(self) -> set[str]:
+        return set()
+
+
 class ResumedSessions(ABC):
     #: The harness's own name, for a refusal to say.
     product: str
@@ -101,36 +115,18 @@ class ResumedSessions(ABC):
     def __init__(self, age_through: Callable[[Multiplexer, Mapping[str, str], str], int | None]) -> None:
         self._age_through = age_through
         self._far_written = WrittenReads(age_through)
-        self._created: dict[str, float] = {}  # when this process made each session: running before anything is written
 
-    @abstractmethod
-    def identity(self) -> SessionIdentity: ...
-
-    @abstractmethod
-    def _written(self, session: str) -> float | None:
-        """When this machine's record of `session` was last written; None for none."""
-
-    @abstractmethod
-    def _holds(self, session: str) -> bool:
-        """Whether this machine holds anything of `session`."""
-
-    @abstractmethod
-    def _turn_over_here(self, session: str) -> bool: ...
+    def identity(self) -> SessionIdentity:
+        return _Unlisted()
 
     @abstractmethod
     def _turn_over_far(self, route: Multiplexer, env: Mapping[str, str], session: str) -> bool: ...
-
-    @abstractmethod
-    def _helper_over_here(self, session: str, helper: str, since: float) -> bool: ...
 
     @abstractmethod
     def _helper_far(
         self, route: Multiplexer, env: Mapping[str, str], session: str, helper: str
     ) -> tuple[int | None, list[str]] | None:
         """The age and last lines of `helper`'s transcript there; None when `session` has nothing there."""
-
-    @abstractmethod
-    def _last_turn_at(self, session: str) -> str | None: ...
 
     def worktree_remove(self, session: str) -> list[str]:
         return []  # neither removes a worktree by its session's id
@@ -146,19 +142,16 @@ class ResumedSessions(ABC):
     ) -> dict[str, str]:
         return {}  # its transcript stamps no message
 
-    def last_turns(self, asked: Sequence[tuple[str, float]], now: float) -> list[str | None]:
-        return [self._last_turn_at(session) for session, _ in asked]
-
     def background_active_at(self, assignee: str, reach: Reach = NO_MACHINE) -> float | None:
         return None  # its transcript records no background command's launch or exit
 
     def helper_over(self, session: str, helper: str, since: float, reach: Reach = NO_MACHINE) -> bool:
-        if self._holds(session) or not (machine := reach(session)):
-            return self._helper_over_here(session, helper, since)
-        if not all(map(cursor_sessions.SESSION_ID.fullmatch, (session, helper))):
-            return True
-        account, route = machine
         try:
+            if not (machine := reach(session)):
+                return True
+            if not all(map(cursor_sessions.SESSION_ID.fullmatch, (session, helper))):
+                return True
+            account, route = machine
             found = self._helper_far(route, account.env, session, helper)
         except MultiplexerError as error:  # unread is not ended: the session's own end clears the helper
             logger.warning("cannot tell whether a helper of session %s still runs: %s", session, error)
@@ -173,12 +166,10 @@ class ResumedSessions(ABC):
         return self._far_written(session, reach, since)
 
     def turn_over(self, session: str, reach: Reach = NO_MACHINE) -> bool:
-        if self._holds(session) or not (machine := reach(session)):
-            return self._turn_over_here(session)
-        if not cursor_sessions.SESSION_ID.fullmatch(session):
-            return False
-        account, route = machine
         try:
+            if not (machine := reach(session)) or not cursor_sessions.SESSION_ID.fullmatch(session):
+                return False
+            account, route = machine
             return self._turn_over_far(route, account.env, session)
         except MultiplexerError as error:  # unread is not over: no session is cut off on a guess
             logger.warning("cannot tell whether the turn of session %s is over: %s", session, error)
@@ -188,9 +179,6 @@ class ResumedSessions(ABC):
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
     ) -> float | None:
         return None
-
-    def user_wrote_at(self, session: str, since: float) -> float | None:
-        return None  # its transcript does not say who wrote a prompt: `typed_prompts` does
 
     def user_wrote_through(
         self, session: str, route: Multiplexer, env: Mapping[str, str], *, since: float
@@ -203,9 +191,7 @@ class ResumedSessions(ABC):
         return None  # its transcript names no account
 
     def local_id(self, session: str) -> str:
-        made = self._created.get(session, -cursor_sessions.LIVE_WINDOW_S)
-        unwritten = time.time() - made < cursor_sessions.LIVE_WINDOW_S and self._written(session) is None
-        return session if unwritten or self.identity().live(session) else ""
+        return session if cursor_sessions.SESSION_ID.fullmatch(session) else ""
 
     def runs(self, session: str) -> bool:
         return False  # it lists no running sessions; `identity` reads what it writes

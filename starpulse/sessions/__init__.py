@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from starpulse.sessions.adapters.outbound.registry import Registry, directory
     from starpulse.sessions.adapters.outbound.transcript_records import (
         records_by_task,
-        session_records,
         session_records_through,
     )
 
@@ -47,7 +46,6 @@ _EXPORTS = {
     "Registry": _REGISTRY,
     "directory": _REGISTRY,
     "records_by_task": _TRANSCRIPTS,
-    "session_records": _TRANSCRIPTS,
     "session_records_through": _TRANSCRIPTS,
 }
 
@@ -61,7 +59,6 @@ __all__ = [
     "activities",
     "directory",
     "records_by_task",
-    "session_records",
     "session_records_through",
 ]
 

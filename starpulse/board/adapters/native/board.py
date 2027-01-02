@@ -98,8 +98,7 @@ DEFAULT_PATH = ".starpulse/board"
 #: The `[board]` settings this adapter reads: `path` is the board's directory, `machine` a machine file for the Board,
 #: relative to the config, `criteria` a retired setting that is read and ignored, `types` the names a task's `type` may
 #: take (retired: the task type enum), `default_profiles` the profile a task of a kind and size draws when it names none, `time_budgets` the minutes a task of a
-#: kind and size is meant to take in the working lane, `transcripts` the
-#: directory of the sessions' transcripts, `policy_rows` the rules and watches
+#: kind and size is meant to take in the working lane, `policy_rows` the rules and watches
 #: of the governing policies that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
 #: create of a batch of two or more tasks refuses a spec with no `milestone`. `phase_machine` names the machine whose
 #: states are a held task's phases and `delivery_phase` the phase, and machine of its own, that opens its pull request
@@ -114,6 +113,7 @@ _SETTINGS = {
     "verifying",  # retired: a config that still sets it loads, the setting does nothing
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
     "types",  # retired: a task's type is a key of the owner's type list, the setting does nothing
+    "transcripts",  # retired: a config that still sets it loads, the setting does nothing
     "default_profiles",
     "time_budgets",
     "alert_rules",  # read by the park, not the board: `[board] alert_rules`
@@ -121,7 +121,6 @@ _SETTINGS = {
     "render_approval",
     "entry",
     "warn_actors",
-    "transcripts",
     "policy_rows",
     "cohort_milestone",
     "phase_machine",

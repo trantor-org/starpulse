@@ -1,7 +1,7 @@
 """The followers the Board writer starts on its feed for the producers above the Board: `board_worker` imports none of them."""
 
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 from starpulse.board.bin.board_worker import Followers
 from starpulse.board.model.board_feed import BoardFeed
@@ -15,16 +15,14 @@ from starpulse.pulls.adapters.inbound.delivery import Projected as PullsProjecte
 from starpulse.runs.application.queries import stored_jobs
 from starpulse.runs.application.queries.run_deltas import RunDeltas
 from starpulse.scheduler.adapters.remote import follow_status
-from starpulse.sessions.ports.harness import Account, SessionHarness
+from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.states import SessionChanges, SessionStates
 from starpulse.views.application.queries.jobs_read import JobRows
 
 
-def feed_followers(
-    state: Bucket, harnesses: Mapping[str, SessionHarness], accounts: Sequence[Account] = ()
-) -> Followers:
+def feed_followers(state: Bucket, harnesses: Mapping[str, SessionHarness]) -> Followers:
     """The pulls, runs, scheduler and sessions followers; the runs one publishes each run event and each change of the
-    run errors, and the sessions one reads each session through its adapter in `harnesses`, on `accounts`."""
+    run errors, and the sessions one reads each session through its adapter in `harnesses`."""
 
     def pulls(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
         PullsProjected(state, feed).follow(stop)
@@ -36,7 +34,7 @@ def feed_followers(
 
     def sessions(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
         stops, unreached = PlannedStops(state), Unreached(state)
-        states = SessionStates(log.engine, harnesses, stops.all, accounts, unreached.reasons)
+        states = SessionStates(log.engine, harnesses, stops.all, unreached.reasons)
         changes = SessionChanges(states, log, feed.publish)
         changes.follow(stop)
         stops.follow(stop, changes.replan)

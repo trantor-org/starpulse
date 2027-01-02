@@ -1,7 +1,7 @@
 """The session host over a harness adapter: its inbox notifier, its freeze and its stop."""
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from uuid import uuid4
 
 from starpulse.event_log.sessions import typed_prompts
@@ -25,7 +25,7 @@ _SUBJECT = "starpulse.policy.message"
 
 
 class HarnessHost:
-    """`others` maps each other harness's name to its `local_id`, to tell its sessions from ones that ended.
+    """`elsewhere` names the other harness that runs a session, empty for none.
 
     `holding` answers a session on an account an adapter reaches, which freezes and stops on that adapter's machine, and
     `task_routes` the adapters of a task's sessions, with the sessions none reaches. Both are given what reads the settings folder a session registered
@@ -38,7 +38,7 @@ class HarnessHost:
         registry: Registry,
         notifier: Notifier,
         *,
-        others: Mapping[str, Callable[[str], str]] | None = None,
+        elsewhere: Callable[[str], str] = lambda session: "",
         can_watch: Callable[[str], bool] = lambda session: True,
         queue: Callable[[str, str], bool] = lambda session, text: False,
         routes: SessionReach = NO_REACH,
@@ -54,7 +54,7 @@ class HarnessHost:
         self._machine_of = machine_of
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._routes, self._reach = routes, reach
-        self._others = others or {}
+        self._elsewhere = elsewhere
         self._can_watch = can_watch
         self._queue = queue
         self._holding, self._task_routes = holding, task_routes
@@ -72,10 +72,10 @@ class HarnessHost:
     def user_wrote_at(self, session: str, since: float) -> float | None:
         if (at := typed_prompts.typed_at(self._registry.directory, session, since)) is not None:
             return at
-        if (machine := self._machine_of(session, self.config_dir(session))) is None:
-            return self._harness.user_wrote_at(session, since)
-        account, route = machine
         try:
+            if (machine := self._machine_of(session, self.config_dir(session))) is None:
+                return None
+            account, route = machine
             return self._harness.user_wrote_through(session, route, account.env, since=since)
         except MultiplexerError as error:  # a machine that does not answer takes no message either
             logger.warning("cannot tell whether the user wrote in session %s: %s", session, error)
@@ -160,7 +160,7 @@ class HarnessHost:
 
     def _refuse_other_harness(self, session: str, verb: str) -> None:
         """Refuse to `verb` a session another harness runs."""
-        if other := next((name for name, local_id in self._others.items() if local_id(session)), None):
+        if other := self._elsewhere(session):
             raise SessionRefused(f"{session} is a {other} session, which {self._harness.name} cannot {verb}")
 
     def _needs(self, action: str) -> None:

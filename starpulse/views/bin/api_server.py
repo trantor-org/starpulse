@@ -60,7 +60,7 @@ from starpulse.runs.ports.jobs import StoredJobs
 from starpulse.scheduler.ports.controls import SchedulerControls
 from starpulse.sessions import identity
 from starpulse.sessions.ports.accounts import AccountDirectory, SessionRoutes
-from starpulse.sessions.ports.harness import Detected, SessionRestarts, without_inbox
+from starpulse.sessions.ports.harness import Detected, Reach, SessionRestarts, without_inbox
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
@@ -121,6 +121,13 @@ class Host:
     #: whether a start of `(task, harness)` moves the task off its running session, over the config, the log, those
     #: routes, the state and the feed (`runtime.sessions.opening`)
     harness_move: Callable[..., str | None]
+    #: what finds the account's machine a session's files are read on, over the config, the store, the harnesses and the
+    #: settings folder it registered from (`runtime.sessions.reopen`)
+    reaching_machine: Callable[..., Reach]
+    #: whether a session of a harness that lists none runs, and a session's harness, each over the config and the store
+    #: (`runtime.sessions.reopen`)
+    running_unlisted: Callable[..., Callable[[str], bool | None]]
+    session_harness: Callable[..., Callable[[str], str]]
     probes: Any
     static: Path
     listen_fd_env: str
@@ -292,6 +299,7 @@ def serve_page(
     )
     record_spend, keep_turn_start = host.cursor_spend(log.engine, state)
     inboxless = without_inbox(config.session_harnesses())
+    unlisted = host.running_unlisted(config, log.engine, routes)
     services = Services(
         machines=MachineStore(log.engine),
         shipped_machines={**host.forge_machines, **host.milestone_machines},
@@ -304,9 +312,7 @@ def serve_page(
         detected_models=host.detected_models(config.session_harnesses(), config.accounts, routes),
         harness=config.harness,
         accounts=accounts,
-        sessions=SessionStates(
-            log.engine, config.session_harnesses(), stops.all, config.accounts, unreached.reasons
-        ).rows,
+        sessions=SessionStates(log.engine, config.session_harnesses(), stops.all, unreached.reasons).rows,
         keep_usage=partial(usage_limits.keep_usage, state),
         report_session=report_session,
         note_activity=Activity(state).note,
@@ -317,7 +323,7 @@ def serve_page(
         helpers=Helpers(
             state,
             config.session_harnesses(),
-            lambda session: routes.machine_of(log.engine, session, config.accounts, harness=inboxless),
+            host.reaching_machine(config, log.engine, inboxless),
         ),
         collect_messages=collect_messages,
         turn_messages=turn_messages,
@@ -336,15 +342,16 @@ def serve_page(
         record_move=lambda machine, event, actor, task, run, at, event_id: machine_events.publish(
             machine, event, actor=actor, task=task, run=run, now=at, event_id=event_id, log=log
         ),
-        dispatch=host.dispatcher(
-            log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)
-        ),
+        dispatch=host.dispatcher(log, config.session_harness().local_id, host.session_harness(config, log.engine)),
         tell_holder=host.teller(log, feed),
         open_incident=partial(incident_requests.request, state) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,
         entrypoint=partial(inbox.entrypoint, registrations),
-        live=identity.current().live,
-        running=identity.current().running,
+        live=identity.live_through(unlisted),
+        running=identity.running_through(
+            unlisted,
+            lambda: [row.runs for row in session_tasks.listed(log.engine, None)],
+        ),
         restarts=host.restarts(config.session_harness()) if config.start_sessions else None,
         ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
         restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
@@ -391,9 +398,7 @@ def serve_page(
         config.task_search_url,
         lane_in=lambda task: feed.lane_of(task)[1],
         account_of=lambda caller: routes.reaching(log.engine, config.accounts, caller.session, caller.config_dir),
-        machine_of=lambda session: routes.machine_of(
-            log.engine, session, config.accounts, inbox.config_dir(registrations, session)
-        ),
+        machine_of=host.reaching_machine(config, log.engine, config_dir=partial(inbox.config_dir, registrations)),
         refused_of=lambda caller: switched.refusal(switched.of(state, caller.session)),
         harness_of=lambda session: session_tasks.harness_bound(log.engine, session),
     )
