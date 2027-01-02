@@ -45,6 +45,7 @@ if TYPE_CHECKING:  # annotation only
 lazy from starpulse.contracts.tasks.operator_ask import unasked
 lazy from starpulse.sessions.capacity import HEADROOM
 lazy from starpulse.sessions.identity import conversation
+lazy from starpulse.sessions.ports.session import SessionRefused
 
 _POLICY = "policy"  # a policy's `launch` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
@@ -525,24 +526,61 @@ class StartMixin:
             restarting = self._under_restart(name)
             # a resume sent whose session has not started: a start heard clears the mark, one refused the bound
             coming = not restarting and memory.get("resumed") and self._deadlines.due(_STARTED + name) is not None
-        if now is None or not asked or now.get("frozen") or restarting or coming or self._alive(name):
-            # a live session holds it, or a restart or the actor's own resume brings one, else the task left and the
-            # start is given up
+        replaces = bool(asked and asked.get("replaces"))
+        gone = now is None or not asked or now.get("frozen")
+        if not gone and (restarting or coming):
+            # the session coming back is replaced once it is here, or started past if it never comes (`_resend_policy`)
+            with self._lock:
+                self._memory.keep(name, policy_start={**asked, "replaces": True})
+            return
+        over = replaces and now is not None and self._feed.roles.finished(now["state"])
+        if gone or over or (not replaces and self._alive(name)):
+            # a live session holds it, else the task left and the start is given up
             if asked:
-                self._end_unmade(name, started=bool(coming), note="nothing to start")
+                with self._lock:  # given up: nothing is left to replace, so its runs end now
+                    self._memory.keep(name, policy_start=None)
+                self._end_unmade(name, note="nothing to start")
             self._policy_done(name)
             return
         if not self._room_in(name, _POLICY, now["state"]):
             return
+        holder = (replaces and now.get("assignee")) or asked["holder"]
+
+        def start() -> None:
+            if replaces:
+                self._stop_resumed(name, holder)
+                # replaced once: a retry finds the new session live, and never stops it for another
+                with self._lock:
+                    self._memory.keep(name, policy_start={"prompt": asked["prompt"], "holder": holder})
+            session_start(name, asked["prompt"], holder)
+
         with self._caused(name, "policy"):
-            started = self._attempt(
-                name,
-                lambda: session_start(name, asked["prompt"], asked["holder"]),
-                lambda: self._send_policy(name),
-                held=start_requests.held_up,
-            )
+            started = self._attempt(name, start, lambda: self._send_policy(name), held=start_requests.held_up)
         if started:
             self._policy_done(name)
+
+    def _stop_resumed(self: TaskActor, name: str, holder: str) -> None:
+        """Stop the resumed `holder` a policy's new session replaces; its end is no loss of `name`'s holder."""
+        if not holder or (sessions := self._session_restarts) is None:
+            return
+        if running := sessions.running(holder, self._feed.continuation(name)):
+            self.policy_sleep(name, holder)
+            try:
+                sessions.stop(running, replaced=True)
+            except SessionRefused:
+                with self._lock:  # it runs on, so its later end is a loss
+                    self._memory.keep(name, slept=None)
+                raise
+
+    def _replacing(self: TaskActor, name: str) -> bool:
+        """Whether a policy's start waits to replace the session coming back for `name`."""
+        with self._lock:
+            return bool((self._memory.of(name).get("policy_start") or {}).get("replaces"))
+
+    def _resend_policy(self: TaskActor, name: str) -> None:
+        """Send again a policy's start that waited on a restart of `name`'s session, once that may be over."""
+        if self._replacing(name):
+            self._queue(name, lambda: self._send_policy(name))
 
     def limit_stopped(self: TaskActor) -> None:
         """A session stopped on its account's usage limit (`usage_limits`): answer each stop once."""
@@ -921,10 +959,11 @@ class StartMixin:
         """End the runs waiting on a start of `name` that no try is left to make: done with `note` when `started`, its
         session heard starting or its start call made, or when a running session holds the task, else failed, the one
         failure of a start given up. A session stopped on its usage limit runs on, and is no start. A restart under way
-        stands in for the start of a task not `gone`: its session start, or its failure, ends them."""
+        stands in for the start of a task not `gone`: its session start, or its failure, ends them. A start waiting to
+        replace the session coming back is still to be made, whatever starts."""
         if self._policy is None or not self._policy.waiting_starts(name):  # asked first: `_alive` asks the adapter
             return
-        if not (started or gone) and self._under_restart(name):
+        if not gone and (self._replacing(name) or (not started and self._under_restart(name))):
             return
         # a session record not yet ended is no evidence: one that crashed, or was stopped on its limit, stays that way
         made = started or (self._alive(name) and (self._state is None or name not in usage_limits.stopped(self._state)))

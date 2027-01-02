@@ -8,7 +8,7 @@ the same session id with them as its next turn, so ten events on one pull reques
 session's `refresh` runs first: it asks to restart a process started before the served MCP tools changed that holds no
 listen stream told of them. An accepted restart has not stopped that process yet, so nothing is posted and the events are
 delivered again, to the new one. A session resumed a moment ago and not yet registered is not resumed again, which would
-fork it: its events wait for the next delivery.
+fork it: its events wait for the next delivery. Where `ended` takes the lines of an ended session, none is resumed here.
 """
 
 import json
@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import PurePosixPath
 
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
-from starpulse.sessions.ports.notify import Line, Registration
+from starpulse.sessions.ports.notify import Ended, Line, Registration
 
 #: Seconds after a resume during which the session counts as starting and is not resumed again.
 RESUME_GRACE_S = 120.0
@@ -108,8 +108,8 @@ class ClaudeCodeNotifier:
         #: Each session whose restart was just accepted, to the socket of the process it restarts.
         self._restarting: dict[str, str] = {}
 
-    def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
-        """Whether the events reached the session; an event that did not is delivered again. Only the newest event of
+    def notify(self, registration: Registration, lines: Sequence[Line], ended: Ended | None = None) -> bool:
+        """Whether the events reached the session, or `ended` took them; an event that did not is delivered again. Only the newest event of
         each subject is sent: an older one is superseded. A line posted before its batch failed is not sent again.
         `MultiplexerError` when no account's route reaches the session's machine, or that route is down."""
         newest = list({line.subject: line for line in lines}.values())
@@ -134,7 +134,11 @@ class ClaudeCodeNotifier:
             self._delivered(registration.session, posted)
             # a second process is never opened beside one: a conversation resumed by hand runs outside its adapter
             running = self._routes.running(registration.session) or self._runs(registration.session)
-            if running or not self._resume_once(registration, lines[len(posted) :]):
+            rest = lines[len(posted) :]
+            taken = ended(rest) if ended and not running else None
+            if taken is None:
+                taken = not running and self._resume_once(registration, rest)
+            if not taken:
                 self._posted[registration.session] = done.union(posted)
                 return False
         else:

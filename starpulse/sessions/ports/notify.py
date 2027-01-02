@@ -5,7 +5,7 @@ it works in. An adapter's `notify` hands it the events of one delivery, oldest f
 session; an event that did not is delivered again.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -40,5 +40,10 @@ class Registration:
     config_dir: str | None = None
 
 
+#: What takes the lines of an ended session in place of a resume: True when taken, False to deliver them again, None
+#: when nothing takes them, so the notifier resumes the session.
+Ended = Callable[[Sequence[Line]], "bool | None"]
+
+
 class Notifier(Protocol):
-    def notify(self, registration: Registration, lines: Sequence[Line]) -> bool: ...
+    def notify(self, registration: Registration, lines: Sequence[Line], ended: Ended | None = None) -> bool: ...

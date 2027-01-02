@@ -19,7 +19,7 @@ from starpulse.sessions.adapters.outbound.written_reads import WrittenReads
 from starpulse.sessions.ports.harness import NO_MACHINE, Ability, Account, Reach, RunningSession
 from starpulse.sessions.ports.identity import SessionIdentity
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
-from starpulse.sessions.ports.notify import Line, Registration
+from starpulse.sessions.ports.notify import Ended, Line, Registration
 from starpulse.sessions.ports.session import SessionRefused
 
 logger = logging.getLogger(__name__)
@@ -59,13 +59,17 @@ class ResumedNotifier:
         resume: Callable[[Registration, str], bool],
         now: Callable[[], float],
         delivered: Callable[[str, Sequence[Line]], None] = lambda session, lines: None,
+        runs: Callable[[str], bool] = lambda session: False,
     ) -> None:
-        self._resume, self._now, self._delivered = resume, now, delivered
+        self._resume, self._now, self._delivered, self._runs = resume, now, delivered, runs
         self._resumed: dict[str, float] = {}
 
-    def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
-        """Whether the events reached the session via a resume; only the newest event of each subject is sent."""
+    def notify(self, registration: Registration, lines: Sequence[Line], ended: Ended | None = None) -> bool:
+        """Whether the events reached the session via a resume, or `ended` took those of one that does not run; only the
+        newest event of each subject is sent."""
         lines = list({line.subject: line for line in lines}.values())
+        if ended and not self._runs(registration.session) and (taken := ended(lines)) is not None:
+            return taken
         now = self._now()
         last = self._resumed.get(registration.session)
         if last is not None and now - last < RESUME_GRACE_S:
@@ -243,7 +247,12 @@ class ResumedSessions(ABC):
         routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
     ) -> ResumedNotifier:
-        return ResumedNotifier(resume=self._resume(routes, agent), now=time.monotonic, delivered=delivered)
+        return ResumedNotifier(
+            resume=self._resume(routes, agent),
+            now=time.monotonic,
+            delivered=delivered,
+            runs=lambda session: routes.runs(session, self.runs),
+        )
 
     @abstractmethod
     def _resume(

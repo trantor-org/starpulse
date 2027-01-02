@@ -50,10 +50,12 @@ class DeadlinesMixin:
             with self._lock:  # a loss held back while the start could still arrive is answered now
                 if self._memory.has(task, "lost"):
                     self.touch([TaskTouched(task, Trigger.ON_IDLE, "holder lost")])
+            self._resend_policy(task)
             return
         if name.startswith(_RESTARTED):
             self._restart_unstarted(task := name.removeprefix(_RESTARTED))
-            self._end_dropped(task)  # a policy's start the restart stood in for, behind any resume just queued
+            self._end_dropped(task)  # a start nothing is left to make, behind any resume just queued
+            self._resend_policy(task)
             return
         if name.startswith(shared._OWED):
             with self._lock:
