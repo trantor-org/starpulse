@@ -255,16 +255,6 @@ class NotFound(ApiError):
     code: Literal["not_found"] = "not_found"
 
 
-class UnknownSession(NotFound):
-    """A hook post naming a `session` that holds no row under its harness."""
-
-    code: Literal["unknown_session"] = "unknown_session"
-    session: str
-
-    def _message(self) -> str:
-        return f"StarPulse knows no session {self.session}"
-
-
 class NotARecord(NotFound):
     """A 404: `ref` names no `noun`, open or archived."""
 
@@ -1772,7 +1762,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoHarnessConfig,
         NoAdapterConfig,
         NotOnBoard,
-        UnknownSession,
         IncidentOwnerNotOpen,
     ),
     409: (

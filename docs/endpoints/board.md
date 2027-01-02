@@ -92,8 +92,9 @@ POST /api/v1/sessions:hook?harness=<name>
                    such continuations without asking again. A `Stop` of another `reason`, sent as the session ends,
                    records nothing. The running subagents of `backgroundTasks` keep the session `active` and are
                    followed until their turns close. A post with `agent_type` is a helper's own: its calls are noted on
-                   the launch's task, and its prompt, turn end and exit record nothing. Other events record nothing. 404
-                   `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.
+                   the launch's task, and its prompt, turn end and exit record nothing. Other events record nothing. A report of
+                   a session that holds no row under `harness` is accepted with `{}`, records nothing and is counted
+                   unrecorded as `unknown_session`.
                    503 `sessions_unavailable` for a report while the stream does not answer, with nothing recorded.
                    Before a `board_take` call (`PreToolUse`, Cursor's `preToolUse`) the answer is the tool's input with
                    `session` and `harness` added, else `{}` (Grok's under `hookSpecificOutput.updatedInput`, with

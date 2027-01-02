@@ -1232,7 +1232,7 @@ def routes(api: Api) -> list[ApiRoute]:
                 "session and harness added, unless `X-Starpulse-Session` names the session a launch already named. For "
                 "Grok these go in `tool_input.tool_input`, where its `tool_input` holds the tool's arguments, and the "
                 'answer gives `permissionDecision: "allow"`. A body the server cannot read is counted and answered 200. '
-                "A post reporting a session StarPulse does not know is counted and answered 404, and opens none.",
+                "A post reporting a session that holds no task is counted as `unknown_session`, answered 200 `{}` and opens none.",
             ),
         ),
         WriteRoute(
