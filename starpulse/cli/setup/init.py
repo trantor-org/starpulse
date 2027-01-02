@@ -9,8 +9,8 @@ The first run writes `.starpulse/starpulse.toml` (the harness, the `[workspace]`
 `[board]`, a `[scheduler]` table, the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`, and one
 `[[accounts]]` table per account), `board.yaml`, `.starpulse/board/` and `policies/session-steps.json`, whose rules make
 the workspace and launch the session of a start, nudge and resume sessions, stop a waiting task's session and wake it,
-end an ended task's, and carry out an agent's ask or archive request. `--workspace commands` also writes the script its
-argvs run. It creates the store beside the settings file, stores the policy there and enables each `--adapter`. It
+end an ended task's, and carry out an operator's move and an agent's ask or archive request. `--workspace commands` also
+writes the script its argvs run. It creates the store beside the settings file, stores the policy there and enables each `--adapter`. It
 writes nothing when another of its files exists or an adapter's settings cannot run: it says which on stderr and exits
 1. It never writes a token.
 
@@ -84,14 +84,22 @@ events:
   # refused while the parked question is unanswered: an agent and the task actor write this one
   RESUME:
     - {from: needs_attention, to: in_progress, unless: {all: [{subject: event, field: ask_unanswered, op: is, value: true}]}}
-  OPERATOR_MOVE: [{from: needs_attention, to: in_progress}]
+  # the operator's move of a task, which the task actor makes from its request
+  OPERATOR_MOVE:
+    - {from: [backlog, needs_attention, review], to: in_progress}
+    - {from: in_progress, to: review}
+    - {from: [backlog, in_progress, review], to: needs_attention}
+    - {from: review, to: done}
   # the guard also refuses an agent's archive request; the operator's `DELETE` takes no edge
   ARCHIVE:
     - {from: [backlog, in_progress, review], to: archived}
     - {from: needs_attention, to: archived, unless: {all: [{subject: event, field: ask_unanswered, op: is, value: true}]}}
 writers:
   OPERATOR_MOVE:
-    - {actor: operator, trigger: "the operator takes a task out of Needs attention"}
+    - {actor: operator, trigger: "the operator moves a task"}
+    - {actor: starpulse/task-actor, trigger: "backlog waits requests move"}
+    - {actor: starpulse/task-actor, trigger: "in_progress waits requests move"}
+    - {actor: starpulse/task-actor, trigger: "review waits requests move"}
     - {actor: starpulse/task-actor, trigger: "needs_attention waits requests move"}
 """
 
