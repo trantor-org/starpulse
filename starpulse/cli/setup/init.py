@@ -9,10 +9,10 @@ The first run writes `.starpulse/starpulse.toml` (the harness, the `[workspace]`
 `[board]`, a `[scheduler]` table, the `agent` adapter's row, whose password is read from `STARPULSE_TOKEN`, and one
 `[[accounts]]` table per account), `board.yaml`, `.starpulse/board/` and `policies/session-steps.json`, whose rules make
 the workspace and launch the session of a start, nudge and resume sessions, stop a waiting task's session and wake it,
-end an ended task's, and carry out an operator's move and an agent's ask or archive request. `--workspace commands` also
-writes the script its argvs run. It creates the store beside the settings file, stores the policy there and enables each `--adapter`. It
-writes nothing when another of its files exists or an adapter's settings cannot run: it says which on stderr and exits
-1. It never writes a token.
+end an ended task's, and carry out an operator's move, a freeze or unfreeze, and an agent's ask or archive request.
+`--workspace commands` also writes the script its argvs run. It creates the store beside the settings file, stores the
+policy there and enables each `--adapter`. It writes nothing when another of its files exists or an adapter's settings
+cannot run: it says which on stderr and exits 1. It never writes a token.
 
 A run again changes none of that, and is refused when an answer differs from what the install holds. Every run prints
 what to add outside StarPulse for each account, writes Cursor's two files on a Cursor account's machine, showing the
@@ -95,6 +95,17 @@ events:
   ARCHIVE:
     - {from: [backlog, in_progress, review], to: archived}
     - {from: needs_attention, to: archived, unless: {all: [{subject: event, field: ask_unanswered, op: is, value: true}]}}
+  # a freeze keeps the lane: the task actor writes it from the request
+  FREEZE:
+    - {from: backlog, to: backlog}
+    - {from: in_progress, to: in_progress}
+    - {from: needs_attention, to: needs_attention}
+    - {from: review, to: review}
+  UNFREEZE:
+    - {from: backlog, to: backlog}
+    - {from: in_progress, to: in_progress}
+    - {from: needs_attention, to: needs_attention}
+    - {from: review, to: review}
 writers:
   OPERATOR_MOVE:
     - {actor: operator, trigger: "the operator moves a task"}
