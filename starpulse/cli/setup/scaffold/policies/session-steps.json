@@ -181,6 +181,7 @@
         "all": [
           { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
           { "subject": "task", "field": "open_turn", "op": "unset" },
+          { "subject": "task", "field": "dispatch_in", "op": "unset" },
           { "subject": "task", "field": "failed_start", "op": "set" }
         ]
       },
@@ -259,7 +260,12 @@
       "hook": { "point": "condition", "lane": "needs_attention" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
           { "subject": "task", "field": "moot_question", "op": "set" }
         ]
@@ -271,7 +277,12 @@
       "hook": { "point": "condition", "lane": "needs_attention" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
           { "subject": "task", "field": "moot_question", "op": "unset" },
           { "subject": "task", "field": "question", "op": "unset" },
@@ -286,7 +297,12 @@
       "hook": { "point": "condition", "lane": "needs_attention" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
           { "subject": "task", "field": "moot_question", "op": "unset" },
           {
@@ -323,6 +339,12 @@
       "condition": {
         "all": [
           { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "any": [
+              { "subject": "task", "field": "open_turn", "op": "set" },
+              { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "ask" }] }
+            ]
+          },
           { "subject": "task", "field": "ready_pulls", "op": "set" }
         ]
       },
@@ -333,7 +355,12 @@
       "hook": { "point": "condition", "lane": "needs_attention" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "dispatch_in", "op": "set" }
         ]
       },

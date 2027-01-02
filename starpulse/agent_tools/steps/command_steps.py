@@ -146,7 +146,7 @@ def holds_project(directory: Path, route: Multiplexer, timeout: float) -> bool:
 
 
 def _settings(directory: Path, route: Multiplexer, deadline: float | None) -> str | None:
-    """The text of `directory`'s settings file, None when it has none."""
+    """The text of `directory`'s settings file, None when it has none; a read that outlasts `deadline` is refused."""
     done = _script(route, _READ_SETTINGS, str(directory), SETTINGS.as_posix(), deadline=deadline)
     if done.exit_code == 3:
         return None
@@ -415,19 +415,21 @@ def load_project(directory: Path, route: Multiplexer, deadline: float | None = N
         raise CliError("refused", f"config: {exc}") from exc
 
 
-def may_call_again(directory: Path, name: str, route: Multiplexer) -> bool:
+def may_call_again(directory: Path, name: str, route: Multiplexer, deadline: float) -> bool:
     """Whether the project lets the step `name` be called again while its work runs: it maps a `pending` exit."""
-    return name in _tool_project(directory, name, route).pending
+    return name in _tool_project(directory, name, route, deadline).pending
 
 
-def pr_template(directory: Path, route: Multiplexer, timeout: float | None = None) -> Path | None:
+def pr_template(
+    directory: Path, route: Multiplexer, timeout: float | None = None, deadline: float | None = None
+) -> Path | None:
     """The pull request template `directory` keeps, if any."""
-    found = _script(route, _FIRST_FILE, str(directory), *PR_TEMPLATES, timeout=timeout).output
+    found = _script(route, _FIRST_FILE, str(directory), *PR_TEMPLATES, timeout=timeout, deadline=deadline).output
     return directory / found if found in PR_TEMPLATES else None
 
 
-def _text(path: Path, route: Multiplexer) -> str:
-    read = asked(route, ["cat", str(path)])
+def _text(path: Path, route: Multiplexer, deadline: float | None) -> str:
+    read = _script(route, 'cat "$1"', str(path), deadline=deadline)
     if read.exit_code:
         raise CliError("refused", read.output.strip())
     return read.output
@@ -439,12 +441,15 @@ def _shown(
     argv: Sequence[str],
     invoked: Callable[[bool, list[str]], str],
     route: Multiplexer,
+    deadline: float | None,
 ) -> dict[str, Any]:
     """What running `name` needs; `invoked` words the call from whether it takes a task and the values it needs."""
     fields = [f for element in argv for _, f, _, _ in string.Formatter().parse(element) if f]
     needed = list(dict.fromkeys(f for f in fields if f not in _FILLED))
-    found = pr_template(directory, route) if "body" in fields else None
-    template = {"path": found.relative_to(directory).as_posix(), "text": _text(found, route)} if found else None
+    found = pr_template(directory, route, deadline=deadline) if "body" in fields else None
+    template = (
+        {"path": found.relative_to(directory).as_posix(), "text": _text(found, route, deadline)} if found else None
+    )
     return {
         "name": name,
         "argv": list(argv),
@@ -454,10 +459,13 @@ def _shown(
     }
 
 
-def show(directory: Path, name: str, route: Multiplexer, cwd: str | None = None) -> dict[str, Any]:
+def show(
+    directory: Path, name: str, route: Multiplexer, cwd: str | None = None, deadline: float | None = None
+) -> dict[str, Any]:
     """What `run` needs for `name`: the `args` its argv holds and, when it takes a `{body}`, the project's PR template.
 
-    `cwd` is the directory the caller chose, which the worded `command_run` names again."""
+    `cwd` is the directory the caller chose, which the worded `command_run` names again. A read that outlasts
+    `deadline` is refused."""
 
     def invoked(takes_task: bool, needed: list[str]) -> str:
         call: dict[str, Any] = {"name": name, **({"cwd": cwd} if cwd else {})}
@@ -467,4 +475,6 @@ def show(directory: Path, name: str, route: Multiplexer, cwd: str | None = None)
             call["args"] = {field: f"<{field}>" for field in needed}
         return f"command_run {json.dumps(call)}"
 
-    return _shown(directory, name, _tool_project(directory, name, route).commands[name], invoked, route)
+    return _shown(
+        directory, name, _tool_project(directory, name, route, deadline).commands[name], invoked, route, deadline
+    )

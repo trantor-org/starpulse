@@ -2252,6 +2252,7 @@ move and watch. An agent's ask on an In Progress task moves it to Needs attentio
 neither. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
 `role: waiting`. A task a session takes moves from Backlog to In Progress; an install whose policy predates that rule
 adds the `backlog-dispatch_in` binding of a new install's `session-steps`, since running `init` again leaves its policy
-alone. The scheduler, which alone starts a task unasked,
+alone. Policy writes refuse two rules that could move one task at once, so a rule you add from a new install's policy
+may also need a condition on a rule you already have: copy that policy's conditions with it. The scheduler, which alone starts a task unasked,
 is off until it is switched on. It is then the owner's: `PATCH` and `DELETE /api/v1/policies/session-steps`
 change or remove it. The store's migrations seed the role, kind and type lists, which are the owner's to apply through the API too.
