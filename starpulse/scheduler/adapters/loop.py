@@ -390,9 +390,10 @@ class Loop:
 
     def wants(self, kind: str, data: Mapping[str, Any]) -> bool:
         """Whether a feed event (or a `wake`) can free or fill capacity: a task entering the eligible lane, a running task's
-        own change, a harness session stopping, or the `scheduler` status of a new sample whose next pick would start.
-        Every tool use is a harness move too, so only a stop counts. A tick publishes its status too, over the sample it
-        ticked on, so a status wakes the loop once per sample: a start that keeps failing waits for the next sample."""
+        own change, any task finishing, a harness session stopping, or the `scheduler` status of a new sample whose next
+        pick would start. Every tool use is a harness move too, so only a stop counts. A tick publishes its status too,
+        over the sample it ticked on, so a status wakes the loop once per sample: a start that keeps failing waits for
+        the next sample."""
         if kind == "wake":
             return self._capacity_event()
         if kind == "scheduler":
@@ -403,7 +404,9 @@ class Loop:
             if data["id"] in self._running or (self._blocked and data["id"] in self._parked):
                 return not self._blocked or self._leaves(data["agent"]) and self._capacity_event()
             agent = data["agent"]
-            return not self._blocked and agent is not None and agent["state"] == self._lane
+            if agent is None or agent["state"] == self._feed.roles.resting_end:
+                return self._capacity_event()  # a finished task reorders the queue and may free what waited on it
+            return not self._blocked and agent["state"] == self._lane
         if kind == "move":
             if data["machine"] != HARNESS.name:
                 return False
@@ -416,7 +419,7 @@ class Loop:
         return agent is None or agent["state"] not in (self._lane, self._working)
 
     def _capacity_event(self) -> bool:
-        """A pressure crossing, a session ending or a run's own change: the one kind of event that retries a capacity refusal."""
+        """A pressure crossing, a session ending, a run's own change or a task finishing: what retries a capacity refusal."""
         self._blocked = False
         return True
 
@@ -798,7 +801,8 @@ class Loop:
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
         held |= self._waiting().keys()
-        tasks = [self._candidate(agent, held) for agent in self._feed.scheduled_tasks()]
+        done = self._feed.roles.resting_end  # the feed keeps today's finished tasks, which hold no place in the order
+        tasks = [self._candidate(agent, held) for agent in self._feed.scheduled_tasks() if agent["state"] != done]
         decisions = decide(
             tasks,
             self._lane,

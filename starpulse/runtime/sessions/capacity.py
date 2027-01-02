@@ -63,7 +63,10 @@ def session_capacity(
         return on != ROOM_ALERTED or full_accounts.get() or accounts()
 
     def order() -> dict[str, tuple[Any, ...]]:
-        return places(feed.scheduled_tasks(), policy, feed.milestone_progress())
+        done = feed.roles.resting_end  # the same order as the loop's picks
+        return places(
+            [task for task in feed.scheduled_tasks() if task["state"] != done], policy, feed.milestone_progress()
+        )
 
     return Capacity(
         state,

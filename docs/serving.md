@@ -1473,6 +1473,7 @@ picks no `in_progress` task: the task actor wakes or resumes the session of one 
 
 - a task enters the eligible lane (or a task there becomes workable);
 - a harness session stops, or a started task changes;
+- any task finishes: a finished task takes no place in the order, so what a Ready task holds alone can change;
 - the switch turns on;
 - the sampler's reading of a dimension crosses its limit;
 - the feed's `scheduler` status event of a new sample says the next pick would start: a task's demand can fit a
