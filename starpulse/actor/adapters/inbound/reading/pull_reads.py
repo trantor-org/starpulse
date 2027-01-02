@@ -77,7 +77,10 @@ class PullReadsMixin:
                     self.metrics.merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
                     touched = self._read_pulls()
                     self._end_on_pulls(touched)
-                    self.touch(self._webhooks(touched, "merge webhook"), observed)
+                    moved = self.touch(self._webhooks(touched, "merge webhook"), observed)
+                    # a merge in the working lane closes in two moves, and the second's record change is kept out of
+                    # the catch-up after a reload, so it is derived here
+                    self.touch(self._webhooks(moved, "merge webhook"), observed)
             except Exception:
                 logger.exception("task actor: cannot derive the tasks of a merge webhook")
 

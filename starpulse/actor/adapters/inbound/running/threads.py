@@ -81,7 +81,7 @@ class Pressure:
         self.events = threading.Condition(threading.Lock())
         self._pending = 0
         self._merging = 0
-        self._pressed = threading.local()  # the bodies of `pressing` the calling thread is inside
+        self._pressed = threading.local()  # what the calling thread is inside: bodies of `pressing`, `merging`
 
     @contextmanager
     def pressing(self) -> Generator[None]:
@@ -101,12 +101,23 @@ class Pressure:
         """Count the body as a merge webhook waiting for the lock or holding it."""
         with self.events:
             self._merging += 1
+        self._pressed.merging = True
         try:
             yield
         finally:
+            self._pressed.merging = False
             with self.events:
                 self._merging -= 1
                 self.events.notify_all()
+
+    def merge_waiting(self) -> bool:
+        """Whether a merge webhook waits for the lock or holds it."""
+        with self.events:
+            return self._merging > 0
+
+    def merging_here(self) -> bool:
+        """Whether the calling thread is a merge webhook."""
+        return getattr(self._pressed, "merging", False)
 
     def yielding(self, pending_s: float, merging_s: float) -> None:
         """Wait, up to `pending_s`, until no other fact, change or projection is pending (the caller's own never ends

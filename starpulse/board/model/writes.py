@@ -40,7 +40,7 @@ ONE_SPEC = "one_spec"
 OPERATOR = "operator"
 #: The most characters one board comment holds: the agent CLI refuses a longer one, and the task actor clips its own.
 COMMENT_CAP = 4000
-#: What a close comment of merge evidence starts with; a board writes the same one once per task.
+#: What the task actor's close comment of merge evidence starts with.
 MERGE_EVIDENCE = "Closed on merge evidence:"
 #: What a hold comment starts with; a board does not repeat the task's latest one, so a restart writes nothing new.
 HELD = "Held from Ready:"

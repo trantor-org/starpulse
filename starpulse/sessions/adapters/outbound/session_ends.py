@@ -26,7 +26,7 @@ class SessionEnds:
     `holding` answers a session an adapter opened. `listed` answers each process the harness runs here now, to its
     session, among those of the sessions given, or None when it cannot tell. `unended` answers every id of a session
     that ran on a machine it can be asked of, oldest first, while its row tells no end, and `before` is who was
-    registered at the start, whom one joins that is not yet seen running while its machine cannot be read. `told` says whether a session's row tells its end, and `unread` whether `listed` could not
+    registered at the start, whom one joins that is not yet seen running while its machine cannot be read. `told` answers those of the sessions given whose row tells their end, in one read, as hundreds may be registered, and `unread` whether `listed` could not
     answer for one of the ids, which is then asked again. `reopened` says whether an adapter's
     session was closed to be started again since a time, so that its end there is none."""
 
@@ -38,7 +38,7 @@ class SessionEnds:
         stop: StopEvent,
         unended: Callable[[str], Sequence[str]] = lambda _session: (),
         before: Iterable[str] = (),
-        told: Callable[[str], bool] = lambda _session: False,
+        told: Callable[[Collection[str]], Collection[str]] = lambda _sessions: (),
         unread: Callable[[Collection[str]], bool] = lambda _ids: False,
         reopened: Callable[[str, float], bool] = lambda _session, _began: False,
     ) -> None:
@@ -56,16 +56,18 @@ class SessionEnds:
         while it runs can have its end told."""
         with self._lock:
             watched = set(self._watched)
-        return any(session not in watched and not self._told(session) for session in sessions)
+        unseen = set(sessions) - watched
+        return bool(unseen.difference(self._told(unseen)))
 
     def sync(self, sessions: Collection[str]) -> None:
         # one whose end is told is left out, so it counts as unwatched once it is resumed
-        watched = {session for session in sessions if not self._told(session)}
-        with self._lock:
-            self._watched = watched
-        here = set()
         # one of `before` may have lost its registration since
-        for session in {*sessions, *self._before}:
+        named = {*sessions, *self._before}
+        over = set(self._told(named))
+        with self._lock:
+            self._watched = set(sessions) - over
+        here = set()
+        for session in named - over:
             if (held := self._holding(session)) is None:
                 here.add(session)
                 continue
@@ -110,11 +112,11 @@ class SessionEnds:
     def _look(self, here: set[str]) -> None:
         with self._lock:
             # the listing costs a process of its own, so it is asked only while one of them can still end
-            if all(map(self._told, here.union(self._seen.values()))):
+            known = here.union(self._seen.values())
+            if not known.difference(self._told(known)):
                 self._before = set()
                 return
             # by process, as a branch gives a running one another id, and by id, as a resume gives it another process
-            known = here.union(self._seen.values())
             if (listed := self._listed(known)) is None:
                 return
             running = set(listed.values())

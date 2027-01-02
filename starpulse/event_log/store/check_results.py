@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import Engine, and_, func, select
 
+from starpulse.contracts.values.store_values import CheckVerdict
 from starpulse.event_log.schema.tables import check_results, pull_requests
 from starpulse.event_log.writer import client
 
@@ -39,12 +40,13 @@ class CheckResults:
         return newest.verdict if newest and newest.head_sha is not None and newest.head_sha == newest.head else None
 
     def holding(self, details: str) -> list[list[dict[str, Any]]]:
-        """The rows saying `details`, as `keep` takes them, those of one task and name together."""
+        """The `ERROR` rows saying `details`, as `keep` takes them, those of one task and name together. A command reports
+        only `PASS` or `FAIL`, so none of its rows is one, whatever it printed."""
         row, pull = check_results.c, pull_requests.c
         query = (
             select(row.id, row.task_id, row.name, row.verdict, row.head_sha, pull.repo, pull.number)
             .outerjoin_from(check_results, pull_requests, pull.id == row.pull_request_id)
-            .where(row.details == details)
+            .where(row.details == details, row.verdict == CheckVerdict.ERROR)
             .order_by(row.id)
         )
         found: dict[tuple[str, str], list[dict[str, Any]]] = {}

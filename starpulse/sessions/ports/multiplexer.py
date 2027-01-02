@@ -4,7 +4,7 @@ Every adapter starts a command under a name, tells whether it still runs, closes
 input to a command is an extra: an adapter declares it with `takes_input`, and one without it refuses the input.
 """
 
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -150,6 +150,9 @@ class SessionReach:
     reopening: Callable[[str], AbstractContextManager[None]] = _reopening_none
     #: Whether the account a session `start` starts has usage left for it to be resumed on.
     usable: Callable[[str], bool] = lambda session: True
+    #: Those of many sessions, each paired with its `config_dir`, that `of` reaches, told in one read; None where each
+    #: is asked of `of`.
+    among: Callable[[Collection[tuple[str, str | None]]], set[tuple[str, str | None]]] | None = None
 
     def reaches(self, session: str, config_dir: str | None) -> bool:
         """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""
@@ -158,6 +161,12 @@ class SessionReach:
         except MultiplexerError:
             return False
         return True
+
+    def reaches_among(self, sessions: Collection[tuple[str, str | None]]) -> set[tuple[str, str | None]]:
+        """Those of `sessions`, each paired with its `config_dir`, that `reaches`."""
+        if self.among is not None:
+            return self.among(sessions)
+        return {pair for pair in sessions if self.reaches(*pair)}
 
     def runs(self, session: str, here: Callable[[str], bool]) -> bool:
         """Whether `session` runs: as its adapter says, else, for one opened through none, as `here` says."""

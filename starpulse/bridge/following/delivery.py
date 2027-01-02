@@ -266,11 +266,12 @@ class JetStreamMailbox:
 
     def waiting(self) -> dict[str, float]:
         async def read(js):  # noqa: ANN001, ANN202
-            return await all_consumers(js, self._stream)
+            # every event wakes a pass, and few of hundreds of consumers have anything waiting
+            return await all_consumers(
+                js, self._stream, lambda raw: raw.get("num_pending") or raw.get("num_ack_pending")
+            )
 
-        return {
-            info.name: info.config.ack_wait for info in self._link.run(read) if info.num_pending or info.num_ack_pending
-        }
+        return {info.name: info.config.ack_wait for info in self._link.run(read)}
 
     def lag(self, consumer: str) -> Lag:
         return self._link.run(lambda js: backlog(js, self._stream, consumer))

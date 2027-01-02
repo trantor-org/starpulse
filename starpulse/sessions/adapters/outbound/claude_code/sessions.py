@@ -250,12 +250,15 @@ class ClaudeCodeSessions:
     ) -> Account | None:
         # Claude Code stops a resume on any other account at a dialog that waits for its user
         reached = [(account, route) for account in accounts if (route := route_of(account))]
-        said: list[tuple[int, str]] = []
+        said: list[tuple[float, str]] = []  # each copy's age as the first read began, and its account's uuid
         unread: MultiplexerError | None = None
+        began = time.monotonic()
         for account, route in reached:
+            asked = time.monotonic()  # the accounts before took this long, which this copy's age holds
             try:
                 if found := owner_through(route, account.env, session):
-                    said.append(found)
+                    age, uuid = found
+                    said.append((age - (asked - began), uuid))
             except MultiplexerError as error:
                 unread = error
         if said:

@@ -184,7 +184,25 @@ class AccountRoutes:
     ) -> tuple[Account, Multiplexer]:
         """The account of `session` and its adapter: the one its row names, else the one `signed_in` tells by
         `config_dir`; `MultiplexerError` when neither is known or it names no adapter."""
-        harness, row = (session_tasks.session_row(engine, session) if session else None) or ("", None)
+        found = session_tasks.session_row(engine, session) if session else None
+        return self._account_route(accounts, found, config_dir)
+
+    def reached_among(
+        self, engine: Engine, accounts: Sequence[Account], sessions: Collection[tuple[str, str | None]]
+    ) -> set[tuple[str, str | None]]:
+        """Those of `sessions`, each paired with its settings folder, that `reaching` finds a way to, their rows read
+        once."""
+        rows, reached = session_tasks.session_rows(engine, {session for session, _ in sessions}), set()
+        for session, config_dir in sessions:
+            with suppress(MultiplexerError):
+                self._account_route(accounts, rows.get(session), config_dir)
+                reached.add((session, config_dir))
+        return reached
+
+    def _account_route(
+        self, accounts: Sequence[Account], found: tuple[str, Any] | None, config_dir: str | None
+    ) -> tuple[Account, Multiplexer]:
+        harness, row = found or ("", None)
         if row and row.account:
             named = (a for a in accounts if (a.harness, a.name) == (harness, row.account))
             if (account := next(named, None)) is None:
@@ -280,6 +298,9 @@ class AccountRoutes:
         def of(session: str, config_dir: str | None) -> Multiplexer:
             return self.reaching(engine, mine, session, config_dir)[1]
 
+        def among(sessions: Collection[tuple[str, str | None]]) -> set[tuple[str, str | None]]:
+            return self.reached_among(engine, mine, sessions)
+
         def machine(session: str, config_dir: str | None) -> tuple[Account, Multiplexer] | None:
             return self.machine_of(engine, session, mine, config_dir, harness)
 
@@ -305,7 +326,7 @@ class AccountRoutes:
             found = starting(session) if usable else None
             return not (usable and found) or usable(found[0], session)
 
-        reach = SessionReach(of, machine, partial(self.running, engine), start, close, usable=has_usage)
+        reach = SessionReach(of, machine, partial(self.running, engine), start, close, usable=has_usage, among=among)
         return reach if state is None else replace(reach, reopening=partial(reopened.reopening, state))
 
     def holding(

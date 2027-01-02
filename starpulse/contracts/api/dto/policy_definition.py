@@ -139,7 +139,7 @@ class Condition(_Request):
 #: What a write rule's clause can speak about.
 WRITE_SUBJECTS = (
     *("task", "task_before", "dependency_link", "named_task", "added_dependency"),
-    *("linked_pull_request", "added_pull_request", "pull_request", "trail"),
+    *("linked_pull_request", "added_pull_request", "referenced_pull_request", "pull_request", "trail"),
 )
 
 

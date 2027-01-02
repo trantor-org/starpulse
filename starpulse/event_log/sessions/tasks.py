@@ -353,6 +353,42 @@ def session_row(engine: Engine, session: str) -> tuple[str, Any] | None:
     return None
 
 
+_NAMED = select(*(session_tasks.c[name] for name in ("harness", "session", "harness_ids", "state", "account"))).where(
+    session_tasks.c.harness.in_(bindparam("harnesses", expanding=True))
+)
+#: Two reads, each by an index: one `OR` of them scans every row ever kept.
+_BOUND_AMONG = _NAMED.where(session_tasks.c.session.in_(bindparam("sessions", expanding=True)))
+_LISTED = _NAMED.where(session_tasks.c.harness_ids.is_not(None))
+
+
+def session_rows(engine: Engine, sessions: Collection[str]) -> dict[str, tuple[str, Any]]:
+    """The harness and row (`state`, `account`) of each of `sessions` that has one, named by any of its ids: what
+    `session_row` finds of each, in one read, as a pass over every registration asks of hundreds."""
+    named = set(sessions)
+    if not named:
+        return {}
+    with engine.connect() as db:
+        harnesses = {"harnesses": list(ADAPTERS)}
+        rows = [
+            *db.execute(_BOUND_AMONG, {**harnesses, "sessions": list(named)}),
+            *db.execute(_LISTED, harnesses),
+        ]
+    order = {str(harness): at for at, harness in enumerate(ADAPTERS)}
+    found: dict[str, tuple[tuple[int, int], Any]] = {}  # the row `_row` would pick: by harness, its own id first
+    for row in rows:
+        for rank, ids in enumerate(((row.session,), row.harness_ids or ())):
+            for each in named.intersection(ids):
+                at = (order[row.harness], rank)
+                if each not in found or at < found[each][0]:
+                    found[each] = (at, row)
+    return {session: (str(row.harness), row) for session, (_, row) in found.items()}
+
+
+def ended_among(engine: Engine, sessions: Collection[str]) -> set[str]:
+    """Those of `sessions`, each named by any of its ids, whose row tells its end."""
+    return {session for session, (_, row) in session_rows(engine, sessions).items() if not is_open(row)}
+
+
 def row_id(engine: Engine, session: str) -> str:
     """The id of the row of the session `session` names under any of its ids; `session` for one with no row."""
     found = session_row(engine, session)
@@ -550,7 +586,8 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
 def links_of(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The `{id, session, harness, boundOn, replaces, model, effort, reason}` of each of one task's stored binding
     `rows` but a holder recorded by name, which is no session; `replaces` is the row UUID of the session it replaced."""
-    ids = {row["session"]: row["id"] for row in rows}  # a session replaces one bound to the same task
+    # a session replaces one bound to the same task, which is named only if this answers it
+    ids = {row["session"]: row["id"] for row in rows if holder_id(row["session"])}
     return [
         {
             "id": row["id"],

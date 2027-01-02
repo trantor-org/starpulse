@@ -52,7 +52,6 @@ from starpulse.board.model.writes import (
     COMMENT_CAP,
     FLAGGED,
     HELD,
-    MERGE_EVIDENCE,
     OPERATOR,
     TASK_ACTOR,
     Written,
@@ -546,7 +545,7 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str],
         return not row["archived"]  # an archived Done task keeps Done, so it still takes a comment
 
     def comment(task: str, text: str, actor: str = OPERATOR) -> Written | None:
-        if len(text) > COMMENT_CAP or text.startswith((MERGE_EVIDENCE, HELD, FLAGGED)):
+        if len(text) > COMMENT_CAP or text.startswith((HELD, FLAGGED)):
             return None
         stored = _stored_comment(text, actor)
         return history.commented(task, stored, actor, takes) if stored else None

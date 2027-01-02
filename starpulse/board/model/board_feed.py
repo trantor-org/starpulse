@@ -271,5 +271,5 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
 
     def row_counts(self, drawn: Sequence[str]) -> list[tuple[str, str, int, int]]:
         """`ReadModel.row_counts` of the machines `drawn`: the live Tasks' rows and those placed inside the done window."""
-        done = self._roles.resting_end or ""  # a Board with no done State keeps every unarchived Task open
+        done = self._roles.resting_end or ""  # with no done State there is no live window: only `since` places a row
         return self._read_model.row_counts(drawn, done, self.done_since())

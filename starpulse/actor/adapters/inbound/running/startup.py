@@ -57,11 +57,29 @@ class StartupMixin:
 
     @contextmanager
     def replaying(self: TaskActor) -> Generator[None]:
-        """Hold the lock over the follower's whole replay of what happened while the actor was down: it waits for the
+        """Hold the lock over the follower's replay of what happened while the actor was down: it waits for the
         actor's other work once, not before each call, of which it makes several per task closed in the last day. That
-        work waits for the replay meanwhile."""
-        with self._pressing(), self._lock:
+        work waits for the whole replay, its reads included; a merge webhook only for the call in progress (`reading`,
+        `let_merges_in`)."""
+        with self._pressing(), self._lock, self._lock.reserved():
             yield
+
+    @contextmanager
+    def reading(self: TaskActor) -> Generator[None]:
+        """Give up the lock `replaying` holds to a merge webhook while the body reads, then take it back behind any."""
+        self._lock.release()
+        try:
+            yield
+        finally:
+            self._pressure.yielding(0, _MERGE_YIELD_S)
+            self._lock.acquire()
+
+    def let_merges_in(self: TaskActor) -> None:
+        """Between two calls of the replay, let a merge webhook that waits for the lock have it. `replaying` keeps
+        everything else out, so steady traffic never stretches the replay."""
+        if self._pressure.merge_waiting():
+            with self.reading():
+                pass
 
     # Its background work holds a merge in any lane, and the follower replays no settle of a Review or Waiting task.
     def _read_missed_settle(self: TaskActor, name: str) -> None:

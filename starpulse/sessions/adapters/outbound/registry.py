@@ -24,6 +24,10 @@ def directory(base: Path, configured: str | None) -> Path:
 class Registry:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
+        #: The registration last read of each key, beside the file it was read from: delivery reads all of them at each
+        #: event, and `put` replaces a file, so one with the same inode, time and size is the same one.
+        self._read: dict[str, tuple[tuple[int, int, int], Registration]] = {}
+        self._routed: Registry | None = None
 
     @property
     def directory(self) -> Path:
@@ -44,10 +48,18 @@ class Registry:
         scratch.replace(target)
 
     def get(self, key: str) -> Registration | None:
+        target = self._directory / f"{key}.json"
         try:
-            return Registration(**json.loads((self._directory / f"{key}.json").read_text()))
+            found = target.stat()
+            version = (found.st_ino, found.st_mtime_ns, found.st_size)
+            if (kept := self._read.get(key)) and kept[0] == version:
+                return kept[1]
+            registration = Registration(**json.loads(target.read_text()))
         except OSError, ValueError, TypeError:
+            self._read.pop(key, None)
             return None
+        self._read[key] = (version, registration)
+        return registration
 
     def keys(self) -> list[str]:
         return sorted(file.stem for file in self._directory.glob("*.json"))
@@ -55,7 +67,9 @@ class Registry:
     def routed(self) -> Registry:
         """The copies delivery keeps of the registrations it routed, in a subdirectory `keys` never lists, so a
         running session's registration removed out of band is put back after a restart too."""
-        return Registry(self._directory / ROUTED)
+        if self._routed is None:
+            self._routed = Registry(self._directory / ROUTED)
+        return self._routed
 
     def delete(self, key: str) -> None:
         (self._directory / f"{key}.json").unlink(missing_ok=True)
