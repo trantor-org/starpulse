@@ -114,6 +114,8 @@ MESSAGE_CAUSES = frozenset({"answer", "question", "blocker_done", "criteria_owed
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
 #: How a held `launch` run waiting on a held stop of its task is marked, before the prompt it is to start with.
 _AFTER_STOP = "after-stop:"
+#: How a waiting `wake` run's words are marked among the held runs.
+_WAKE_WORDS = "wake-words:"
 
 
 def _held_by(entry: Entry) -> str:
@@ -570,9 +572,12 @@ class PolicyActions:
             self._waking.update(due)
 
     def _words(self, task: str, runs: Sequence[str]) -> str:
-        """What the `wake` rules of `runs` say to `task`'s session."""
-        named = self._runs.rules(runs)
-        said = [
+        """What the `wake` rules of `runs` say to `task`'s session: what the moment that raised each run filled, or for
+        a run that kept none, its rule's text."""
+        kept = {run: held for run in runs if (held := self._held_runs.get(run, "")).startswith(_WAKE_WORDS)}
+        named = self._runs.rules([run for run in runs if run not in kept])
+        said = [held.removeprefix(_WAKE_WORDS) for held in kept.values()]
+        said += [
             _filled(binding["action"].get("text") or "", task, "")
             for policy in self._policies_on().policies
             for binding in policy.document["bindings"]
@@ -604,15 +609,19 @@ class PolicyActions:
         told_by: list[tuple[str, Mapping[str, Any]]] = []
         source, held_by = f"{cause}:{uuid4().hex}", f"due:{name}"
         hook = {**_due(cause), "data": {"reason": reason}}
-        self._raise(source, hook, row, self._policies_on(), None, starts, moves, 0, keeps, held_by, told_by)
+
+        def dropped() -> None:
+            for run, _ in told_by:
+                self._runs.drop(run)
+
+        try:
+            self._raise(source, hook, row, self._policies_on(), None, starts, moves, 0, keeps, held_by, told_by)
+        except Exception:
+            dropped()  # no `Due` reaches the caller, so nothing else would end them
+            raise
         if not told_by:
             return None
         runs = [run for run, _ in told_by]
-
-        def dropped() -> None:
-            for run in runs:
-                self._runs.drop(run)
-
         words = _joined(action.get("text") or "" for _, action in told_by)
         wakes = any(action["kind"] == "wake" for _, action in told_by)
         return Due(words, wakes, lambda failed: self._end(runs, failed), dropped)
@@ -769,7 +778,8 @@ class PolicyActions:
             if told_by is not None and action["kind"] in _carried(hook["value"]):  # the caller carries it out
                 told_by.append((run, action))
                 continue
-            self._hold(run, None)
+            # a wake is said in a later pass, where `{reason}` is gone, so its words are kept as filled here
+            self._hold(run, _WAKE_WORDS + action["text"] if action["kind"] == "wake" else None)
             uuid, stops = task.get("uuid"), action["kind"] == "stop"
             if action["kind"] in HELD_KINDS and uuid and self._kept(task["id"], uuid, keeps, stops=stops):
                 continue  # `_stop_held` carries it out
@@ -807,7 +817,8 @@ class PolicyActions:
             raise Raced(refusal)
 
     def _hold(self, run: str, held_by: str | None) -> None:
-        """Keep `run` as held up by `held_by`, "" for a launch's step, or with None as held no longer."""
+        """Keep `run` as held up by `held_by`, "" for a launch's step, or with None as held no longer. A `wake` run keeps
+        its words here, marked `_WAKE_WORDS`."""
         if held_by is not None:
             self._held_runs[run] = held_by
         elif self._held_runs.pop(run, None) is None:

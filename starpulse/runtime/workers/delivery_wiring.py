@@ -495,7 +495,7 @@ def _resumer(
     def turn_ended_if_inboxless(row: session_tasks.Listed) -> bool | None:
         """Whether `row`'s last turn has ended and left no background helper running, for a session told only by
         reopening it; None for any other."""
-        return turn_done(config, buckets.state(config), row)
+        return turn_done(config, buckets.state(config), row, reaching_machine(config, log.engine, row.harness))
 
     def takes_no_message(on: str, session: str) -> bool:
         """Whether harness `on` has no inbox, so a session on it reads the start's prompt as its user's turn."""

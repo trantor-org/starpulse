@@ -161,7 +161,7 @@ class Inboxless:
     def _helping(self, session: str) -> bool:
         if self.state is None:
             return False
-        return helpers.Helpers(self.state, {self.harness.name: self.harness}).running(session)
+        return helpers.Helpers(self.state, {self.harness.name: self.harness}, self.reach).running(session)
 
     def _mid_turn(self, session: str) -> bool:
         return (  # the write first: its failed read is kept, so a machine that is down is not waited on again

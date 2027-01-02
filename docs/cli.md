@@ -174,9 +174,10 @@ Grok. A step with
 a `pending` exit has to support the join itself: each call starts the step again. Any other step runs once at a time:
 the server joins the run, and only a call whose argv names a file with other contents waits for it and then starts its
 own. A run that ends between two calls answers the next one, and starts nothing, only when the checkout is as the run
-left it. For a `pending` step that has to be a git checkout with nothing changed or untracked, and the files the argv
-names as the run found them. Any other step may change both, so its own commits and edits do not run it again, and an
-edit made while it ran is not told from its own. Outside a git checkout only the files the argv names are compared.
+left it. For a `pending` step that has to be a git checkout with nothing changed or untracked, the files the argv
+names as the run found them and, for a run that started with nothing changed, the commit it started at. Any other step
+may change all of these, so its own commits and edits do not run it again, and an edit made while it ran is not told
+from its own. Outside a git checkout only the files the argv names are compared.
 Otherwise the step runs again. The server keeps these runs in memory, so a restart forgets them.
 `ask-search` past its time limit is reported failed and is not killed there.
 

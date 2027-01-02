@@ -252,9 +252,10 @@ def _started(
     read_within: float | None,
 ) -> _Run:
     """`command` started on `route`'s machine. A step run `once` keeps the checkout as it left it, its own changes
-    included. One that may be called `again` keeps it only when that is a git checkout with nothing changed or untracked
-    and the files `argv` names are as it found them: an edit it did not take, made before it ended, then shows. That
-    read is given up after `read_within` seconds, and the checkout then counts as unread."""
+    included. One that may be called `again` keeps it only when that is a git checkout with nothing changed or untracked,
+    the files `argv` names are as it found them and, if it started clean, so is the commit: an edit it did not take,
+    made before it ended, then shows. That read is given up after `read_within` seconds, and the checkout then counts as
+    unread."""
     run = _Run(threading.Event(), before, Future(), set())
 
     def wait() -> None:
@@ -266,7 +267,10 @@ def _started(
                 with contextlib.suppress(CliError):
                     after = _checkout(route, directory, argv, read_within)
             if mode == "again" and before is not None and after is not None:
-                after = after if after.commit and not after.changes and after.files == before.files else None
+                unedited = not after.changes and after.files == before.files
+                # a run over uncommitted changes commits them itself, as a delivery does; a clean start has none to
+                unmoved = bool(before.changes) or after.commit == before.commit
+                after = after if after.commit and unedited and unmoved else None
             run.done.set_result((done, after))
         except BaseException as exc:  # the caller is told, or it would wait for good
             run.done.set_exception(exc)

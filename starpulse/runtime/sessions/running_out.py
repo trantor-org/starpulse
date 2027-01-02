@@ -18,13 +18,13 @@ from starpulse.sessions.account_pick import own_choice
 from starpulse.sessions.ports.harness import FULL_AT, unreset
 
 
-def _filled(state: Bucket) -> set[str]:
-    """The meters whose posted usage fills a window that has not reset."""
+def _filled(state: Bucket) -> dict[str, float]:
+    """The meters whose posted usage fills a window that has not reset, each with the latest epoch one of those resets."""
     now = time.time()
     return {
-        meter
+        meter: max(resets)
         for meter, windows in usage_limits.usage(state).items()
-        if any(window["used_percentage"] >= FULL_AT for window in unreset(windows, now).values())
+        if (resets := [w["resets_at"] for w in unreset(windows, now).values() if w["used_percentage"] >= FULL_AT])
     }
 
 
@@ -51,12 +51,14 @@ def ran_out(
 
 
 def follow_filled(filled: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
-    """Call `filled` each time posted usage fills a meter it had not, and once at start for one already full."""
-    seen: set[str] = set()
+    """Call `filled` each time posted usage fills a meter it had not, or whose full windows have reset since it was last
+    heard, and once at start for one already full."""
+    seen: dict[str, float] = {}
 
     def changed() -> None:
         full = _filled(state)
-        if full - seen:
+        now = time.time()
+        if any(meter not in seen or seen[meter] <= now for meter in full):
             filled()
         seen.clear()  # after `filled`, so one that raised is tried again
         seen.update(full)
