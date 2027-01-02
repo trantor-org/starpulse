@@ -13,7 +13,7 @@ from starpulse.bridge.following.durable import relay_declaration
 from starpulse.event_log.database.location import database_url
 from starpulse.event_log.log.event_log import EventLog
 from starpulse.runtime.config.loading import discover, load
-from starpulse.runtime.supervising.hold import WRITER_PROGRAM, announce_ready
+from starpulse.runtime.supervising.hold import WRITER_PROGRAM, announce_becoming
 
 #: The program's name, installed beside the interpreter.
 PROGRAM = WRITER_PROGRAM
@@ -31,7 +31,7 @@ def run(named: Path | None) -> NoReturn:
     kept = apply_profile(log.engine, config.validation_profile)  # no writer holds the store yet
     log.close()
     refused = f"validation profile {kept.refused_file} is refused: {kept.refused_reason}; the applied one stays"
-    announce_ready(os.environ, refused if kept.refused_file else "")  # what a `starpulse reload` answers with
+    announce_becoming(os.environ, refused if kept.refused_file else "")  # what a `starpulse reload` answers with
     assert log.file, "the writer needs a store on disk"
     url = f"nats://127.0.0.1:{config.bridge.port}"
     os.environ[RELAY_ENV] = json.dumps(relay_declaration(url, config.bridge.board))

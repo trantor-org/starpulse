@@ -45,6 +45,8 @@ from starpulse.runtime.supervising.hold import (
     LISTEN_FD_ENV,
     READY_FD_ENV,
     RESTARTED_ENV,
+    SERVED,
+    SERVES_LATER,
     Adopted,
     supervised_env,
 )
@@ -494,8 +496,9 @@ class Supervisor:
         return read_end
 
     def _told(self, name: str, pipe: int) -> str:
-        """What child `name` refused of its config, as it said over `pipe` before becoming its program; empty for nothing.
-        A child of a release from before says nothing and holds the pipe, so its program running ends the wait."""
+        """What child `name` refused of its config, as it said over `pipe` before becoming its program, and whether that
+        program then failed to serve; empty for nothing. A child of a release from before says nothing and holds the
+        pipe, so its program running ends the wait."""
         child = self._children[name]
         program = self._tells[name]
         readable = select.poll()
@@ -509,8 +512,25 @@ class Supervisor:
                     f"{name}: had not applied the config after {self._warm:.0f}s; `starpulse doctor` says what it did"
                 )
         if readable.poll(0) and (said := os.read(pipe, select.PIPE_BUF)):
+            if said.startswith(SERVES_LATER):
+                return self._told_served(name, readable, pipe, said)
             return said[1:].decode(errors="replace")
         return f"{name}: exited before it applied the config; see the serve log"
+
+    def _told_served(self, name: str, readable: Any, pipe: int, said: bytes) -> str:
+        """`_told`'s answer for a child whose program says `SERVED` after `said`, waited for as long as `said` was."""
+        deadline = self._children[name].started + self._warm
+        why = "exited before it served"
+        while not said.endswith(SERVED):
+            if not readable.poll(max(0.0, deadline - time.monotonic()) * 1000):
+                why = f"had not served after {self._warm:.0f}s"
+                break
+            if not (more := os.read(pipe, select.PIPE_BUF)):
+                break
+            said += more
+        refused = said[1:].removesuffix(SERVED).decode(errors="replace")
+        failed = "" if said.endswith(SERVED) else f"{name}: {why}; see the serve log"
+        return "; ".join(filter(None, (refused, failed)))
 
     def _beside(self, name: str) -> bool:
         return name in self._sockets or name in self._standby

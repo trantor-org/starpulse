@@ -42,6 +42,16 @@ class SessionRowsMixin:
             prompted.ended(self._state, name, session or self._holder(name), at)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
+            # A late start of the session a policy's replacement stopped answers nothing while that start is owed. A
+            # replacement that reopens it runs under the same id, so only a session no longer running is ignored.
+            owed_for = (kept.get("policy_start") or {}).get("holder")
+            if (
+                event == STARTED
+                and kept.get("slept") == owed_for
+                and self._slept(name, session)
+                and self._session_gone(session)
+            ):
+                return
             move = session_memory.moved(kept, event, at, blocked=blocked)
             if move is None:
                 return

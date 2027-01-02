@@ -877,24 +877,25 @@ class PolicyActions:
                     moments.append((at, transition(machine, event, source, state or ""), {"actor": actor}))
                 source = state
         task = self._row(self._stream(name))
-        owed: list[tuple[float, str, str]] = []
+        owed: list[tuple[float, str, str, str]] = []
         for at, hook, data in moments:
-            for _, binding, number in matching(running, hook):
+            for policy, binding, number in matching(running, hook):
                 if starts := binding["action"].get("starts"):
                     reads = running.conditions.reads(number)
                     if running.conditions.holds(number, told(self._facts(reads, task, None, data), reads)):
-                        owed.append((at, starts, binding["name"]))
-        newest = max((at for at, _, _ in owed), default=None)
+                        owed.append((at, starts, policy.document["name"], binding["name"]))
+        newest = max((at for at, *_ in owed), default=None)
         return any(
             at == newest
             and not any(step[2].timestamp() > at for step in events.get(starts, ()))
-            and not self._failed_since(name, rule, at)
-            for at, starts, rule in owed
+            and not self._failed_since(name, policy, rule, at)
+            for at, starts, policy, rule in owed
         )
 
-    def _failed_since(self, name: str, rule: str, at: float) -> bool:
+    def _failed_since(self, name: str, policy: str, rule: str, at: float) -> bool:
         terms = (
             Term("taskId", "=", self._stream(name)),
+            Term("policy", "=", policy),
             Term("rule", "=", rule),
             Term("outcome", "=", ActionOutcome.FAILED),
             Term("startedOn", ">", datetime.fromtimestamp(at, UTC)),
