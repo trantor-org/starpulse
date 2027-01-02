@@ -33,7 +33,7 @@ _RELATED = (
 
 # The stored ids of the Task the parameters `name` name, by its key or its UUID.
 def _named(name: str) -> str:
-    return f'SELECT "{_UUID}" FROM {_TASKS} WHERE "{_KEY}" = :{name}k OR "{_UUID}" = :{name}u'
+    return f'SELECT "{_UUID}" FROM {_TASKS} WHERE lower("{_KEY}") = :{name} OR "{_UUID}" = :{name}'
 
 
 # Both sides of the union, each keeping what `groups` name, and the parameters they bind. `done` is null for a relation
@@ -49,7 +49,7 @@ def _union(groups: Sequence[Sequence[Term]]) -> tuple[str, dict[str, Any]]:
                 waiting.append(f'd."met" = :{name}')
                 relating.append("0")
                 continue
-            params |= {f"{name}k": value.upper(), f"{name}u": value.lower()}
+            params[name] = value.lower()
             if field == "taskId":
                 waiting.append(f'd."task_id" IN ({_named(name)})')
                 relating.append(f'd."task_id" IN ({_named(name)})')
