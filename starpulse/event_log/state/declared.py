@@ -37,4 +37,4 @@ def account_ids(engine: Engine) -> dict[tuple[str, str], str]:
 def harness_ids(engine: Engine) -> dict[str, str]:
     """The id of each harness kept, by its name."""
     with engine.connect() as db:
-        return dict(db.execute(select(harnesses.c.name, harnesses.c.id)).tuples().all())
+        return dict(db.execute(select(harnesses.c.name, harnesses.c.id)).all())
