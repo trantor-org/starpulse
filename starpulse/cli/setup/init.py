@@ -277,10 +277,19 @@ def _reach(accounts: list[AccountFile], harness: str, folder: Path, port: int, r
             print(f"{account.name}: {harness_setup.way_in(account, folder)}")
         if account.harness == "cursor":
             failed |= _reach_cursor(account, folder, route_to)
-    opened = [account.starpulse_url for account in accounts if account.harness == "claude-code"]
-    if not accounts and harness == "claude-code":
-        opened = [""]
-    for address in dict.fromkeys(url or harness_setup.SERVER for url in opened):
+    opened: list[str] = [harness_setup.SERVER] if not accounts and harness == "claude-code" else []
+    for account in accounts:
+        if account.harness != "claude-code":
+            continue
+        if account.adapter == "ssh" and not account.starpulse_url:
+            print(
+                f"{account.name}: no shell line for a session you open yourself there, since StarPulse's address as "
+                f"that machine reaches it is not known. Set `starpulse_url` on its account in {SETTINGS}, then run "
+                "`starpulse init` again"
+            )
+        else:
+            opened.append(account.starpulse_url or harness_setup.SERVER)
+    for address in dict.fromkeys(opened):
         print("For a Claude Code session you open yourself, add this line to your shell's startup file")
         print(harness_setup.opened_line(address, port))
     return failed

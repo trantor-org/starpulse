@@ -2217,7 +2217,8 @@ naming it. To change an account, edit its table. Every run then prints, from wha
 - For an `ssh` account, the public key line for that machine's `~/.ssh/authorized_keys`, and the `ssh` command that
   accepts the machine's host key where StarPulse runs.
 - For a Claude Code account, the one line a session you open yourself takes: an alias of `claude` carrying the hooks,
-  the tool server and the telemetry. `init` writes no Claude Code settings file.
+  the tool server and the telemetry. `init` writes no Claude Code settings file. An `ssh` account with no
+  `starpulse_url` gets no line, since no fixed address of StarPulse works from its machine; `init` says to set it.
 
 For a Cursor account that names a multiplexer, each run adds StarPulse's hooks to `~/.cursor/hooks.json` and the
 `starpulse` tool server to `~/.cursor/mcp.json` on the account's machine, and prints the diff. The hooks name the
