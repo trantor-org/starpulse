@@ -11,10 +11,29 @@ uv run starpulse serve
 
 `uv run pytest` runs the suite with Python alone: every store a test opens is a SQLite file.
 A whole suite is for a person or the nightly job to run, never an agent: an agent runs only the test files it works on
-(`uv run pytest <test files>`), and the pull request's checks run the affected tests.
+(`uv run pytest <test files>`), plus the user stories below that a page change runs
+(`uv run pytest -m e2e <story files>`), and the pull request's checks run the affected tests.
 `tests/e2e/` holds the tests that run an operator's entry point end to end;
 `addopts` deselects them, so no default, pull-request or nightly run pays their seconds, and
 `uv run pytest -m e2e` runs them. Each piece such a test composes keeps a fast integration test of its own.
+
+Seven of them are the user stories of the page. A page change runs the stories that list a folder it touches, under
+`starpulse/web/src/`; a change to `api/`, `shared/`, `host/`, `render/`, `features/admin/` (the views read its theme
+and preferences) or a file at the top of `src/` runs all seven.
+
+| User story | File in `tests/e2e/` | Page folders |
+| --- | --- | --- |
+| Work a task by hand, from creating it to freezing and archiving it | `test_board_page_writes.py` | `features/kanban`, `templates/kanban` |
+| Find a task by search and read it | `test_task_find_read.py` | `features/kanban`, `features/level`, `templates/kanban` |
+| Read a job's run, then open a task from its cluster | `test_jobs_and_clusters.py` | `features/clusters`, `features/dags`, `features/fanout`, `features/kanban`, `templates/kanban` |
+| Watch a task go from Ready to Done on the Star Map | `test_star_map_task_flow.py` | `features/kanban`, `features/level` |
+| Change the theme in Admin and see every view follow | `test_theme_follows_views.py` | every folder: it checks each view's colours |
+| Move tasks off an account that is down | `test_down_account_switch.py` | `features/kanban`, `features/scheduler`, `templates/kanban` |
+| Approve a task's sign-off and ask for its merge | `test_task_signoff_merge.py` | `features/kanban`, `templates/kanban` |
+
+A new feature does not mean a new test. It is a step in the story whose person uses it, and a new story only when they
+do something no story covers. A refactor adds nothing: run the stories of the folders it touches.
+
 `uv sync --python 3.15t` is the free-threaded build, which the nightly runs the whole suite on (`python-ft`, never a pull request or a required check).
 It keeps Python's own `sqlite3`, not `pysqlite3`, whose load turns the GIL back on. PyPI has no free-threaded
 `pysqlite3` wheel, so a sync builds it and needs the SQLite headers; `--no-install-package pysqlite3` skips it.
