@@ -33,6 +33,7 @@ const snap = (tasks: RawTask[]): Snapshot => ({
   flows: [{ name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"]) }],
   dags: [
     {
+      id: "row",
       name: "temporal/deliver",
       status: "SUCCEEDED",
       runId: "r1",
@@ -49,6 +50,7 @@ const snap = (tasks: RawTask[]): Snapshot => ({
     now: 0,
     dags: [
       {
+        id: "row",
         name: "temporal/deliver",
         status: "SUCCEEDED",
         runId: "r1",

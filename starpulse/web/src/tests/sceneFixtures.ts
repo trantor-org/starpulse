@@ -5,6 +5,7 @@ import type { BoardLevel, Dag, Machine, Snapshot } from "../api";
 
 /** Test fixtures shared by the scene's test files. */
 export const dag = (name: string, steps: [string, string[]][] = []): Dag => ({
+  id: "row",
   name,
   status: "SUCCEEDED",
   runId: "r",

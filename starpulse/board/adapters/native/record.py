@@ -638,6 +638,7 @@ def listed_comment(stored: Mapping[str, Any]) -> dict[str, Any]:
     else:
         at = _minute(stored["at"])
     return {
+        "id": stored["id"],
         "n": stored["n"],
         "at": at or datetime.fromtimestamp(0, UTC),
         "actor": stored["actor"] or "",
@@ -661,7 +662,9 @@ def _checklists(criteria: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[st
     """The stored `criteria` as a record lists them, by kind (`ac`, `dod`)."""
     return {
         kind: [
-            {key: item[key] for key in ("n", "text", "checked")} | proof_of(item) | evidence_of(item)
+            {key: item[key] for key in ("id", "n", "text", "checked") if key in item}  # a view's read holds the id
+            | proof_of(item)
+            | evidence_of(item)
             for item in criteria
             if item["kind"] == kind
         ]

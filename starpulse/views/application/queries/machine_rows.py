@@ -18,7 +18,7 @@ from starpulse.views.model.machine_shape import BOARD
 
 #: A machine row's fields as the page reads them, its trail steps beside them.
 ROW = (
-    *((name, name, None) for name in ("machine", "id", "title", "model", "task", "state", "steps", "active")),
+    *((name, name, None) for name in ("rowId", "machine", "id", "title", "model", "task", "state", "steps", "active")),
     ("trail", "trail", tuple((name, name, None) for name in ("state", "event", "at", "id"))),
 )
 
@@ -42,12 +42,12 @@ def v1_rows(
 
 
 #: The fields of a page's row that `/api/v1` names otherwise or not at all.
-_UNSENT = frozenset({"id", "title", "model", "task", "active"})
+_UNSENT = frozenset({"rowId", "id", "title", "model", "task", "active"})
 
 
 def _v1_row(row: dict[str, Any], task_id: str | None) -> dict[str, Any]:
     sent = {name: value for name, value in row.items() if name not in _UNSENT}
-    sent |= {"key": row["id"], "taskId": task_id, "activeOn": row["active"]}
+    sent |= {"id": row["rowId"], "key": row["id"], "taskId": task_id, "activeOn": row["active"]}
     if "trail" in row:
         sent["trail"] = [_v1_step(step) for step in row["trail"]]
     return sent

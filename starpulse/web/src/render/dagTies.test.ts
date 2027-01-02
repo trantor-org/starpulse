@@ -60,6 +60,7 @@ const LAUNCH_ONLY = ["temporal/nightly-audit", "temporal/weekly-code-audit"],
   UNTIED = ["temporal/orphan-report"];
 
 const dag = (name: string, status: Dag["status"] = "SUCCEEDED"): Dag => ({
+  id: "row",
   name,
   status,
   runId: "r",

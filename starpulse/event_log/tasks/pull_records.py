@@ -83,6 +83,18 @@ MERGE_WEBHOOKS_KEPT = 1000
 _KEYS_A_READ = 500
 
 
+def row_ids(engine: Engine, keys: Collection[tuple[str, int]]) -> dict[tuple[str, int], str]:
+    """The id of the `pull_requests` row of each (repository, number) of `keys` the database has."""
+    columns = pull_requests.c
+    query = select(columns.repo, columns.number, columns.id)
+    found: dict[tuple[str, int], str] = {}
+    with connected(engine) as db:
+        for asked in batched(set(keys), _KEYS_A_READ, strict=False):
+            rows = db.execute(query.where(tuple_(columns.repo, columns.number).in_(asked)))
+            found |= {(row.repo, row.number): row.id for row in rows}
+    return found
+
+
 class PullStore:
     """Pull request records by (repository, number), in the database `engine` opens.
 
@@ -306,6 +318,10 @@ class PullStore:
             {name: value for name, value in record.items() if detailed or name != "detail"}
             for record in sorted(found, key=lambda record: (record["repo"], record["number"]))
         ]
+
+    def ids(self, keys: Collection[tuple[str, int]]) -> dict[tuple[str, int], str]:
+        """The id of the row of each (repository, number) of `keys` the database has."""
+        return row_ids(self._engine, keys)
 
     def carried(self, repo: str, branch: str, base: str) -> bool:
         """Whether a merged pull request of `repo` took `branch` into `base`. The database filters and returns one row

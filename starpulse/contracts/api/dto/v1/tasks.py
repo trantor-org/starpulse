@@ -76,6 +76,7 @@ class TaskLinkAnswerV1(_Api):
 class DependencyV1(_Api):
     """One thing a task waits on, and whether it has finished."""
 
+    id: UUID = Field(..., description="The UUID of the wait's row. Output only.", json_schema_extra=_SET)
     kind: Literal["TASK", "INCIDENT", "OPERATOR"] = Field(
         ...,
         description="What it waits on: another task (`TASK`), the task that owns the incident that parked it "
@@ -249,6 +250,7 @@ class TaskSummaryV1(TaskStreamedV1):
 class TaskCommentV1(_Api):
     """One comment on a Task."""
 
+    id: UUID = Field(..., description="The UUID of the comment's row. Output only.", json_schema_extra=_SET)
     n: int = Field(..., description="Its place among the task's comments, from 1.")
     at: AwareDatetime = Field(..., description="When it was written; the epoch for one that kept no time.")
     actor: str = Field(..., description="Who wrote it; empty for one that names none.")
@@ -390,6 +392,12 @@ class TaskOwnedRelV1(_Api):
     incident: IncidentV1 | None = Field(..., description="The incident it owns; null when it owns none.")
 
 
+class NumberedCriterionV1(NumberedCriterion):
+    """A checklist item with the UUID of its row."""
+
+    id: UUID = Field(..., description="The UUID of its row. Output only.", json_schema_extra=_SET)
+
+
 class TaskOwnedV1(_Api):
     """What the `FULL` view adds to the `BASIC` one."""
 
@@ -426,12 +434,12 @@ class TaskOwnedV1(_Api):
     documentation: list[str] = Field(
         ..., description="The docs it names, each a doc's key or a file path; empty when none."
     )
-    criteria: list[NumberedCriterion] = Field(
+    criteria: list[NumberedCriterionV1] = Field(
         ...,
         description="Its acceptance criteria, in order: what must be true for it to be done. Empty when it has none.",
         json_schema_extra=_SET,
     )
-    definitionOfDone: list[NumberedCriterion] = Field(
+    definitionOfDone: list[NumberedCriterionV1] = Field(
         [], description="Always empty: a definition-of-done item a write sends is one of its `criteria`."
     )
     stateTimes: dict[str, StateTime] = Field(
@@ -623,6 +631,7 @@ class TaskChangeV1(_Api):
 class RowFieldsV1(_Api):
     """One machine row: its subject by `key`, the Task it is tied to by id."""
 
+    id: UUID = Field(..., description="The UUID of the row. Output only.", json_schema_extra=_SET)
     machine: str = Field(..., description="The name of the machine the row is on.")
     key: str = Field(..., description="The Task's key, or the run's own id where there is no Task.")
     taskId: str | None = Field(..., description="The Task's id, null for a run of no Task.", json_schema_extra=_UUID)
@@ -739,6 +748,11 @@ class TaskSpendRecordPhaseV1(_Api):
 class TaskSpendRecordV1(_Api):
     """What one Task spent, every phase together, beside the norm of its kind and size."""
 
+    id: UUID | None = Field(
+        ...,
+        description="The UUID of the stored record's row; null while the task holds none, as an open one. Output only.",
+        json_schema_extra=_SET,
+    )
     taskId: UUID = Field(..., description="The Task that spent it.")
     key: str = Field(..., description="The task's key, such as `PROJ-45`.")
     title: str = Field(..., description="The task's title.")

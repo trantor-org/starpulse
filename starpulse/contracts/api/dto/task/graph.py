@@ -32,6 +32,12 @@ class PullRequestCard(_Api):
 
     model_config = ConfigDict(json_schema_extra=lambda schema, _: schema.pop("title"))
 
+    id: str | None = Field(
+        None,
+        description="The UUID of the pull request's row; null for a card drawn before the server kept it, until the "
+        "server redraws it at its next start. Output only.",
+        json_schema_extra={"readOnly": True, "format": "uuid"},
+    )
     repo: str = Field(..., description="The repository on its forge, `owner/name`.")
     number: int = Field(..., description="Its number in that repository.")
     state: PullState = Field(..., description="Whether it is open, merged, or closed without merging.")

@@ -29,6 +29,7 @@ const step = (name: string, depends: string[] = [], status: RunStatus = "SUCCEED
   last: [],
 });
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
+  id: "row",
   name,
   status,
   runId: "",
@@ -58,6 +59,7 @@ const spec: JobsSpec = {
       startUrl: "http://runner.test/deploy",
       active: [
         {
+          id: "row",
           runId: "r1",
           status: "RUNNING",
           startedOn: "1970-01-01T00:55:00Z",

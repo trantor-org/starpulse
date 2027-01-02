@@ -4,6 +4,7 @@ import { newestRows, trailRows } from "./machineRows";
 import type { Ask } from "./v1";
 
 const entry = (over: Partial<MachineHistoryEntryV1>): MachineHistoryEntryV1 => ({
+  id: "row",
   machine: "build",
   key: "PROJ-1",
   taskId: "u1",

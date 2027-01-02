@@ -87,8 +87,9 @@ class Services:
     switched: Callable[[str], Mapping[str, Any] | None] = lambda session: None
     #: Appends the (machine, event, task) a `finishPhase` call ends a phase with; None: the server takes none.
     record_phase: Callable[[str, str, str], object] | None = None
-    #: Appends the (machine, event, actor, task, run, at) of a `:transition` outside the Board; None: the server takes none.
-    record_move: Callable[[str, str, str, str | None, str | None, float], object] | None = None
+    #: Appends the (machine, event, actor, task, run, at, event id) of a `:transition` outside the Board; None: the server
+    #: takes none.
+    record_move: Callable[[str, str, str, str | None, str | None, float, str], object] | None = None
     dispatch: Callable[[str, str, str, bool], bool] | None = None
     """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces, rebind)`."""
     tell_holder: Callable[[str, str], None] | None = None

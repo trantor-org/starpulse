@@ -529,7 +529,7 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/backup"
   an instance whose worker never reported or stopped, as for the other adapter workers.
 - **Another machine.** `ssh_host`, with `ssh_user`, `ssh_port` and `ssh_key` (each `ssh`'s own default when unset),
   reads and follows that machine's timers over one kept SSH connection; StarPulse offers only that key and refuses a
-  host the `known_hosts` of the user it runs as does not name. That machine needs an SSH server, `systemctl`, `gdbus`
+  host the `known_hosts` file beside the settings file does not name. That machine needs an SSH server, `systemctl`, `gdbus`
   (`libglib2.0-bin`) and `systemd-stdio-bridge` on the `PATH` of a non-interactive SSH command; a `user/` timer needs
   the signed-in user's own systemd running there (`loginctl enable-linger`). A machine that cannot be reached shows its
   reason as the instance's error and sends nothing.

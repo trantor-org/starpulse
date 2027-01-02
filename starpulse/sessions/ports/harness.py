@@ -41,6 +41,7 @@ class Account:
     ssh_user: str = ""
     ssh_port: int | None = None
     ssh_key: str = ""
+    known_hosts: str = ""
     usage_meter: str = ""
     session_limit: int | None = None
     starpulse_url: str = ""

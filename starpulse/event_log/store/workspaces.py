@@ -11,6 +11,7 @@ __all__ = ["WorkspaceRecords"]
 
 #: The record as the API and a policy's condition name its fields.
 _FIELDS = (
+    workspaces.c.id,
     workspaces.c.kind,
     workspaces.c.folder,
     workspaces.c.made_on.label("madeOn"),

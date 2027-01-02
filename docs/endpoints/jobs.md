@@ -7,9 +7,9 @@ GET /api/v1/jobs   {jobs, nextPageToken, totalSize, position, workflows, tied, e
                    hours, `totalSize` counting them all, each with its latest run and its runner's `startUrl` (empty when
                    the instance sets none) and none of its runs; `workflows` names every workflow, listed or not, with the
                    config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported,
-                   beside the page. `tied` holds `{name, status, finishedAt}` of each unlisted job that the Board's writers or
+                   beside the page. `tied` holds `{id, name, status, finishedAt}` of each unlisted job that the Board's writers or
                    cues name, whatever page is asked for; the Star Map draws its Board link from it. `starpulse doctor` reads
-                   every listed job, page by page
+                   every listed job, page by page. A job, a run and a row each have `id`, their row's UUID
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after
                    it, `{position, rows, pools, error}`: the `rows` of the jobs it changed (each with its `name`, `domain`,
                    `process`, `phase`, `group`, `note`, `steps`, times, `step`, `facts` and, in `job`, the list item) and the
@@ -25,6 +25,6 @@ GET /api/v1/jobs   {jobs, nextPageToken, totalSize, position, workflows, tied, e
 GET /api/v1/jobs/<name>
                    One job by `<instance>/<workflow>`, listed or not: the list item with its `active`, `failed` and `closed`
                    runs, `runs`, the runs in flight then the closed ones newest first, each
-                   `{key, status, line, url, live, startedAt, endedAt}`, and `p95Seconds`, the 95th percentile duration of
+                   `{id, key, status, line, url, live, startedAt, endedAt}`, and `p95Seconds`, the 95th percentile duration of
                    the runs that began in the last 24 hours and ended; 404 for a name no instance serves
 ```

@@ -8,6 +8,7 @@ import { jobsData } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
 const running = {
+  id: "row",
   runId: "r1",
   status: "RUNNING" as const,
   startedOn: "1970-01-01T00:55:00Z",
@@ -19,6 +20,7 @@ const data: DagData = jobsData({
   now: 3600,
   dags: [
     {
+      id: "row",
       name: "runs/deploy",
       status: "SUCCEEDED",
       runId: "",

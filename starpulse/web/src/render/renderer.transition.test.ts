@@ -35,6 +35,7 @@ const machine = {
   dagActors: ["ci/apply"],
 };
 const apply: Dag = {
+  id: "row",
   name: "ci/apply",
   status: "SUCCEEDED",
   runId: "",

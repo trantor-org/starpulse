@@ -37,7 +37,8 @@ _IN_FRESH = "({table}.kind, {table}.size) IN (SELECT kind, size FROM fresh)"
 _LIST = (
     f"WITH {_FRESH}, held AS (SELECT record.task_id AS task, record.finished_on AS completed_on, record.wte, "
     f"iif({_IN_FRESH.format(table='record')}, record.norm, NULL) AS norm FROM {spend_records.name} AS record) "
-    "SELECT (SELECT count(*) FROM held WHERE {where}), json_group_array(json_array(task.id, task.key, task.title, "
+    "SELECT (SELECT count(*) FROM held WHERE {where}), "
+    "json_group_array(json_array(record.id, task.id, task.key, task.title, "
     f"nullif(task.kind, ''), task.size, page.completed_on, ({SESSIONS_OF.format(task='task.id')}), record.steps, "
     f"{real('record.wte')}, {real('page.norm')}, record.profile, "
     f"iif({_IN_FRESH.format(table='record')}, record.steps_median, NULL), "
@@ -66,14 +67,15 @@ def listed(
 
 
 def records(rows: Iterable[Sequence[Any]]) -> list[dict[str, Any]]:
-    """The record of each of `rows`: (task UUID, key, title, kind, size, stored completion, sessions, steps, `wte`, norm,
-    main profile, median steps, median `wte` per step)."""
+    """The record of each of `rows`: (the stored record's id, None for none, task UUID, key, title, kind, size, stored
+    completion, sessions, steps, `wte`, norm, main profile, median steps, median `wte` per step)."""
     found = []
-    for uuid, key, title, kind, size, completed, sessions, steps, wte, norm, main, *medians in rows:
+    for record, uuid, key, title, kind, size, completed, sessions, steps, wte, norm, main, *medians in rows:
         steps_median, per_step = medians if main else (None, None)
         weight = Weight(wte, steps, norm, overcounted=False, steps_median=steps_median, wte_per_step_median=per_step)
         found.append(
             {
+                "id": record,
                 "taskId": uuid,
                 "key": key,
                 "title": title,

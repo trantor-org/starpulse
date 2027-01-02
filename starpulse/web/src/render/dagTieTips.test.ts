@@ -4,6 +4,7 @@ import type { Anchor, Orbiter } from "./dagTies";
 import type { Dag } from "../api";
 
 const dag = (name: string, status: Dag["status"]): Dag => ({
+  id: "row",
   name,
   status,
   runId: "r",

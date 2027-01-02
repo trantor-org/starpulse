@@ -68,6 +68,7 @@ def _dag(
     failed = [_recent(run) for run in recent if run["status"] == RunStatus.FAILED][:FAILED_SHOWN]
     closed = [_recent(run) for run in recent if run["status"] not in UNSETTLED][:CLOSED_SHOWN]
     return {
+        **_identified(flow),
         "name": f"{instance}/{workflow}",
         "status": latest["status"] if latest else RunStatus.NOT_STARTED,
         **({"raw": latest["raw"]} if latest and latest["raw"] else {}),
@@ -83,6 +84,11 @@ def _dag(
         **({"failed": failed} if failed else {}),
         **({"closed": closed} if closed else {}),
     }
+
+
+def _identified(row: Mapping[str, Any]) -> dict[str, str]:
+    """The `id` of a stored `row`; none for a folded row not yet stored."""
+    return {"id": row["id"]} if "id" in row else {}
 
 
 def _stamp(at: float | None) -> str:
@@ -104,6 +110,7 @@ def _step(name: str, fact: Mapping[str, Any]) -> dict[str, Any]:
 
 def _facts(run: Mapping[str, Any]) -> dict[str, Any]:
     return {
+        **_identified(run),
         "runId": run["run_id"],
         "url": run["url"] or "",
         "status": run["status"],

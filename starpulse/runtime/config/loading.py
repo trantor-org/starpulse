@@ -62,7 +62,7 @@ from starpulse.sessions.harness import ADAPTERS, configured
 from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.notify import DIRECTORY
 from starpulse.sessions.workspace import WorkspaceSettings
-from starpulse.ssh import SshRoute
+from starpulse.ssh import KNOWN_HOSTS, SshRoute
 
 _DEFAULTS = ConfigFile()
 _KEYS = set(ConfigFile.model_fields)
@@ -129,7 +129,9 @@ def _instance(table: RunsInstanceFile, base: Path) -> RunsInstance:
     ssh = None
     if table.ssh_host:
         key = base / Path(table.ssh_key).expanduser() if table.ssh_key else None
-        ssh = SshRoute(table.ssh_host, user=table.ssh_user, port=table.ssh_port, key=key)
+        ssh = SshRoute(
+            table.ssh_host, user=table.ssh_user, port=table.ssh_port, key=key, known_hosts=base / KNOWN_HOSTS
+        )
     return RunsInstance(table.name, table.type, table.url, flat, processes, commit, table.start_url, ssh)
 
 
@@ -647,6 +649,7 @@ def _accounts(file: ConfigFile, path: Path | None) -> tuple[Account, ...]:
             **table.model_dump(exclude={"socket_path", "ssh_key"}),
             socket_path=beside(table.socket_path),
             ssh_key=beside(table.ssh_key),
+            known_hosts=beside(KNOWN_HOSTS),
         )
         for table in file.accounts
     )

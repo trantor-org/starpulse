@@ -329,8 +329,8 @@ def serve_page(
         record_phase=lambda machine, event, task: machine_events.publish(
             machine, event, actor="agent", task=task, log=log
         ),
-        record_move=lambda machine, event, actor, task, run, at: machine_events.publish(
-            machine, event, actor=actor, task=task, run=run, now=at, log=log
+        record_move=lambda machine, event, actor, task, run, at, event_id: machine_events.publish(
+            machine, event, actor=actor, task=task, run=run, now=at, event_id=event_id, log=log
         ),
         dispatch=host.dispatcher(
             log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)

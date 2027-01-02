@@ -202,7 +202,7 @@ class ReadModel:
         makes of the actor column, oldest first, and how many meet them in all."""
         c = comments.c
         held = [c.task_id == uuid, *kept(c.actor)]
-        read = select(c.n, c.at, c.actor, c.text, c.created, c.park_note, c.harness).where(*held, c.n > after)
+        read = select(c.id, c.n, c.at, c.actor, c.text, c.created, c.park_note, c.harness).where(*held, c.n > after)
         with self._reading() as db:
             found = db.execute(read.order_by(c.n).limit(limit)).mappings().all()
             return list(found), db.execute(select(func.count()).select_from(comments).where(*held)).scalar_one()
@@ -399,9 +399,10 @@ class ReadModel:
         """The ids of Tasks, archived or not, with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._ids(queries.linking(ref))
 
-    def drawing_open_prs(self) -> list[str]:
-        """The ids of Tasks, archived or not, whose row draws a pull request open, in id order."""
-        return self._ids(queries.drawing_open_prs())
+    def drawing_stale_prs(self) -> list[str]:
+        """The ids of Tasks, archived or not, whose row draws a pull request open or a card with no row `id`, in id
+        order."""
+        return self._ids(queries.drawing_stale_prs())
 
     def uuids(self, ids: Collection[str]) -> dict[str, str]:
         """The UUID of each of the Tasks `ids` keys, by key, archived Tasks included; a key that names none is absent."""
@@ -569,6 +570,11 @@ class ReadModel:
         asked = {"machines": json.dumps(list(machines)), "tasks": json.dumps(list(dict.fromkeys(tasks)))}
         with self._reading() as db:
             return db.exec_driver_sql(statement, asked).scalar_one()
+
+    def event_row(self, event_id: str) -> str | None:
+        """The row id of the machine event appended as `event_id`; None for one the log keeps no history of."""
+        with self._reading() as db:
+            return db.execute(select(machine_events.c.id).where(machine_events.c.event_id == event_id)).scalar()
 
     def task_events(
         self, task: str, machine: str | None = None

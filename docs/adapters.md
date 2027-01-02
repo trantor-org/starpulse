@@ -180,7 +180,7 @@ account with no `starpulse_url`, those two addresses replace any the account's `
 That machine needs an SSH server, `tmux` or `claude` on the `PATH` of a non-interactive SSH command, and, for Claude
 Code, the session's folder already trusted. A launched Claude Code session also needs `curl` there: its hooks post the
 session's inbox to StarPulse with it. StarPulse offers only the account's key and refuses a host that the
-`known_hosts` of the user it runs as does not name. Its SSH server must allow remote forwarding (`AllowTcpForwarding`
+`known_hosts` file beside the settings file does not name. Its SSH server must allow remote forwarding (`AllowTcpForwarding`
 `yes` or `remote`, `GatewayPorts` not `yes`), or every command of the account fails naming the setting. Set
 `ClientAliveInterval` there, so the port of a lost connection is freed for the next one.
 

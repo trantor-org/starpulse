@@ -466,13 +466,21 @@ def _ssh(
     user: str,
     port: int | None,
     key: str,
+    known_hosts: str,
     env: tuple[tuple[str, str], ...],
     way_back: tuple[tuple[str, str], ...],
 ) -> Multiplexer:
     """One per machine a process reaches, so each keeps one connection."""
     keyed = Path(key) if key else None
     return SshMultiplexer(
-        host, user=user, port=port, key=keyed, harness=harness, env=dict(env), way_back=dict(way_back)
+        host,
+        user=user,
+        port=port,
+        key=keyed,
+        known_hosts=Path(known_hosts) if known_hosts else None,
+        harness=harness,
+        env=dict(env),
+        way_back=dict(way_back),
     )
 
 
@@ -480,7 +488,7 @@ def _adapter(account: Account, way_back: Mapping[str, str], exported: Mapping[st
     if account.adapter == "herdr":
         return HerdrMultiplexer(Path(account.socket_path))
     env = tuple(sorted({**exported, **account.env}.items()))
-    where = (account.ssh_host, account.ssh_user, account.ssh_port, account.ssh_key)
+    where = (account.ssh_host, account.ssh_user, account.ssh_port, account.ssh_key, account.known_hosts)
     return _ssh(account.harness, *where, env, tuple(way_back.items()))
 
 

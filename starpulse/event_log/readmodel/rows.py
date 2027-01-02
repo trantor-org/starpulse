@@ -95,9 +95,10 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
 
 #: One statement for the Task, its criteria (`_criteria`) and, unless a lean read leaves them out, its comments
 #: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
-_CRITERIA_OF = _listing(
-    criteria, ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event"), '"kind", "n"'
-)
+_CRITERION_FIELDS = ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event")
+_CRITERIA_OF = _listing(criteria, _CRITERION_FIELDS, '"kind", "n"')
+#: `_CRITERIA_OF` with each row's `id`, which a view answers and a fold never reads.
+_IDENTIFIED_CRITERIA_OF = _listing(criteria, ("id", *_CRITERION_FIELDS), '"kind", "n"')
 _COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note", "harness"), '"n"')
 _FROM = f' FROM "{tasks.name}" WHERE '
 #: The Task bound as `:id`, by its key or its UUID. The `+` keeps its index and hides the value from the planner, which
@@ -127,7 +128,7 @@ _VIEWED = (
     " 'impact', impact, 'urgency', urgency, 'kind', kind, 'planRevisions', plan_revisions,"
     " 'risks', json(risks), 'lensNotes', json(lens_notes), 'stateTimes', json(state_times),"
     " 'references', json(\"references\"), 'documentation', json(documentation),"
-    f" 'criteria', json({_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
+    f" 'criteria', json({_IDENTIFIED_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )
 _SESSIONS_OF = _listing(
@@ -139,7 +140,7 @@ _FULL = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF})){_ONE}"
 #: `_FULL` of each of many Tasks, by key, with its comments as a list numbers them: one statement stepping one row.
 _FULL_LISTED = (
     f"SELECT json_group_object(\"key\", json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF}), 'comments',"
-    f" json({_listing(comments, ('n', 'at', 'actor', 'text', 'created', 'park_note', 'harness'), '"n"')})))"
+    f" json({_listing(comments, ('id', 'n', 'at', 'actor', 'text', 'created', 'park_note', 'harness'), '"n"')})))"
     f'{_FROM}"key" {_LISTED}'
 )
 #: `_FULL` for one open of a Task, with its milestone.

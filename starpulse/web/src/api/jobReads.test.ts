@@ -7,6 +7,7 @@ import type { Dag, JobItem, JobRow, JobsChange, JobsV1 } from ".";
 import { said, spelled } from "../tests/spelled";
 
 const job = (name: string, startUrl = ""): Dag => ({
+  id: "row",
   name,
   status: "SUCCEEDED",
   runId: "r",
@@ -18,6 +19,7 @@ const job = (name: string, startUrl = ""): Dag => ({
   startUrl,
 });
 const stateful = (name: string): JobItem => ({
+  id: "row",
   name,
   status: "SUCCEEDED",
   runId: "r",

@@ -10,6 +10,7 @@ from starpulse.contracts.values.task_values import EffortLevel, ModelClass, Proo
 
 _STATE_TIME = {"seconds": 2520.0, "stays": 1}
 _DEPENDENCY = {
+    "id": s.ROW_ID,
     "kind": "TASK",
     "taskKey": s.EARLIER_TASK,
     "taskTitle": s.EARLIER_TITLE,
@@ -17,6 +18,7 @@ _DEPENDENCY = {
     "done": True,
 }
 _PULL = {
+    "id": s.ROW_ID,
     "repo": "example/app",
     "number": 12,
     "state": "OPEN",
@@ -27,7 +29,13 @@ _PULL = {
     "threads": 0,
     "url": s.PULL,
 }
-_CRITERION = {"text": "The list takes pageSize and pageToken", "checked": True, "n": 1, "proof": ProofKind.WORD}
+_CRITERION = {
+    "id": s.ROW_ID,
+    "text": "The list takes pageSize and pageToken",
+    "checked": True,
+    "n": 1,
+    "proof": ProofKind.WORD,
+}
 
 _LISTED: dict[str, Any] = {
     "id": s.TASK_ID,
@@ -63,6 +71,7 @@ _LISTED: dict[str, Any] = {
 }
 _SUMMARY = _LISTED | {"dependencies": [_DEPENDENCY], "etag": s.ETAG}
 _COMMENT = {
+    "id": s.ROW_ID,
     "n": 1,
     "at": s.UPDATED,
     "actor": "operator",
@@ -158,6 +167,7 @@ _PATCH: dict[str, Any] = {
 OWN: dict[tuple[str, str], Any] = {("delete_api_v1_tasks_id", "200"): _ARCHIVED}
 
 _SPEND_RECORD = {
+    "id": s.ROW_ID,
     "taskId": s.TASK_ID,
     "key": s.TASK,
     "title": s.TASK_TITLE,
@@ -263,6 +273,7 @@ BODIES: dict[str, Any] = {
         "position": s.POSITION,
     },
     "WorkspaceV1": {
+        "id": s.ROW_ID,
         "kind": "harness",
         "folder": "/srv/app/worktrees/proj-45",
         "madeOn": s.ENTERED,

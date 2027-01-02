@@ -30,6 +30,10 @@ class TransitionV1(_Api):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    id: UUID | None = Field(
+        description="The UUID of the recorded move's row; null while the task actor has still to make it. Output only.",
+        json_schema_extra={"readOnly": True},
+    )
     machine: str = Field(description="The machine it moved in.")
     key: str = Field(description="What moved: the task's key, or the run's own id.")
     taskId: UUID | None = Field(description="The task that moved; null for a run no task holds.")

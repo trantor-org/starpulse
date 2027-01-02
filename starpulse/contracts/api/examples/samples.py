@@ -10,6 +10,8 @@ EARLIER_TASK = "PROJ-44"
 EARLIER_TASK_ID = "01999f08-1b6c-7a2d-8e43-5c9d0f7a2b61"
 #: The UUID StarPulse gives the row of `SESSION`.
 SESSION_ROW = "0199a1c3-1f4a-7c2d-8b5e-6a9d0e3f7b21"
+#: The UUID of an example row that no other constant names.
+ROW_ID = "01999f08-1b6c-7a2d-8e43-5c9d0f7a2b63"
 EARLIER_TITLE = "Index orders by creation time"
 MILESTONE = "m-3"
 MILESTONE_ID = "01999c51-4a20-7f19-b6d8-0e3c7a9b1d25"
@@ -33,6 +35,7 @@ ETAG = "c6cbc5b40224adcd"
 ARCHIVE_REASON = "Replaced by a newer record"
 
 MACHINE_RECORD = {
+    "id": ROW_ID,
     "name": MACHINE,
     "type": "machine",
     "states": [{"id": "start", "initial": True}, {"id": "open"}, {"id": "merged", "final": True}],
@@ -45,6 +48,7 @@ MACHINE_RECORD = {
 }
 #: The task's pull request opening, as an entry of that machine's history.
 ENTRY = {
+    "id": ROW_ID,
     "machine": MACHINE,
     "key": TASK,
     "taskId": TASK_ID,
@@ -57,4 +61,12 @@ ENTRY = {
     "final": False,
 }
 #: The task's pull request as a row of that machine.
-ROW = {"machine": MACHINE, "key": "example/app#12", "taskId": TASK_ID, "state": "open", "steps": 2, "activeOn": UPDATED}
+ROW = {
+    "id": ROW_ID,
+    "machine": MACHINE,
+    "key": "example/app#12",
+    "taskId": TASK_ID,
+    "state": "open",
+    "steps": 2,
+    "activeOn": UPDATED,
+}

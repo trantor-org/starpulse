@@ -38,6 +38,7 @@ function rowOf(
             ? "IDLE"
             : "OK";
   const row = {
+    id: job.id,
     name: job.name,
     domain: home?.domain ?? "Other",
     process: home?.process ?? null,
