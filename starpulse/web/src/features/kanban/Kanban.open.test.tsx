@@ -202,7 +202,7 @@ describe("opening a task's modal", () => {
           milestone: { title: "The milestone", description: "", specs: ["doc-1 — spec"] },
           docs: [
             { key: "doc-1", title: "The spec", type: "specification" },
-            { key: "doc-2", title: "A guide", type: "guide" },
+            { key: "doc-2", title: "A report", type: "postmortem" },
           ],
           faults: [{ reason: "the host answered 502", startedOn: "2026-12-26T16:00:00Z" }],
         }),
@@ -218,7 +218,7 @@ describe("opening a task's modal", () => {
       "RED_PROVEN",
       "The milestone",
       "The spec",
-      "A guide",
+      "A report",
       "the host answered 502",
       "Reading spend…",
     ])

@@ -741,7 +741,8 @@ workspaces = Table(
 )
 
 #: The board's documents: one row per doc file, owned by exactly one task (`task_id`, its UUID) or one milestone
-#: (`milestone_id`), and deleted with its owner; the application then deletes the file. `path` is relative to the board's
+#: (`milestone_id`) from its create on, and deleted with its owner; the application then deletes the file. A `reference`
+#: cites exactly one target, a file path, a URL or a document's UUID, which no other type holds. `path` is relative to the board's
 #: root (`docs/specs/doc-1 - x.md`, or `archive/docs/...` once archived), found by `key` (`doc-N`), which an archived doc
 #: may share. The file holds the content, of any type; a Markdown file keeps its title and type in its front matter too.
 #: `names` holds a Markdown doc's UUID and former ids, space-separated, so neither is looked for in the files; NULL until
@@ -757,12 +758,21 @@ documents = Table(
     Column("names", String, nullable=True),
     Column("task_id", String, task_key(), nullable=True),
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="CASCADE"), nullable=True),
+    Column("target_path", String, nullable=True),
+    Column("target_url", String, nullable=True),
+    #: No foreign key: a reference outlives the document it cites, and deleting it deletes no target.
+    Column("target_document_id", String, nullable=True),
     #: When the doc's row moved to the archive; null for an open doc and one archived before the store kept the time.
     Column("archived_on", UtcDateTime),
     Column("archive_reason", Text),
     *owners(),
     one_of("documents", "type", get_args(DocType)),
     CheckConstraint("(task_id IS NULL) != (milestone_id IS NULL)", name="ck_documents_owner"),
+    CheckConstraint(
+        "(target_path IS NOT NULL) + (target_url IS NOT NULL) + (target_document_id IS NOT NULL) = (type = 'reference')"
+        " AND trim(coalesce(target_path, target_url, target_document_id)) IS NOT ''",
+        name="ck_documents_target",
+    ),
     Index("ix_documents_key", "key"),
     Index("ix_documents_task", "task_id"),
     Index("ix_documents_milestone", "milestone_id"),

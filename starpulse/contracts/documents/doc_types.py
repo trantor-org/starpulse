@@ -2,6 +2,9 @@
 
 from typing import Literal, get_args
 
-DocType = Literal["specification", "guide", "readme", "postmortem", "other"]
+DocType = Literal["specification", "reference", "postmortem", "other"]
 
 TYPES: tuple[str, ...] = get_args(DocType)
+
+#: The types a create or an edit of a doc names: a reference is filed with its target, which neither takes.
+WRITTEN: tuple[str, ...] = tuple(kind for kind in TYPES if kind != "reference")

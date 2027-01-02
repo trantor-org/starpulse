@@ -47,9 +47,13 @@ class Entry(NamedTuple):
     type: str
     #: The doc's UUID and former ids, space-separated; None for a row whose file no start has read for them.
     names: str | None = ""
-    #: The UUID of the task or milestone that owns the doc, exactly one of them.
+    #: The UUID of the task or milestone that owns the doc, exactly one of them, which no later write changes.
     task_id: str | None = None
     milestone_id: str | None = None
+    #: What a `reference` cites, exactly one of the three; every one None for another type.
+    target_path: str | None = None
+    target_url: str | None = None
+    target_document_id: str | None = None
     #: The owner's key (`TASK-N`, `m-N`), read with the row and never written.
     task: str | None = None
     milestone: str | None = None
@@ -81,7 +85,8 @@ _TITLED = (
     "(SELECT c.\"id\" FROM \"documents\" AS c WHERE instr(' ' || c.\"names\" || ' ', ' ' || asked.value || ' ') "
     'ORDER BY c."path" GLOB \'archive/docs/*\', c."path" LIMIT 1))'
 )
-_STORED = ("path", "key", "title", "type", "names", "task_id", "milestone_id")
+#: The fields a write sends, in the order `Entry` declares them.
+_STORED = Entry._fields[: Entry._fields.index("task")]
 #: The task read model's key and UUID columns, read without its table, which only the read model imports.
 _TASKS = table("tasks", column("key"), column("id"))
 _TASK_KEY = select(_TASKS.c.key).where(_TASKS.c.id == documents.c.task_id).scalar_subquery()
@@ -275,10 +280,10 @@ def _saved(
     try:
         if (answer := client.send(engine.url.database, write)) is not None:
             return answer
-    except (client.WriteFailed, client.WriteInvalid) as refusal:
+        with writing(engine) as db:
+            return json.loads(_starpulse_board.put_docs(db, write.model_dump_json()))
+    except (client.WriteFailed, ValueError) as refusal:  # `ValueError` is a rule's refusal, by either path
         raise OSError(str(refusal)) from refusal
-    with writing(engine) as db:
-        return json.loads(_starpulse_board.put_docs(db, write.model_dump_json()))
 
 
 def _open_named(doc: str, row: Entry) -> bool:

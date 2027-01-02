@@ -81,7 +81,7 @@ rules:
       - [pull_request, wait, work, sign_off]
       - [forced, next]
       - [setup, discovery, implement, qa, deliver, review_fix]
-      - [specification, guide, readme, postmortem, other]
+      - [specification, reference, postmortem, other]
       # lanes and machines
       - [machine, phase machine, sub-machine]
       - [declared, dag]
