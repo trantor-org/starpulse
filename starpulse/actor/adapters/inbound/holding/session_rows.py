@@ -198,6 +198,8 @@ class SessionRowsMixin:
         with self._lock if event == derivation.SESSION_SETTLED else nullcontext():
             if event != derivation.SESSION_REPLACED and not again:  # its first delivery counted
                 self.session_moved(name, event, at, session, blocked)
+            if event == STARTED:
+                self._resend_policy(name)
             if event not in ROW_EVENTS or not record:
                 return
             with self._lock, self._memory.batched():

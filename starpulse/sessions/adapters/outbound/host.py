@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from uuid import uuid4
 
 from starpulse.event_log.sessions import typed_prompts
 from starpulse.event_log.tasks.incident_scope import token
@@ -39,7 +40,9 @@ class HarnessHost:
             [str, Callable[[str], str | None]], tuple[Sequence[Multiplexer], Sequence[str]]
         ] = lambda task, config_dir_of: ((), ()),
         machine_of: Callable[[str, str | None], tuple[Account, Multiplexer] | None] = lambda session, config_dir: None,
+        hand_over: Callable[[str, Sequence[Line]], bool | None] = lambda session, lines: None,
     ) -> None:
+        """`hand_over` takes a message for an ended task session in place of a resume, answering as `Ended` does."""
         self._machine_of = machine_of
         self._harness, self._registry, self._notifier = harness, registry, notifier
         self._routes = routes
@@ -47,6 +50,7 @@ class HarnessHost:
         self._can_watch = can_watch
         self._queue = queue
         self._holding, self._task_routes = holding, task_routes
+        self._hand_over = hand_over
 
     def can_watch(self, session: str) -> bool:
         return self._can_watch(session)
@@ -75,8 +79,13 @@ class HarnessHost:
                 return
             raise SessionRefused(f"{session} has no inbox to post to")
         refused = f"{session} did not take the message"
+
+        def ended(lines: Sequence[Line]) -> bool | None:
+            # held lines keep the newest of a subject, and each message is to be told
+            return self._hand_over(session, [Line(f"{line.subject}.{uuid4().hex}", line.text) for line in lines])
+
         try:
-            taken = self._notifier.notify(registration, [Line(_SUBJECT, text)])
+            taken = self._notifier.notify(registration, [Line(_SUBJECT, text)], ended)
         except MultiplexerError as down:
             raise SessionRefused(f"{refused}: {down}") from down
         if not taken:

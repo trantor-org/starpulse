@@ -149,7 +149,7 @@ class SessionRestarts(Protocol):
         """When its user interrupted `session`, if they have written nothing since; None otherwise."""
         ...
 
-    def stop(self, session: RunningSession) -> None:
+    def stop(self, session: RunningSession, *, replaced: bool = False) -> None:
         """End `session`'s process; `SessionRefused` when it stays."""
         ...
 

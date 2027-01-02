@@ -161,12 +161,15 @@ class RestartMixin:
     def _not_restarted(self: TaskActor, name: str, holder: str, why: str) -> None:
         self._withdraw_restart_checkpoint(name)  # no stop of this restart is left to hear
         self._apply(name, {}, f"Not restarted: {why}", session=holder)
-        self._end_dropped(name)  # a policy's start the restart stood in for
+        self._end_dropped(name)
+        self._resend_policy(name)  # a policy's start that waited on this restart
 
     def _not_resumed(self: TaskActor, name: str, holder: str, session: str) -> None:
         """Park the task whose stopped `session` did not resume; a lane that parks no failed start says it on the task."""
         why = f"session {session} was stopped for a restart and did not resume"
-        self._policy_ran(name, why)  # a policy's start the restart stood in for fails with it
+        if self._replaces_unresumed(name):
+            return
+        self._policy_ran(name, why)
         with self._lock:
             # the restart is over: its start bound resumes nothing past the park, and no stop of it is left to hear
             self._memory.keep(name, restarting=None, resumed=True)
@@ -176,6 +179,18 @@ class RestartMixin:
                 self._fail_start(name, why, "could not be restarted", fault=derivation.RESTART_FAULT)
                 return
         self._not_restarted(name, holder, why)
+
+    def _replaces_unresumed(self: TaskActor, name: str) -> bool:
+        """Whether a policy asked for a new session of `name`, which needs nothing of one that did not resume: its resume
+        is then over, and the new one is sent."""
+        with self._lock:
+            if not self._replacing(name):
+                return False
+            self._memory.keep(name, restarting=None, resumed=None)
+            self._withdraw_restart_checkpoint(name)
+        self._deadlines.cancel(_STARTED + name)
+        self._resend_policy(name)
+        return True
 
     def _lose(self: TaskActor, name: str, **flags: Any) -> None:
         """`name` lost its holder with no end heard, as the `flags` say (a release owed its start, a resume the room held, a
@@ -318,6 +333,9 @@ class RestartMixin:
                     raised.dropped()
                 else:
                     raised.ended(str(error))
+            if self._replaces_unresumed(name):
+                logger.info("task actor: %s is not resumed (%s), and a new session replaces it: %s", name, cause, error)
+                return False
             if start_requests.moot(str(error)):
                 self._deadlines.cancel(_STARTED + name)  # refused, not lost: no start is on its way
                 logger.info("task actor: %s is not resumed (%s): %s", name, cause, error)

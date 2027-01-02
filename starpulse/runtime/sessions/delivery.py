@@ -704,7 +704,8 @@ def route(
     act on, and only a subscription naming the event asks for it. Before lines resume an ended session, `waking` is
     told that session's local id and what woke it, for the session the resume starts, and None once no new one can be:
     the resume failed, or reopened the session itself. `hand_over` (`handing`) takes the newest line of each subject of
-    an ended task session in place of that resume: only the task actor starts a task's session. A session whose process
+    an ended task session in place of that resume, one found ended only by its refused post too: only the task actor
+    starts a task's session. A session whose process
     runs under the id `continuation` (`continuation_of`) gives it, as after a branch, has not ended: its lines are
     posted to that process. `task_of` is the task a session was bound to, which the calls to its machine are recorded
     under. A session no retry can reach (`Unreachable`) takes none of the lines waiting: they are dropped, and
@@ -821,16 +822,28 @@ def route(
                 keep_heard()
             reason = ", ".join(dict.fromkeys(_woke_by(event.subject) for event in sent))
             taken = None
+
+            def ended(rest: Sequence[Line]) -> bool | None:
+                nonlocal taken
+                origins = {origin for each in sent for origin in each.origins}
+                taken = hand_over(own, origins, rest, reason) if hand_over else None
+                return taken
+
             try:
                 if resuming and hand_over is not None:
-                    taken = hand_over(own, {origin for each in sent for origin in each.origins}, lines, reason)
+                    ended(lines)
                 if taken is None:
                     if resuming:
                         woke(reason)
                     notified = True
                     if lines:
                         with called_for(_recorded_task(task_of, session), "wake"):
-                            notified = (mute.notifier if mute else notifier).notify(recipient, lines)
+                            if mute:
+                                notified = mute.notifier.notify(recipient, lines)
+                            elif resuming or hand_over is None:
+                                notified = notifier.notify(recipient, lines)
+                            else:  # a session that ended since it was looked at is still the task actor's to start
+                                notified = notifier.notify(recipient, lines, ended)
                 else:
                     notified = taken
             except Unreachable as gone:  # no retry can mend it: the events are dropped, not delivered again

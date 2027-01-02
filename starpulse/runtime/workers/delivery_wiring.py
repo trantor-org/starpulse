@@ -65,7 +65,7 @@ from starpulse.runtime.collaborators import buckets
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.sessions.brief import task_brief
 from starpulse.runtime.sessions.capacity import account_sessions, follow_room, session_capacity
-from starpulse.runtime.sessions.delivery import session_gone
+from starpulse.runtime.sessions.delivery import handing, session_gone
 from starpulse.runtime.sessions.long_pause import outlived
 from starpulse.runtime.sessions.opening import (
     bound_to,
@@ -728,11 +728,14 @@ def _policy_session(
     return session_start
 
 
-def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, feed: BoardFeed) -> HarnessHost:
+def _host(
+    config: Config, harness: SessionHarness, base: Path, log: EventLog, feed: BoardFeed, state: Bucket
+) -> HarnessHost:
     """The host a policy's session actions run on: the harness's inbox, its freeze and its stop."""
     bridge = config.bridge
     routes = account_routes(config)
     reach = session_reach(config, routes, log, harness.name, lambda: feed)
+    hand = handing(state, lambda: feed)
     return HarnessHost(
         harness,
         inbox.registry_in(base, bridge.sessions_dir),
@@ -746,6 +749,7 @@ def _host(config: Config, harness: SessionHarness, base: Path, log: EventLog, fe
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
         queue=partial(session_lines.publish, log),
+        hand_over=lambda session, lines: hand(session, (), lines, "message"),
         holding=partial(routes.holding, log.engine, config.accounts),
         task_routes=partial(routes.task_routes, log.engine, config.accounts, harness.name),
         machine_of=lambda session, config_dir: routes.machine_of(log.engine, session, config.accounts, config_dir),
@@ -771,7 +775,7 @@ def policy_actions(
     from starpulse.actor.application.commands.policy_actions import PolicyActions  # it opens the database stack
 
     routes, harnesses = account_routes(config), config.session_harnesses()
-    host = _host(config, harness, base, log, feed)
+    host = _host(config, harness, base, log, feed, bucket)
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     reads = _pull_reads(cursors, token) if token else None
     return PolicyActions(

@@ -202,10 +202,10 @@ class HarnessRestarts:
             logger.warning("cannot tell whether the user stopped session %s: %s", session, error)
             return None
 
-    def stop(self, session: RunningSession) -> None:
-        if not self.reopen:  # a stopped session nothing reopens would be lost
+    def stop(self, session: RunningSession, *, replaced: bool = False) -> None:
+        if not (replaced or self.reopen):  # a stopped session nothing reopens would be lost
             raise SessionRefused("no account names a multiplexer adapter, so nothing would reopen it")
-        if not self.reopens(_registration(session)):
+        if not (replaced or self.reopens(_registration(session))):
             raise SessionRefused(
                 "no multiplexer adapter reaches the session's account, or it is out of usage, so nothing would reopen it"
             )

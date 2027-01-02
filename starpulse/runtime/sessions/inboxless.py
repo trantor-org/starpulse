@@ -25,7 +25,7 @@ from starpulse.event_log.state.bucket import Bucket
 from starpulse.sessions.adapters.outbound.cursor_agent.notify import RESUME_GRACE_S
 from starpulse.sessions.ports.harness import NO_MACHINE, Reach, SessionHarness, written_or_none
 from starpulse.sessions.ports.multiplexer import SessionReach
-from starpulse.sessions.ports.notify import Line, Notifier, Registration
+from starpulse.sessions.ports.notify import Ended, Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
     from sqlalchemy import Engine
@@ -55,7 +55,7 @@ class AwaitingReport:
     #: Told of each session sent a prompt, which `notify` answers False for.
     woke: Callable[[str], None]
 
-    def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
+    def notify(self, registration: Registration, lines: Sequence[Line], ended: Ended | None = None) -> bool:
         session = registration.session
         newest = {line.subject: line for line in lines}
         prompt = prompted.of(self.state, session)
@@ -71,7 +71,7 @@ class AwaitingReport:
         sending = {subject: (line.text, line.payload, line.asked) for subject, line in rest.items()}
         lanes = {line.text: line.lane for line in rest.values() if line.lane}
         prompted.sent(self.state, session, sending, time.time(), done, lanes)
-        if self.inner.notify(registration, list(rest.values())):
+        if self.inner.notify(registration, list(rest.values()), ended):
             self.woke(session)
         else:
             prompted.keep(self.state, session, prompt)
