@@ -688,10 +688,10 @@ class HolderIdleMixin:
         if self._in_prompt(name, before, lines):
             lines = {}  # the prompt of the session that runs holds them
         text = " ".join([*steps, *lines.values()])
-        parts = handed.get("parts", {})
+        parts, lanes = handed.get("parts", {}), handed.get("lanes", {})
         sending = {subject: [line, *parts.get(subject, ("", False))] for subject, line in lines.items()}
         if sending:  # kept before the start, whose session may report while it is still being made
-            prompted.sent(self._state, name, sending, self._wall())
+            prompted.sent(self._state, name, sending, self._wall(), lanes=lanes)
         try:
             went = resumer(name, **said, **({"text": text} if text else {}))
         except Exception:
@@ -705,7 +705,7 @@ class HolderIdleMixin:
         elif isinstance(went, str):  # the session whose prompt holds them, counted once it reports a start
             prompted.named(self._state, name, went)
         else:
-            prompted.took(self._state, name, self._holder(name) or handed["session"], sending)
+            prompted.took(self._state, name, self._holder(name) or handed["session"], sending, lanes)
 
     @contextmanager
     def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:

@@ -2,8 +2,8 @@
 
 The notifier reports each line it posted; one put in a prompt that waits for its session's report, handed to the task
 actor, or a session line given to a session in its turn, counts once a session has it (`event_log.asks.prompted`). One
-the task actor published to a running session counts as that session line, once. A line counts by its event and the lane of its task now, a `moved` line by the lane
-it moved to, since the board's read side lags a move by a moment (`none` for a subject
+the task actor published to a running session counts as that session line, once. A line counts by its event and the lane of its task now, a holder's wake by the lane delivery judged it by (the task
+may leave it while the line is sent), a `moved` line by the lane it moved to, since the board's read side lags a move by a moment (`none` for a subject
 no task names, `unknown` when the board's read side is not up yet). A move the session holds only through
 `board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
 (its text without the event id) this session already received, but a `session_settled` or `deliver_finished` line is
@@ -83,7 +83,7 @@ class Wakes:
     def _record(self, session: str, line: Line) -> None:
         task, event = _parts(line.subject)
         moved = _MOVED_TO.search(line.payload) if event == "moved" else None
-        lane = moved[1] if moved else (self._lane_of(task) or "closed") if task else "none"
+        lane = moved[1] if moved else (line.lane or self._lane_of(task) or "closed") if task else "none"
         if moved and line.asked:  # wanted in any lane, so no holder's wake
             event = "moved_subscribed"
         # a later settle or delivery finish is a new event: its id is in the text, not the payload
