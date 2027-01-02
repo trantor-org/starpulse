@@ -67,7 +67,9 @@ POST /api/v1/sessions/{id}:collect
                    the same messages, for a client whose first answer was lost. It takes no body, but like every write it
                    must be sent as `Content-Type: application/json`
 POST /api/v1/sessions:hook?harness=<name>
-                   A harness's hook input, as it wrote it. With `X-Starpulse-Inbox-Token`, the token of the inbox
+                   A harness's hook input, as it wrote it. `harness` is `claude-code`, `cursor` or `grok`, and says
+                   how the post is read, whatever its event's spelling; any other is 422. With
+                   `X-Starpulse-Inbox-Token`, the token of the inbox
                    socket `X-Starpulse-Inbox` names, it registers that inbox for the input's `session_id`, records
                    nothing else and answers `{}`. `X-Starpulse-Entrypoint` beside it gives the session's
                    `CLAUDE_CODE_ENTRYPOINT`. A value of `sdk-cli` marks a Remote Control session, which may claim no
@@ -82,11 +84,21 @@ POST /api/v1/sessions:hook?harness=<name>
                    ([adapters](../adapters.md)), and its `stop` `{followup_message}`,
                    recorded as `active`, unless its `status` is not `completed` or its `loop_count` is 5 or more; they
                    are marked delivered once the answer is sent, and wait for a later call when the hook closed the
-                   connection before then. Other events record nothing. 404
+                   connection before then. A Grok post spells its events as Claude Code does and carries
+                   `session_id`. Its prompt is recorded and kept as Cursor's is, its tool calls noted with their
+                   `duration_ms`, and `SessionEnd` records `ended`. Its `PostToolUse` answers
+                   `{hookSpecificOutput: {hookEventName, additionalContext}}` when messages wait, and a `Stop` whose
+                   `reason` is `end_turn` `{decision: "block", reason}`, recorded as `active`; Grok ends a turn after 8
+                   such continuations without asking again. A `Stop` of another `reason`, sent as the session ends,
+                   records nothing. The running subagents of `backgroundTasks` keep the session `active` and are
+                   followed until their turns close. A post with `agent_type` is a helper's own: its calls are noted on
+                   the launch's task, and its prompt, turn end and exit record nothing. Other events record nothing. 404
                    `unknown_session` for a report of a session that holds no row under `harness`, which records nothing.
                    503 `sessions_unavailable` for a report while the stream does not answer, with nothing recorded.
                    Before a `board_take` call (`PreToolUse`, Cursor's `preToolUse`) the answer is the tool's input with
-                   `session` and `harness` added, else `{}`; with a non-empty `X-Starpulse-Session` header, which a
+                   `session` and `harness` added, else `{}` (Grok's under `hookSpecificOutput.updatedInput`, with
+                   `permissionDecision: "allow"` and the two inside `tool_input.tool_input`, where Grok puts the
+                   tool's arguments); with a non-empty `X-Starpulse-Session` header, which a
                    launched session's hooks send, `{}`. A body it cannot read is answered 200. Both unrecorded
                    posts count in `starpulse_harness_hooks_unrecorded_total{reason}`. It is sent as
                    `Content-Type: application/json` and takes no `requestId`

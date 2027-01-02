@@ -1207,20 +1207,28 @@ def routes(api: Api) -> list[ApiRoute]:
                     hook_rules.ENTRYPOINT_HEADER,
                     hook_rules.CONFIG_DIR_HEADER,
                 ),
-                description="A harness posts one hook input, as the harness wrote it. "
+                description="A harness posts one hook input, as the harness wrote it, and `harness` names it: "
+                "`claude-code`, `cursor` or `grok`, any other being answered 422. "
                 "A post carrying `X-Starpulse-Inbox-Token`, the token of the inbox socket "
                 "`X-Starpulse-Inbox` names, registers that inbox as the session's, with the "
                 "`CLAUDE_CODE_ENTRYPOINT` `X-Starpulse-Entrypoint` names, and records nothing else; "
                 "`X-Starpulse-Config-Dir`, the `CLAUDE_CONFIG_DIR` the session runs under and empty for none, names its account. Any other "
-                "post records opened, active or settled from the hook's event and session id. A post of a Cursor tool "
-                "call (`preToolUse`, `postToolUse` or `postToolUseFailure`) reports nothing: it notes the call on the "
-                "task of the session, else of the one `X-Starpulse-Session` names, and nothing where neither holds one. The answer to "
-                "a Cursor `postToolUse` or `stop` carries the messages waiting for the session, as `additional_context` or "
-                "`followup_message`, which are marked delivered once it is sent. The answer to a Cursor `postToolUse` also "
-                "asks for a line of text when one is due from the session's finished calls. For a hook that "
-                "runs before a `board_take` call, the answer holds the tool input with the calling session and harness "
-                "added, unless `X-Starpulse-Session` names the session a launch already named. A body the server cannot read is counted and answered 200. A post reporting a session StarPulse "
-                "does not know is counted and answered 404, and opens none.",
+                "post records opened, active, settled or ended from the hook's event and session id. A post of a Cursor "
+                "or Grok tool call (before it, after it or on its failure) reports nothing: it notes the call on the "
+                "task of the session, else of the one `X-Starpulse-Session` names, and nothing where neither holds one. "
+                "The answer to a Cursor `postToolUse` or `stop` carries the messages waiting for the session, as "
+                "`additional_context` or `followup_message`, which are marked delivered once it is sent. The answer to a "
+                "Cursor `postToolUse` also asks for a line of text when one is due from the session's finished calls. "
+                "A Grok post carries `hook_event_name` spelled as Claude Code's and `session_id`; its messages come back "
+                "to `PostToolUse` as `hookSpecificOutput.additionalContext`, and to a `Stop` whose `reason` is "
+                '`end_turn` as `{"decision": "block", "reason": ...}`. A Grok `Stop` of another reason, sent as the '
+                "session ends, records nothing; its running helpers are read from `backgroundTasks`; and a post with "
+                "`agent_type`, a helper's own, records no prompt, turn or exit. "
+                "For a hook that runs before a `board_take` call, the answer holds the tool input with the calling "
+                "session and harness added, unless `X-Starpulse-Session` names the session a launch already named. For "
+                "Grok these go in `tool_input.tool_input`, where its `tool_input` holds the tool's arguments, and the "
+                'answer gives `permissionDecision: "allow"`. A body the server cannot read is counted and answered 200. '
+                "A post reporting a session StarPulse does not know is counted and answered 404, and opens none.",
             ),
         ),
         WriteRoute(
