@@ -17,6 +17,7 @@ use crate::guard::{Config, Rules, Task, Verdict};
 use crate::refusal::truthy;
 use crate::rules::strip;
 use crate::{ask_rules, criteria};
+use starpulse_engine::state_changes::rendered;
 use starpulse_engine::{Stop, Store};
 
 /// The named write's record. `changes` name record fields, `comment` adding one; a list or text replaces the held one.
@@ -114,27 +115,6 @@ fn asked_by(fields: &Map<String, Value>) -> Option<&Value> {
         .and_then(|stuck| stuck.get("ask"))
         .or_else(|| fields.get("ask"))
         .filter(|ask| truthy(ask))
-}
-
-/// The paragraph an ask renders as, empty for none.
-fn rendered(ask: &Value) -> String {
-    if !truthy(ask) {
-        return String::new();
-    }
-    let text = |key: &str| ask[key].as_str().unwrap_or_default();
-    let options: Vec<&str> = ask["options"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    format!(
-        "{}. Blocker: {}. Options: {}. {}",
-        text("happened").trim_end_matches(['.', ' ']),
-        text("blocker").trim_end_matches(['.', ' ']),
-        options.join("; "),
-        text("question")
-    )
 }
 
 /// `record` with each of `changes` made, or why one is no change a write makes.

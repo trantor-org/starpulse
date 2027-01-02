@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use starpulse_contracts::task_values::{criteria_kind, gate, proof_kind, tier_name};
 use starpulse_engine::holder::{CLAIMED, hold, holder_sql};
+use starpulse_engine::state_changes;
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, to_text};
 
@@ -1510,6 +1511,7 @@ impl EditTask {
         let time = now();
         let at = stored(db, time)?;
         let version = held.version + count;
+        let before = state_changes::standing(db, &held.uuid)?;
         let mut columns: Vec<(&str, Sql)> = vec![
             ("version", Sql::Integer(version)),
             ("seq", Sql::Integer(newest(db)? + count)),
@@ -1576,6 +1578,9 @@ impl EditTask {
             add_comment(db, &held.uuid, (&at, &self.actor, &self.by, comment), park)?;
         }
         mark_done(db, &held.uuid)?;
+        let kinds: Vec<&str> = made.events.iter().map(|(kind, _)| kind.as_str()).collect();
+        let by = (self.actor.as_str(), self.by.as_str());
+        state_changes::record(db, &held.uuid, before.as_ref(), by, &kinds)?;
         let mut names: Vec<String> = made
             .events
             .iter()

@@ -25,6 +25,17 @@ pub mod run_status {
     pub const SKIPPED: &str = "SKIPPED";
 }
 
+/// What a `task_state_changes` row records.
+pub mod state_change {
+    pub const TRANSITION: &str = "TRANSITION";
+    pub const FREEZE: &str = "FREEZE";
+    pub const UNFREEZE: &str = "UNFREEZE";
+    pub const ASK: &str = "ASK";
+    pub const ANSWER: &str = "ANSWER";
+    pub const ARCHIVE: &str = "ARCHIVE";
+    pub const UNARCHIVE: &str = "UNARCHIVE";
+}
+
 /// How a run of a policy action stands.
 pub mod action_outcome {
     pub const WAITING: &str = "WAITING";

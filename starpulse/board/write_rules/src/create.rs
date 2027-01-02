@@ -21,6 +21,7 @@ use crate::relations;
 use crate::task_write::{TaskWrite, now};
 use starpulse_engine::holder::HELD_ELSEWHERE;
 use starpulse_engine::outbox::queue;
+use starpulse_engine::state_changes;
 use starpulse_engine::time::stored;
 use starpulse_engine::values::session_state::WORKING;
 use starpulse_engine::{Stop, Store, Value as Sql, bound, declare_state, machine_id, to_text};
@@ -839,6 +840,8 @@ impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
                     (2, "TaskCreated", Value::Object(task.seed)),
                 ],
             )?;
+            let by = (item.actor.as_str(), item.by.as_str());
+            state_changes::record(db, uuid, None, by, &["TaskCreated"])?;
             if item.lane.as_str() == self.write.working.as_deref().unwrap_or_default() {
                 self.log.restate_phase(self.store, key)?;
             }
