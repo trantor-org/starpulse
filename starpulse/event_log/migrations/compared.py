@@ -10,7 +10,8 @@ from starpulse.event_log.store import metadata as store_metadata
 METADATA = [metadata, store_metadata]  # the read model's tables are in the first
 #: Columns, and indexes, the release before this one still reads, so a later migration drops them (expand/contract).
 _LEGACY_COLUMNS = {
-    ("tasks", name) for name in ("meta", "state_id", "phase_id", "phase_entered_on", "substate_id", "skill_id")
+    ("tasks", name)
+    for name in ("meta", "lens_notes", "state_id", "phase_id", "phase_entered_on", "substate_id", "skill_id")
 }
 #: Tables a migration fills only for its downgrade, so a later migration drops them.
 _KEPT_TABLES = {"merge_criteria_removed", "merge_wait_criteria_removed"}

@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.contracts.policies.guards import Move
-from starpulse.contracts.tasks.risk import risk_state
 from starpulse.contracts.values.state_values import Lane
 from starpulse.event_log.tasks.incident_scope import INCIDENT_LABEL, finders, topic_of
 
@@ -36,12 +35,9 @@ def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
             name: record.get(name) or [] for name in ("references", "documentation", "modifiedFiles", "dependencyNeeds")
         },
         "risks": record.get("risks"),
-        "riskState": risk_state(record.get("risks")),
-        "lensNotes": record.get("lensNotes") or [],
         "seed": {"cleared": None, **seed} if (seed := record.get("seed")) else None,
         **{name: record.get(name) or None for name in ("model", "effort")},
         "criteria": _numbered(record.get("acceptanceCriteria")),
-        "definitionOfDone": _numbered(record.get("definitionOfDone")),
     }
 
 

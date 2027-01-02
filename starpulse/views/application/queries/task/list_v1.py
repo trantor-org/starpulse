@@ -33,8 +33,8 @@ MAX_TASKS = {"BASIC": 250, "FULL": 5}
 #: A `pageToken`'s parts: the time and key the page ended on, and its filter.
 _TOKEN = TypeAdapter(tuple[float, str, str])
 
-#: What each Task keyed owns, as its record names it, with its `planRevisions`, `stateTimes` and `sessions`, and its
-#: `comments` as a list serves them.
+#: What each Task keyed owns, as its record names it, with its `planRevisions` and `sessions`, and its `comments` as a
+#: list serves them.
 Records = Callable[..., Any]
 #: What the one Task keyed owns, as `Records` names it, without its `comments`.
 Owned = Callable[[str], Any]
@@ -151,8 +151,8 @@ class TaskViews:
             owned = shape.model_validate(
                 {name: fields[name] for name in shape.model_fields if name in fields}
                 | {name: record.get(name) or "" for name in ("impact", "urgency")}
-                | {name: record[name] for name in ("planRevisions", "stateTimes")}
-                | {"kind": record.get("kind"), "rel": {"sessions": self._links(key, record), "incident": incident}}
+                | {"planRevisions": record["planRevisions"], "kind": record.get("kind")}
+                | {"rel": {"sessions": self._links(key, record), "incident": incident}}
             ).model_dump(mode="json", by_alias=True)
             full.append(card | owned | {"rel": card["rel"] | owned["rel"]})
         return full

@@ -10,7 +10,6 @@ from starpulse.contracts.api.dto.task.graph import (
     GraphSessionActivity,
     Incident,
     PullRequestCard,
-    StateTime,
     TaskSkill,
     Worked,
 )
@@ -122,7 +121,6 @@ class TaskDetail(TaskFields):
     waitingForRoom: bool | None
     worked: Worked | None
     criteria: list[NumberedCriterion] = Field(..., description="The acceptance criteria, in order.")
-    definitionOfDone: list[NumberedCriterion] = Field(..., description="Always empty: each is one of `criteria`.")
     description: str
     notes: str
     plan: str
@@ -138,5 +136,4 @@ class TaskDetail(TaskFields):
     )
     effort: str | None = Field(..., description="The effort the Task itself names, null for none.")
     planRevisions: int
-    stateTimes: dict[str, StateTime] = Field(..., description="By lane, the closed stays the Task made there.")
     rel: TaskDetailRel

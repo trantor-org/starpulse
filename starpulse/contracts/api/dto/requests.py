@@ -34,7 +34,6 @@ from starpulse.contracts.sessions.harness import Harness, SessionId, checked_ses
 from starpulse.contracts.tasks.classification import CHECKED, Effort, Model, Priority, Size, refuse_shape
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.source import SourceWrite
-from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.spelling import spelled
 from starpulse.contracts.values.store_values import START_MODES, LinkRole, Proof
 from starpulse.contracts.values.task_values import ProofKind
@@ -46,15 +45,14 @@ CREATE_TEXT = (
     "priority",
     "impact",
     "urgency",
-    "tier",
     "milestone",
     "status",
     "type",
     "source",
 )
-CREATE_LISTS = ("labels", "dependencies", "acceptanceCriteria", "references", "documentation", "definitionOfDone")
+CREATE_LISTS = ("labels", "dependencies", "acceptanceCriteria", "references", "documentation")
 #: The lists whose every item must be nonblank, rather than dropped when blank.
-_CREATE_NONBLANK = ("acceptanceCriteria", "definitionOfDone")
+_CREATE_NONBLANK = ("acceptanceCriteria",)
 
 
 def _nonblank(value: str) -> str:
@@ -257,7 +255,6 @@ class CreateSpec(_Request):
     priority: Priority | None = None
     impact: Level | None = None
     urgency: Level | None = None
-    tier: Override | None = None
     milestone: str | None = None
     status: Status | None = None
     type: Annotated[Type, CustomField("type")] | None = None
@@ -293,7 +290,6 @@ class CreateSpec(_Request):
     )
     references: list[str] | None = None
     documentation: list[DocLink] | None = None
-    definitionOfDone: list[str] | None = Field(None, description="Each one joins `acceptanceCriteria`, once.")
 
     @model_validator(mode="before")
     @classmethod
@@ -328,7 +324,7 @@ class CreateSpec(_Request):
     def _trimmed(cls, value: str | None) -> str | None:
         return None if value is None else value.strip()
 
-    @field_validator("priority", "impact", "urgency", "tier", mode="before")
+    @field_validator("priority", "impact", "urgency", mode="before")
     @classmethod
     def _spelled(cls, value: object, info: ValidationInfo) -> object:
         # the padding goes first, since it is no part of a spelling; a blank is none, as a create has always taken it

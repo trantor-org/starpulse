@@ -30,6 +30,7 @@ __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
 OPERATIONS: dict[str, tuple[str, bool]] = {
     "get_api_v1_tasks": ("board_tasks", False),
     "get_api_v1_tasks_id": ("board_task", False),
+    "get_api_v1_taskRelations": ("board_relations", False),
     "get_api_v1_scheduler": ("board_scheduler", False),
     "post_api_v1_tasks": ("board_create", True),
     "post_api_v1_tasks_batchCreate": ("board_batch", True),

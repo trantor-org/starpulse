@@ -17,11 +17,10 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.sessions.harness import ADAPTERS
-from starpulse.contracts.tasks.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import SessionState
-from starpulse.contracts.values.task_values import CriteriaKind, Gate, TierName
+from starpulse.contracts.values.task_values import CriteriaKind, Gate
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
     CARD,
@@ -453,7 +452,6 @@ _EDITABLE = [
     "milestone_id",
     "source",
     "risks",
-    "lens_notes",
     "start_criteria",
     "ask",
     "stuck",
@@ -526,9 +524,6 @@ _PLAIN: dict[str, str] = {
     "impact": _text("impact"),
     "urgency": _text("urgency"),
     "source": _source_json(_column("source")),
-    "tier": f"CASE WHEN EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = {_q(OVERRIDE)}) THEN {_q(OVERRIDE)} "
-    f"WHEN {_column('type')} = 'bug' THEN {_q(TierName.BUG)} "
-    f"WHEN {_column('kind')} = 'decide' THEN {_q(TierName.DECIDE)} ELSE {_q(DEFAULT_TIER)} END",
     "assignee": holder_sql(_T),
     "sessionId": session_id_sql(_T),
     "labels": f"json({_column('labels')})",
@@ -536,11 +531,9 @@ _PLAIN: dict[str, str] = {
     "kind": _column("kind"),
     "size": _column("size"),
     "planRevisions": _column("plan_revisions"),
-    "stateTimes": f"json({_column('state_times')})",
     "workable": f"json(CASE WHEN {_OPEN} AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
     "created": iso_sql(_column("created_on")),
     "entered": iso_sql(_column("entered_on")),
-    "previousLane": _key_of(_column("previous_id")),
     "phase": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('phase_id'))} END",
     "substate": f"CASE WHEN {_column('archived_on')} IS NULL THEN {_key_of(_column('substate_id'))} END",
     "startCriteria": f"json({start_criteria(_column('uuid'), _column('start_criteria'))})",
@@ -570,10 +563,10 @@ CARD_JSON = frozenset({*_PLAIN, *_OBJECTS, "etag"})  # `page` answers `etag` apa
 
 #: A row of `page`: the card and its row parts.
 CardRow = namedtuple(
-    "CardRow", "card id lane ask assignee kind size model effort awaited resume_held slot_wanted refused skill substate"
+    "CardRow", "card id lane ask assignee kind size model effort awaited resume_held slot_wanted skill substate"
 )
 #: The members of the task actor's memory the row parts after `awaited` answer.
-_REMEMBERED = ("resume_held", "slot_wanted", "refused")
+_REMEMBERED = ("resume_held", "slot_wanted")
 
 
 def card_row(shape: Shape) -> tuple[str, list[str]]:

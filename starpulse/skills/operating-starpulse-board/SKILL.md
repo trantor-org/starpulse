@@ -27,7 +27,8 @@ refusal names the one item that was refused.
 1. Call `board_tasks` with `filter` set to `state=<column>`; narrow it with `AND labels:<label>`, `AND assignee=<name>` or
    `AND milestoneId=<m-N>`. Each item names its `key`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
-   has not completed: `board_task` names its `dependencies`, which a listed task leaves out.
+   has not completed: a task read does not name it. Call `board_relations` with `filter` set to `taskId = "PROJ-45"`:
+   each `WAITS_ON` entry that is not `done` is an open wait.
 3. Read the task with `board_task` for its `description`, `criteria` and `rel.pullRequests` before starting. When your
    start message carries the task's brief, that is this read of `description` and `criteria`. The brief names no pull
    request, so read `rel.pullRequests` only when its comments show earlier work.
@@ -53,7 +54,7 @@ Done when the call answers this session's row.
    that skill: it names the step the guard wants done first.
 3. A reason that names the operator means only the operator may make that move, and a column with no `sendable` event
    is moved to only by the actors its reasons name. In either case say so and stop; do not route around the guard.
-4. Read the task's `dependencies` when the reason is a dependency.
+4. When the reason is a dependency, read the task's open waits with `board_relations`, as above.
 5. When the reason is where the task stands or has been, `board_trace` lists its column changes and
    `board_machine_trail` its newest 100 steps on one other machine. Both read `GET /api/v1/machines/{name}/history`, where `-` names
    every machine and `filter=taskId=PROJ-45 AND latest=true` answers where each holds the task now.

@@ -46,8 +46,7 @@ An import keeps a file a client held the same way, accepting the same text again
 kept number or a task still on the board.
 Every task write is one append to the task's History: an edit applies all its changes and every comment it carries (one text
 or a list, in order) at once, and a create also sets any further field an edit sets (`status`, `type`, `references`,
-`documentation`, `plan`, `notes`) in the same write, refusing the whole create on a field it cannot set. A write that
-still sends `definitionOfDone` adds each of its items to the acceptance criteria, once. Each write stamps
+`documentation`, `plan`, `notes`) in the same write, refusing the whole create on a field it cannot set. Each write stamps
 `updated_date`, and a create `created_date`, in UTC as `YYYY-MM-DD HH:MM`.
 The `[board] task_file_name` setting is retired: a config that still sets it loads, and the setting does nothing.
 A task's front matter `aliases` list holds the keys it was known by before. A lookup by an alias finds the task, a new id never

@@ -350,8 +350,6 @@ class ViewMethods:
         `held` says a session works the card's task."""
         if name == "pauseReason":
             return pause_reason(from_json(row.ask)) if row.ask else ""
-        if name == "blockedReason":
-            return from_json(row.refused) if row.lane and row.refused else None  # an archived task moves nowhere
         awaited = from_json(row.awaited) if held and row.awaited else None
         return awaited if isinstance(awaited, dict) else None
 

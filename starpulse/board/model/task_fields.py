@@ -25,7 +25,6 @@ RECORD_FIELDS: dict[str, str] = {
     "ask": "ask",
     "stuck": "stuck",
     "risks": "risks",
-    "lensNotes": "lens_notes",
     **{field: field for field in SHAPE},
     **IDENTITY_KEYS,
 }

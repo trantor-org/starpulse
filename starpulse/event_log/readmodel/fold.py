@@ -46,10 +46,10 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
 #: The keys an older Event's `meta` bag held that are fields now, each with its field.
 _LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "start_criteria", "ask", "stuck", "risks", "lens_notes", "criteria", "comments")
+_COPIED = ("assignee", "start_criteria", "ask", "stuck", "risks", "criteria", "comments")
 _HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS, "archived"))
 #: The keys an older Event's fields hold that no Task field takes: the fold drops them.
-_UNFOLDED = ("meta", "members", "checkpoint", "adr_needed", "duplicate_search", "duplicate_resolution")
+_UNFOLDED = ("meta", "members", "checkpoint", "adr_needed", "duplicate_search", "duplicate_resolution", "lens_notes")
 
 
 class UnknownEvent(ValueError):
@@ -98,7 +98,6 @@ def _blank(event: StoredEvent) -> Row:
         "ask": None,
         "stuck": None,
         "risks": None,
-        "lens_notes": None,
         "criteria": [],
         "comments": [],
     }

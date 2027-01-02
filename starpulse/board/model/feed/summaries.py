@@ -42,24 +42,26 @@ def _fields(names: str, **nested: Shape) -> Shape:
 
 #: A Task's `BASIC` view under `/api/v1` (`contracts.api.dto.v1.tasks.TaskSummaryV1`).
 V1_FIELDS = _fields(
-    "id=uuid key title state previousLane assignee sessionId milestoneId tier type kind size timeBudget source "
-    "model effort labels dependencies createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting blockedReason frozen "
+    "id=uuid key title state assignee sessionId milestoneId type kind size source "
+    "model effort labels createdOn=created enteredOn=entered updatedOn=updatedAt workable awaiting frozen "
     "startCriteria pauseReason rel=relV1 stateTime completedOn=completeTime archivedOn=archiveTime etag",
-    dependencies=_fields("id kind taskId taskKey taskTitle taskState criterion question source done"),
     frozen=_fields("by at reason"),
     awaiting=_fields("event pr"),
 )
-#: A Task as its change stream sends it (`TaskStreamedV1`): no `etag`, and of the Start Criteria the open event waits alone.
-#: Both are large text that no reader of a stream or a list uses, so neither builds them.
-V1_STREAMED = tuple(
+#: A Task as a list answers it (`TaskListedV1`): no `etag`, and of the Start Criteria the open event waits alone. Both are
+#: large text that no reader of a stream or a list uses, so neither builds them.
+V1_LISTED = tuple(
     (key, "openWaits" if name == "startCriteria" else name, nested) for key, name, nested in V1_FIELDS if name != "etag"
 )
-#: A Task as a list answers it (`TaskListedV1`): no dependencies, which are slow to build and `/api/v1/taskRelations` answers.
-V1_LISTED = tuple(field for field in V1_STREAMED if field[1] != "dependencies")
+#: A Task as its change stream sends it (`TaskStreamedV1`): the listed one and its dependencies, which are slow to build
+#: and which a list's reader takes from `/api/v1/taskRelations`.
+V1_STREAMED = V1_LISTED + _fields(
+    "dependencies", dependencies=_fields("id kind taskId taskKey taskTitle taskState criterion question source done")
+)
 #: The fields only the feed holds, of those `_card_field` draws; SQL writes the rest of a selection.
-_HELD = frozenset({"awaiting", "blockedReason", "pauseReason"})
+_HELD = frozenset({"awaiting", "pauseReason"})
 #: The fields the feed draws from a Task's kind, size and holder.
-_DRAWN = frozenset({"model", "effort", "timeBudget"})
+_DRAWN = frozenset({"model", "effort"})
 _SHAPES = {name: shape for _, name, shape in V1_FIELDS}
 #: What the store's writer reads a Task it wrote with, sent with the write (`EditTask.queries`) so it keeps no copy.
 WRITER_QUERIES = {"card": card_of_key(V1_FIELDS), "editable": EDITABLE_OF_KEY}
@@ -118,7 +120,7 @@ class SummaryMethods(ViewMethods):
         cards = []
         for row in rows:
             # a row with any of these draws its own; any other, from its profile alone
-            if row.ask or row.awaited or row.refused:
+            if row.ask or row.awaited:
                 fields = self._held_fields(row, working, names)
             elif (fields := alike.get(profile := (row.model, row.effort, row.kind, row.size))) is None:
                 fields = alike[profile] = self._held_fields(row, working, names)
@@ -188,8 +190,7 @@ class SummaryMethods(ViewMethods):
         model, effort = assigned(
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
-        budget = self.time_budget(row.kind, row.size)
-        drawn = {"model": model, "effort": effort, "timeBudget": budget}
+        drawn = {"model": model, "effort": effort}
         fields: dict[str, Any] = {}
         for name in names:
             fields[name] = drawn[name] if name in drawn else _project(self._card_field(name, row, held), _SHAPES[name])

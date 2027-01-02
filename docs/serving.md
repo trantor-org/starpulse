@@ -566,7 +566,7 @@ only record. The `EventStore` name stays because the board still speaks in Event
   save of either end and by a `board` machine activation.
 - Everything a task waits on is one list, `task_waits`: a row per dependency and per `event` or `milestone` Start
   Criteria entry, each with `met`. `tasks.start_criteria` holds the entries that are no wait, and every read puts the
-  waits back at their places, so the API serves `dependencies` and `startCriteria` whole.
+  waits back at their places, so the change stream serves `dependencies`, and the API `startCriteria`, whole.
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the
   row's `seq`, the global, increasing position of the last Event folded onto it.
 - Event-log pruning never touches these tables.
@@ -2070,8 +2070,8 @@ A write the board refuses is logged and counted, and is not retried until the ta
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends
 it again. Checking the last
 criterion of a task is such a change, so a Done move a guard refused for an unchecked one is tried again. The actor also keeps the comment's text of a refusal, hold or flag
-on the task as its saved reason: `refused` in its memory, with `hold` set beside it for a hold or flag. The Task reads answer it as `blockedReason`, and
-the restart handover and the idle nudge read a refusal from it, not from the comments. A refusal clears when the move lands, the task changes lane or its
+on the task as its saved reason: `refused` in its memory, with `hold` set beside it for a hold or flag.
+The restart handover and the idle nudge read a refusal from it, not from the comments. A refusal clears when the move lands, the task changes lane or its
 record is repaired, a hold or flag on the first pass that finds none. A refused move is a fault, as those below.
 A step that raises (a fact read, a comment read), a move with no route or into a closed
 lane, and a write the board refuses (a locked database is not a fault)

@@ -49,7 +49,7 @@ const CHECKLISTS: [(&str, &str, &str); 2] = [
     ("dod", "definitionOfDone", "Definition of Done"),
 ];
 /// Each record field an edit sets as it is, with the column that holds it.
-const COLUMNS: [(&str, &str); 28] = [
+const COLUMNS: [(&str, &str); 27] = [
     ("title", "title"),
     ("type", "type"),
     ("priority", "priority"),
@@ -65,7 +65,6 @@ const COLUMNS: [(&str, &str); 28] = [
     ("follows", "follows"),
     ("causedBy", "caused_by"),
     ("risks", "risks"),
-    ("lensNotes", "lens_notes"),
     ("description", "description"),
     ("plan", "plan"),
     ("notes", "notes"),
@@ -337,27 +336,6 @@ fn added_labels<'a>(record: &Map<String, Value>, fields: &'a Map<String, Value>)
         .flatten()
         .filter(|label| !held.is_some_and(|held| held.contains(label)))
         .collect()
-}
-
-/// The criteria `held` with each Definition of Done entry `done` after them as a new word criterion, but one they hold
-/// already, struck or not.
-fn with_done(held: &[Value], done: &[Value]) -> Result<Vec<Value>, String> {
-    let mut grown = held.to_vec();
-    for entry in done {
-        if !proof_of(entry).is_empty() {
-            return Err("only an Acceptance Criterion names a proof".to_owned());
-        }
-        let text = entry["text"].as_str().unwrap_or_default().trim();
-        let struck = format!("~~{text}~~");
-        let holds = |item: &Value| {
-            let written = item["text"].as_str().unwrap_or_default().trim();
-            proof_of(item).is_empty() && (written == text || written.starts_with(&struck))
-        };
-        if !grown.iter().any(holds) {
-            grown.push(json!({ "text": text, "checked": entry["checked"] == true }));
-        }
-    }
-    Ok(grown)
 }
 
 /// The number each of `new` had in `old`, none for a new one: the one of its number and text, else of its text, else of
@@ -1218,22 +1196,6 @@ impl EditTask {
             && lane != self.board.final_lane
     }
 
-    /// The checklist of `kind` the edit sends over the `old` one, none when it sends none. No edit writes a Definition of
-    /// Done: what it sends as one joins the criteria.
-    fn checklist_sent(&self, kind: &str, old: &[Value]) -> Result<Option<Vec<Value>>, String> {
-        if kind != "ac" {
-            return Ok(None);
-        }
-        let named = |field: &str| self.changes.get(field).and_then(Value::as_array);
-        let sent = named("acceptanceCriteria");
-        let Some(done) = named("definitionOfDone") else {
-            return Ok(sent.cloned());
-        };
-        let base = sent.map_or(old, Vec::as_slice);
-        let grown = with_done(base, done)?;
-        Ok((sent.is_some() || grown.len() > base.len()).then_some(grown))
-    }
-
     /// The criteria the edit leaves, numbered, and the events that take the held ones to them.
     fn set_checklists(
         &self,
@@ -1259,8 +1221,12 @@ impl EditTask {
                     || reopened
                     || !request::unchanged(&old, &rows_of(kind, sent, &old).0)
             };
-            let written = self.checklist_sent(kind, &old)?;
-            let sent = match written.as_ref().filter(changes) {
+            // no edit writes a Definition of Done
+            let written = self
+                .changes
+                .get("acceptanceCriteria")
+                .filter(|_| kind == "ac");
+            let sent = match written.and_then(Value::as_array).filter(changes) {
                 Some(sent) => sent,
                 None if met || reopened => &old,
                 None => {
@@ -1546,7 +1512,7 @@ impl EditTask {
                     };
                     columns.push((name, Sql::Text(document(row, name))));
                 }
-                "risks" | "lens_notes" => columns.push((name, Sql::Text(to_text(value)))),
+                "risks" => columns.push((name, Sql::Text(to_text(value)))),
                 name => columns.push((
                     name,
                     match value {
