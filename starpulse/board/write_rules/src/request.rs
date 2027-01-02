@@ -42,6 +42,10 @@ pub struct Request {
     freezer: Option<String>,
     /// Who asks to lift the task's freeze, none for any other edit.
     lift: Option<Lift>,
+    /// The names the alert rules publish, sent with new Start Criteria; none for a board that names no alert rules.
+    pub(crate) alerts: Option<Vec<String>>,
+    /// The board name the bridge publishes under, sent with new Start Criteria; none where any is taken.
+    pub(crate) board_name: Option<String>,
 }
 
 /// What a request to lift a freeze is judged by beyond the task.

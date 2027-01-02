@@ -31,6 +31,7 @@ from starpulse.board.model.writes import (
     noting,
     requesting,
 )
+from starpulse.bridge.subjects.alert_rules import published
 from starpulse.contracts.api.dto.errors import (
     CloseNotAllowed,
     DatabaseLocked,
@@ -437,6 +438,10 @@ def _checks(request: TaskPatchRequest, feed: BoardFeed, who: Who, accepted: Call
         "no_pr": feed.without_delivery(),
         "at": datetime.now(UTC).isoformat(),
     }
+    if "startCriteria" in changes:
+        checks["board_name"] = feed.board_name
+        if feed.alert_rules:
+            checks["alerts"] = published(feed.alert_rules)
     return checks
 
 

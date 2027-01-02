@@ -19,6 +19,7 @@ __all__ = [
     "LaneRequest",
     "Unmade",
     "Written",
+    "answers_waits",
     "awaited",
     "awaiting",
     "chain_depth",
@@ -143,6 +144,11 @@ def awaited() -> Mapping[str, list[str]]:
     """The waits `awaiting` names, empty outside one."""
     held = _AWAITING.get(None)
     return held[0] if held else {}
+
+
+def answers_waits() -> bool:
+    """Whether an `awaiting` encloses the write, one that names no waits included."""
+    return _AWAITING.get(None) is not None
 
 
 def wait_refusal(answer: dict[str, Any]) -> Exception:

@@ -202,6 +202,7 @@ def assemble(
         standing=board.standing,
         readable=board.readable,
         alert_rules=config.alert_rules,
+        board_name=config.bridge.board,
         activity=_holder_activity(config, read_model.engine, lambda task: feed.redraw(task)),
         default_profiles=config.board.get("default_profiles", {}),
         time_budgets=cast("Budgets", config.board.get("time_budgets", {})),

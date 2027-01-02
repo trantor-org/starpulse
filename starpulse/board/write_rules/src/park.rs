@@ -62,6 +62,9 @@ pub struct Park {
     /// The names the alert rules publish, none for a board that names no alert rules.
     #[serde(default)]
     alerts: Option<Vec<String>>,
+    /// The board name the bridge publishes under, none where any is taken.
+    #[serde(default)]
+    board_name: Option<String>,
 }
 
 /// What a park writes, and what the task was before it.
@@ -90,6 +93,66 @@ impl From<rusqlite::Error> for Halt {
 
 fn refused(refusal: Value) -> Halt {
     Halt::Refused(refusal)
+}
+
+/// Refuse the event criteria `found` the task `key` may not wait on, `alerts` the names the alert rules publish.
+pub(crate) fn event_waits(
+    db: &dyn Store,
+    id: &str,
+    key: &str,
+    awaits_merge: bool,
+    found: &[Value],
+    alerts: Option<&[String]>,
+    board_name: Option<&str>,
+) -> Result<(), Halt> {
+    let readable = |each: &Value| {
+        each["kind"] == criteria_kind::EVENT && waits::readable(text(each, "subject"))
+    };
+    if !found.iter().all(readable) {
+        return Err(refused(json!({ "refused": "needs_event_subjects" })));
+    }
+    let subjects: Vec<String> = found
+        .iter()
+        .map(|each| text(each, "subject").to_owned())
+        .collect();
+    for subject in &subjects {
+        let reason = board_name
+            .and_then(|board| waits::elsewhere(board, subject))
+            .or_else(|| alerts.and_then(|names| unpublished(names, subject)));
+        if let Some(reason) = reason {
+            return Err(refused(
+                json!({ "refused": "never_fires", "reason": reason }),
+            ));
+        }
+        // a declared rule publishes its first firing with no event before it
+        if alerts.is_some() && waits::is_firing(subject) {
+            continue;
+        }
+        let one = Waits::of_park(Vec::new(), Vec::new(), vec![subject.clone()]);
+        if let Some(refusal) = one.refusal(db, key)? {
+            return Err(refused(refusal));
+        }
+    }
+    own_merge(db, id, key, awaits_merge, &subjects)
+}
+
+/// Why a wait on `subject` can never release, when it names an alert rule no alert rule publishes.
+fn unpublished(names: &[String], subject: &str) -> Option<String> {
+    let mut parts = subject.rsplitn(4, '.');
+    let (event, rule, entity, prefix) =
+        (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    if entity != "alert" || names.iter().any(|name| name == rule) {
+        return None;
+    }
+    let refusal = format!("no alert rule publishes '{rule}'");
+    let sought = waits::subject_key(subject);
+    let near = names
+        .iter()
+        .find(|name| waits::subject_key(&format!("{prefix}.alert.{name}.{event}")) == sought);
+    Some(match near {
+        Some(near) => format!("{refusal}; the rule publishes {prefix}.alert.{near}.{event}"),
+        None => format!("{refusal}, so {subject} never fires"),
+    })
 }
 
 /// The task a park is planned over.
@@ -331,57 +394,23 @@ impl Park {
     /// Wait for the first of the event criteria the value holds, which replace those the task waits on.
     fn on_events(&self, parking: &Parking, planned: &mut Planned) -> Result<(), Halt> {
         self.past_reason(parking, planned)?;
-        let found = self.value.as_array().filter(|found| !found.is_empty());
-        let readable = |each: &Value| {
-            each["kind"] == criteria_kind::EVENT && waits::readable(text(each, "subject"))
-        };
-        let Some(found) = found.filter(|found| found.iter().all(readable)) else {
+        let found = self.value.as_array().map(Vec::as_slice).unwrap_or_default();
+        if found.is_empty() {
             return Err(refused(json!({ "refused": "needs_event_subjects" })));
-        };
-        let subjects: Vec<String> = found
-            .iter()
-            .map(|each| text(each, "subject").to_owned())
-            .collect();
-        for subject in &subjects {
-            if let Some(reason) = self.unpublished(subject) {
-                return Err(refused(
-                    json!({ "refused": "never_fires", "reason": reason }),
-                ));
-            }
-            // a declared rule publishes its first firing with no event before it
-            if self.alerts.is_some() && waits::is_firing(subject) {
-                continue;
-            }
-            let one = Waits::of_park(Vec::new(), Vec::new(), vec![subject.clone()]);
-            if let Some(refusal) = one.refusal(parking.db, parking.key)? {
-                return Err(refused(refusal));
-            }
         }
-        own_merge(parking, &subjects)?;
+        event_waits(
+            parking.db,
+            parking.id,
+            parking.key,
+            parking.awaits_merge,
+            found,
+            self.alerts.as_deref(),
+            self.board_name.as_deref(),
+        )?;
         planned
             .changes
             .insert("startCriteria".to_owned(), self.value.clone());
         self.past_milestone(parking, planned)
-    }
-
-    /// Why a wait on `subject` can never release, when it names an alert rule no alert rule publishes.
-    fn unpublished(&self, subject: &str) -> Option<String> {
-        let names = self.alerts.as_ref()?;
-        let mut parts = subject.rsplitn(4, '.');
-        let (event, rule, entity, prefix) =
-            (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-        if entity != "alert" || names.iter().any(|name| name == rule) {
-            return None;
-        }
-        let refusal = format!("no alert rule publishes '{rule}'");
-        let sought = waits::subject_key(subject);
-        let near = names
-            .iter()
-            .find(|name| waits::subject_key(&format!("{prefix}.alert.{name}.{event}")) == sought);
-        Some(match near {
-            Some(near) => format!("{refusal}; the rule publishes {prefix}.alert.{near}.{event}"),
-            None => format!("{refusal}, so {subject} never fires"),
-        })
     }
 
     /// Store the holder's own ask, unless the task may not make it or repeats one the operator answered.
@@ -623,7 +652,13 @@ fn blocker(db: &dyn Store, name: &str) -> Result<bool, Halt> {
 
 /// Refuse a wait on the merge of a pull request that is the task's own work: each it `delivers`, else, on a task held
 /// from done until its merge, each it `cites` that no other open task delivers.
-fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
+fn own_merge(
+    db: &dyn Store,
+    id: &str,
+    key: &str,
+    awaits_merge: bool,
+    subjects: &[String],
+) -> Result<(), Halt> {
     let mut merges: Vec<u64> = subjects
         .iter()
         .filter_map(|subject| {
@@ -637,14 +672,14 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
         return Ok(());
     }
     let linked = |role: &str| {
-        parking.db.query_map(
+        db.query_map(
             "SELECT ref FROM task_links WHERE task_id = ?1 AND role = ?2 ORDER BY at",
-            bound![parking.id, role],
+            bound![id, role],
             |row| row.get::<String>(0),
         )
     };
     let mut work = linked(link_role::DELIVERS)?;
-    if work.is_empty() && parking.awaits_merge {
+    if work.is_empty() && awaits_merge {
         let elsewhere = format!(
             "SELECT EXISTS (SELECT 1 FROM task_links l JOIN tasks t ON t.id = l.task_id \
              WHERE l.ref = ?1 AND l.role = '{}' AND t.archived_on IS NULL \
@@ -653,9 +688,7 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
             board::END_STATE_IDS
         );
         for cited in linked(link_role::CITES)? {
-            let taken: bool = parking
-                .db
-                .query_row(&elsewhere, bound![cited], |row| row.get(0))?;
+            let taken: bool = db.query_row(&elsewhere, bound![cited], |row| row.get(0))?;
             if !taken {
                 work.push(cited);
             }
@@ -669,7 +702,7 @@ fn own_merge(parking: &Parking, subjects: &[String]) -> Result<(), Halt> {
     merges.sort_unstable();
     match merges.into_iter().find(|number| numbers.contains(number)) {
         Some(number) => Err(refused(
-            json!({ "refused": "own_pull_merge", "task": parking.key, "number": number }),
+            json!({ "refused": "own_pull_merge", "task": key, "number": number }),
         )),
         None => Ok(()),
     }

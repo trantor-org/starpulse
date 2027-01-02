@@ -4,7 +4,6 @@
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use starpulse_engine::values::run_status;
 use starpulse_engine::{Store, bound};
 
 use crate::board;
@@ -16,7 +15,8 @@ const PULL_EVENTS: [&str; 4] = [
     "checks.failing",
     "checks.pending",
 ];
-const JOB_ENDS: [&str; 2] = [run_status::SUCCEEDED, run_status::FAILED];
+/// As the bridge publishes them: the run statuses lowercased.
+const JOB_ENDS: [&str; 2] = ["succeeded", "failed"];
 
 /// What the write makes its task wait on.
 #[derive(Clone, Default, Deserialize)]
@@ -203,6 +203,34 @@ fn recorded(db: &dyn Store, entity: &str, run: &str) -> rusqlite::Result<bool> {
     )
 }
 
+/// Why a wait on the readable `subject` of a board other than `board`, the one the bridge publishes under, never
+/// releases.
+pub(crate) fn elsewhere(board: &str, subject: &str) -> Option<String> {
+    let mut parts = subject.splitn(3, '.').skip(1);
+    let (named, rest) = (parts.next()?, parts.next()?);
+    if named == board {
+        return None;
+    }
+    let published = match rest.rsplit_once('.') {
+        Some((job, event)) if rest.starts_with("job.") => {
+            let stem = format!("starpulse.{board}.{job}.");
+            JOB_ENDS
+                .iter()
+                .find(|end| end.eq_ignore_ascii_case(event))
+                .map_or_else(|| job_ends(&stem), |end| format!("{stem}{end}"))
+        }
+        _ => format!("starpulse.{board}.{rest}"),
+    };
+    Some(format!(
+        "the bridge publishes under the board {board}, so {subject} never fires; it publishes {published}"
+    ))
+}
+
+/// Both subjects a run's end is published on, `stem` the subject up to its event.
+fn job_ends(stem: &str) -> String {
+    JOB_ENDS.map(|end| format!("{stem}{end}")).join(" or ")
+}
+
 /// Why a wait on the readable `subject` (`starpulse.<board>.<entity>.<run>.<event>`) may never release.
 fn never_fires(db: &dyn Store, subject: &str) -> rusqlite::Result<Option<String>> {
     let mut parts = subject.splitn(5, '.').skip(2);
@@ -240,9 +268,10 @@ fn never_fires(db: &dyn Store, subject: &str) -> rusqlite::Result<Option<String>
         }));
     }
     if !JOB_ENDS.contains(&event) {
+        let stem = &subject[..subject.len() - event.len()];
         return Ok(Some(format!(
-            "job {run} ends {}, so {subject} never fires",
-            JOB_ENDS.join(" or ")
+            "job {run} ends as {}, so {subject} never fires",
+            job_ends(stem)
         )));
     }
     let declared = token(&format!("{run}:declared"));

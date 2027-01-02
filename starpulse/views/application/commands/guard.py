@@ -373,6 +373,8 @@ def writer_wait_refusal(answer: dict[str, Any]) -> Refusal:
         "criterion_checked": errors.CriterionChecked,
         "no_criterion": errors.NoCriterion,
         "never_fires": errors.NeverFires,
+        "needs_event_subjects": errors.NeedsEventSubjects,
+        "own_pull_merge": errors.OwnPullMerge,
         "unknown_dependency": errors.UnknownDependency,
     }
     return refusals[code](**answer).refused()

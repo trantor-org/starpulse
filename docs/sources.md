@@ -454,7 +454,9 @@ through the adapter's `status_of`, so a hook posts the label as it is and an unk
 A task parks until a machine event arrives by naming its subject, `starpulse.<board>.<machine>.<run>.<event>`, for the
 `alert`, `deploy` or `job` machine. To let tasks wait on a recurring job's runs, declare a `job` machine and have the job
 post to it with the job's name as `run`: `SUCCEEDED` or `FAILED` when a run ends, and `DECLARED` with run `<job>:declared`
-before its first. A park is refused on a job that has posted neither, and on any other event of a job.
+before its first. A run's end is published as `starpulse.<board>.job.<job>.succeeded` or `.failed`, lowercased. A park is
+refused on a job that has posted neither, and on any other event of a job. An edit that adds an event wait to a task
+already waiting is judged as a park is. Either is refused on a subject whose `<board>` is not `[bridge] board`.
 
 A message of content type `application/cloudevents-batch+json` carries a JSON array of up to 200 such events. The attributes map to a
 `machine:events` entry:
