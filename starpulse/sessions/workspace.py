@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from starpulse.contracts.values.record import REASON_CAP
-from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, project_on
 
 if TYPE_CHECKING:  # a config load reads the settings alone, so it loads no store and no SQLAlchemy
     from starpulse.event_log.store.workspaces import WorkspaceRecords
@@ -119,8 +119,8 @@ def _filled(argv: Sequence[str], **values: str) -> list[str]:
 
 
 class Workspaces:
-    """Makes and removes the workspaces `records` keeps, as `settings` says, running the owner's commands in
-    `project`, on the machine of the `route` a call names; a call that names none makes or removes nothing. `adapters`
+    """Makes and removes the workspaces `records` keeps, as `settings` says, running the owner's commands on the
+    machine of the `route` a call names, in the project folder its account names, else `project`; a call that names none makes or removes nothing. `adapters`
     reaches the machine of an account a record says a folder was made on."""
 
     def __init__(
@@ -141,7 +141,7 @@ class Workspaces:
 
     def _there(self, folder: str, route: Multiplexer) -> tuple[bool, str | None]:
         """Whether `folder` is a directory on the machine of `route`, and why that machine could not say."""
-        said, failed = folder_answer(folder, route, self._project, _WORKSPACE_COMMAND_S)
+        said, failed = folder_answer(folder, route, project_on(route, self._project), _WORKSPACE_COMMAND_S)
         return said == "there", failed
 
     def make(
@@ -163,7 +163,7 @@ class Workspaces:
         live = held if held is not None and held["removedOn"] is None else None
         if live and not (kind == live["kind"] == "commands"):
             return None
-        folder = str(self._project)
+        folder = str(self._project)  # a harness's record names this one, whatever each account's machine calls it
         if kind == "commands":
             if route is None:
                 return f"no adapter reaches a machine to make {task}'s workspace on"
@@ -171,7 +171,7 @@ class Workspaces:
                 there, failed = self._there(live["folder"], route)
                 if there or failed:
                     return failed
-            failed, printed = route_run(route, self._project, _WORKSPACE_COMMAND_S)(
+            failed, printed = route_run(route, project_on(route, self._project), _WORKSPACE_COMMAND_S)(
                 _filled(self._settings.make, id=task, title=title)
             )
             if failed is not None:
@@ -208,7 +208,8 @@ class Workspaces:
                 if not session.route:
                     failed = "no adapter reaches the account of a session that used it"
                 elif session.remove:
-                    failed, _ = route_run(session.route, self._project, _WORKSPACE_COMMAND_S)(session.remove)
+                    there = project_on(session.route, self._project)
+                    failed, _ = route_run(session.route, there, _WORKSPACE_COMMAND_S)(session.remove)
                 if failed is not None:
                     refused.append(failed)
             if refused:
@@ -233,7 +234,7 @@ class Workspaces:
         for route in dict.fromkeys(reached):
             for folder in folders:
                 command = _filled(self._settings.remove, id=task, folder=folder)
-                failed, _ = route_run(route, self._project, _WORKSPACE_COMMAND_S)(
+                failed, _ = route_run(route, project_on(route, self._project), _WORKSPACE_COMMAND_S)(
                     ["sh", "-c", _WHERE_HELD, folder, *command]
                 )
                 if failed is not None:

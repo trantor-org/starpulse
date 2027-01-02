@@ -65,7 +65,7 @@ from starpulse.pulls.model.hooks import BOARD, TEARDOWN, Said, edges_of, task_ho
 from starpulse.pulls.model.verdict import card
 from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.pulls.ports.stored_pulls import CitedPulls
-from starpulse.sessions.ports.multiplexer import Multiplexer, called_for
+from starpulse.sessions.ports.multiplexer import Multiplexer, called_for, project_on
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 from starpulse.sessions.workspace import (
     NO_WORKSPACE,
@@ -1239,7 +1239,7 @@ class PolicyActions:
         route = self._adapters.get((newest.harness, newest.account)) if newest else None
         if newest and newest.terminal and not route:
             return f"no adapter reaches the {newest.harness} account {newest.account}", ""
-        run = route_run(route, self._cwd) if route else command_run(self._cwd)
+        run = route_run(route, project_on(route, self._cwd)) if route else command_run(self._cwd)
         return run([part.replace("{id}", task["id"]) for part in command])
 
     def _edit(self, task: str, changes: Mapping[str, Any]) -> str | None:

@@ -50,6 +50,7 @@ class Account:
     usage_meter: str = ""
     session_limit: int | None = None
     starpulse_url: str = ""
+    project_dir: str = ""
 
     @property
     def meter(self) -> str:

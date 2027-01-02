@@ -8,8 +8,8 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import PurePosixPath
-from typing import Protocol
+from pathlib import Path, PurePosixPath
+from typing import Protocol, runtime_checkable
 
 from starpulse.event_log.wakes.wake import StopEvent
 
@@ -89,6 +89,16 @@ class Multiplexer(Protocol):
         8 MiB of output whole and raises past what it keeps. One still running after `timeout` seconds raises, and what
         it started may run on."""
         ...
+
+
+@runtime_checkable
+class _NamesProject(Protocol):
+    project_dir: str
+
+
+def project_on(route: Multiplexer, default: Path) -> Path:
+    """Where the project is on `route`'s machine: the folder its account names, else `default`."""
+    return Path(route.project_dir) if isinstance(route, _NamesProject) and route.project_dir else default
 
 
 def _reaching_none(session: str, config_dir: str | None = None) -> Multiplexer:

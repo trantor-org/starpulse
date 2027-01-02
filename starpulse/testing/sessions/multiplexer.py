@@ -20,6 +20,7 @@ class StubMultiplexer:
     def __init__(self, *, takes_input: bool = True) -> None:
         self.takes_input = takes_input
         self.exports: frozenset[str] = frozenset()
+        self.project_dir = ""  # where its account says the project is
         self._started: dict[str, subprocess.Popen[bytes]] = {}
         #: The task and reason each command run here was asked for.
         self.ran_for: list[tuple[str, str]] = []

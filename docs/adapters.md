@@ -141,6 +141,10 @@ connection it keeps. A Claude Code session is held in Claude Code's own backgrou
 session is a detached tmux session. An account names it with `adapter = "ssh"` ([settings](serving.md)), and the
 built-in starter opens, watches and closes that account's sessions through it.
 
+The account's `project_dir` is where the project is on that machine, which you put there yourself. Its sessions and
+`[workspace]` commands run in it, so the scaffolded `workspace.sh` makes a task's worktree beside it. Unset, they run in
+the settings file's project folder, which that machine then has to hold at the same path.
+
 A message for a session on an account that names an adapter is written into the session's inbox by a command the adapter
 runs on that machine, and is never typed into the session. The token goes on the command's input. That machine needs
 `python3`, or an `nc` with `-N` and `-U`; with neither, or with the route down, the message fails with that reason.

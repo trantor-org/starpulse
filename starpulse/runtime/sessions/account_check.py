@@ -27,7 +27,7 @@ from starpulse.sessions.adapters.outbound.account_start import run_through
 from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox_through
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import Account, SessionHarness
-from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
+from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError, project_on
 
 #: Seconds a throwaway session has to report in, or, where it sends no report, to be saved.
 REPORT_WITHIN_S = 60.0
@@ -119,7 +119,7 @@ def _checked(
     route = routes.of(account)
     assert route is not None  # only accounts that name an adapter are checked
     env = routes.env(account)
-    cwd = project_folder(settings.parent)
+    cwd = project_on(route, project_folder(settings.parent))
     try:
         inbox_program = route.run(["sh", "-c", _INBOX_PROGRAM], PurePosixPath("/"), timeout=_PROBE_WITHIN_S)
         login = harness.login(run_through(route, env), Path("/"))
