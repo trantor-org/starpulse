@@ -457,8 +457,8 @@ describe("the Autopilot card's store", () => {
     const store = new Store(server({ status: { ...STATUS, blockedBy } }));
     await store.load();
     expect(store.get().current!.blockedBy).toEqual([
-      { name: "cpu", use: 95, limit: 80, count: null },
-      { name: "start-limit", use: 48, limit: 48, count: 3 },
+      { name: "cpu", use: 95, limit: 80, count: null, waiting: null },
+      { name: "start-limit", use: 48, limit: 48, count: 3, waiting: null },
     ]);
 
     const bare = new Store(server({ status: { ...STATUS, blockedBy: undefined } }));

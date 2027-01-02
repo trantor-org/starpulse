@@ -15,7 +15,9 @@ class SchedulerDimension(_Api):
 
     name: Dimension = Field(description="Which capacity it is.")
     use: float = Field(
-        description="How much is in use now: percent for `cpu` and `memory`, a count for `sessions`, points for `review`."
+        description="How much is in use now: percent for `cpu` and `memory`, points for `review`, and a count for "
+        "`sessions`: in `dimensions` the selected harness's running sessions, without the starts still waiting; in a "
+        "`gateHistory` row what admission judged, which includes them."
     )
     limit: float = Field(description="The most that may be in use, in the same unit as `use`.")
 
@@ -29,9 +31,12 @@ class SchedulerBlock(_Api):
     )
     use: float = Field(
         description="How much is in use now: percent for `cpu` and `memory`, points for `review`, and a count of "
-        "sessions for `sessions` and `start-limit`."
+        "sessions for `sessions`, which includes the starts still waiting, and for `start-limit`."
     )
     limit: float = Field(description="The most that may be in use, in the same unit as `use`.")
+    waiting: int | None = Field(
+        default=None, description="For `sessions`, the starts still waiting that `use` includes; null when none."
+    )
     count: int | None = Field(
         default=None, description="For `start-limit`, the refusals since a start last landed; null for the others."
     )

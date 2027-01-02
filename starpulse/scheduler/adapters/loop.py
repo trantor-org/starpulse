@@ -340,8 +340,11 @@ class Loop:
         waiting = self._waiting()
         live = self._session_harnesses()
         starting = self._resident() - waiting.keys() - set(self._running)
-        queued = sum(row["slot"] for row in waiting.values() if row.get("harness", harness) == harness)
-        return queued + sum(live.get(task, harness) == harness for task in starting)
+        return self._waiting_on(harness) + sum(live.get(task, harness) == harness for task in starting)
+
+    def _waiting_on(self, harness: str) -> int:
+        """The starts waiting for a slot on `harness`; one that names no harness is counted on it."""
+        return sum(row["slot"] for row in self._waiting().values() if row.get("harness", harness) == harness)
 
     def _session_harnesses(self) -> dict[str, str]:
         """The harness of each task's session that has not ended."""
@@ -783,7 +786,7 @@ class Loop:
         out: list[Reading] = []
         for reading in readings:
             if reading.name == Dimension.SESSIONS:
-                out.append(replace(reading, use=sessions_use, limit=sessions_limit))
+                out.append(replace(reading, use=sessions_use, limit=sessions_limit, waiting=self._waiting_on(harness)))
             else:
                 out.append(replace(reading, use=reading.use + taken.get(reading.name, 0.0)))
         return out
@@ -922,6 +925,7 @@ class Loop:
         by_name = {reading.name: reading for reading in readings}
         rows: list[dict[str, Any]] = [
             {"name": name, "use": by_name[name].use, "limit": by_name[name].limit}
+            | ({"waiting": by_name[name].waiting} if by_name[name].waiting else {})
             for name in overfit
             if name in by_name
         ]

@@ -288,6 +288,29 @@ describe("the Admin view's Autopilot card", () => {
     expect(q(".inflight.blocked")?.textContent).toBe("cpu 95/80 · start-limit 48/48 ×3");
   });
 
+  it.each([
+    [2, 13, "2/15", "sessions: 2 running, 13 waiting to start"],
+    [15, 0, "15/15", "sessions 15/15"],
+  ])("counts %i running and says apart the %i waiting to start", async (running, waits, meter, blocked) => {
+    await draw({
+      dimensions: [{ name: "sessions", use: running, limit: 15 }],
+      blockedBy: [{ name: "sessions", use: running + waits, limit: 15, waiting: waits || null }],
+      sessionsByHarness: { "claude-code": { use: running, limit: 15 } },
+    });
+
+    expect(q(".dm .r b")?.textContent).toBe(meter);
+    expect(q(".inflight.blocked")?.textContent).toBe(blocked);
+  });
+
+  it("splits a sessions block by its own counts, whatever the selected harness runs", async () => {
+    await draw({
+      blockedBy: [{ name: "sessions", use: 15, limit: 15, waiting: 3 }],
+      sessionsByHarness: { "claude-code": { use: 1, limit: 15 } },
+    });
+
+    expect(q(".inflight.blocked")?.textContent).toBe("sessions: 12 running, 3 waiting to start");
+  });
+
   it("draws no Blocked by row when no gate holds", async () => {
     await draw({ blockedBy: [] });
 

@@ -41,6 +41,8 @@ export interface Block {
   use: number;
   limit: number;
   count: number | null;
+  /** For `sessions`, the starts still waiting that `use` includes. */
+  waiting: number | null;
 }
 /** A harness `GET /api/v1/harnesses` names for the Admission Segments picker. */
 export interface HarnessOption {
@@ -178,7 +180,9 @@ function pick(raw: unknown): NextPick | null {
 function block(raw: unknown): Block | null {
   if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.use !== "number" || typeof raw.limit !== "number")
     return null;
-  return { name: raw.name, use: raw.use, limit: raw.limit, count: typeof raw.count === "number" ? raw.count : null };
+  const count = typeof raw.count === "number" ? raw.count : null;
+  const waiting = typeof raw.waiting === "number" ? raw.waiting : null;
+  return { name: raw.name, use: raw.use, limit: raw.limit, count, waiting };
 }
 
 function pause(raw: unknown): Pause | null {
