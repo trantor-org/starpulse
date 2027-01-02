@@ -45,6 +45,12 @@ QUESTIONS = (
     Question("--ssh-port", "ssh_port", "The SSH port (Enter for 22)", adapter="ssh", type=int),
     Question("--ssh-key", "ssh_key", "The private key file StarPulse signs in with, such as ssh/main", adapter="ssh"),
     Question(
+        "--project-dir",
+        "project_dir",
+        "Where the project is on that machine, an absolute path there (Enter for the same path as here)",
+        adapter="ssh",
+    ),
+    Question(
         "--starpulse-url",
         "starpulse_url",
         "StarPulse's address as that machine reaches it (Enter for http://127.0.0.1:8766)",

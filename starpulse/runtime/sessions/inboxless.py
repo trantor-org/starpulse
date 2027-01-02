@@ -22,15 +22,32 @@ from starpulse.event_log.outbox.stream import Unavailable
 from starpulse.event_log.sessions import helpers
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.state.bucket import Bucket
+from starpulse.event_log.store.workspaces import WorkspaceRecords
+from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.cursor_agent.notify import RESUME_GRACE_S
 from starpulse.sessions.ports.harness import NO_MACHINE, Reach, SessionHarness, written_or_none
-from starpulse.sessions.ports.multiplexer import SessionReach
+from starpulse.sessions.ports.multiplexer import SessionReach, project_on
 from starpulse.sessions.ports.notify import Ended, Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only
+    from pathlib import Path
+
     from sqlalchemy import Engine
 
 logger = logging.getLogger(__name__)
+
+
+def task_folder(engine: Engine, uuid: str | None, task: str, session: str, routes: AccountRoutes, project: Path) -> str:
+    """The folder `session`, a chat of `task` with UUID `uuid`, is reopened in: the task's workspace, else the project
+    folder on the machine of the session's account, `project` where that names none."""
+    made = WorkspaceRecords(engine).read(uuid) if uuid else None
+    # a harness's own worktree is made from the project, so its record names no folder to open in
+    if made and made["removedOn"] is None and made["kind"] == "commands":
+        return made["folder"]
+    rows = session_tasks.listed(engine, task)
+    row = next((each for each in rows if session in (each.session, each.runs)), None)
+    route = routes.adapters.get((row.harness, row.account or "")) if row else None
+    return str(project_on(route, project) if route else project)
 
 
 def unsent(state: Bucket, session: str, keeps_lines: Callable[[str], bool]) -> bool:
@@ -92,8 +109,8 @@ class Inboxless:
     notifier: Notifier
     #: The open task a session holds: one that holds none is woken by nothing, its chat's work being over.
     held: Callable[[str], str | None]
-    #: The folder a task's session opens in.
-    folder: Callable[[str], str]
+    #: The folder a task's session is reopened in, by the task and the session.
+    folder: Callable[[str, str], str]
     keeps_lines: Callable[[str], bool] = lambda _task: False
     clock: Callable[[], float] = time.time
     #: What finds the machine a chat's transcript is read on.
@@ -112,7 +129,7 @@ class Inboxless:
     def registration(self, session: str) -> Registration | None:
         if not (self._opened(session) and (task := self.held(session))):
             return None
-        return Registration(session, "", "", self.folder(task))
+        return Registration(session, "", "", self.folder(task, session))
 
     def woke(self, session: str) -> None:
         """Note that `session` was just sent its lines. It starts anew or ran no helper, so any still kept of it are an

@@ -36,14 +36,13 @@ from starpulse.runtime.supervising.hold import BOOT_ENV
 lazy from starpulse.event_log.asks import prompted
 lazy from starpulse.event_log.asks.usage_limits import stopped_among
 lazy from starpulse.event_log.database.location import project_folder
-lazy from starpulse.event_log.store.workspaces import WorkspaceRecords
 lazy from starpulse.harness.adapters.inbound.telemetry import exported_telemetry
 lazy from starpulse.history.application.queries import stays
 lazy from starpulse.runtime.collaborators import buckets
 lazy from starpulse.runtime.collaborators.wiring import github_actions_transport
 lazy from starpulse.runtime.sessions import reopen as session_reopen
 lazy from starpulse.runtime.sessions import reports
-lazy from starpulse.runtime.sessions.inboxless import Inboxless
+lazy from starpulse.runtime.sessions.inboxless import Inboxless, task_folder
 lazy from starpulse.runtime.sessions.opening import opens_new_work
 lazy from starpulse.runtime.workers import board_figures
 lazy from starpulse.sessions.adapters.outbound.probe import LocalProbe
@@ -360,11 +359,10 @@ def default_starters(
             reach=reach,
         )
 
-        def folder(task: str) -> str:
+        def folder(task: str, session: str) -> str:
             built = shared.peek()
             uuid = built[1].uuid_of(task) if built else None
-            made = WorkspaceRecords(log.engine).read(uuid) if uuid else None
-            return made["folder"] if made and made["removedOn"] is None else str(project_folder(base))
+            return task_folder(log.engine, uuid, task, session, adapters, project_folder(base))
 
         def told_by_reopening(name: str) -> Inboxless:
             mute = harnesses[name]

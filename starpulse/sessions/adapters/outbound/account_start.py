@@ -38,7 +38,7 @@ from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.restarts import account_reopen
 from starpulse.sessions.ports.harness import Account, SessionHarness, Windows
-from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError, called_for
+from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError, called_for, project_on
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.profile import Default, Launch, differs, launch_of, mapped
 
@@ -202,8 +202,8 @@ def account_starter(
     finished: Callable[[str], bool] = lambda task: False,
     brief: Callable[[str], str] = lambda task: "",
 ) -> Callable[..., str]:
-    """Start a task's session through its account's multiplexer adapter, in the workspace a rule made for it else `cwd`,
-    and answer the new session's id. The session's row in `log`'s store names its task from the start. A start this config
+    """Start a task's session through its account's multiplexer adapter, in the workspace a rule made for it else the
+    account's project folder (`cwd` where it names none), and answer the new session's id. The session's row in `log`'s store names its task from the start. A start this config
     can make is opened through `rules`, which records the launch's facts and opens it only as the policy's rules on them
     say. Its first message is held in `lines` until it registers its inbox, where the harness takes one there.
     A new session's message ends with what `brief` says of the task, whole or, past the harness's
@@ -250,17 +250,19 @@ def account_starter(
     `asked_done` drops it once a session of the task has started.
     """
 
-    def folder(task: str) -> tuple[Path, str]:
-        """The folder `task`'s session opens in, its workspace unless it has none or it was removed, else `cwd`; and the
-        worktree its harness is to make there, "" for none."""
+    def folder(task: str, route: Multiplexer) -> tuple[Path, str]:
+        """The folder `task`'s session opens in on `route`'s machine, its workspace unless it has none or it was removed,
+        else the project's; and the worktree its harness is to make there, "" for none."""
+        project = project_on(route, cwd)
         if log is None:
-            return cwd, ""
+            return project, ""
         with log.engine.connect() as db:
             uuid = db.execute(select(task_uuid.of(task))).scalar_one()
         made = WorkspaceRecords(log.engine).read(uuid)
         if not made or made["removedOn"] is not None:
-            return cwd, ""
-        return Path(made["folder"]), task if made["kind"] == "harness" else ""
+            return project, ""
+        # a harness makes its worktree in the project, which each account's machine has at its own path
+        return (project, task) if made["kind"] == "harness" else (Path(made["folder"]), "")
 
     def refuse_finished(task: str) -> None:
         if finished(task):
@@ -285,7 +287,9 @@ def account_starter(
         if not own or not row.terminal or not routes.of(account := own[0]) or account.name in down(chosen.name):
             return None
         try:
-            found = chosen.conversation(row.runs, runner(account), folder(task)[0])
+            found = chosen.conversation(
+                row.runs, runner(account), folder(task, routes.adapters[account.harness, account.name])[0]
+            )
         except (MultiplexerError, OSError, subprocess.SubprocessError) as error:
             logger.warning("cannot tell whether session %s can be reopened: %s", row.runs, error)
             return None
@@ -465,8 +469,8 @@ def account_starter(
         answer: str | None,
         quiet: bool,
     ) -> str:
-        opens_in, worktree = folder(task)
         route = routes.adapters[account.harness, account.name]
+        opens_in, worktree = folder(task, route)
         name = f"starpulse-{task}"
         if reopens:  # its conversation is the context: with no words it opens with nothing to read
             refuse_finished(task)

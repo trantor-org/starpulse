@@ -121,7 +121,7 @@ def account_reopen(
             if not prompted and line:  # an empty one would be read as a message with nothing in it
                 held_lines.hold(lines, harness.name, account.name, session, line)
             typed_prompts.sent(lines, session, harness.command_prompt(command))
-            env = {**routes.env(account), **held_by(engine, session, registration.cwd)}
+            env = {**routes.env(account), **held_by(engine, session, registration.cwd, route)}
             issued = hook_rules.issued(harness.name, session, command, env)
             at = time.time()
             try:

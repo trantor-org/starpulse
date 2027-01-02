@@ -723,9 +723,11 @@ copying the SQLite file, with no project-side migration.
 `starpulse serve --config .starpulse/starpulse.toml` reads one TOML file; `.starpulse/starpulse.toml` in the working
 directory is read when it exists. A `starpulse.toml` left at the root is refused, never read. A relative path in the
 file is read from the file's own folder. In `.starpulse/`, the default Board and machine folders stay `.starpulse/board`
-and `.starpulse/machines`, and sessions and `[workspace]` commands run in the project folder.
+and `.starpulse/machines`, and sessions and `[workspace]` commands run in the project folder, or on an account that
+sets [`project_dir`](#accounts) in that one.
 
-A policy's `run_command` runs in the folder the file links to, or in the project folder when that is `.starpulse/`.
+A policy's `run_command` runs in the folder the file links to, or in the project folder when that is `.starpulse/`; on
+the machine of an account that sets `project_dir`, it runs there.
 The file's own links are followed once, at start. A folder link above it, such as one naming the deployed version, is
 followed at each command when `--config` is an absolute path through that link, so the next command runs from where it
 points then. A relative path, or none, starts from the working directory with its links already resolved, so moving one
@@ -968,6 +970,7 @@ Control session.
 - `usage_meter` (text, default `""`): The usage meter's name; accounts that are one login name the same one. An account's status line posts its usage to `POST /api/v1/accounts/{name}:reportUsage`, the JSON Claude Code hands it, whose `rate_limits` say each window's use and reset, and a reader of a harness's `pools` posts each pool's `usedPercentage` and `resetsOn` there too. An account at 99% of a window takes no session until it resets; with none posted it counts as one with room. A Cursor start reads the pool its model draws on (Account pick).
 - `session_limit` (whole number, 1 or more): The most sessions this account runs at once. The board's session limit stays the total. The built-in starter counts each Ready or In Progress task whose live session records the account, places a start past the number on another account, and with none refuses it naming the full account, `fullAccounts` or not; the start is tried again. A session whose row names no account counts for the board alone.
 - `starpulse_url` (text, default `""`): StarPulse's address as this account's machine reaches it.
+- `project_dir` (text, default `""`): Where the project is on this account's machine, an absolute path there: its sessions and `[workspace]` commands run in it. Unset, it is the settings file's project folder.
 
 #### [bridge]
 
@@ -2205,6 +2208,7 @@ names none is refused. `--account NAME` opens an account and the flags after it 
 | `--multiplexer` | `adapter` | every account |
 | `--socket-path` | `socket_path` | `herdr` |
 | `--ssh-host`, `--ssh-user`, `--ssh-port`, `--ssh-key` | `ssh_host`, `ssh_user`, `ssh_port`, `ssh_key` | `ssh` |
+| `--project-dir` | `project_dir` | `ssh` |
 | `--starpulse-url`, `--usage-meter`, `--session-limit` | `starpulse_url`, `usage_meter`, `session_limit` | every account |
 
 A Claude Code account's `env` also gets the variables that export its sessions' telemetry. Without an account StarPulse

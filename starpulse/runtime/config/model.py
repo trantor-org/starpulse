@@ -242,6 +242,20 @@ class AccountFile(_Table):
         "the start is tried again. A session whose row names no account counts for the board alone.",
     )
     starpulse_url: str = Field(default="", description="StarPulse's address as this account's machine reaches it.")
+    project_dir: str = Field(
+        default="",
+        description=(
+            "Where the project is on this account's machine, an absolute path there: its sessions and `[workspace]` "
+            "commands run in it. Unset, it is the settings file's project folder."
+        ),
+    )
+
+    @field_validator("project_dir")  # noqa: V105 -- pydantic runs it
+    @classmethod
+    def _absolute(cls, project_dir: str) -> str:
+        if project_dir and not PurePosixPath(project_dir).is_absolute():
+            raise ValueError("project_dir must be an absolute path")
+        return project_dir
 
     @field_validator("harness")
     @classmethod
