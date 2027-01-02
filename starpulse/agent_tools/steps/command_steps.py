@@ -114,22 +114,25 @@ def _argv(template: tuple[str, ...], values: _Values, extra: Sequence[str]) -> l
     return argv
 
 
-def asked(route: Multiplexer, command: Sequence[str], cwd: PurePosixPath = _ANYWHERE) -> Completed:
-    """`command` run through `route`, whose failure refuses the step with the route's reason."""
+def asked(
+    route: Multiplexer, command: Sequence[str], cwd: PurePosixPath = _ANYWHERE, timeout: float | None = None
+) -> Completed:
+    """`command` run through `route`, whose failure, one to end within `timeout` seconds included, refuses the step
+    with the route's reason."""
     try:
-        return route.run(command, cwd)
+        return route.run(command, cwd, timeout=timeout)
     except MultiplexerError as exc:
         raise CliError("unavailable", str(exc)) from exc
 
 
-def _script(route: Multiplexer, script: str, *args: str) -> Completed:
-    return asked(route, ["sh", "-c", script, "sh", *args])
+def _script(route: Multiplexer, script: str, *args: str, timeout: float | None = None) -> Completed:
+    return asked(route, ["sh", "-c", script, "sh", *args], timeout=timeout)
 
 
-def holds_project(directory: Path, route: Multiplexer) -> bool:
+def holds_project(directory: Path, route: Multiplexer, timeout: float) -> bool:
     """Whether `directory` on `route`'s machine has a settings file, read or refused."""
     script = 'test -f "$1/$2" || test -f "$1/starpulse.toml"'
-    return not _script(route, script, str(directory), SETTINGS.as_posix()).exit_code
+    return not _script(route, script, str(directory), SETTINGS.as_posix(), timeout=timeout).exit_code
 
 
 def _settings(directory: Path, route: Multiplexer) -> str | None:
@@ -200,7 +203,8 @@ def _ran(
     began = time.monotonic()
     deadline = None if answer_within is None else (began if started is None else started) + answer_within
     mode: _Mode = "again" if pending is not None else "each" if fresh or deadline is None else "once"
-    code, output = _there(route, argv, directory, env, deadline, mode)
+    # the read after the step may start when the call's time is over, so it gets the whole limit
+    code, output = _there(route, argv, directory, env, deadline, mode, answer_within)
     report = {
         "name": name,
         "argv": argv,
@@ -214,8 +218,8 @@ def _ran(
     return {**report, "output": output}
 
 
-def _checkout(route: Multiplexer, directory: Path, argv: list[str]) -> _Read | None:
-    done = _script(route, _CHECKOUT, str(directory), *argv)
+def _checkout(route: Multiplexer, directory: Path, argv: list[str], timeout: float | None = None) -> _Read | None:
+    done = _script(route, _CHECKOUT, str(directory), *argv, timeout=timeout)
     if done.exit_code:
         return None
     machine, commit, changes, *files = done.output.splitlines()
@@ -223,11 +227,18 @@ def _checkout(route: Multiplexer, directory: Path, argv: list[str]) -> _Read | N
 
 
 def _started(
-    route: Multiplexer, argv: list[str], directory: Path, command: list[str], before: _Read | None, mode: _Mode
+    route: Multiplexer,
+    argv: list[str],
+    directory: Path,
+    command: list[str],
+    before: _Read | None,
+    mode: _Mode,
+    read_within: float | None,
 ) -> _Run:
     """`command` started on `route`'s machine. A step run `once` keeps the checkout as it left it, its own changes
     included. One that may be called `again` keeps it only when that is a git checkout with nothing changed or untracked
-    and the files `argv` names are as it found them: an edit it did not take, made before it ended, then shows."""
+    and the files `argv` names are as it found them: an edit it did not take, made before it ended, then shows. That
+    read is given up after `read_within` seconds, and the checkout then counts as unread."""
     run = _Run(threading.Event(), before, Future(), set())
 
     def wait() -> None:
@@ -237,7 +248,7 @@ def _started(
             after: _Read | None = None
             if mode != "each" and before is not None:
                 with contextlib.suppress(CliError):
-                    after = _checkout(route, directory, argv)
+                    after = _checkout(route, directory, argv, read_within)
             if mode == "again" and before is not None and after is not None:
                 after = after if after.commit and not after.changes and after.files == before.files else None
             run.done.set_result((done, after))
@@ -256,6 +267,7 @@ def _there(
     env: Mapping[str, str],
     deadline: float | None,
     mode: _Mode,
+    read_within: float | None,
 ) -> tuple[int | None, str]:
     """`argv`'s exit and output on `route`'s machine; one still running at `deadline` has neither, and is left running
     there. A step that may be called `again` joins a run still going by itself, so it is started anew; one that runs
@@ -269,7 +281,7 @@ def _there(
 
     while True:
         if mode == "each":
-            run = _started(route, argv, directory, command, None, mode)
+            run = _started(route, argv, directory, command, None, mode, read_within)
             break
         with _UNREAD_LOCK:
             run = _UNREAD.get(key)
@@ -291,7 +303,7 @@ def _there(
             else:
                 start = True
             if start:
-                run = _started(route, argv, directory, command, now, mode)
+                run = _started(route, argv, directory, command, now, mode, read_within)
                 _UNREAD.pop(key, None)
                 while len(_UNREAD) >= _UNREAD_KEPT:
                     del _UNREAD[next(iter(_UNREAD))]
@@ -388,9 +400,9 @@ def may_call_again(directory: Path, name: str, route: Multiplexer) -> bool:
     return name in _tool_project(directory, name, route).pending
 
 
-def pr_template(directory: Path, route: Multiplexer) -> Path | None:
+def pr_template(directory: Path, route: Multiplexer, timeout: float | None = None) -> Path | None:
     """The pull request template `directory` keeps, if any."""
-    found = _script(route, _FIRST_FILE, str(directory), *PR_TEMPLATES).output
+    found = _script(route, _FIRST_FILE, str(directory), *PR_TEMPLATES, timeout=timeout).output
     return directory / found if found in PR_TEMPLATES else None
 
 
