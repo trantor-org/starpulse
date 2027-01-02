@@ -187,13 +187,12 @@ def _with_sessions(found: dict[str, Any]) -> dict[str, Any]:
 
 def _assembled(found: dict[str, Any]) -> dict[str, Any]:
     """The record fields of what `rows.opened` or `rows.full` answers, as `_owned_from` spells them."""
-    items = _checklists(found.pop("criteria"))
+    checklists = _checklists(found.pop("criteria"))
     incident, owned = found.pop("incident"), found.pop("owned")
     stored = {"documentation": upcast(found["documentation"])}
     return found | {
         "documentation": _documentation(_numbered(owned), stored),
-        "acceptanceCriteria": items["ac"],
-        "definitionOfDone": items["dod"],
+        **checklists,
         "actorMemory": {INCIDENT_LABEL: incident} if incident else {},
     }
 

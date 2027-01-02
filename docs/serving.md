@@ -641,14 +641,16 @@ against the store's live Tasks before an import meets them, reading it only.
 `starpulse/event_log/readmodel` folds each task's Events onto tables that answer reads by index, so no read loads every
 Task. No process follows the log: each Task Event is folded onto its row in the transaction that appends it (`EventStore.append`
 folds through `fold_appended`; `TaskHistory` writes its own rows through `RowWriter` and opts out with `fold=False`), and each machine
-event is placed on its `machine_tasks` row by the writer `write_history_with_events` installs. The task rows (`tasks`, `task_criteria`,
+event is placed on its `machine_tasks` row by the writer `write_history_with_events` installs. The task rows (`tasks`, `task_acceptance_criteria`, `task_proofs`,
 `task_comments`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change
 folds them again, and only a migration changes them. Nothing rebuilds a row, and `starpulse replay` is gone: a row is the record.
 
 - `tasks` has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; a fold skips an event at or before it, so a
   second fold of the same Event adds no Criterion twice. A row already at every event of a batch, as a write that
-  saves its row beside its events leaves it, is not rewritten or restated. `task_criteria` holds one row per Criterion.
+  saves its row beside its events leaves it, is not rewritten or restated. `task_acceptance_criteria` holds one row per Criterion, and
+  `task_proofs` one per proof of a Criterion, which is met when all its proofs are. A pushback is a Criterion with no
+  number and a `PUSHBACK` proof, read back among the Start Criteria.
   `task_comments` holds one row per comment, unique by task UUID and position, so a new comment
   writes one row; a fold does not load a Task's comments. The JSON `comments` column on
   `tasks` is frozen, kept for the release before it, and a later release drops it. A new Task field is a read-model change, not a deployment's declaration.

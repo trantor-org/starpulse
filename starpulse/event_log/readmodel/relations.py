@@ -13,7 +13,7 @@ _TASKS = f'"{tasks.name}"'
 #: The criterion a wait narrows to: the lowest number of those it names, null for a wait on the whole Task.
 _CRITERION = (
     f'(SELECT min(c."n") FROM "{wait_criteria.name}" AS w JOIN "{criteria.name}" AS c '
-    'ON c."id" = w."task_criterion_id" WHERE w."task_wait_id" = d."id")'
+    'ON c."id" = w."task_acceptance_criterion_id" WHERE w."task_wait_id" = d."id")'
 )
 #: The columns carry the response's field names.
 _WAITS = (

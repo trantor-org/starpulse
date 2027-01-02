@@ -650,22 +650,19 @@ def comment_record(stored: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _checklists(criteria: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """The stored `criteria` as a record lists them, by kind (`ac`, `dod`)."""
-    return {
-        kind: [
-            {key: item[key] for key in ("id", "n", "text", "checked") if key in item}  # a view's read holds the id
-            | proof_of(item)
-            | evidence_of(item)
-            for item in criteria
-            if item["kind"] == kind
-        ]
-        for kind in ("ac", "dod")
-    }
+    """The checklist fields of a record of a stored task. Each of the stored `criteria` is an Acceptance Criterion, so
+    its `definitionOfDone`, which a reply still names, lists none."""
+    listed = [
+        {key: item[key] for key in ("id", "n", "text", "checked") if key in item}  # a view's read holds the id
+        | proof_of(item)
+        | evidence_of(item)
+        for item in criteria
+    ]
+    return {"acceptanceCriteria": listed, "definitionOfDone": []}
 
 
 def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of a record that the Task owns but its comments, from a `row` that need hold no other."""
-    items = _checklists(row["criteria"])
     return {
         **{name: row.get(name) for name in ("kind", "model", "effort")},
         "impact": row["impact"] or "",
@@ -683,9 +680,7 @@ def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
         "notes": row["notes"],
         "finalSummary": row["final_summary"],
         "uuid": row["uuid"],
-        "acceptanceCriteria": items["ac"],
-        "definitionOfDone": items["dod"],
-    }
+    } | _checklists(row["criteria"])
 
 
 def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:

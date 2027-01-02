@@ -9,17 +9,19 @@ from typing import Any
 from uuid import uuid7
 
 from pydantic_core import from_json
-from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
 from starpulse.contracts.tasks.keys import key_parts
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import ENTRY_WAITS
+from starpulse.contracts.values.task_values import CriteriaKind
 from starpulse.event_log.readmodel import criterion_rows, relation_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import (
+    CRITERION_ITEMS,
     claimed_sql,
     dependency_keys,
     dependency_marks,
@@ -52,12 +54,13 @@ _RAISE = (
 _ID = f'"{tasks.name}"."id"'
 _TABLE = f'"{tasks.name}"'
 _CRITERIA_COLUMN = f'"{tasks.name}"."start_criteria"'
+#: The Start Criteria kinds stored as rows and not in `tasks.start_criteria`.
+_APART = (*ENTRY_WAITS, CriteriaKind.PUSHBACK)
 _CREATION = select(tasks.c.created_on, tasks.c.created_by).where(tasks.c.id == bindparam("task"))
-#: The Start Criteria kinds that are waits, each entry of one stored in `task_waits` and not in `tasks.start_criteria`.
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
 #: model holds, empty when the Task names none; its dependencies as the JSON list of their keys, and their marks; its
-#: Start Criteria with their waits put back.
+#: Start Criteria with their waits and pushbacks put back.
 _HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = {lane_of(_ID)} AND "role" = \'{{}}\')'
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
@@ -87,11 +90,11 @@ _COLUMNS = (
 )
 
 
-def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
-    """The JSON array of the `table` rows the Task's UUID names, each an object of `fields`, ordered by `order`."""
+def _listing(source: str, fields: tuple[str, ...], order: str) -> str:
+    """The JSON array of the `source` rows the Task's UUID names, each an object of `fields`, ordered by `order`."""
     pairs = ", ".join(f"'{field}', \"{field}\"" for field in fields)
     return (
-        f'(SELECT json_group_array(json_object({pairs}) ORDER BY {order}) FROM "{table.name}"'
+        f"(SELECT json_group_array(json_object({pairs}) ORDER BY {order}) FROM {source}"
         f' WHERE "task_id" = "{tasks.name}"."{tasks.c.uuid.name}")'
     )
 
@@ -99,10 +102,10 @@ def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
 #: One statement for the Task, its criteria (`_criteria`) and, unless a lean read leaves them out, its comments
 #: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
 _CRITERION_FIELDS = ("kind", "n", "text", "checked", "evidence", "proof", "machine", "event")
-_CRITERIA_OF = _listing(criteria, _CRITERION_FIELDS, '"kind", "n"')
+_CRITERIA_OF = _listing(CRITERION_ITEMS, _CRITERION_FIELDS, '"n"')
 #: `_CRITERIA_OF` with each row's `id`, which a view answers and a fold never reads.
-_IDENTIFIED_CRITERIA_OF = _listing(criteria, ("id", *_CRITERION_FIELDS), '"kind", "n"')
-_COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created", "park_note", "harness"), '"n"')
+_IDENTIFIED_CRITERIA_OF = _listing(CRITERION_ITEMS, ("id", *_CRITERION_FIELDS), '"n"')
+_COMMENTS_OF = _listing(f'"{comments.name}"', ("at", "actor", "text", "created", "park_note", "harness"), '"n"')
 _FROM = f' FROM "{tasks.name}" WHERE '
 #: The Task bound as `:id`, by its key or its UUID. The `+` keeps its index and hides the value from the planner, which
 #: otherwise weighs it against the index's samples (STAT4) and so prepares the statement again on every run, at 2 to 5
@@ -135,7 +138,7 @@ _VIEWED = (
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'
 )
 _SESSIONS_OF = _listing(
-    session_tasks, ("id", "session", "harness", "at", "replaces", "model", "effort", "reason"), '"at", "id"'
+    f'"{session_tasks.name}"', ("id", "session", "harness", "at", "replaces", "model", "effort", "reason"), '"at", "id"'
 )
 #: What the single `FULL` read of a Task draws that its card lacks, assembled by SQLite as one JSON object: one statement
 #: stepping one row. Only the columns the reply holds are read.
@@ -143,7 +146,7 @@ _FULL = f"SELECT json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF})){_ONE}"
 #: `_FULL` of each of many Tasks, by key, with its comments as a list numbers them: one statement stepping one row.
 _FULL_LISTED = (
     f"SELECT json_group_object(\"key\", json_object({_VIEWED}, 'sessions', json({_SESSIONS_OF}), 'comments',"
-    f" json({_listing(comments, ('id', 'n', 'at', 'actor', 'text', 'created', 'park_note', 'harness'), '"n"')})))"
+    f" json({_listing(f'"{comments.name}"', ('id', 'n', 'at', 'actor', 'text', 'created', 'park_note', 'harness'), '"n"')})))"
     f'{_FROM}"key" {_LISTED}'
 )
 #: `_FULL` for one open of a Task, with its milestone.
@@ -421,7 +424,12 @@ def _read_one(db: Connection, statement: str, task_id: str) -> dict[str, Any] | 
 
 
 def _decode_criteria(found: dict[str, Any]) -> None:
-    found["criteria"] = [fixed_sql.decode(criteria, item) for item in found["criteria"]]
+    found["criteria"] = [_criterion(item) for item in found["criteria"]]
+
+
+def _criterion(item: dict[str, Any]) -> dict[str, Any]:
+    """An item of `_CRITERIA_OF`, whose `checked` SQLite gives as an integer."""
+    return item | {"checked": bool(item["checked"])}
 
 
 def _row(read: Mapping[str, Any]) -> Row:
@@ -434,7 +442,7 @@ def _row(read: Mapping[str, Any]) -> Row:
         "dependency_kinds": fixed_sql.loads(found["dependency_kinds"]),
         "dependency_needs": fixed_sql.loads(found["dependency_needs"]),
         "archived": bool(found["archived"]),
-        "criteria": [fixed_sql.decode(criteria, item) for item in items],
+        "criteria": [_criterion(item) for item in items],
         "comments": [
             {key: value for key, value in fixed_sql.decode(comments, note).items() if value is not None}
             for note in notes
@@ -490,7 +498,7 @@ def save_all(
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         | key_parts(row["id"])
-        | {"start_criteria": [each for each in row["start_criteria"] if each.get("kind") not in ENTRY_WAITS]}
+        | {"start_criteria": [each for each in row["start_criteria"] if each.get("kind") not in _APART]}
         for row, seq, uuid in items
     ]
     stored = uuids(db, [row["id"] for row, _, _ in items])
@@ -527,7 +535,9 @@ def save_all(
         db, [(uuid, row["dependencies"], row["dependency_kinds"]) for row, uuid in changing], stored_before
     )
     _save_waits(db, [(uuid, row["dependency_needs"]) for row, uuid in changing], stored_before)
-    _save_entry_waits(db, [(uuid, row["start_criteria"]) for row, uuid in changing], stored_before)
+    entries = [(uuid, row["start_criteria"]) for row, uuid in changing]
+    _save_entry_waits(db, entries, stored_before)
+    criterion_rows.save_pushbacks(db, entries, stored_before)
     # every row, since a relation changes apart from the criteria and dependencies `unchanged` speaks of
     relation_rows.save(db, [(uuid, row) for row, _, uuid in items], _named)
     mark_done(db, [uuid for _, _, uuid in items])

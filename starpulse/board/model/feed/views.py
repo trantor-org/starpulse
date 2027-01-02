@@ -254,14 +254,13 @@ def read_model_detail(
     """The fields a summary leaves out that a Task's record draws: its pull requests (`prs`, the pages of its links), description, criteria,
     Definition of Done items and, in the `attention` lane, the first line of its stored ask."""
     acceptance = [item for item in row["criteria"] if item["kind"] == "ac"]
-    done = [item for item in row["criteria"] if item["kind"] == "dod"]
     waits_on_person = attention is not None and row["state_key"] == attention
     return {
         "prs": list(dict.fromkeys(url for _, url in links)),
         "delivered": list(dict.fromkeys(url for role, url in links if role in DELIVERS)),
         "description": row["description"],
         "criteria": [{key: item[key] for key in ("n", "text", "checked")} | proof_of(item) for item in acceptance],
-        "definition_of_done": [{key: item[key] for key in ("n", "text", "checked")} for item in done],
+        "definition_of_done": [],  # a reply names it, and no Task holds one
         "pause_reason": pause_reason(pending(row.get("ask"), row.get("stuck"))) if waits_on_person else "",
     }
 

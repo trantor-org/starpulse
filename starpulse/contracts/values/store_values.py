@@ -20,6 +20,7 @@ __all__ = [
     "Density",
     "Dimension",
     "Proof",
+    "ProofType",
     "Effort",
     "Harness",
     "JobPhase",
@@ -191,9 +192,11 @@ class CheckVerdict(_FieldSet):
 PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request.
 LinkRole = Literal[TaskLinkRole.DELIVERS, TaskLinkRole.CITES]
-CriterionKind = Literal["ac", "dod"]
+CriterionKind = Literal["ac"]
 #: What proves an Acceptance Criterion: the agent's word, an event a machine posts or the operator's sign-off.
 Proof = Literal[ProofKind.WORD, ProofKind.EVENT, ProofKind.SIGN_OFF]
+#: The type of a stored proof: a `Proof` in capitals, or a pushback on a Review task.
+ProofType = Literal["WORD", "EVENT", "SIGN_OFF", "PUSHBACK"]
 #: What a write does to an Acceptance Criterion that its writer may not do.
 Deed = Literal["check", "strike", "removal", "rewording", "no_reason", "approval"]
 #: The Start Criteria kinds a Waiting task waits on, each held as a row of `task_waits`.

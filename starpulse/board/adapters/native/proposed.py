@@ -33,8 +33,8 @@ class Proposals:
         record = _record_in({}, "") | unfiled | dict(state)
         if status := record.get("status"):
             record["status"] = self.spelled.get(self.spelled.key_of(status) or "", status)
-        for field in ("acceptanceCriteria", "definitionOfDone"):
-            record[field] = [{"n": n} | item | proof_of(item) for n, item in enumerate(record[field], 1)]
+        criteria = enumerate(record["acceptanceCriteria"], 1)
+        record["acceptanceCriteria"] = [{"n": n} | item | proof_of(item) for n, item in criteria]
         return record
 
     def create(
@@ -71,11 +71,7 @@ class Proposals:
             "assignee": record["assignee"],
             "holder": record["assignee"],
             "plan_revisions": 0,
-            "criteria": [
-                item | {"kind": kind}
-                for kind, field in (("ac", "acceptanceCriteria"), ("dod", "definitionOfDone"))
-                for item in record[field]
-            ],
+            "criteria": [item | {"kind": "ac"} for item in record["acceptanceCriteria"]],
             "archived_on": None,
             "previous_key": None,
             "previous": None,

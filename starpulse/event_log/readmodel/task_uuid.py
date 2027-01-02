@@ -64,7 +64,8 @@ def key_of(uuid: ColumnElement) -> ColumnElement[str]:
 def sizing_of(uuid: ColumnElement) -> ColumnElement[str]:
     """The kind, size and criterion texts of the task stored under `uuid`, as a JSON array to read: what its default
     model and effort are read from; null for a task the read model does not hold."""
-    texts = select(func.json_group_array(criteria.c.text)).where(criteria.c.task_id == tasks.c.uuid).scalar_subquery()
+    numbered = (criteria.c.task_id == tasks.c.uuid, criteria.c.n.is_not(None))
+    texts = select(func.json_group_array(criteria.c.text)).where(*numbered).scalar_subquery()
     sizing = func.json_array(tasks.c.kind, tasks.c.size, func.json(texts))
     return select(sizing).where(tasks.c.uuid == uuid).scalar_subquery()
 

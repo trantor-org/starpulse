@@ -91,7 +91,10 @@ fn open_criterion(db: &dyn Store, need: &str) -> rusqlite::Result<Option<Value>>
     let checked: Option<bool> = match (numbered, &id) {
         (Some(numbered), Some(id)) => db
             .query_row(
-                "SELECT checked FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' AND n = ?2",
+                &format!(
+                    "SELECT checked FROM {} WHERE task_id = ?1 AND n = ?2",
+                    board::CRITERION_ITEMS
+                ),
                 bound![id, numbered],
                 |row| row.get(0),
             )
@@ -113,7 +116,7 @@ fn open_criterion(db: &dyn Store, need: &str) -> rusqlite::Result<Option<Value>>
 /// The numbers of the task's Acceptance Criteria, in order.
 fn criterion_numbers(db: &dyn Store, id: Option<&str>) -> rusqlite::Result<Vec<i64>> {
     db.query_map(
-        "SELECT n FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n",
+        "SELECT n FROM task_acceptance_criteria WHERE task_id = ?1 AND n IS NOT NULL ORDER BY n",
         bound![id.map(str::to_owned)],
         |row| row.get(0),
     )

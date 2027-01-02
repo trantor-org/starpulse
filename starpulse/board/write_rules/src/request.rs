@@ -83,7 +83,7 @@ pub(crate) struct Standing<'a> {
     pub(crate) state: &'a str,
     pub(crate) holder: &'a str,
     pub(crate) record: &'a Map<String, Value>,
-    /// The criteria rows of both checklists.
+    /// The Acceptance Criteria rows.
     pub(crate) criteria: &'a [Value],
 }
 

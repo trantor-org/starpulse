@@ -43,11 +43,8 @@ const ARCHIVED_PREFIX: &str = "Archived:";
 /// A comment of merge evidence is recorded once; a hold or flag not again while it is the latest of its kind.
 const MERGE_EVIDENCE: &str = "Closed on merge evidence:";
 const REPEATED: [&str; 2] = ["Held from Ready:", "Flagged in Waiting:"];
-/// The criteria lists, by the kind their rows are saved under.
-const CHECKLISTS: [(&str, &str, &str); 2] = [
-    ("ac", "acceptanceCriteria", "Acceptance Criteria"),
-    ("dod", "definitionOfDone", "Definition of Done"),
-];
+/// The kind a criterion's row and Events name.
+const ACCEPTANCE: &str = "ac";
 /// Each record field an edit sets as it is, with the column that holds it.
 const COLUMNS: [(&str, &str); 27] = [
     ("title", "title"),
@@ -934,7 +931,7 @@ impl EditTask {
         self.set_freeze(record, &mut made);
         self.come_back(held, &mut made);
         self.set_lane(record, held, &mut made);
-        self.set_checklists(held, &allowed.met, &mut made)?;
+        self.set_criteria(held, &allowed.met, &mut made)?;
         self.set_comments(record, allowed.note.as_ref(), &mut made)?;
         self.set_assignee(held, &mut made);
         if self.noted
@@ -1240,115 +1237,92 @@ impl EditTask {
     }
 
     /// The criteria the edit leaves, numbered, and the events that take the held ones to them.
-    fn set_checklists(
+    fn set_criteria(
         &self,
         held: &Held,
         met_by: &Map<String, Value>,
         made: &mut Made,
     ) -> Result<(), String> {
-        let (mut events, mut saved, mut relist) = (Vec::new(), Vec::new(), false);
-        let mut listed = false;
-        for (kind, field, heading) in CHECKLISTS {
-            let old: Vec<Value> = held
-                .criteria
-                .iter()
-                .filter(|held| held["kind"] == kind)
-                .cloned()
-                .collect();
-            let reopened = kind == "ac" && self.reopened(held);
-            let met = kind == "ac" && !met_by.is_empty();
-            // a list a request sends back as it stands is no change to it
-            let changes = |sent: &&Vec<Value>| {
-                self.request.is_none()
-                    || met
-                    || reopened
-                    || !request::unchanged(&old, &rows_of(kind, sent, &old).0)
-            };
-            // no edit writes a Definition of Done
-            let written = self
-                .changes
-                .get("acceptanceCriteria")
-                .filter(|_| kind == "ac");
-            let sent = match written.and_then(Value::as_array).filter(changes) {
-                Some(sent) => sent,
-                None if met || reopened => &old,
-                None => {
-                    saved.extend(old.iter().map(|held| (held.clone(), held["n"].as_i64())));
-                    continue;
-                }
-            };
-            listed = true;
-            let number = |item: &Value| item["n"].as_i64();
-            if let Some(unknown) = sent
-                .iter()
-                .filter_map(number)
-                .find(|n| !old.iter().any(|held| number(held) == Some(*n)))
-            {
-                let numbers = number_list(old.iter().filter_map(number));
-                return Err(format!(
-                    "{} has no {heading} item #{unknown}: it has {numbers}",
-                    self.task
-                ));
-            }
-            let (mut new, given) = rows_of(kind, sent, &old);
-            if kind == "ac" {
-                Self::evidence(met_by, &old, &mut new, &given);
-            }
-            made.lists.push(field);
-            // not among the record's comments, so no rule reads it as the reopen's reason
-            if reopened && let Some(cleared) = opened(&mut new) {
-                made.events
-                    .push(("CommentAdded".to_owned(), json!({ "text": cleared })));
-                made.comments.push(cleared);
-            }
-            // an added criterion's event names no proof, so one with a proof relists
-            let grown = new.len() >= old.len()
-                && new
-                    .iter()
-                    .skip(old.len())
-                    .all(|item| proof_of(item).is_empty())
-                && old.iter().zip(&new).all(|(a, b)| {
-                    a["n"] == b["n"] && a["text"] == b["text"] && proof_of(a) == proof_of(b)
-                });
-            let contiguous = (1_i64..)
-                .zip(&new)
-                .all(|(n, item)| item["n"].as_i64() == Some(n));
-            relist |= !(grown && contiguous);
-            if grown {
-                for (was, item) in old.iter().zip(&new) {
-                    let reworded = truthy(&item["evidence"]) && was["evidence"] != item["evidence"];
-                    if was["checked"] != item["checked"] || reworded {
-                        let mut payload =
-                            json!({ "kind": kind, "n": item["n"], "checked": item["checked"] });
-                        if truthy(&item["evidence"]) {
-                            payload["evidence"] = item["evidence"].clone();
-                        }
-                        events.push(("CriterionChecked".to_owned(), payload));
-                    }
-                }
-                for item in new.iter().skip(old.len()) {
-                    let payload = json!({ "kind": kind, "text": item["text"] });
-                    events.push(("CriterionAdded".to_owned(), payload));
-                    if item["checked"] == true {
-                        let payload = json!({ "kind": kind, "n": item["n"], "checked": true });
-                        events.push(("CriterionChecked".to_owned(), payload));
-                    }
-                }
-            }
-            let numbers = continued(&old, &new, &given);
-            if field == "acceptanceCriteria" {
-                made.record
-                    .insert(field.to_owned(), Value::from(new.clone()));
-                self.pushed_back(held, &old, &new, &made.record)?;
-            }
-            saved.extend(new.into_iter().zip(numbers));
+        let old = &held.criteria;
+        let reopened = self.reopened(held);
+        let met = !met_by.is_empty();
+        // a list a request sends back as it stands is no change to it
+        let changes = |sent: &&Vec<Value>| {
+            self.request.is_none()
+                || met
+                || reopened
+                || !request::unchanged(old, &rows_of(ACCEPTANCE, sent, old).0)
+        };
+        let written = self.changes.get("acceptanceCriteria");
+        let sent = match written.and_then(Value::as_array).filter(changes) {
+            Some(sent) => sent,
+            None if met || reopened => old,
+            None => return Ok(()),
+        };
+        let number = |item: &Value| item["n"].as_i64();
+        if let Some(unknown) = sent
+            .iter()
+            .filter_map(number)
+            .find(|n| !old.iter().any(|held| number(held) == Some(*n)))
+        {
+            let numbers = number_list(old.iter().filter_map(number));
+            return Err(format!(
+                "{} has no Acceptance Criteria item #{unknown}: it has {numbers}",
+                self.task
+            ));
         }
-        if !listed {
-            return Ok(());
+        let (mut new, given) = rows_of(ACCEPTANCE, sent, old);
+        Self::evidence(met_by, old, &mut new, &given);
+        made.lists.push("acceptanceCriteria");
+        // not among the record's comments, so no rule reads it as the reopen's reason
+        if reopened && let Some(cleared) = opened(&mut new) {
+            made.events
+                .push(("CommentAdded".to_owned(), json!({ "text": cleared })));
+            made.comments.push(cleared);
         }
+        // an added criterion's event names no proof, so one with a proof relists
+        let grown = new.len() >= old.len()
+            && new
+                .iter()
+                .skip(old.len())
+                .all(|item| proof_of(item).is_empty())
+            && old.iter().zip(&new).all(|(a, b)| {
+                a["n"] == b["n"] && a["text"] == b["text"] && proof_of(a) == proof_of(b)
+            });
+        let contiguous = (1_i64..)
+            .zip(&new)
+            .all(|(n, item)| item["n"].as_i64() == Some(n));
+        let relist = !(grown && contiguous);
+        let mut events = Vec::new();
+        if grown {
+            for (was, item) in old.iter().zip(&new) {
+                let reworded = truthy(&item["evidence"]) && was["evidence"] != item["evidence"];
+                if was["checked"] != item["checked"] || reworded {
+                    let mut payload =
+                        json!({ "kind": ACCEPTANCE, "n": item["n"], "checked": item["checked"] });
+                    if truthy(&item["evidence"]) {
+                        payload["evidence"] = item["evidence"].clone();
+                    }
+                    events.push(("CriterionChecked".to_owned(), payload));
+                }
+            }
+            for item in new.iter().skip(old.len()) {
+                let payload = json!({ "kind": ACCEPTANCE, "text": item["text"] });
+                events.push(("CriterionAdded".to_owned(), payload));
+                if item["checked"] == true {
+                    let payload = json!({ "kind": ACCEPTANCE, "n": item["n"], "checked": true });
+                    events.push(("CriterionChecked".to_owned(), payload));
+                }
+            }
+        }
+        let numbers = continued(old, &new, &given);
+        made.record
+            .insert("acceptanceCriteria".to_owned(), Value::from(new.clone()));
+        self.pushed_back(held, old, &new, &made.record)?;
         if relist {
-            let rows: Vec<Value> = saved
+            let rows: Vec<Value> = new
                 .into_iter()
+                .zip(numbers)
                 .map(|(mut item, was)| {
                     item["was"] = json!(was);
                     item
@@ -1359,17 +1333,13 @@ impl EditTask {
             made.criteria = Some(rows);
         } else if !events.is_empty() {
             made.criteria = Some(
-                saved
-                    .into_iter()
-                    .map(|(mut item, _)| {
-                        let unchanged = held.criteria.iter().find(|was| {
-                            was["kind"] == item["kind"]
-                                && was["n"] == item["n"]
-                                && was["checked"] == item["checked"]
-                        });
+                new.into_iter()
+                    .map(|mut item| {
+                        let unchanged = old
+                            .iter()
+                            .find(|was| was["n"] == item["n"] && was["checked"] == item["checked"]);
                         // a criterion checked again keeps what this write says met it
-                        let met =
-                            item["kind"] == "ac" && met_by.contains_key(&item["n"].to_string());
+                        let met = met_by.contains_key(&item["n"].to_string());
                         if let Some(was) = unchanged.filter(|_| !met) {
                             item["evidence"] = was["evidence"].clone();
                         }
@@ -1829,10 +1799,10 @@ fn held(db: &Connection, uuid: String) -> rusqlite::Result<Held> {
                     .zip(row.get::<_, Option<String>>(9)?),
             })
         })?;
-    let mut criteria = db.prepare_cached(
-        "SELECT kind, n, text, checked, evidence, proof, machine, event FROM task_criteria WHERE task_id = ?1 \
-         ORDER BY kind, n",
-    )?;
+    let mut criteria = db.prepare_cached(&format!(
+        "SELECT 'ac', n, text, checked, evidence, proof, machine, event FROM {} WHERE task_id = ?1 ORDER BY n",
+        board::CRITERION_ITEMS
+    ))?;
     held.criteria = criteria
         .query_map([&uuid], |row| {
             let mut criterion = proof_of(&json!({

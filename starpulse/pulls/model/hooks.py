@@ -40,8 +40,8 @@ _RAISED = (
 TEARDOWN = {"point": "task_change", "field": "teardown", "value": True}
 #: The events of each edge of a machine, by (from, to).
 Edges = Mapping[tuple[str, str], Sequence[str]]
-#: A criterion Event's kind as the task field it changes.
-_CRITERIA = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
+#: The Task's criteria fields a policy may name. A criterion Event changes the first; no write raises the second.
+_CRITERIA = ("acceptanceCriteria", "definitionOfDone")
 
 
 class Said(NamedTuple):
@@ -84,7 +84,7 @@ def changes_raised(names: Mapping[str, str]) -> frozenset[str]:
     """Every `field` a Task change hook point can be raised for, `names` as `task_hooks` takes it. A write of `state` is
     a lane move, raised as a Transition."""
     written = (names.get(field, field) for field in TaskFields.__annotations__ if field != "state")
-    return frozenset((*written, *_RAISED, *_CRITERIA.values()))
+    return frozenset((*written, *_RAISED, *_CRITERIA))
 
 
 def task_hooks(
@@ -129,9 +129,9 @@ def task_hooks(
             edited = [_task_change(names.get(field, field), value) for field, value in changes if field != "state"]
             return edited + [_task_change("label_added", label) for label in payload.get("labelsAdded", ())]
         case "CriterionAdded":
-            return [_task_change(_CRITERIA[payload["kind"]], payload["text"])]
+            return [_task_change(_CRITERIA[0], payload["text"])]
         case "CriterionChecked":
-            return [_task_change(_CRITERIA[payload["kind"]], payload["checked"])]
+            return [_task_change(_CRITERIA[0], payload["checked"])]
         case "Claimed" | "Released":
             return [_task_change("assignee", payload.get("assignee", ""))]
         case "TaskFrozen":
