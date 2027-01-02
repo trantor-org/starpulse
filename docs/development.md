@@ -34,6 +34,12 @@ and preferences) or a file at the top of `src/` runs all seven.
 A new feature does not mean a new test. It is a step in the story whose person uses it, and a new story only when they
 do something no story covers. A refactor adds nothing: run the stories of the folders it touches.
 
+`ci/test_first_install.py` (marked `nightly`) installs the built image on a Docker network with no way out, and a task
+is launched, woken, delivered and closed on a second container built from `ci/agents_machine`: an SSH server and a stub
+Claude Code harness, with no StarPulse program and no shared volume. `ci/run.sh build` builds the image from HEAD and
+runs it; `FIRST_INSTALL_IMAGE=<tag>` runs it against an image `ci/run.sh image <tag>` already built. A change to what
+StarPulse asks of a harness (a hook, the tool server, the inbox, its telemetry) changes the stub with it.
+
 `uv sync --python 3.15t` is the free-threaded build, which the nightly runs the whole suite on (`python-ft`, never a pull request or a required check).
 It keeps Python's own `sqlite3`, not `pysqlite3`, whose load turns the GIL back on. PyPI has no free-threaded
 `pysqlite3` wheel, so a sync builds it and needs the SQLite headers; `--no-install-package pysqlite3` skips it.
