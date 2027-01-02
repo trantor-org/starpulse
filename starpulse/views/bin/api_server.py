@@ -235,17 +235,21 @@ def serve_page(
     # `starpulse migrate` and `machines import` saved these levels; only a machine file or config edited since, with neither
     # run, leaves one to work out here, at the change itself
     drawn = (feed.machines, feed.roles.wire(), feed.phase_machine)
+    stop = StopEvent()
+    drawing = threading.Lock()  # held by each save and by the close of the store, so no save meets a closed one
+
+    def draw(machines: Any, roles: Any, phase: str | None) -> None:
+        with drawing:
+            if not stop.is_set():
+                geometry.save(log.engine, machines, roles, phase, serving=True, stop=stop)
+
+    laying = threading.Thread(target=draw, args=drawn, name="geometry", daemon=True)
     if not geometry.hold(log.engine, *drawn):
         logger.warning("the store lacks the Star Map geometry of its machines: working it out")
-        threading.Thread(
-            target=partial(geometry.save, log.engine, *drawn, serving=True), name="geometry", daemon=True
-        ).start()
-    stop = StopEvent()
+        laying.start()
     bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does
     board.attach(log)
-    feed.on_swapped(
-        lambda: geometry.save(log.engine, feed.machines, feed.roles.wire(), feed.phase_machine, serving=True)
-    )
+    feed.on_swapped(lambda: draw(feed.machines, feed.roles.wire(), feed.phase_machine))
     host.follow_board(config, base, board, feed, log, stop)  # after `attach`, which a swap does again
     feed.ready.set()
     state = host.state_bucket(config)
@@ -441,7 +445,11 @@ def serve_page(
         httpd.run()
     finally:
         stop.set()
-        log.close()
-        store.engine.dispose()
+        # removed before the wait below: a stop that runs out of grace during it has nothing left on disk to remove
         os.close(locked)
         build.cleanup()
+        with drawing:  # waits for the level in progress; `stop` keeps any further one from starting
+            log.close()
+            store.engine.dispose()
+        if laying.is_alive():
+            laying.join()
