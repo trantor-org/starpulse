@@ -6,6 +6,7 @@ from pydantic import AwareDatetime, ConfigDict, Field
 
 from starpulse.contracts.api._base import RequestId, _Api, _Request
 from starpulse.contracts.api.dto.requests import NonBlank
+from starpulse.contracts.api.dto.v1.key_parts import OptionalKeyPartsV1
 from starpulse.contracts.policies.guards import RuleBreak
 
 
@@ -25,7 +26,7 @@ class TransitionRequestV1(_Request):
     requestId: RequestId = None
 
 
-class TransitionV1(_Api):
+class TransitionV1(OptionalKeyPartsV1):
     """One move of a thing in a machine."""
 
     model_config = ConfigDict(populate_by_name=True)

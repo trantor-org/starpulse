@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Engine
 
 from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.tasks.keys import reply_key_parts
 from starpulse.event_log.database.pinned import connected
 from starpulse.event_log.readmodel.filter_sql import clause
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -78,6 +79,7 @@ def records(rows: Iterable[Sequence[Any]]) -> list[dict[str, Any]]:
                 "id": record,
                 "taskId": uuid,
                 "key": key,
+                **reply_key_parts(key),
                 "title": title,
                 "kind": kind,
                 "size": size,

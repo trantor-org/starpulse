@@ -52,6 +52,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     WriteHook,
 )
 from starpulse.contracts.api.dto.requests import DocDetails, DocEdits, MilestoneCreateRequest, MilestoneEdits, no_null
+from starpulse.contracts.api.dto.v1.key_parts import OptionalKeyPartsV1
 from starpulse.contracts.api.dto.v1.tasks import View
 from starpulse.contracts.events.adapter_records import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.tasks.events import StartCriteria
@@ -614,7 +615,7 @@ class MachineStateCountsV1(_Api):
     totalSize: int = Field(description="How many counts there are, over every page.")
 
 
-class MachineHistoryEntryV1(_Api):
+class MachineHistoryEntryV1(OptionalKeyPartsV1):
     """One event a machine recorded of one thing, and the move it made."""
 
     id: UUID = Field(

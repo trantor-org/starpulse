@@ -103,6 +103,7 @@ BODIES: dict[str, Any] = {
         "id": s.ROW_ID,
         "machine": s.MACHINE,
         "key": s.ROW["key"],
+        **dict.fromkeys(s.KEY_PARTS),
         "taskId": None,
         "from": "open",
         "to": "merged",

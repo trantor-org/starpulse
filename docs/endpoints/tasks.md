@@ -46,7 +46,12 @@ GET /api/v1/tasks/{id}
                    A policy condition tests the task field `risk_state`: `UNRECORDED` while the list was never written,
                    `NONE` for an empty one, `OPEN` while any entry is, else `CLEARED`. A board rule reads the entries'
                    names as `risk_names`, and those still `OPEN` as `open_risk_names`.
-                   A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, an
+                   A task's `id` is its UUID, beside its `key` and the four parts that spell it, which a client renders as
+                   `<keyLabel>-<keyZeros><keyNumber><keySuffix>`: `keyLabel` (`PROJ`), `keyZeros` (the number's leading
+                   zeros, usually empty), `keyNumber` (an integer) and `keySuffix` (`.1` for a subtask, else empty). All
+                   four are output only, and a create or edit that sends one is refused. A record of `/spend` carries them
+                   too; a move, history entry or machine row carries them beside its `key`, each null where it names no
+                   task. A link is that record's UUID (`milestoneId`, an
                    incident's `parkedIds`), a link to another task also carries its key (`parkedKeys`), and times end
                    in `On`. It carries an `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
                    pull requests and, in `FULL`, `rel.sessions` the harness sessions bound to it, oldest first, each
@@ -177,7 +182,7 @@ GET /api/v1/tasks/{id}/record
 GET /api/v1/spend
                    What each finished Task spent beside its norm: `{spend, nextPageToken, totalSize}`, oldest finish
                    first, a record per finished Task with stored spend, each `{id, taskId, key,
-                   title, kind, size, profile, completedOn, sessions, steps, wte, normWte, normRatio, stepsRatio,
+                   keyLabel, keyZeros, keyNumber, keySuffix, title, kind, size, profile, completedOn, sessions, steps, wte, normWte, normRatio, stepsRatio,
                    wtePerStepRatio}`. The totals cover every phase; `profile` is the model and effort that spent the most
                    building `wte` (not its reviewers'), else, with no building spend, the one whose phases sum the most.
                    The norm is the one its kind and size have now: `normWte` and the ratios are null for a Task with no

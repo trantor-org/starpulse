@@ -29,6 +29,7 @@ from starpulse.contracts.api.dto.v1.transitions import (
     TransitionV1,
 )
 from starpulse.contracts.policies.guards import Move
+from starpulse.contracts.tasks.keys import reply_key_parts
 from starpulse.contracts.values.spelling import spelled
 from starpulse.event_log.schema.stamps import iso
 from starpulse.machine_engine.model.runner import block_holds
@@ -255,6 +256,7 @@ def _entry(
             "id": row,
             "machine": thing.machine,
             "key": thing.key,
+            **reply_key_parts(thing.key if thing.is_task else None),
             "taskId": feed.uuids([thing.key]).get(thing.key) if thing.is_task else None,
             "from": thing.state,
             "to": edge.to,
