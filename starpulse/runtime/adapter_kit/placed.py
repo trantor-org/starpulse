@@ -30,6 +30,7 @@ from starpulse.contracts.tasks.classification import ALLOWED, SHAPE, from_labels
 from starpulse.contracts.tasks.keys import TaskKeys
 from starpulse.contracts.values.state_values import Lane, Role
 from starpulse.event_log.database.migrate import migrate
+from starpulse.event_log.log import events as machine_events
 from starpulse.event_log.log.event_log import EventLog, store_engine
 from starpulse.event_log.machines import machine_refs
 from starpulse.event_log.machines.held import forget
@@ -278,6 +279,21 @@ class Placed:
             held = self.events.row(KIND, task_id)
             if held and held["archived_on"] is None:
                 self.events.append(KIND, task_id, held["version"], [_new("Archived", {})])
+        self.fold()
+
+    def append_machine_event(self, fields: Mapping[str, Any], event_id: str) -> None:
+        """Append a machine event and place it in the same transaction, as a server's append does: a relay that takes
+        the outbox row as soon as it commits would otherwise leave `catch_up` nothing to place."""
+        entry = {**fields, "event_id": event_id}
+        cursor = self.log.publish(
+            machine_events.STREAM,
+            entry,
+            event_id=event_id,
+            then=lambda db, _: self._placer.write(db, event_id, entry),
+            atomic=True,
+        )
+        if cursor is None:
+            raise RuntimeError(f"the log refused the machine event {event_id}")
         self.fold()
 
     def catch_up(self) -> None:
