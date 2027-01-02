@@ -13,6 +13,7 @@ use starpulse_engine::{Row, Store, Value as Sql, bound};
 
 use crate::guard::Config;
 use crate::pattern::Pattern;
+use crate::refusal::truthy;
 use crate::rules::Board;
 
 static CHANGE: LazyLock<Pattern> = LazyLock::new(|| {
@@ -59,6 +60,9 @@ pub const ARCHIVED: &str = concat!(
 );
 pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_waits d \
     JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
+/// `pulls.ports.stored_pulls.DEFAULT_BASE`.
+const DEFAULT_BASE: &str = "main";
+
 /// The `TASK-N#K` criteria a task row waits for, each `K` the number its criterion has now.
 const DEPENDENCY_NEEDS: &str = "(SELECT json_group_array(target.\"key\" || '#' || c.n ORDER BY d.n, c.n) \
     FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
@@ -336,6 +340,25 @@ impl Stored<'_> {
             T::default()
         })
     }
+
+    /// Whether `verdict`'s merge is on the default branch: it merged into it, or into a branch that another merged pull
+    /// request has since carried there, as `pulls.ports.stored_pulls.landed` judges it.
+    fn landed(&self, repo: &str, verdict: &Value) -> bool {
+        if verdict["state"] != proposal_state::MERGED || !truthy(&verdict["merged_at"]) {
+            return false;
+        }
+        let Some(base) = verdict["base"].as_str() else {
+            return false;
+        };
+        base == DEFAULT_BASE
+            || self.read(|db| {
+                let query = "SELECT 1 FROM pull_requests WHERE repo = ?1 AND json_extract(verdict, '$.state') = ?2 \
+                    AND json_extract(verdict, '$.base') = ?3 AND json_extract(verdict, '$.branch') = ?4 LIMIT 1";
+                let bound = bound![repo, proposal_state::MERGED, DEFAULT_BASE, base];
+                let found = db.query_row(query, bound, |_| Ok(()));
+                found.optional().map(|found| found.is_some())
+            })
+    }
 }
 
 /// The pull request links of the task `uuid`, as `(role, repository, number)`.
@@ -495,7 +518,7 @@ impl Board for Stored<'_> {
         }
         let mut pull = Map::new();
         pull.insert("number".to_owned(), json!(number));
-        for key in ["state", "draft", "checks", "settled", "conflict"] {
+        for key in ["state", "draft", "checks", "settled", "conflict", "branch"] {
             pull.insert(key.to_owned(), verdict[key].clone());
         }
         if pull["state"] == proposal_state::OPEN
@@ -505,6 +528,7 @@ impl Board for Stored<'_> {
             pull.insert("conflict".to_owned(), json!(conflict));
         }
         pull.insert("threads".to_owned(), verdict["unresolved"].clone());
+        pull.insert("landed".to_owned(), json!(self.landed(repo, &verdict)));
         Some(Value::Object(pull))
     }
 

@@ -57,16 +57,20 @@ def restart_holder(
     ask: Callable[[str, str], bool] | None,
     asked: Callable[[str], str | None] | None,
     keep: Callable[[bool], None] = lambda _: None,
+    expected: str | None = None,
 ) -> None:
-    """Hand the task actor the restart of the session holding `task`: a 409 when no session holds it, none is running
-    under its holder, or a restart of that holder is already asked. A busy session is taken: the actor restarts it once it
-    settles idle. The request reads whether the session is running, and writes, stops and resumes nothing.
+    """Hand the task actor the restart of the session holding `task`: a 409 when no session holds it, its holder is no
+    longer the `expected` one a caller judged, none is running under it, or a restart of it is already asked. A busy
+    session is taken: the actor restarts it once it settles idle. The request reads whether the session is running, and
+    writes, stops and resumes nothing.
 
     `keep(True)` records what the restart applies, once nothing but the ask itself can refuse it and before the actor can
     act on it; `keep(False)` drops it when the ask is refused."""
     if sessions is None or ask is None or asked is None:
         raise NoSessionService().refused()
     _, holder = _held(task, feed)
+    if expected is not None and holder != expected:
+        raise NoHolder(task=task).refused()
     with _restarting(task, holder):  # held until the ask is recorded, so two sends record one
         if asked(holder):
             raise HolderRestarting(task=task, session=holder).refused()

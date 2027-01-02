@@ -93,6 +93,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: `pulls.ports.stored_pulls.DEFAULT_BASE`, a sibling this package does not import.
+DEFAULT_BASE = "main"
 #: Where the board lives, relative to the config's directory (or the working directory without a config).
 DEFAULT_PATH = ".starpulse/board"
 #: The `[board]` settings this adapter reads: `path` is the board's directory, `machine` a machine file for the Board,
@@ -191,9 +193,27 @@ def _listed(store: _Store) -> Callable[[str], list[str]]:
     return read
 
 
+def _landed(engine: Engine, repo: str, verdict: Mapping[str, Any]) -> bool:
+    """Whether `verdict`'s merge is on the default branch, as `pulls.ports.stored_pulls.landed` judges it: it merged into
+    it, or into a branch that another merged pull request has since carried there."""
+    if verdict["state"] != ProposalState.MERGED or not verdict.get("merged_at"):
+        return False
+    if not (base := verdict.get("base")) or base == DEFAULT_BASE:
+        return base == DEFAULT_BASE
+    columns = pull_requests.c
+    query = select(columns.number).where(
+        columns.repo == repo,
+        columns.verdict["state"].as_string() == ProposalState.MERGED,
+        columns.verdict["base"].as_string() == DEFAULT_BASE,
+        columns.verdict["branch"].as_string() == base,
+    )
+    with engine.connect() as db:
+        return db.execute(query.limit(1)).first() is not None
+
+
 def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
     """A lookup of the verdict record of the stored pull request `(repository, number)` as `{number, state, draft, checks,
-    settled, conflict, threads}`, None when the store holds none.
+    settled, conflict, threads, branch, landed}`, None when the store holds none.
     An open pull request whose conflict verdict is still unknown reads the forge's answer instead: the event that carries it
     can trail the save of the pull request. A board that has not started has no store."""
 
@@ -207,6 +227,7 @@ def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
         if verdict is None:
             return None
         pull = {key: verdict[key] for key in ("state", "draft", "checks", "settled", "conflict")}
+        pull |= {"branch": verdict.get("branch"), "landed": _landed(store.engine, repo, verdict)}
         if pull["state"] == ProposalState.OPEN and pull["conflict"] == Conflict.UNKNOWN:
             settled = _settled_conflict(store.reads() if store.reads else None, repo, number)
             pull["conflict"] = settled or Conflict.UNKNOWN

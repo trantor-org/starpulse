@@ -155,9 +155,9 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
             await sent.fill(int(declared))
 
         def run() -> Response:
+            key = keyed_writer(request)  # a bad key raises here: no step of a write has begun
+            named = declared_writer(request) or ANONYMOUS  # an intake's producer is not the operator
             try:
-                key = keyed_writer(request)
-                named = declared_writer(request) or ANONYMOUS  # an intake's producer is not the operator
                 with write_steps.timed(request.url.path, arrived) as steps, writing_as(named, agent=key):
                     try:
                         response = work(request)

@@ -495,15 +495,16 @@ class PolicyActions:
         self, task: Mapping[str, Any], starts: Callable[[str, str, str], None], unstopped: str | None
     ) -> None:
         """Carry out each `launch` of `task` that waited on its held stop, which failed with `unstopped` or else is done.
-        A task parked meanwhile starts nothing: its release goes on with it."""
+        A task parked meanwhile starts nothing: its release goes on with it. A run stays marked until its start is handed
+        on or it ends, so one whose hand-over raised is taken again with the stop."""
         for run in self._runs.waiting(task["uuid"], "launch").get("launch", ()):
             if not (held := self._held_runs.get(run, "")).startswith(_AFTER_STOP):
                 continue
-            self._hold(run, None)
             if unstopped is not None:
                 self._end([run], f"the session was not stopped: {unstopped}")
                 continue
-            if self._feed.roles.keyed(task["state"]) == self._feed.roles.waiting:
+            now = self._row(task["uuid"]) or task  # the task may have parked while the stop ran
+            if self._feed.roles.keyed(now["state"]) == self._feed.roles.waiting:
                 self._end([run], None, "the task is parked")
                 continue
             handed: list[tuple[str, str, str]] = []
@@ -514,8 +515,10 @@ class PolicyActions:
 
             with called_for(task["id"], "launch"):
                 refused = self._session({"kind": "launch", "prompt": held.removeprefix(_AFTER_STOP)}, task, start)
-            if refused is not None or not handed:  # else the start handed on ends it (`end_starts`)
+            if refused is not None or not handed:
                 self._end([run], refused)
+            else:  # the start handed on ends it (`end_starts`, which passes over a held run)
+                self._hold(run, None)
 
     def wakes_release(self, task: Mapping[str, Any], source: str, target: str) -> bool:
         """Whether a rule wakes the session of `task`, released from `source` into `target`: a `wake` on its leaving the

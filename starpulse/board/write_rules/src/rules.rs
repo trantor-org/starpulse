@@ -65,7 +65,7 @@ fn owned<'a>(values: Vec<Value>) -> Vec<Cow<'a, Value>> {
 }
 
 /// The subjects a write rule may read, each with its block.
-pub(crate) const BLOCKS: [(&str, Read); 9] = [
+pub(crate) const BLOCKS: [(&str, Read); 10] = [
     ("task", |facts, field| {
         Ok(vec![facts.task(facts.record, field)])
     }),
@@ -83,6 +83,9 @@ pub(crate) const BLOCKS: [(&str, Read); 9] = [
     ("added_pull_request", |facts, field| {
         facts.pulls(&facts.added_pulls()?, field).map(owned)
     }),
+    ("referenced_pull_request", |facts, field| {
+        facts.pulls(&facts.referenced_pulls()?, field).map(owned)
+    }),
     ("pull_request", |facts, field| {
         facts
             .pulls(&facts.work_pulls(facts.record), field)
@@ -95,6 +98,25 @@ pub(crate) const BLOCKS: [(&str, Read); 9] = [
         )]))
     }),
 ];
+
+/// The pull requests whose pages `record` names in `references`, each once.
+fn named_pulls(record: &Record) -> Result<Vec<(String, i64)>, String> {
+    let page = Pattern::new(r"github\.com/[^/\s]+/[^/\s]+/pull/\d+")?;
+    let text = record.values("references").join("\n");
+    let mut named: Vec<(String, i64)> = Vec::new();
+    for found in page.found(&text)? {
+        let parts: Vec<&str> = found.split('/').collect();
+        if let [_, owner, name, _, number] = parts[..]
+            && let Ok(number) = number.parse()
+        {
+            let pull = (format!("{owner}/{name}"), number);
+            if !named.contains(&pull) {
+                named.push(pull);
+            }
+        }
+    }
+    Ok(named)
+}
 
 impl Record<'_> {
     fn values(&self, name: &str) -> Vec<String> {
@@ -415,31 +437,29 @@ impl Facts<'_, '_> {
 
     /// The pull requests this write adds to `references`.
     fn added_pulls(&self) -> Result<Vec<(String, i64)>, String> {
-        let page = Pattern::new(r"github\.com/[^/\s]+/[^/\s]+/pull/\d+")?;
-        let cited = |record: &Record| -> Result<Vec<(String, i64)>, String> {
-            let text = record.values("references").join("\n");
-            let mut cited: Vec<(String, i64)> = Vec::new();
-            for found in page.found(&text)? {
-                let parts: Vec<&str> = found.split('/').collect();
-                if let [_, owner, name, _, number] = parts[..]
-                    && let Ok(number) = number.parse()
-                {
-                    let pull = (format!("{owner}/{name}"), number);
-                    if !cited.contains(&pull) {
-                        cited.push(pull);
-                    }
-                }
-            }
-            Ok(cited)
-        };
-        let kept = self.record.earlier.map(&cited).transpose()?;
+        let kept = self.record.earlier.map(named_pulls).transpose()?;
         let kept = kept.unwrap_or_default();
-        let mut added = cited(self.record)?;
+        let mut added = named_pulls(self.record)?;
         added.retain(|pull| !kept.contains(pull));
         Ok(added)
     }
 
-    /// `field` of each pull request of `links`, one the store does not hold being neither ready, clear nor ended.
+    /// The pull requests the task delivers, cites or names in `references`.
+    fn referenced_pulls(&self) -> Result<Vec<(String, i64)>, String> {
+        let mut pulls = self.linked(ROLES);
+        for (repo, number) in named_pulls(self.record)? {
+            // a link spells the repository as the forge does, a typed page in any case
+            if !pulls
+                .iter()
+                .any(|(other, held)| *held == number && other.eq_ignore_ascii_case(&repo))
+            {
+                pulls.push((repo, number));
+            }
+        }
+        Ok(pulls)
+    }
+
+    /// `field` of each pull request of `links`, one the store does not hold being neither ready, clear, ended nor delivered.
     fn pulls(&self, links: &[(String, i64)], field: &str) -> Result<Vec<Value>, String> {
         match field {
             "number" => return Ok(links.iter().map(|(_, number)| json!(number)).collect()),
@@ -463,11 +483,20 @@ impl Facts<'_, '_> {
         let another_open = pulls
             .iter()
             .any(|pull| pull.as_ref().is_none_or(|pull| !closed(pull)));
+        // a closed one is delivered by a landed merge from its own branch, which replaced it
+        let merged_branches: Vec<(&String, &Value)> = links
+            .iter()
+            .zip(&pulls)
+            .filter_map(|((repo, _), pull)| Some((repo, pull.as_ref()?)))
+            .filter(|(_, pull)| truthy(&pull["landed"]) && truthy(&pull["branch"]))
+            .map(|(repo, pull)| (repo, &pull["branch"]))
+            .collect();
         Ok(pulls
             .iter()
-            .map(|pull| {
+            .zip(links)
+            .map(|(pull, (repo, _))| {
                 let Some(pull) = pull else {
-                    let judged = ["ready", "clear", "ended"].contains(&field);
+                    let judged = ["ready", "clear", "ended", "delivered"].contains(&field);
                     return if judged { json!(false) } else { Value::Null };
                 };
                 let merged = pull["state"] == proposal_state::MERGED;
@@ -491,6 +520,10 @@ impl Facts<'_, '_> {
                                 && pull["conflict"] != conflict::UNKNOWN)
                     ),
                     "ended" => json!(merged || closed(pull)),
+                    "delivered" => json!(
+                        merged
+                            || (closed(pull) && merged_branches.contains(&(repo, &pull["branch"])))
+                    ),
                     _ => pull[field].clone(),
                 }
             })

@@ -40,8 +40,7 @@ pub(crate) const OPERATOR: &str = "operator";
 const COMMENT_CAP: usize = 4000;
 /// What an archive's comment opens with; with no reason behind it, the rules read it and the task does not keep it.
 const ARCHIVED_PREFIX: &str = "Archived:";
-/// A comment of merge evidence is recorded once; a hold or flag not again while it is the latest of its kind.
-const MERGE_EVIDENCE: &str = "Closed on merge evidence:";
+/// A hold or flag is not recorded again while it is the latest of its kind.
 const REPEATED: [&str; 2] = ["Held from Ready:", "Flagged in Waiting:"];
 /// The kind a criterion's row and Events name.
 const ACCEPTANCE: &str = "ac";
@@ -1753,9 +1752,6 @@ pub(crate) fn asks(entries: &[Value]) -> impl Iterator<Item = &Value> {
 
 /// Whether the task's `comments` already record `text`.
 fn recorded(text: &str, comments: &[String]) -> bool {
-    if text.starts_with(MERGE_EVIDENCE) {
-        return comments.iter().any(|held| held == strip(text));
-    }
     let Some(prefix) = REPEATED.iter().find(|prefix| text.starts_with(*prefix)) else {
         return false;
     };

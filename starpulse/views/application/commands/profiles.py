@@ -53,8 +53,15 @@ def change_profile(
     runs = runs or (None if request.effort else harnesses.runs_on(row["harness"], tier, None))
     if runs is None:
         raise Unprocessable(error=f"{row['harness']} offers no {tier} at {effort}").refused()
-    wanted = Profile(row["id"], row["harness"], *concrete(*runs), request.reason or "unspecified")
+    holder = held["assignee"]
+    wanted = Profile(row["id"], row["harness"], *concrete(*runs), request.reason or "unspecified", holder)
     restart_holder(
-        task["key"], feed, sessions, restart, restart_asked, lambda kept: keep(task["key"], wanted if kept else None)
+        task["key"],
+        feed,
+        sessions,
+        restart,
+        restart_asked,
+        lambda kept: keep(task["key"], wanted if kept else None),
+        expected=holder,
     )
     return row

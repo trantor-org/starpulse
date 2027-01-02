@@ -202,6 +202,8 @@ def follow_holder_idle(
     reviewing: Callable[[], list[str]] = list,
     booted: Callable[[], float] = psutil.boot_time,
     replaying: Callable[[], AbstractContextManager[None]] = nullcontext,
+    reading: Callable[[], AbstractContextManager[None]] = nullcontext,
+    between: Callable[[], None] = lambda: None,
 ) -> threading.Thread:
     """Call `heard(task, event, at, **fields)` with each event that touches a task's holder, in the tail's order: every harness
     event with the time it happened (`session`, `rebind`, `waiting` and `blocked` on a dispatch, a start, an end and a
@@ -211,8 +213,10 @@ def follow_holder_idle(
     follows the log and nothing else. A catch-up event of a task that is judged by none is called with `record=False`: it
     only moves the session's bookkeeping.
 
-    Once `ready` is set (the actor has indexed its tasks) it calls `heard` first, all inside one `replaying` block, with
-    what the log holds of the tasks the actor was down for: each task of `working`, `unstarted`, `closed` or `reviewing`
+    Once `ready` is set (the actor has indexed its tasks) it calls `heard` first, all inside one `replaying` block
+    (its lane lists read in one hold of it, its other reads inside `reading`, which gives that block up meanwhile, and
+    `between` run before each task's call),
+    with what the log holds of the tasks the actor was down for: each task of `working`, `unstarted`, `closed` or `reviewing`
     gets its newest harness event, a `SESSION_STOPPED` aside, with the time it occurred, after the dispatch the actor may
     not have acted on (the newest of an In Progress task, whose session no end followed, or of a task `startable_since` names
     for one published since it entered, a Ready one whose `session_gone` aside).
@@ -262,74 +266,86 @@ def follow_holder_idle(
         if stop.is_set():
             return
 
+        def told(task: str, event: str, at: float, **fields: Any) -> None:
+            between()
+            heard(task, event, at, **fields)
+
         def replay() -> dict[str, str]:
             """Call `heard` with what the actor was down for; the holders whose process is gone, by their task."""
+            replaced: dict[str, str] = {}  # the holder each dispatch below ends: `gone` may still name it
+            owed: list[tuple[str, dict[str, str], float]] = []
+            # the lanes are listed in one hold: a move between two lists would leave its task in neither
             tasks, shut, ready_tasks, held = working(), closed(), unstarted(), parked()
             delivered = reviewing()  # no settle is judged in Review: only a holder that ended or is gone
-            every = [*tasks, *shut, *ready_tasks, *delivered]
-            found = _newest_many(log.engine, every, started)
-            newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
-            # pinned before any settle, so the settle is judged against the holder the dispatch named
-            in_progress = set(tasks) - set(held)
-            # a dispatch before the task entered its lane was handled, as of a Ready task released with its session alive:
-            # only a later one can still be owed its move
+            # a dispatch before the task entered its lane was handled, as of a Ready task released with its session
+            # alive: only a later one can still be owed its move
             since = startable_since()
-            replaced: dict[str, str] = {}  # the holder each dispatch below ends: `gone` may still name it
-            for task, (event, newest_data, at) in newest.items():
-                if event == DISPATCHED:
-                    data: dict[str, str] | None = newest_data
-                elif event != ENDED and (task in in_progress or task in since):
-                    data = _unended_dispatch(log.engine, task, started, since.get(task, 0.0))
-                    if data and task in ready_tasks and session_gone(data["session"]):
-                        data = None  # no end of a Ready task's holder is heard below
-                else:
-                    data = None
-                if data is not None:
-                    replaced[task] = str(data.get("replaces") or "")
-                    dispatch(task, data, at or started)
+            with reading():
+                every = [*tasks, *shut, *ready_tasks, *delivered]
+                found = _newest_many(log.engine, every, started)
+                newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
+                # pinned before any settle, so the settle is judged against the holder the dispatch named
+                in_progress = set(tasks) - set(held)
+                for task, (event, newest_data, at) in newest.items():
+                    if event == DISPATCHED:
+                        data: dict[str, str] | None = newest_data
+                    elif event != ENDED and (task in in_progress or task in since):
+                        data = _unended_dispatch(log.engine, task, started, since.get(task, 0.0))
+                        if data and task in ready_tasks and session_gone(data["session"]):
+                            data = None  # no end of a Ready task's holder is heard below
+                    else:
+                        data = None
+                    if data is not None:
+                        replaced[task] = str(data.get("replaces") or "")
+                        owed.append((task, data, at or started))
+            for task, data, at in owed:
+                between()
+                dispatch(task, data, at)
             # a session that started for a task while the actor was down, and so was never pinned, is heard before any
             # end: the actor gives it the task its gone holder leaves, and `gone` then names no holder to end
-            for task, (session, at) in _newest_starts(log.engine, [*tasks, *delivered], started).items():
-                if session != gone(task):
-                    heard(task, STARTED, at, session=session)
-            holders = {
-                task: holder
-                for task in [*tasks, *delivered]
-                if newest[task][0] not in ("", ENDED, DISPATCHED)
-                and (holder := gone(task))
-                and holder != replaced.get(task)  # its dispatch ends that lease; an end here would revive the task
-            }
-            boot = booted()
-            last = ReadModel(log.engine).newest_activity(HARNESS_MACHINE, boot)
+            with reading():
+                starts = _newest_starts(log.engine, [*tasks, *delivered], started)
+                unpinned = [(task, session, at) for task, (session, at) in starts.items() if session != gone(task)]
+            for task, session, at in unpinned:
+                told(task, STARTED, at, session=session)
+            with reading():
+                holders = {
+                    task: holder
+                    for task in [*tasks, *delivered]
+                    if newest[task][0] not in ("", ENDED, DISPATCHED)
+                    and (holder := gone(task))
+                    and holder != replaced.get(task)  # its dispatch ends that lease; an end here would revive the task
+                }
+                boot = booted()
+                last = ReadModel(log.engine).newest_activity(HARNESS_MACHINE, boot)
+                # a settle the store failed to append leaves a mid-turn newest event, or none, and only the inbox its
+                # Stop hook posted tells
+                lost = {
+                    task
+                    for task in tasks
+                    if newest[task][0] not in (SETTLED, ENDED, DISPATCHED) and task not in holders and turn_ended(task)
+                }
             for task in [*tasks, *delivered]:  # before any end below, so the resume it starts is counted anew
                 event, _data, at = newest[task]
                 down = event == ENDED and last is not None and at >= last - _SHUTDOWN_S
                 if at < boot and (task in holders or down):
-                    heard(task, HOST_BOOTED, boot)
-            # a settle the store failed to append leaves a mid-turn newest event, or none, and only the inbox its Stop hook posted tells
-            lost = {
-                task
-                for task in tasks
-                if newest[task][0] not in (SETTLED, ENDED, DISPATCHED) and task not in holders and turn_ended(task)
-            }
+                    told(task, HOST_BOOTED, boot)
             for task in tasks:
                 event, data, at = newest[task]
                 if event == SETTLED and task not in holders:
-                    heard(task, SETTLED, at, waiting=waiting(data), blocked=blocked(data))
+                    told(task, SETTLED, at, waiting=waiting(data), blocked=blocked(data))
                 elif task in lost:
-                    heard(task, SETTLED, started)
+                    told(task, SETTLED, started)
                 elif event and event not in (ENDED, DISPATCHED):
-                    heard(
-                        task, event, at
-                    )  # a session at work before this call reads awake until its next harness event
+                    told(task, event, at)  # a session at work before this call reads awake until its next harness event
             for task in [*shut, *ready_tasks, *delivered]:  # the rest only read awake or not, none is judged
                 event, _data, at = newest[task]
                 if event and event not in (ENDED, DISPATCHED) and task not in tasks:
-                    heard(task, event, at, record=False)
+                    told(task, event, at, record=False)
             for task in [*tasks, *delivered, *shut]:
                 event, data, at = newest[task]
                 if event == ENDED:
-                    heard(task, REPLACED if task in shut else ENDED, at, session=str(data.get("session") or ""))
+                    told(task, REPLACED if task in shut else ENDED, at, session=str(data.get("session") or ""))
             return holders
 
         def follow() -> None:

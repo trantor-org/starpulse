@@ -70,9 +70,10 @@ hand, in Claude Code's settings, with StarPulse's address:
 ```
 
 The HTTP hooks tell StarPulse when a turn starts and ends, which nothing else does. The command hook registers the
-session's inbox and how it was opened. The `PostModelSwitch` hook records a model or effort the session switches to, from
-Claude Code 2.1.251; an older one fires no such event. StarPulse needs the command hook to refuse a task to a Remote
-Control session, which may take none; `session take` posts the same from the session's own shell.
+session's inbox and how it was opened. The `PostModelSwitch` hook records a model the session switches to, from Claude
+Code 2.1.251; an older one fires no such event. A change of effort alone fires none and is recorded from the session's
+telemetry at its next request. StarPulse needs the command hook to refuse a task to a Remote Control session, which may
+take none; `session take` posts the same from the session's own shell.
 
 Release note: a Claude Code session a person opens needs the command hook above at each prompt and stop. Run
 `starpulse init` again, which changes no settings file, and replace the line in your shell's startup file with the one

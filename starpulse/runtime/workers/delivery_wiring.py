@@ -1049,6 +1049,8 @@ def start_delivery(
             turn_ended=turn_ended(harness, feed, registry),
             reviewing=actor.reviewing,
             replaying=actor.replaying,
+            reading=actor.reading,
+            between=actor.let_merges_in,
         )
         follow_waiting(actor.capacity_changed, state, stop)
         routes.follow_switched(state, AccountStates(state), stop)

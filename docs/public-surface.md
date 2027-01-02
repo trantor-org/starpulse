@@ -268,17 +268,19 @@ and every pattern, compares the text exactly.
 | `pull_request` | each pull request the task delivers |
 | `linked_pull_request` | each pull request the task delivers or cites |
 | `added_pull_request` | each pull request the write adds to `references` |
+| `referenced_pull_request` | each pull request the task delivers, cites or names in `references` |
 | `trail` | the task's machine trails; the field is the machine's name |
 
 Beside its stored fields, `task` holds `waits` (Start Criteria of kind event or milestone), `last_comment`,
 `same_source_tasks` (other open tasks with its `source`), `profile_model` (the matrix's model for its kind and size) and
 `off_profile` (its model or effort differs from the matrix). A pull request holds `number`, `state` (`OPEN`, `MERGED`,
 `CLOSED`), `failing` (open with failed checks), `ready` (merged, or open, not a draft and with passed checks), `clear`
-(merged, or with no unresolved thread and no conflicted or unknown merge verdict), `ended` (merged or closed) and
-`comment_lines` (the task's comment lines that name it). `ready` and `clear` are empty for a closed one while another is
-not closed, and false for one the store does not hold.
+(merged, or with no unresolved thread and no conflicted or unknown merge verdict), `ended` (merged or closed),
+`delivered` (merged, or closed with another of them merged from its branch and landed on `main`) and `comment_lines` (the task's comment lines
+that name it). `ready` and `clear` are empty for a closed one while another is not closed. `ready`, `clear`, `ended` and
+`delivered` are false for one the store does not hold.
 
-On each of the three pull request subjects, `checkResult.<name>` is the verdict (`PASS`, `FAIL` or `ERROR`) that counts of
+On each of the four pull request subjects, `checkResult.<name>` is the verdict (`PASS`, `FAIL` or `ERROR`) that counts of
 the task's named result `<name>` at the pull request's current head, read in any spelling; it is empty when none counts:
 never recorded, or the newest is for another head. As with every field here, a clause holds when any record passes, so a
 rule that needs every pull request to pass refuses when one `is_not` `PASS`.

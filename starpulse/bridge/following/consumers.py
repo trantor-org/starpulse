@@ -8,6 +8,7 @@ given the latest state, except a holder's resume or a move published before the 
 
 import json
 import logging
+from collections.abc import Callable
 
 from nats.js.api import ConsumerInfo, DeliverPolicy
 from nats.js.errors import NotFoundError
@@ -22,9 +23,10 @@ logger = logging.getLogger(__name__)
 _KEY = "starpulse.subscription"
 
 
-async def all_consumers(js, stream: str) -> list:  # noqa: ANN001
+async def all_consumers(js, stream: str, keep: Callable[[dict], object] = lambda _raw: True) -> list:  # noqa: ANN001
     """Every consumer of `stream`: the server lists a page of at most 256, so page on `offset` until one comes back empty.
 
+    Only those whose listed entry `keep` picks are parsed, which costs far more than the listing.
     Each entry is parsed alone: nats-py cannot read a non-UTC offset in a timestamp, and one such consumer would fail the page.
     """
     found: list = []
@@ -38,7 +40,7 @@ async def all_consumers(js, stream: str) -> list:  # noqa: ANN001
         if not (page := resp["consumers"]):
             return found
         seen += len(page)
-        for raw in page:
+        for raw in filter(keep, page):
             try:
                 found.append(ConsumerInfo.from_response(raw))
             except ValueError:

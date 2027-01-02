@@ -29,6 +29,8 @@ CHECKPOINTS = "restarts.checkpoint"
 #: The changes of model and effort `POST /api/v1/sessions/{id}:changeProfile` asked for and no start has applied: by
 #: task, which one restart or replacement of its holder applies.
 PROFILES = "restarts.profile"
+#: Each change's `[record, holder]`, apart from it.
+HOLDERS = "restarts.holder"
 #: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
 #: for, their `lines` and the `reason` a session started with them is bound with, and `held`, the lines `hold_handed` kept
 #: for the task.
@@ -121,32 +123,46 @@ def restarts(state: Bucket) -> dict[str, str]:
 
 def restarted(state: Bucket, holder: str) -> None:
     """Take the asked restart of `holder` back: the task actor ended it. A change of pair it did not apply is dropped
-    with it."""
-    if task := restart_asked(state, holder):
-        ask_profile(state, task, None)
+    with it, unless it was asked of another holder of the task."""
+    task = restart_asked(state, holder)
+    if task and (wanted := asked_profile(state, task)) and wanted.holder in ("", holder):
+        drop_profile(state, task, wanted)
     kept.keep_entry(state, RESTARTS, holder, None)
 
 
 class Profile(NamedTuple):
-    """A change of pair asked for: the session's record, the harness its `model` and `effort` are in, and the reason."""
+    """A change of pair asked for: the session's record, the harness its `model` and `effort` are in, the reason and the
+    `holder` whose restart applies it, empty for one kept with none named."""
 
     record: str
     harness: str
     model: str
     effort: str | None
     reason: str
+    holder: str = ""
 
 
 def ask_profile(state: Bucket, task: str, wanted: Profile | None) -> None:
     """Keep `wanted` to apply as `task`'s holding session is restarted or replaced, or with None drop the one kept:
     applied, refused, or of a session that no longer holds the task."""
-    kept.keep_entry(state, PROFILES, task, None if wanted is None else list(wanted))
+    kept.keep_entry(state, HOLDERS, task, None if wanted is None else [wanted.record, wanted.holder])
+    # the five fields the release before unpacks, so the holder stands beside them
+    kept.keep_entry(state, PROFILES, task, None if wanted is None else list(wanted[:5]))
 
 
 def asked_profile(state: Bucket, task: str) -> Profile | None:
     """The change of pair `task` waits to have applied, None for none."""
     found = kept.load(state, kept.key(PROFILES, task))
-    return None if found is None else Profile(*found)
+    if found is None:
+        return None
+    named = kept.load(state, kept.key(HOLDERS, task))
+    # the record is one session's, so a holder named for another record is of an earlier change
+    return Profile(*found, named[1] if named and named[0] == found[0] else "")
+
+
+def drop_profile(state: Bucket, task: str, read: Profile) -> None:
+    """Drop the change kept for `task` while it is still `read`: one asked since it was read stays."""
+    kept.swap_entry(state, PROFILES, task, lambda row: None if row == list(read[:5]) else row)
 
 
 def hand_events(

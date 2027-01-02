@@ -956,20 +956,26 @@ def forget_ended(
         removing: Callable[[str, Callable[[bool], bool]], bool] = lambda _key, remove: remove(False),
     ) -> tuple[set[str], set[str]]:
         wanted, removed = set(names), set()
-        for key in registry.keys():
-            registration = registry.get(key)
+        registered = {key: registry.get(key) for key in registry.keys()}
+        copies = {key: kept.get(key) for key in kept.keys()}
+        # by session and folder: a routed copy may name another folder than its registration
+        reachable = routes.reaches_among(
+            {(each.session, each.config_dir) for each in (*registered.values(), *copies.values()) if each}
+        )
+        for key, registration in registered.items():
             if not (
                 registration
                 and (
-                    (key in wanted and routes.reaches(registration.session, registration.config_dir))
+                    (key in wanted and (registration.session, registration.config_dir) in reachable)
                     or alive(registration.session)  # asked last: it calls the session's machine
                 )
             ) and removing(key, partial(delete, key, registration)):
                 removed.add(key)
-        for key in kept.keys():
-            copy = kept.get(key)
-            # `find` reads a copy only once the registration is gone, so until then no account's machine is asked
-            if copy and registry.get(key) and routes.reaches(copy.session, copy.config_dir):
+        for key, copy in copies.items():
+            # a removed key's copy went with it, and one `find` wrote during this pass is judged by the next
+            if key in removed or kept.get(key) != copy:
+                continue
+            if copy and registry.get(key) and (copy.session, copy.config_dir) in reachable:
                 continue
             if not (copy and alive(copy.session)):
                 kept.delete(key)
@@ -1015,9 +1021,7 @@ def end_watcher(
             unread.update((session, *ids))
             return ids
 
-    def told(session: str) -> bool:
-        found = session_tasks.session_row(log.engine, session)
-        return found is not None and not session_tasks.is_open(found[1])
+    told = partial(session_tasks.ended_among, log.engine)
 
     def ended(session: str, process: Process | None) -> None:
         pid = process[1] if isinstance(process, tuple) else process
@@ -1028,7 +1032,7 @@ def end_watcher(
         row = session_tasks.session_row(log.engine, session)
         ran_on = row[0] if row else CLAUDE_CODE
         # read after its id, so an end told meanwhile, as a halt or by the task actor's own start, is seen or has that id
-        if not told(session):
+        if not told((session,)):
             machine_events.publish(
                 "harness",
                 "SESSION_ENDED",

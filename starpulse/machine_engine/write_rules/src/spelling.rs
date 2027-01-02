@@ -30,7 +30,10 @@ pub(crate) fn fixed((subject, field): &Field) -> bool {
             | ("criterion", "kind" | "proof")
             | ("session", "state")
             | (
-                "pull_request" | "linked_pull_request" | "added_pull_request",
+                "pull_request"
+                    | "linked_pull_request"
+                    | "added_pull_request"
+                    | "referenced_pull_request",
                 "state" | "checksVerdict" | "conflictVerdict",
             )
     ) || ((matches!(subject.as_str(), "task" | "task_before") || subject.ends_with("pull_request"))
