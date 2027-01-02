@@ -29,6 +29,10 @@ class Document(BaseModel):
     names: str | None = None
     task_id: str | None = None
     milestone_id: str | None = None
+    #: What a `reference` cites, exactly one of the three; every one None for another type.
+    target_path: str | None = None
+    target_url: str | None = None
+    target_document_id: str | None = None
     archived_on: datetime | None = None
     archive_reason: str | None = None
     created_by: str = ""

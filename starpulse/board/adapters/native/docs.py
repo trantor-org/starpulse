@@ -28,6 +28,7 @@ from starpulse.board.adapters.native.doc_index import ARCHIVE, DocIndex, Entry
 from starpulse.board.model.writes import Written
 from starpulse.contracts.documents.doc_links import doc_id, doc_link, upcast
 from starpulse.contracts.documents.doc_types import TYPES as _TYPES
+from starpulse.contracts.documents.doc_types import WRITTEN as _WRITTEN
 from starpulse.event_log.schema.tables import uuid_floor
 from starpulse.yaml_load import load_yaml
 
@@ -116,8 +117,13 @@ def _read(root: Path, entry: Entry) -> _Doc | None:
     try:
         stat = path.stat()
         if path.suffix.lower() == ".md":
-            parsed = _parsed(path, stat.st_mtime_ns, stat.st_size)
-            return _Doc(path, *parsed, entry) if parsed is not None else None
+            if (parsed := _parsed(path, stat.st_mtime_ns, stat.st_size)) is None:
+                return None
+            head, front, body = parsed
+            # Only the row makes a reference, and it holds no retired type, whatever the file says.
+            if entry.type == "reference" or front.get("type") not in _WRITTEN:
+                front = {**front, "type": entry.type}
+            return _Doc(path, head, front, body, entry)
         try:
             text = path.read_text()
         except UnicodeDecodeError:
@@ -161,6 +167,9 @@ def _record(
         "updated_by": entry.updated_by if entry else "",
         "task": entry.task if entry else None,
         "milestone": entry.milestone if entry else None,
+        "target_path": entry.target_path if entry else None,
+        "target_url": entry.target_url if entry else None,
+        "target_document_id": entry.target_document_id if entry else None,
     }
 
 
@@ -254,8 +263,8 @@ def _body(value: Any) -> str:
 
 
 def _kind(value: Any) -> str:
-    if value not in _TYPES:
-        raise ValueError(f"type must be one of {', '.join(_TYPES)}")
+    if value not in _WRITTEN:
+        raise ValueError(f"type must be one of {', '.join(_WRITTEN)}")
     return value
 
 
@@ -423,6 +432,8 @@ def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Wr
                     raise ValueError("title must be text that is not blank")
                 title = changes["title"].strip()
             if "type" in changes:
+                if entry.type == "reference":
+                    raise ValueError("a reference keeps its type")
                 kind = _kind(changes["type"])
             if "body" in changes:
                 body = _body(changes["body"])

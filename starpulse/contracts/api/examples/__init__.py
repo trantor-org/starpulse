@@ -80,7 +80,7 @@ _FILTERS = {
     ),
     "/api/v1/docs": (
         ("specifications", "Specifications", "type=specification"),
-        ("everyGuide", "Guides, archived ones too", "type=guide AND archived=true OR archived=false"),
+        ("everyPostmortem", "Postmortems, archived ones too", "type=postmortem AND archived=true OR archived=false"),
     ),
     "/api/v1/milestones": (
         ("open", "Open milestones", "closed=false"),

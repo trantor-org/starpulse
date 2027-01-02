@@ -27,7 +27,7 @@ from starpulse.contracts.api.dto.task.fields import (
     check_proof,
 )
 from starpulse.contracts.api.dto.task.relations import Relations, TaskRelationInputV1
-from starpulse.contracts.documents.doc_types import TYPES
+from starpulse.contracts.documents.doc_types import WRITTEN
 from starpulse.contracts.events.adapter_records import MAX_CITES, REF_PATTERN
 from starpulse.contracts.requests.writer import agent_writer
 from starpulse.contracts.sessions.harness import Harness, SessionId, checked_session_ref
@@ -413,8 +413,8 @@ class SchedulerStreamRequest(_Request):
     from_: Annotated[int, Field(ge=0, alias="from")]
 
 
-_DOC_TYPE = f"The doc's type, one of: {', '.join(TYPES)}."
-_DocType = Annotated[str, AfterValidator(partial(spelled, declared=TYPES))]
+_DOC_TYPE = f"The doc's type, one of: {', '.join(WRITTEN)}."
+_DocType = Annotated[str, AfterValidator(partial(spelled, declared=WRITTEN))]
 
 
 class DocDetails(_Request):
@@ -441,7 +441,7 @@ class DocDetails(_Request):
 
 class DocCreateRequest(DocDetails):
     """`POST /api/v1/docs`: file a doc owned by one task (`task`, `TASK-N`) or one milestone (`milestone`, `m-N`); the title and
-    one owner are required. `type` is `specification`, `guide`, `readme`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
+    one owner are required. `type` is `specification`, `postmortem` or `other`; `extension` (default `md`) is the file's type."""
 
     request_key: str | None = Field(
         None,

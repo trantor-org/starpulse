@@ -744,7 +744,7 @@ class NativeBoard:
         self, title: str, details: Mapping[str, Any], *, since: float | None = None, besides: Collection[str] = ()
     ) -> Written:
         """File a doc with this title and details: `task` or `milestone`, exactly one, naming the existing owner; and
-        optionally `type` (`specification`, `guide`, `readme`, `postmortem` or `other`, the default), `folder` under the
+        optionally `type` (`specification`, `postmortem` or `other`, the default), `folder` under the
         board's `docs/`, `extension` and `body`. A successful `Written.output` is the new doc's id.
 
         With `since`, epoch seconds, an open doc of this title and owner filed since, and not one `besides` names,

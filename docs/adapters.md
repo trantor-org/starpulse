@@ -81,7 +81,9 @@ next number past every row. The board reads and writes no milestone file: a file
 every milestone write. Its description is the stored prose, then the `## Outcome`, `## Spec`, `## ADRs` and `## Retro`
 sections it fills.
 The native board keeps docs in Backlog.md's format too: `docs/<folder>/doc-N - slug.md`, with the front matter `id`, `title`, `type`
-(`specification`, `guide`, `readme`, `postmortem` or `other`), `created_date` and `updated_date` and the doc's text after it. A
+(`specification`, `postmortem`, `other` or `reference`), `created_date` and `updated_date` and the doc's text after it.
+The store's row of a `reference` holds its one target, a file path, a URL or another doc's UUID, which no other type
+holds and no `create` or `edit` takes. A doc's task or milestone is set when it is filed and never changes. A
 subfolder of `docs/` such as `specs/` is part of the doc's path and stays through every edit. The slug is the title
 with `<>:"/\|?*` read as a space, `'(),` dropped and runs of space made `-`, its case kept. A new doc takes the next
 number past every file in `docs/` and `archive/docs/`; an update rewrites only the front matter lines it changes (and
