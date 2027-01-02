@@ -20,20 +20,21 @@ GET /api/v1/tasks  {tasks, nextPageToken, totalSize, position}: a page of Tasks 
                    holds now, with `sessionId=""` and `sessionId!=""` as for `assignee`. With no term that reaches
                    further, the list holds every Task not archived, a done one of any age among them, so a caller that wants
                    the open ones says `ended=false`. `position` is the stream position the page was read at; 503 when the
-                   Board's changes are unavailable. A `BASIC` task here carries no `dependencies`: `GET /api/v1/taskRelations`
-                   answers what listed tasks wait on, and a `FULL` list, a task's own read and a change's `card` keep them.
+                   Board's changes are unavailable. `GET /api/v1/taskRelations` answers what the tasks wait on.
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event holding `{position, id, event,
                    card}` for each later change. `id` is the task's UUID, `event` the machine event that moved a Task the
                    same `filter` keeps (`{taskId, machine, event, from, to, at}`), and then `card` is null; else `card` is
-                   its `BASIC` view as the change was stored, and null when the `filter` does not keep the Task, so a
-                   reader removes it: one it never held is sent too. Under a `machineStateId` filter a move on a linked
-                   machine is sent as such a `card` too, with no `event`, since no other change follows it. A change
-                   carries the Task, so sending it reads no database. `from` a change's `position` resumes after it. 422 for no usable `from`,
+                   its `BASIC` view as the change was stored, with `dependencies`, what it waits on (each one's `taskId`,
+                   `taskKey`, `taskTitle` and `taskState`), and no `etag`, and null when the `filter` does not keep the Task, so a reader removes it: one it never held is sent too. Under
+                   a `machineStateId` filter a move on a linked machine is sent as such a `card` too, with no `event`,
+                   since no other change follows it. A change carries the Task, so sending it reads no database. `from` a
+                   change's `position` resumes after it. 422 for no usable `from`,
                    410 (reason `REREAD`) when the position is no longer held or a change after it was stored by an older
                    server
 GET /api/v1/tasks/{id}
                    One Task by key, alias or UUID, an archived one too, and `view`: `FULL` (default) or `BASIC`. `BASIC` is
-                   the card; `FULL` adds the text, checklists, links, `stateTimes`, `planRevisions`, sessions and incident.
+                   the card; `FULL` adds the text, criteria, links, `planRevisions`, sessions and incident. What it waits on
+                   is read from `/api/v1/taskRelations`, and its time in each lane from its Board history.
                    `assignee` is the holder's session id as its harness names it, and `sessionId` the UUID of that
                    session (`GET /api/v1/sessions/{id}`), which is working, settled or stopped; with no holder they are
                    empty and null. Both are output only, here and in every list, write answer and change.
@@ -41,19 +42,13 @@ GET /api/v1/tasks/{id}
                    `FULL` also adds `risks`, the task's named risks in the order written, each `{name, state, proof, summary, task, words,
                    citation}`: `state` is `OPEN` or `CLEARED`, `task` the one filed for work left undone, `words` what the
                    operator said and `citation` where. A `PATCH` of `changes.risks` replaces the list; an entry names its
-                   `name` and `state`, and an item it leaves out is empty; a list naming one risk twice is refused with 422. `riskState` is `UNRECORDED` while the list was
-                   never written, `NONE` for an empty one, `OPEN` while any entry is, else `CLEARED`; a policy condition
-                   tests it as the task field `risk_state`. A board rule reads the entries' names as `risk_names`, and
-                   those still `OPEN` as `open_risk_names`.
-                   `FULL` also adds `lensNotes`, the short notes of the review lenses that ran, each `{lens, round,
-                   note}` and empty until one is written. A `PATCH` of `changes.lensNotes` replaces the list; an entry
-                   names all three, `round` from 1, and a list noting one lens twice in a round is refused with 422.
-                   A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, a
-                   dependency's `taskId`, an incident's `parkedIds`), a link to another task also carries its key
-                   (`taskKey`, `parkedKeys`), a dependency its `taskTitle` and `taskState`, and times end in
-                   `On`. It carries `timeBudget` (the seconds its kind and size are meant to take in the working lane, null
-                   where the board sets none) and an
-                   `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
+                   `name` and `state`, and an item it leaves out is empty; a list naming one risk twice is refused with 422.
+                   A policy condition tests the task field `risk_state`: `UNRECORDED` while the list was never written,
+                   `NONE` for an empty one, `OPEN` while any entry is, else `CLEARED`. A board rule reads the entries'
+                   names as `risk_names`, and those still `OPEN` as `open_risk_names`.
+                   A task's `id` is its UUID, beside its `key`; a link is that record's UUID (`milestoneId`, an
+                   incident's `parkedIds`), a link to another task also carries its key (`parkedKeys`), and times end
+                   in `On`. It carries an `etag` over the fields a caller can edit, which a comment or a lane move leaves. `rel.pullRequests` is its
                    pull requests and, in `FULL`, `rel.sessions` the harness sessions bound to it, oldest first, each
                    `{id, session, harness, boundOn, replaces, model, effort, reason, offDefault}`: `id` is the session's UUID,
                    `replaces` the UUID of the session it took over from, and `reason` is why it started (`claim` for a

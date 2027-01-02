@@ -182,8 +182,8 @@ Otherwise the step runs again. The server keeps these runs in memory, so a resta
 `ask-search` past its time limit is reported failed and is not killed there.
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
-`/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
-`board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
+`/api/openapi` (`board_tasks`, `board_task`, `board_relations`, `board_scheduler`, `board_create`, `board_batch`,
+`board_edit`, `board_doc`, `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_moves`, `board_move`, `board_runs` and
 `board_start`; no tool offers a field the document marks deprecated, so a task's lane is moved by `board_move` alone, and
 `starpulse.agent_tools.serving.openapi_tools.OPERATIONS` names them). The description of each, and of each verb tool below, ends on its own

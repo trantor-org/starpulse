@@ -25,11 +25,9 @@ from starpulse.contracts.api.dto.task.graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.task.parts import Awaiting, Frozen
 from starpulse.contracts.sessions.harness import Harness, HolderId, SessionId
 from starpulse.contracts.tasks.classification import Effort, Model
-from starpulse.contracts.tasks.lens_note import LensNote
-from starpulse.contracts.tasks.risk import Risk, RiskState
+from starpulse.contracts.tasks.risk import Risk
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.source import SourceRead
-from starpulse.contracts.tasks.tiers import Tier
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.store_values import CheckVerdict, LinkRole
 
@@ -124,11 +122,6 @@ class TaskListedV1(_Api):
     )
     title: str = Field(..., description="Its one-line name, as its writer gave it.")
     state: str = Field(..., description="The lane, lower-cased, spaces as `_`.", json_schema_extra=_SET)
-    previousLane: str | None = Field(
-        ...,
-        description="The lane it was in before this one, spelled as `state` is; null before its first move.",
-        json_schema_extra=_SET,
-    )
     assignee: str = Field(..., description="The session holding the Task, empty for none.", json_schema_extra=_SET)
     sessionId: UUID | None = Field(
         ...,
@@ -137,11 +130,6 @@ class TaskListedV1(_Api):
     )
     milestoneId: UUID | None = Field(
         ..., description="The milestone it belongs to; null when it is in none.", json_schema_extra=_SET
-    )
-    tier: Tier = Field(
-        ...,
-        description="Which group the scheduler ranks it in: `regression` when it was marked as one, else `bug` for a "
-        "task of type `bug`, `decide` for one of kind `decide`, and `standard` for the rest.",
     )
     type: str = Field(
         ..., description="What sort of change it is, such as `bug`: a key of the list `GET /api/v1/taskTypes` answers."
@@ -152,12 +140,6 @@ class TaskListedV1(_Api):
         "a key of the list `GET /api/v1/taskKinds` answers. Null until one is set.",
     )
     size: int | None = Field(..., description="Its estimate in points: 1, 2, 3, 5 or 8. Null until it is sized.")
-    timeBudget: float | None = Field(
-        ...,
-        description="Seconds a task of its kind and size is meant to take in the working lane; null when the board sets "
-        "none.",
-        json_schema_extra=_SET,
-    )
     source: SourceRead = Field(
         ...,
         description="The task's deduplication key, and nothing else: the program that files tasks and its own key for "
@@ -190,11 +172,6 @@ class TaskListedV1(_Api):
         ...,
         description="The event the task actor is waiting for before it acts on a task a session is working; null when "
         "it waits for none, or no session is working the task.",
-        json_schema_extra=_SET,
-    )
-    blockedReason: str | None = Field(
-        ...,
-        description="Why the Task's move is refused, held or flagged; null when nothing is.",
         json_schema_extra=_SET,
     )
     frozen: Frozen | None = Field(
@@ -236,7 +213,7 @@ class TaskStreamedV1(TaskListedV1):
     )
 
 
-class TaskSummaryV1(TaskStreamedV1):
+class TaskSummaryV1(TaskListedV1):
     """The `BASIC` view of a Task read alone or answered by a write."""
 
     startCriteria: list[JsonValue] = Field(
@@ -413,15 +390,6 @@ class TaskOwnedV1(_Api):
         "a key of the list `GET /api/v1/taskKinds` answers. Null until one is set.",
     )
     risks: list[Risk] | None = Field(..., description="The named risks; null while the list was never written.")
-    riskState: RiskState = Field(
-        ...,
-        description="What `risks` comes to, for a policy to test: `UNRECORDED` when it was never written, `NONE` when it "
-        "is empty, `OPEN` while any risk is open, else `CLEARED`.",
-        json_schema_extra=_SET,
-    )
-    lensNotes: list[LensNote] = Field(
-        ..., description="Each review lens's short note, one a lens and round; empty before any."
-    )
     description: str = Field(..., description="Its brief, in Markdown; empty when it has none.")
     notes: str = Field(..., description="The working notes kept while it is worked, in Markdown; empty when none.")
     plan: str = Field(..., description="How its holder means to do it, in Markdown; empty until one is written.")
@@ -437,14 +405,6 @@ class TaskOwnedV1(_Api):
     criteria: list[NumberedCriterionV1] = Field(
         ...,
         description="Its acceptance criteria, in order: what must be true for it to be done. Empty when it has none.",
-        json_schema_extra=_SET,
-    )
-    definitionOfDone: list[NumberedCriterionV1] = Field(
-        [], description="Always empty: a definition-of-done item a write sends is one of its `criteria`."
-    )
-    stateTimes: dict[str, StateTime] = Field(
-        ...,
-        description="Its ended stays in each lane, by the lane's key; empty until it first leaves a lane.",
         json_schema_extra=_SET,
     )
     planRevisions: int = Field(

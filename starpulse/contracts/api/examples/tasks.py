@@ -6,17 +6,9 @@ from starpulse.contracts.api.examples import samples as s
 from starpulse.contracts.values.pull_values import ChecksVerdict, Conflict, TaskLinkRole
 from starpulse.contracts.values.state_values import Lane
 from starpulse.contracts.values.store_values import ActionOutcome
-from starpulse.contracts.values.task_values import EffortLevel, ModelClass, ProofKind, Rating, TierName
+from starpulse.contracts.values.task_values import EffortLevel, ModelClass, ProofKind, Rating
 
 _STATE_TIME = {"seconds": 2520.0, "stays": 1}
-_DEPENDENCY = {
-    "id": s.ROW_ID,
-    "kind": "TASK",
-    "taskKey": s.EARLIER_TASK,
-    "taskTitle": s.EARLIER_TITLE,
-    "taskState": Lane.DONE,
-    "done": True,
-}
 _PULL = {
     "id": s.ROW_ID,
     "repo": "example/app",
@@ -42,15 +34,12 @@ _LISTED: dict[str, Any] = {
     "key": s.TASK,
     "title": s.TASK_TITLE,
     "state": s.WORKING,
-    "previousLane": Lane.READY,
     "assignee": s.SESSION,
     "sessionId": s.SESSION_ROW,
     "milestoneId": s.MILESTONE_ID,
-    "tier": TierName.STANDARD,
     "type": "feature",
     "kind": "execute",
     "size": 3,
-    "timeBudget": 1800,
     "source": None,
     "model": ModelClass.STANDARD,
     "effort": EffortLevel.HIGH,
@@ -60,7 +49,6 @@ _LISTED: dict[str, Any] = {
     "updatedOn": s.UPDATED,
     "workable": True,
     "awaiting": None,
-    "blockedReason": None,
     "frozen": None,
     "startCriteria": [],
     "pauseReason": "",
@@ -69,7 +57,7 @@ _LISTED: dict[str, Any] = {
     "archivedOn": None,
     "rel": {"pullRequests": [_PULL]},
 }
-_SUMMARY = _LISTED | {"dependencies": [_DEPENDENCY], "etag": s.ETAG}
+_SUMMARY = _LISTED | {"etag": s.ETAG}
 _COMMENT = {
     "id": s.ROW_ID,
     "n": 1,
@@ -94,8 +82,6 @@ _DETAIL = _SUMMARY | {
     "impact": Rating.MEDIUM,
     "urgency": Rating.LOW,
     "risks": None,
-    "riskState": "UNRECORDED",
-    "lensNotes": [],
     "description": "## Outcome\n\nThe orders list answers one page at a time.",
     "notes": "",
     "plan": "Add the page query, then the token.",
@@ -103,8 +89,6 @@ _DETAIL = _SUMMARY | {
     "references": ["app/orders/api.py"],
     "documentation": [s.DOC],
     "criteria": [_CRITERION],
-    "definitionOfDone": [],
-    "stateTimes": {Lane.READY: {"seconds": 5160.0, "stays": 1}},
     "planRevisions": 0,
     "rel": {
         "sessions": [
@@ -126,7 +110,6 @@ _DETAIL = _SUMMARY | {
 _WRITTEN = _SUMMARY | {"warnings": []}
 _ARCHIVED = _SUMMARY | {
     "state": Lane.ARCHIVED,
-    "previousLane": s.WORKING,
     "assignee": "",
     "sessionId": None,
     "enteredOn": s.UPDATED,

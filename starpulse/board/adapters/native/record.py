@@ -559,8 +559,6 @@ def _column_values(changes: Mapping[str, Any], spelled: Mapping[str, str]) -> di
             values[field] = front[field]
         elif field == "risks":
             values[field] = _checked_risks(value)
-        elif field == "lensNotes":
-            values[field] = _checked_lens_notes(value)
         elif field in ("actorMemory", "dependencyKinds"):
             _set_front(front, field, value, spelled)
             values[field] = front.get(_MARKS[field], {})
@@ -588,13 +586,6 @@ def _checked_risks(value: Any) -> Any:
     from starpulse.contracts.tasks.risk import RISKS, UNSAID  # noqa: PLC0415 -- loading a native board loads no pydantic
 
     return [UNSAID | risk for risk in RISKS.validate_python(value)]
-
-
-def _checked_lens_notes(value: Any) -> Any:
-    """`value` as a list of `LensNote`, as `_checked_ask` reads an ask."""
-    from starpulse.contracts.tasks.lens_note import LENS_NOTES  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-    return LENS_NOTES.validate_python(value)
 
 
 def _pending(row: Mapping[str, Any]) -> Any:
@@ -681,7 +672,6 @@ def _owned_from(row: Mapping[str, Any]) -> dict[str, Any]:
         "urgency": row["urgency"] or "",
         "causedBy": row["caused_by"] or "",
         "risks": row.get("risks"),
-        "lensNotes": row.get("lens_notes"),
         "dependencyNeeds": list(row["dependency_needs"]),
         "actorMemory": dict(row["actor_memory"]),
         "seed": row.get("seed"),

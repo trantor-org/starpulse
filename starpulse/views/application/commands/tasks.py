@@ -729,12 +729,8 @@ def create_details(request: CreateSpec) -> dict[str, Any]:
         details |= {field: value for field, value in relation_fields(request.relations).items() if value}
     details["description"] = request.description
     details["startCriteria"] = _stops(request.description)
-    listed = [each if isinstance(each, str) else dict(each) for each in details.get("acceptanceCriteria") or ()]
-    named = ({"text": each} if isinstance(each, str) else each for each in listed)
-    words = {each["text"].strip() for each in named if not proof_of(each)}
-    done = dict.fromkeys(item.strip() for item in details.pop("definitionOfDone", ()))
-    if criteria := [*listed, *(item for item in done if item not in words)]:
-        details["acceptanceCriteria"] = criteria
+    if listed := details.get("acceptanceCriteria"):
+        details["acceptanceCriteria"] = [each if isinstance(each, str) else dict(each) for each in listed]
     return details
 
 

@@ -129,7 +129,7 @@ _MILESTONE_OF = (
 _VIEWED = (
     "'description', description, 'notes', notes, 'plan', plan, 'finalSummary', final_summary,"
     " 'impact', impact, 'urgency', urgency, 'kind', kind, 'planRevisions', plan_revisions,"
-    " 'risks', json(risks), 'lensNotes', json(lens_notes), 'stateTimes', json(state_times),"
+    " 'risks', json(risks),"
     " 'references', json(\"references\"), 'documentation', json(documentation),"
     f" 'criteria', json({_IDENTIFIED_CRITERIA_OF}), 'incident', actor_memory -> '$.incident',"
     f' \'owned\', json({_DOCS_OF} "task_id" = "{tasks.name}"."{tasks.c.uuid.name}"))'

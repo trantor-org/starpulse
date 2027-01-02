@@ -87,8 +87,6 @@ tasks = Table(
     Column("updated_by", String, nullable=False, server_default=""),
     #: The Task's named risks (`starpulse.contracts.tasks.risk.Risk`); null until a writer lists them, even none.
     Column("risks", JSON(none_as_null=True), nullable=True),
-    #: A short note per review lens and round (`starpulse.contracts.tasks.lens_note.LensNote`).
-    Column("lens_notes", JSON(none_as_null=True), nullable=True),
     Column("frozen", JSON, nullable=True),
     #: A Task's actor's memory and its aliases.
     Column("actor_memory", JSON, nullable=False, server_default="{}"),

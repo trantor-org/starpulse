@@ -23,12 +23,10 @@ from starpulse.contracts.requests.tool_arguments import Checkpoint
 from starpulse.contracts.tasks.classification import Effort, Model, Priority, Size
 from starpulse.contracts.tasks.events import FrozenRequest, StartCriteria
 from starpulse.contracts.tasks.keys import native_keys
-from starpulse.contracts.tasks.lens_note import LensNotes
 from starpulse.contracts.tasks.operator_ask import Approval, Lift, OperatorAnswer, OperatorAsk
 from starpulse.contracts.tasks.risk import Risks
 from starpulse.contracts.tasks.routing import Level
 from starpulse.contracts.tasks.source import SourceWrite
-from starpulse.contracts.tasks.tiers import Override
 from starpulse.contracts.values.store_values import Proof
 from starpulse.contracts.values.task_values import ProofKind
 
@@ -162,23 +160,17 @@ class _Fields(TypedDict, total=False):
     references: list[str]
     modifiedFiles: list[str]
     risks: Risks
-    lensNotes: LensNotes
     acceptanceCriteria: list[Annotated[ChecklistItem, AfterValidator(_proven_item)]]
-    definitionOfDone: Annotated[
-        list[Annotated[ChecklistItem, AfterValidator(_unidentified)]],
-        Field(description="Each one joins `acceptanceCriteria`, once."),
-    ]
     actorMemory: dict[str, JsonValue]
 
 
 class _Described(_Fields, total=False):
     documentation: list[DocLink] | None
     type: Annotated[Type, CustomField("type")]
-    #: A priority, impact, urgency or tier is one of its set, or blank to clear it.
+    #: A priority, impact or urgency is one of its set, or blank to clear it.
     priority: Priority | Literal[""]
     impact: Level | Literal[""]
     urgency: Level | Literal[""]
-    tier: Override | Literal[""]
 
 
 class Changes(_Described, total=False):

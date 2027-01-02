@@ -882,8 +882,8 @@ def routes(api: Api) -> list[ApiRoute]:
                         TaskChangeV1,
                     ),
                 ),
-                description="A page of the tasks a filter keeps, in the BASIC or FULL view. A BASIC task leaves out "
-                "`dependencies`: a task's own read holds them, and `GET /api/v1/taskRelations` those of many.",
+                description="A page of the tasks a filter keeps, in the BASIC or FULL view. "
+                "`GET /api/v1/taskRelations` answers what they wait on.",
                 takes=task_filter.TAKES,
                 rule=task_filter.RULE,
                 most=MAX_TASKS,

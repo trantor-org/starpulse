@@ -635,7 +635,7 @@ export interface TaskDetail {
 
 /** A `FULL` task as the view holds it: the tasks and the milestone it names by key. */
 export function detailOfV1(task: TaskDetailV1): TaskDetail {
-  const { milestoneId, dependencies: _links, archivedOn, rel, ...fields } = task;
+  const { milestoneId, archivedOn, rel, ...fields } = task;
   const held = rel.incident;
   return {
     ...fields,

@@ -184,6 +184,12 @@ Release note: the board tools and CLI verbs call `/api/v1`, and a tool takes its
 `request_key` is `requestId`; `changes.archived` goes alone; `board_batch` sends `creates` and `patches` as two
 all-or-nothing requests; a refusal prints its cause and message. A session holding an older tool list lists the tools again.
 
+Release note: a task's read, a list and a create answer no `previousLane`, `stateTimes`, `dependencies`, `followsKey`,
+`lensNotes`, `tier`, `definitionOfDone`, `timeBudget`, `riskState` or `blockedReason`, and a create or edit refuses
+`tier`, `definitionOfDone` and `lensNotes`. Read what a task waits on or follows from `GET /api/v1/taskRelations` (the
+`board_relations` tool) and a kind's time limits from `GET /api/v1/taskKinds`. The change stream keeps `dependencies`,
+and an edit still sets `dependencies` and `relations`.
+
 Release note: the settings file moved from `starpulse.toml` to `.starpulse/starpulse.toml`, and every command, step and
 library helper refuses one left at the root. With StarPulse stopped, move the file, then rewrite the relative paths in it
 (`[board] path` and `machine`, `tls_cert`, `tls_key` and the like), which are read from the file's own folder:

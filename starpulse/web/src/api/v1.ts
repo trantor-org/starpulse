@@ -179,7 +179,7 @@ export type CardTask = TaskListedV1 & { dependencies?: Waited[] };
 /** A listed task as the page's card holds it: the fields it draws and `uuid` for its sessions. */
 export function cardOfV1(task: CardTask): GqlTask {
   const { id, key, milestoneId, rel, createdOn, enteredOn, completedOn, archivedOn, dependencies, ...fields } = task;
-  const { updatedOn: updated, timeBudget: _budget, ...drawn } = fields;
+  const { updatedOn: updated, ...drawn } = fields;
   const milestone = milestoneKey(milestoneId);
   return {
     ...drawn,

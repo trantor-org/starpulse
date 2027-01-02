@@ -28,10 +28,8 @@ class TaskFields(_Api):
     key: str
     title: str
     state: str = Field(..., description="The lane, lower-cased, spaces as `_`.")
-    previousLane: str | None
     assignee: str = Field(..., description="The session holding the Task, empty for none.")
     milestone: str | None
-    tier: str
     type: str
     size: int | None
     source: str
@@ -44,9 +42,6 @@ class TaskFields(_Api):
     updatedAt: AwareDatetime
     workable: bool
     awaiting: Awaiting | None
-    blockedReason: str | None = Field(
-        ..., description="Why the Task's move is refused, held or flagged; null when nothing is."
-    )
     frozen: Frozen | None
     startCriteria: list[JsonValue]
     pauseReason: str
@@ -61,10 +56,6 @@ class TaskSummary(TaskFields):
     """A Task as a list answers it: what the Board writes of it. It holds no record, history or other context's data."""
 
     rel: TaskSummaryRel
-    timeBudget: float | None = Field(
-        ...,
-        description="Seconds a Task of its kind and size is meant to take in the working lane, null when the board sets none.",
-    )
 
 
 class TaskEvent(_Api):
