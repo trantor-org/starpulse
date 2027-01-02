@@ -84,7 +84,7 @@ class StartMixin:
         """Whether Sessions has room for the process `name`'s `verb` start runs; `slot` is whether it counts against the
         session cap. A refused one waits, and `capacity_changed` sends it once room frees. `reserve` holds an admitted
         one's slot until the board counts it, so the next check does not admit another into the same slot. `at_once` is
-        a start for a task already In Progress: only want of a Claude account holds it. None: the store did not answer, and
+        a start asked for by hand or for a task already In Progress: only want of a Claude account holds it. None: the store did not answer, and
         the start is tried again."""
         self._warn_out(name, verb)
         try:
@@ -118,10 +118,10 @@ class StartMixin:
 
     def _room_in(self: TaskActor, name: str, verb: str, lane: str | None) -> bool | None:
         """`_room` for a start of a task standing in `lane`, kept until sent: one in the operator's lanes takes no slot,
-        and one In Progress waits only for an account."""
+        and one asked for by hand or of a task In Progress waits only for an account."""
         roles = self._feed.roles
         slot = lane not in (roles.attention, roles.review)
-        return self._room(name, verb, slot=slot, keep=True, at_once=lane == roles.working)
+        return self._room(name, verb, slot=slot, keep=True, at_once=verb == _ASK or lane == roles.working)
 
     @staticmethod
     def _blocked(name: str, on: bool) -> None:
@@ -890,8 +890,8 @@ class StartMixin:
 
     def _send_ask(self: TaskActor, name: str) -> None:
         """Launch the session `POST /api/v1/tasks/{id}:start` handed over, with the harness, mode, model, effort and verb it
-        named; the request already judged the task startable. Where the policy's rules decide starts it waits for Sessions
-        room as any start does."""
+        named; the request already judged the task startable. Where the policy's rules decide starts it waits while no
+        account of its harness has room, never for the session cap or headroom."""
         if (ask_start := self._ask_start) is None or self._state is None:
             return
         row = start_requests.waiting_of(self._state, name)

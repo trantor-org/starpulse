@@ -82,8 +82,8 @@ class Capacity:
         `keep` leaves an admitted one waiting too until `withdraw`, so a start not yet sent survives a restart.
         `reserve` holds an admitted one's slot, for a start whose process the holders do not show at once, until they
         count it or `release` gives it back, so one freed slot admits one start; with `keep`, the scheduler's process
-        reads that slot as the waiting start, which a later ask of the same verb leaves. `at_once` is a start for a task
-        already In Progress, which only want of an account holds: neither the session cap nor headroom does.
+        reads that slot as the waiting start, which a later ask of the same verb leaves. `at_once` is a start asked for
+        by hand or for a task already In Progress, which only want of an account holds: neither the session cap nor headroom does.
         """
         with self._asking:
             return self._admit(task, verb, slot, keep, reserve, at_once)
@@ -244,7 +244,7 @@ class Capacity:
         return sum(
             name != task
             and name not in self._reserved  # counted as live
-            and (  # a start for a task In Progress goes once an account frees, whatever the cap
+            and (  # an `at_once` start goes once an account frees, whatever the cap
                 row.get("at_once", False)
                 or (
                     row["slot"]
