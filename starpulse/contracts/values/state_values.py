@@ -4,9 +4,11 @@ Plain strings, so a value reads, compares, stores and serializes exactly as the 
 declare the roles they compare in `contracts/write_rules/src/lib.rs`.
 """
 
+from enum import StrEnum
 from typing import Final, Literal
 
 __all__ = [
+    "HarnessTool",
     "Lane",
     "LaunchState",
     "MachineState",
@@ -17,6 +19,21 @@ __all__ = [
     "TieKind",
     "TieKindName",
 ]
+
+
+class HarnessTool(StrEnum):
+    """The harness tools a lane's `tools` allow or leave out; a tool not listed here is never denied."""
+
+    AGENT = "Agent"
+    BASH = "Bash"
+    EDIT = "Edit"
+    GLOB = "Glob"
+    GREP = "Grep"
+    NOTEBOOK_EDIT = "NotebookEdit"
+    READ = "Read"
+    WEB_FETCH = "WebFetch"
+    WEB_SEARCH = "WebSearch"
+    WRITE = "Write"
 
 
 class Lane:
