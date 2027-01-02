@@ -4,6 +4,7 @@ the actor's memory, and commands its effects, through the actor this adapter wra
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from datetime import tzinfo
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.shared import _STARTED, note_unsettled
@@ -265,6 +266,11 @@ class ActorFacts:
         overdue, entered = self.now() - actor._limits.attach_s, derivation.entered(agent)
         released = entered > overdue and self.left_lane(agent["id"]) == self.roles.waiting
         return actor._policy.owes_start(agent["id"], max(entered, overdue), entered if released else None)
+
+    def hold_start(self, name: str) -> None:
+        # a start that never comes, or whose command fails, is no event: the settle is read again once it is overdue
+        actor = self._actor
+        actor._owe(name, "start owed", partial(actor._end_run, name), actor._limits.attach_s)
 
     def hold_await(self, name: str, awaited: dict[str, Any]) -> None:
         self._actor._memory.keep(name, awaited=awaited, resume_held=None, unreachable=None, busy=None)

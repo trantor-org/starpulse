@@ -30,6 +30,7 @@ from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.metrics import child_cpu, series
 from starpulse.event_log.state import served_tools
 from starpulse.event_log.wakes.wake import StopEvent
+from starpulse.pulls.adapters.outbound.requests import coalesced
 from starpulse.runtime.config.loading import Config
 from starpulse.runtime.serving.readiness import stamp
 from starpulse.runtime.supervising.hold import BOOT_ENV
@@ -465,6 +466,7 @@ def default_starters(
                 # only the actor answers a stop, so with none a held line would wait for ever
                 | (stopped_among(state, set(names)) if config.task_actor and config.start_sessions else set())
             ),
+            background=lambda work: coalesced(own, work, "bridge-settle"),
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:

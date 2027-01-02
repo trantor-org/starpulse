@@ -484,7 +484,8 @@ class HolderIdleMixin:
 
     def _hear_silence(self: TaskActor, name: str) -> None:
         """A working task's silence check fell due. Its session, silent for `silence_s` since it was last heard or the task
-        entered the lane, with no wait holding the nudge off (`liveness.held`), no delivery or lens running and no checks
+        entered the lane, with no wait holding the nudge off (`liveness.held`), no delivery or lens running, no start a
+        rule owes and no checks
         inside their bound, is nudged once at the task's progress, on the settle's count. One still silent at that progress
         is parked: `_NUDGE_ANSWER_S` after a nudge it never answered, or a threshold after it while its Review move stands
         refused. The check is armed again one threshold after the session was last heard or nudged, or from now once it is
@@ -501,7 +502,7 @@ class HolderIdleMixin:
             silence = self._limits.silence_s
             silent = now - quiet > silence
             self._deadlines.arm(_SILENT + name, (now if silent else quiet) + silence)
-            if not silent or agent.get("frozen") or self._awaits(agent, bounded=True):
+            if not silent or agent.get("frozen") or self._awaits(agent, bounded=True) or self._port.start_owed(agent):
                 return
             key = self._nudge_key(agent)
             spent = self._memory.resumes(name, key)[1] >= _ONE_TRY
