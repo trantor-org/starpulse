@@ -204,9 +204,9 @@ class SessionHarness(Protocol):
         """The command that removes the worktree `session` was launched with, or [] where the harness has none."""
         ...
 
-    def worktree_folder(self, folder: Path, worktree: str) -> Path | None:
+    def worktree_folder(self, folder: Path, worktree: str, run: Callable[..., Any]) -> Path | None:
         """The folder the harness makes for its own worktree named `worktree` from `folder`, None where it is not known
-        before the session opens."""
+        before the session opens; `run` runs a command on the machine that holds `folder`."""
         ...
 
     def launch(
