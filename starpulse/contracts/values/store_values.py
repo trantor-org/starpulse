@@ -222,3 +222,4 @@ class Harness(StrEnum):
 
     CLAUDE_CODE = "claude-code"
     CURSOR = "cursor"
+    GROK = "grok"

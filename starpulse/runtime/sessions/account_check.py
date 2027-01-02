@@ -3,11 +3,13 @@ way a Task's is started, sees it report in, wakes it, waits for its reply and cl
 failed."""
 
 import socket
+import time
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from http.client import HTTPException
 from pathlib import Path, PurePosixPath
+from typing import Any
 from urllib.parse import urlsplit
 
 from starpulse.bridge.following import inbox
@@ -24,11 +26,13 @@ from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes
 from starpulse.sessions.adapters.outbound.account_start import run_through
 from starpulse.sessions.adapters.outbound.claude_code.notify import attested, post_inbox_through
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.ports.harness import Account
+from starpulse.sessions.ports.harness import Account, SessionHarness
 from starpulse.sessions.ports.multiplexer import Multiplexer, MultiplexerError
 
-#: Seconds a throwaway session has to report in.
+#: Seconds a throwaway session has to report in, or, where it sends no report, to be saved.
 REPORT_WITHIN_S = 60.0
+#: Seconds between two asks of whether it is saved.
+_SAVED_ASK_S = 0.5
 #: Seconds a woken session has to reply.
 REPLY_WITHIN_S = 120.0
 #: The `(model, effort)` a harness's throwaway session runs on, its own default where it names none.
@@ -39,6 +43,7 @@ _ANSWER_WITHIN_S = 60.0
 _SIGNED_OUT = {
     Harness.CLAUDE_CODE: "Claude Code is signed out on that machine: sign it in there with `claude auth login`",
     Harness.CURSOR: "Cursor is signed out on that machine: sign it in there with `cursor-agent login`",
+    Harness.GROK: "Grok is signed out on that machine: sign it in there with `grok login`",
 }
 _NAME = "starpulse-check"
 #: The throwaway session's line, which a harness with no inbox takes as its prompt, and the wake it is sent.
@@ -147,8 +152,15 @@ def _checked(
             _report_and_wake(config, settings, route, name, session, address)
         else:
             _reach(route, address)
+            if harness.saved_after_launch:
+                _await_saved(harness, run_through(route, env), session, cwd)
             route.close(name)
-            _start(route, name, opening, PurePosixPath(cwd), step="wake")
+            # by its reopening command: a harness may refuse to launch a second session under one id
+            resume = harness.reopen(session, address, _WAKE, _AGENTS.get(account.harness))
+            if resume is None:
+                raise _Failed("wake", "its harness reopens no session")
+            reopened = hook_rules.issued(account.harness, session, resume, env)
+            _start(route, name, reopened, PurePosixPath(cwd), step="wake")
     except _Failed as error:
         failed = error
     except MultiplexerError as error:
@@ -181,6 +193,19 @@ def _reach(route: Multiplexer, address: str) -> None:
         raise _Failed("report in", f"the machine could not ask {address}: {error}") from error
     if asked.output.strip() not in ("200", "503"):  # 503 is StarPulse too, naming a component not ready
         raise _Failed("report in", f"the machine does not reach StarPulse at {address}: {asked.output.strip()}")
+
+
+def _await_saved(harness: SessionHarness, run: Callable[..., Any], session: str, cwd: Path) -> None:
+    """Wait for the account's machine to have saved `session`: closed before that, there is nothing to reopen."""
+    give_up = time.monotonic() + REPORT_WITHIN_S
+    while harness.conversation(session, run, cwd) is None:
+        if time.monotonic() >= give_up:
+            raise _Failed(
+                "wake",
+                f"the session saved nothing to reopen within {REPORT_WITHIN_S:.0f} s: check that no question waits on "
+                "its screen",
+            )
+        time.sleep(_SAVED_ASK_S)  # adr-exempt: handshake
 
 
 def _registry(config: Config, settings: Path) -> Registry:

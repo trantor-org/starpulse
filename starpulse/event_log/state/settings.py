@@ -54,6 +54,7 @@ class SchedulerSettings(_Row):
     harness: HarnessName = Harness.CLAUDE_CODE
     session_cap_claude_code: Annotated[StrictInt, Field(gt=0)] | None = None
     session_cap_cursor: Annotated[StrictInt, Field(gt=0)] | None = None
+    session_cap_grok: Annotated[StrictInt, Field(gt=0)] | None = None
     quiet_start: str | None = Field(default=None, description="`HH:MM` on the wall clock of `quiet_timezone`.")
     quiet_end: str | None = Field(
         default=None, description="`HH:MM`, before `quiet_start` when the window passes midnight."

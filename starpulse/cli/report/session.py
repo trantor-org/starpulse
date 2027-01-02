@@ -25,8 +25,13 @@ _ANSWER_WAIT_S = 8.0
 #: A take is answered once the task actor has it, within its own 10 s.
 _TAKE_WAIT_S = 15.0
 _CLAUDE_CODE_HOOK = "/api/v1/sessions:hook?harness=claude-code"
-#: The variable each harness gives its own shell with the session's id, and that harness's name.
-_SHELL_SESSION = (("CLAUDE_CODE_SESSION_ID", "claude-code"), ("CURSOR_CONVERSATION_ID", "cursor"))
+#: The variable each harness gives its own shell with the session's id, and that harness's name; Grok's shell sets
+#: Cursor's variable too, so Grok's is read first.
+_SHELL_SESSION = (
+    ("CLAUDE_CODE_SESSION_ID", "claude-code"),
+    ("GROK_SESSION_ID", "grok"),
+    ("CURSOR_CONVERSATION_ID", "cursor"),
+)
 
 
 def _post(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

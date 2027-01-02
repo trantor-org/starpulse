@@ -39,6 +39,7 @@ class GrokBuildSessions(ResumedSessions):
     name = "grok"
     product = "Grok Build"
     last_flag = "--always-approve"
+    saved_after_launch = True
 
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         super().__init__(transcript_records.grok_written_through)

@@ -195,7 +195,7 @@ class AccountFile(_Table):
     model_config = ConfigDict(title="[[accounts]]")
 
     harness: str = Field(
-        description=f"The harness whose account this is: {' or '.join(f'`{name}`' for name in ADAPTERS)}."
+        description=f"The harness whose account this is, one of {', '.join(f'`{name}`' for name in ADAPTERS)}."
     )
     name: Text = Field(description="What a session's row records as its account.")
     env: dict[EnvName, str] = Field(
@@ -776,7 +776,7 @@ class ConfigFile(_Table):
     harness: str = Field(
         default=DEFAULT_HARNESS,
         description="The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. "
-        f"{' and '.join(f'`{name}`' for name in ADAPTERS)} ship.",
+        f"{', '.join(f'`{name}`' for name in ADAPTERS)} ship.",
     )
     harnesses_file: str | None = Field(
         default=None,
