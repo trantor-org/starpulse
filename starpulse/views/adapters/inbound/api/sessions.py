@@ -12,7 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic_core import from_json
 from starlette.requests import Request
 
-from starpulse.contracts.api.dto.errors import NotHere, SessionsUnavailable, UnknownSession, Unprocessable
+from starpulse.contracts.api.dto.errors import NotHere, SessionsUnavailable, Unprocessable
 from starpulse.contracts.api.dto.v1.sessions import (
     ReportedUsage,
     SessionHookAnswerV1,
@@ -195,7 +195,7 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
         return _told(api.services, session, shapes.after_tool, hook_rules.WRITE_A_LINE if due else "")
     if session_tasks.harness_bound(api.feed.engine, session) != harness:
         hook_posts.unrecorded("unknown_session")
-        raise UnknownSession(session=session).refused()
+        return _plain()  # accepted: a harness shows any refusal as a failed hook, and this session is no fault
     blocked = payload.get("stop_hook_active") is True
     told = _plain()
     if moment is hook_rules.Moment.TURN_END:
