@@ -95,7 +95,8 @@ class ClaudeCodeListing:
         with self._asking:
             asked = self._clock()
             if self._kept is None or asked - self._kept[0] >= (FRESH_S if max_age is None else max_age):
-                self._kept = (asked, _parsed(self._said()))
+                rows = _parsed(self._said())
+                self._kept = (self._clock(), rows)  # aged from its answer, so a slow listing is reused too
             return self._kept[1]
 
     def _said(self) -> str | None:

@@ -917,12 +917,14 @@ def forget_ended(
     harness: SessionHarness,
     routes: SessionReach = NO_REACH,
     reach: Reach = NO_MACHINE,
-) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
+) -> Callable[..., tuple[set[str], set[str]]]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     on no account an adapter reaches, so nothing can resume it: nothing is delivered to it, and a session that returns
     registers again at its next prompt, where the project's own harness hook registers it. A routed copy whose session
     no longer runs is removed too, so nothing puts it back. Answers the registrations just removed, and the `names` no
-    registration reaches and no process runs."""
+    registration reaches and no process runs. `removing` runs each removal, given the key and the delete, which it
+    tells whether a consumer was given the session since `names` were read: a registration that reaches it is then
+    kept, and one registered anew since it was judged is too."""
     kept = registry.routed()
 
     alive = running(harness, routes, reach)
@@ -930,7 +932,19 @@ def forget_ended(
     def reached(name: str) -> bool:
         return bool(registry.get(name) or kept.get(name)) or alive(name)
 
-    def forget(names: Collection[str]) -> tuple[set[str], set[str]]:
+    def delete(key: str, judged: Registration | None, given: bool) -> bool:
+        if registry.get(key) != judged or (given and judged and routes.reaches(judged.session, judged.config_dir)):
+            return False
+        logger.info("registration %s removed: its session is not running and cannot be resumed for a consumer", key)
+        registry.delete(key)
+        if judged:
+            kept.delete(key)  # nothing runs it, so nothing is to put it back
+        return True
+
+    def forget(
+        names: Collection[str],
+        removing: Callable[[str, Callable[[bool], bool]], bool] = lambda _key, remove: remove(False),
+    ) -> tuple[set[str], set[str]]:
         wanted, removed = set(names), set()
         for key in registry.keys():
             registration = registry.get(key)
@@ -940,14 +954,8 @@ def forget_ended(
                     (key in wanted and routes.reaches(registration.session, registration.config_dir))
                     or alive(registration.session)  # asked last: it calls the session's machine
                 )
-            ):
-                logger.info(
-                    "registration %s removed: its session is not running and cannot be resumed for a consumer", key
-                )
-                registry.delete(key)
+            ) and removing(key, partial(delete, key, registration)):
                 removed.add(key)
-                if registration:
-                    kept.delete(key)  # nothing runs it, so nothing is to put it back
         for key in kept.keys():
             copy = kept.get(key)
             # `find` reads a copy only once the registration is gone, so until then no account's machine is asked

@@ -139,12 +139,13 @@ def start(
     *,
     state: Bucket,
     halted: Callable[[Collection[str]], Collection[str]] = lambda _names: (),
+    background: Callable[[Callable[[], None]], Callable[[], None]] = lambda work: work,
 ) -> Callable[[], None]:
     """Start the bridge over `log` for `board`, ending when `stop` is set; `feed()` is the board's read side. Return its reload.
     The board-down incidents it takes are asked of the task actor through `state` (`incident_requests`).
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
-    (`bridge.following.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind while `held` says an open task names it as holder; `halted` picks the sessions that hold a frozen task, whose events all wait; `bound` is the task it was bound to, whose finish costs an ended session its explicit subscriptions. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers, and with its time for each event the bridge handles: it must not hold its caller up. `events` applies what producers publish to the
+    (`bridge.following.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind while `held` says an open task names it as holder; `halted` picks the sessions that hold a frozen task, whose events all wait; `bound` is the task it was bound to, whose finish costs an ended session its explicit subscriptions. `settle` runs after each lane move and `reconcile`, where `background` runs it (`Subscriber`). `registered` runs when the delivery starts and each time a session registers, and with its time for each event the bridge handles: it must not hold its caller up. `events` applies what producers publish to the
     board's ingest (`bridge.following.ingest`); without it none is applied.
     """
     stream = f"starpulse-{board}"
@@ -159,6 +160,7 @@ def start(
         running,
         bound,
         lambda session: switched.of(state, session) is not None,
+        background,
     )
     delivery: Delivery | None = None
     mailbox: JetStreamMailbox | None = None

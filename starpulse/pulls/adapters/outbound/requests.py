@@ -60,7 +60,7 @@ def coalesced(
                 try:
                     work()
                 except Exception:
-                    logger.exception("pull requests: %s failed", name)
+                    logger.exception("%s failed", name)
 
     if after:
         wake.set()
