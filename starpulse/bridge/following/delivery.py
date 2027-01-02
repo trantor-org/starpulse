@@ -5,6 +5,9 @@ it from the sessions' registrations) fetches a batch and hands it over. The batc
 took it; otherwise the server redelivers it after its ack wait, so a one-shot deadline at the consumer's ack wait runs
 the next pass. A consumer with no route is not touched and its events stay on it until a route is registered.
 
+Each waiting consumer is handled on its own thread, since asking whether its session runs can take as long as that
+session's machine takes to answer. No consumer is handled twice at once, and no session is handed two batches at once.
+
 A pass runs when `wake` is called (the bridge published an entry, or a session registered its route), when a
 deadline fires, and again after each acknowledged batch, which may have left events waiting.
 """
@@ -13,8 +16,10 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
+from weakref import WeakValueDictionary
 
 from starpulse.bridge.following.consumers import all_consumers, subscription_of
 from starpulse.bridge.following.durable import lag as backlog
@@ -80,7 +85,35 @@ class Mailbox(Protocol):
 
 
 Handler = Callable[[list[Event]], bool]
-Route = Callable[[str], Handler | None]
+
+
+class Turns:
+    """One lock per session, kept only while a handover holds or awaits it."""
+
+    def __init__(self) -> None:
+        self._locks: WeakValueDictionary[str, Any] = WeakValueDictionary()
+        self._guard = threading.Lock()
+
+    def __call__(self, session: str) -> AbstractContextManager[object]:
+        with self._guard:
+            if (turn := self._locks.get(session)) is None:
+                turn = self._locks[session] = threading.RLock()  # a handover may ask for its own session's again
+            return turn
+
+
+@dataclass(frozen=True)
+class Routed:
+    """How one consumer's events are handed over: by `hand`, holding `turn`, which every consumer that reaches the same
+    session shares (a replaced session's takes its successor's route), so they are handed theirs one at a time."""
+
+    turn: AbstractContextManager[object]
+    hand: Handler
+
+    def __call__(self, events: list[Event]) -> bool:
+        return self.hand(events)
+
+
+Route = Callable[[str], Routed | None]
 
 
 class Delivery:
@@ -93,61 +126,111 @@ class Delivery:
         running: Callable[[str], bool] = lambda _name: False,
         held: Callable[[str], bool] = lambda _name: True,
         halted: Callable[[Collection[str]], Collection[str]] = lambda _names: (),
+        busy: Callable[[str], bool] = lambda _name: False,
     ) -> None:
         self._mailbox, self._route, self._clock = mailbox, route, clock
-        self._stuck: list[str] = []
-        self._running, self._held, self._halted = running, held, halted
+        self._running, self._held, self._halted, self._busy = running, held, halted, busy
+        self._stuck: set[str] = set()
         self._unrouted: set[str] = set()
         self._woken = threading.Event()
+        self._asked = object()  # replaced by each `wake`
+        self._handling: dict[str, threading.Thread] = {}
+        self._guard = threading.Lock()
         self._deadlines = Deadlines(lambda _name: self.wake(), clock=clock)
 
     def wake(self) -> None:
+        self._asked = object()
         self._woken.set()
 
     def stuck(self) -> list[str]:
-        """The consumers the last pass could not hand their events to: the metrics read each one's backlog."""
-        return self._stuck
+        """The consumers whose events could not be handed over when last tried: the metrics read each one's backlog."""
+        with self._guard:
+            return sorted(self._stuck)
 
     def once(self) -> None:
-        """One pass. A consumer whose events wait is stuck while `held` says an open task names its session as holder and
-        its handler cannot take them, or it has no route and `running` says it runs: that holder is live and is not told.
-        Any other session, such as one its task replaced, is no one's to tell. A session `halted` picks from the waiting
-        ones takes nothing, and a post to it would hold this thread until its timeout: its events wait for the thaw,
-        looked for each ack wait, and it is not stuck."""
-        stuck: list[str] = []
+        """One pass, returning when every consumer it started is done with."""
+        for thread in self._start_pass():
+            thread.join()
+
+    def _start_pass(self) -> list[threading.Thread]:
+        """Handle each waiting consumer not already being handled on its own thread, so one whose session's machine is
+        slow to answer holds no other. Those `halted` picks hold a stopped task: their events wait for the thaw, looked
+        for each ack wait, and they are not stuck."""
+        asked = self._asked
+        with self._guard:
+            handled = set(self._handling)  # one that ends during the read is left to the pass its end wakes
         waiting = self._mailbox.waiting()
         halted = self._halted(waiting) if waiting else ()
-        for name, ack_wait in waiting.items():
-            if name in halted:
-                self._deadlines.arm(name, self._clock() + ack_wait)
-                continue
-            handler = self._route(name)
-            if handler is None:
-                if name not in self._unrouted:
-                    self._unrouted.add(name)
-                    logger.warning("delivery: consumer %s has events waiting and no session route", name)
-                if self._running(name) and self._held(name):
-                    stuck.append(name)
-                continue
-            self._unrouted.discard(name)
-            try:
+        started = []
+        with self._guard:
+            self._stuck &= waiting.keys() - set(halted)
+            for name, ack_wait in waiting.items():
+                if name in halted:
+                    self._deadlines.arm(name, self._clock() + ack_wait)
+                elif name not in handled:
+                    thread = threading.Thread(
+                        target=self._handle, args=(name, ack_wait, asked), name=f"bridge-delivery-{name}", daemon=True
+                    )
+                    thread.start()
+                    self._handling[name] = thread
+                    started.append(thread)
+        return started
+
+    def _handle(self, name: str, ack_wait: float, asked: object) -> None:
+        taken = False
+        try:
+            taken = self._deliver(name, ack_wait)
+        except Unavailable as exc:
+            logger.warning("delivery: the NATS server did not answer for %s: %s", name, exc)
+            self._deadlines.arm(name, self._clock() + RETRY_DELAY)
+        except Exception:  # noqa: BLE001 — one session's failure never stops delivery to the rest
+            logger.exception("delivery: session %s failed", name)
+            self._deadlines.arm(name, self._clock() + ack_wait)
+        finally:
+            with self._guard:
+                del self._handling[name]
+            # the batch may have left events waiting, and a pass since may have left this consumer to this thread
+            if taken or self._asked is not asked:
+                self._woken.set()
+
+    def _deliver(self, name: str, ack_wait: float) -> bool:
+        """Hand one consumer's events over; whether it acknowledged a batch. It is stuck while `held` says an open task names its session as holder and
+        its handler cannot take them, or it has no route and `running` says it runs: that holder is live and is not told.
+        Any other session, such as one its task replaced, is no one's to tell. One `busy` picks takes nothing now."""
+        if self._busy(name):
+            self._judge(name, stuck=False)
+            self._deadlines.arm(name, self._clock() + ack_wait)
+            return False
+        handler = self._route(name)
+        if handler is None:
+            if name not in self._unrouted:
+                self._unrouted.add(name)
+                logger.warning("delivery: consumer %s has events waiting and no session route", name)
+            self._judge(name, stuck=self._running(name) and self._held(name))
+            return False
+        self._unrouted.discard(name)
+        try:
+            with handler.turn:
                 fetched = self._mailbox.fetch(name)
                 if fetched.events and handler(fetched.events):
                     fetched.ack()
-                    self.wake()
-                    continue
-            except Unavailable:
-                raise
-            except Exception:  # noqa: BLE001 — one session's failure never stops delivery to the rest
-                logger.exception("delivery: session %s failed", name)
-            if self._held(name):
-                stuck.append(name)
-            self._deadlines.arm(name, self._clock() + ack_wait)
-        self._stuck = stuck
+                    self._judge(name, stuck=False)
+                    return True
+        except Unavailable:
+            raise
+        except Exception:  # noqa: BLE001 — a failed handover is tried again after the ack wait
+            logger.exception("delivery: session %s failed", name)
+        self._judge(name, stuck=self._held(name))
+        self._deadlines.arm(name, self._clock() + ack_wait)
+        return False
+
+    def _judge(self, name: str, *, stuck: bool) -> None:
+        with self._guard:
+            (self._stuck.add if stuck else self._stuck.discard)(name)
 
     def run(self, stop: StopEvent) -> None:
-        """Pass over the consumers each time woken, and once at start, until `stop` is set; a pass that failed (the
-        server did not answer) is tried again after `RETRY_DELAY`."""
+        """Pass over the consumers each time woken, and once at start, until `stop` is set, without waiting for the
+        handovers a pass starts; a pass that failed (the server did not answer) is tried again after `RETRY_DELAY`."""
         stop.listen(self._woken.set)
         self._deadlines.start(stop, thread_name="bridge-delivery-deadlines")
         self._woken.set()
@@ -155,9 +238,9 @@ class Delivery:
             self._woken.wait()
             self._woken.clear()  # a wake during the pass below runs the next pass
             if stop.is_set():
-                return
+                break
             try:
-                self.once()
+                self._start_pass()
             except Unavailable as exc:
                 logger.warning("delivery: the NATS server did not answer: %s", exc)
             except Exception:  # noqa: BLE001 — a failed pass never ends delivery
@@ -167,6 +250,10 @@ class Delivery:
             # adr-exempt: retry
             stop.wait(RETRY_DELAY)
             self._woken.set()
+        with self._guard:
+            handling = list(self._handling.values())
+        for thread in handling:  # the link they acknowledge over closes once this returns
+            thread.join()
 
 
 class JetStreamMailbox:
@@ -174,6 +261,8 @@ class JetStreamMailbox:
 
     def __init__(self, link: Publisher, stream: str) -> None:
         self._link, self._stream = link, stream
+        # the link runs one operation at a time, and its wait budget counts the queue for it: queue outside the budget
+        self._one = threading.Lock()
 
     def waiting(self) -> dict[str, float]:
         async def read(js):  # noqa: ANN001, ANN202
@@ -211,7 +300,8 @@ class JetStreamMailbox:
             finally:
                 await pull.unsubscribe()
 
-        self._link.run(read)
+        with self._one:
+            self._link.run(read)
 
         taken: list[Any] = []
         events: list[Event] = []
@@ -228,4 +318,8 @@ class JetStreamMailbox:
             for message in taken:
                 await message.ack()
 
-        return Fetched(events, lambda: self._link.run(acknowledge))
+        def ack() -> None:
+            with self._one:
+                self._link.run(acknowledge)
+
+        return Fetched(events, ack)

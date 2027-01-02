@@ -340,6 +340,9 @@ Code's adapter
   another running session holds the task. The built-in starter puts them in the session's one line, after `Resume <task>`;
 - leaves the events unacknowledged when the session did not take them, so the server redelivers them after its ack wait.
 
+Each session's consumer is handled apart, so a session whose machine is slow to answer whether it runs holds back no
+other. No session is handed two batches at once, one it takes over from a former holder included.
+
 Before it notifies, the bridge drops the lane moves `[bridge] quiet_moves` names, by destination lane and writer (the
 move's `actor`, or `self` for a move the receiving session wrote), and acknowledges a
 batch left empty without notifying or resuming anyone. The subjects stay published, so a consumer's newest-per-subject
