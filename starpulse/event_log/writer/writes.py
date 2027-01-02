@@ -307,6 +307,8 @@ class CreateTasks(Write):
     prefix: str
     cohort_milestone: bool
     since: float
+    #: The validation profile's revision the tasks were checked at; the writer refuses the write once it moved.
+    profile_revision: int
     working: str | None
     blockable: list[str]
     tasks: list[dict[str, Any]]
@@ -328,6 +330,9 @@ class EditTask(Write):
     board: dict[str, Any]
     task: str
     head: int | None
+    #: As `CreateTasks.profile_revision`, compared only for an edit of a kind, type or description, which also names the
+    #: `head` it was checked over; an edit of none of them carries 0.
+    profile_revision: int
     actor: str
     by: str
     depth: str

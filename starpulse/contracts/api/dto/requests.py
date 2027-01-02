@@ -13,7 +13,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import RequestId, _Request, board_value
+from starpulse.contracts.api._base import CustomField, RequestId, _Request, board_value
 from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.task.fields import (
@@ -249,9 +249,9 @@ class CreateSpec(_Request):
     """
 
     title: Title
-    description: str = Field(
-        description="The task's description as Markdown. The board's guard policy refuses one off its description "
-        "template, naming the rule it broke; its `## Stop Conditions` items become the task's stop criteria.",
+    description: Annotated[str, CustomField("description")] = Field(
+        description="The task's description as Markdown. One the applied validation profile refuses is not written, "
+        "the refusal naming what it lacks; its `## Stop Conditions` items become the task's stop criteria.",
     )
     notes: str | None = None
     priority: Priority | None = None
@@ -260,7 +260,7 @@ class CreateSpec(_Request):
     tier: Override | None = None
     milestone: str | None = None
     status: Status | None = None
-    type: Type | None = None
+    type: Annotated[Type, CustomField("type")] | None = None
     source: SourceWrite = None
     relations: Relations | None = Field(
         None,
@@ -269,7 +269,9 @@ class CreateSpec(_Request):
         "did, write no `CAUSED_BY` and name the pull request in the description.",
     )
     task: str | None = None
-    kind: Kind = Field(min_length=1, description="The kind of work the task is, a key of the kind list.")
+    kind: Annotated[Kind, CustomField("kind")] = Field(
+        min_length=1, description="The kind of work the task is, a key of the kind list."
+    )
     size: Size = Field(description="The task's size in points.")
     model: Model | None = Field(
         None,

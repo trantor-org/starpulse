@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.errors import (
     SkillConflict,
     UnknownDependency,
     UnknownMilestone,
+    ValidationProfile,
 )
 from starpulse.contracts.api.dto.requests import CreateRequest
 from starpulse.contracts.requests.refusals import Refusal
@@ -97,6 +98,8 @@ def _refusal(one: Filed, answer: dict[str, Any], feed: BoardFeed) -> Refusal:
             return BlockCycle(on=answer["on"], chain=chain).refused()
         case "rules":
             return SkillConflict(**answer).refused()
+        case "validation_profile":
+            return ValidationProfile(**answer).refused()
         case code:
             raise ValueError(f"a create was refused for a reason this release does not know: {code}")
 

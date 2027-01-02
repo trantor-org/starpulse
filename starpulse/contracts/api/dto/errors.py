@@ -1198,12 +1198,12 @@ class UnknownField(InvalidBody):
     client_stale: StaleClient | None = None
 
     def _message(self) -> str:
-        msg = next(fault.msg for fault in self.detail if fault.type == "extra_forbidden")
+        said = self._worded(next(fault for fault in self.detail if fault.type == "extra_forbidden"))
         if (stale := self.client_stale) is None:
-            return f"invalid request: {self.field}: {msg}"
+            return said
         sent = f"commit {stale.client[:10]}" if stale.client else "no commit"
         older = f"This client ({sent}) is older than the served release ({stale.served[:10]}): rebase onto it."
-        return f"invalid request: {self.field}: {msg}. {older}"
+        return f"{said}. {older}"
 
 
 class Unimplemented(ApiError):
@@ -1680,12 +1680,40 @@ class DeadlineExceeded(ApiError):
         return "the server did not answer within its time limit"
 
 
+class ProfileViolation(_Api):
+    """One rule of the validation profile that a written kind, type or description failed."""
+
+    field: str = Field(description="The profile field the rule checks: `kind`, `type` or `description`.")
+    rule: str = Field(description="The rule, by its field and position in the profile, such as `kind[0]`.")
+    template: str = Field(description="The template the rule uses, such as `ENUM`.")
+    version: int = Field(description="The version of that template.")
+    revision: int = Field(description="The revision of the applied profile that judged the value.")
+    message: str = Field(description="Why the value fails, after the rule's own message where it has one.")
+    allowed: list[str] | None = Field(None, description="The values an `ENUM` rule takes.")
+    missing: list[str] | None = Field(None, description="What a `MARKDOWN` rule finds missing, by section.")
+    request: SkipJsonSchema[int | None] = Field(None, description="The position of the refused item of a batch.")
+
+
+class ValidationProfile(BadRequest):
+    """A kind, type or description the validation profile refuses, naming every rule it fails."""
+
+    code: Literal["validation_profile"] = "validation_profile"
+    violations: list[ProfileViolation]
+
+    def _message(self) -> str:
+        return "; ".join(
+            f"{'' if each.request is None else f'requests[{each.request}]: '}{each.field}: {each.message}"
+            for each in self.violations
+        )
+
+
 #: The refusals of each status, the plain one first then each cause. Every write route declares these; a read declares
 #: its 4xx ones together.
 REFUSED: dict[int, tuple[type[ApiError], ...]] = {
     400: (
         BadRequest,
         SkillBadRequest,
+        ValidationProfile,
         MissingReason,
         NoHarness,
         UnknownStartMode,

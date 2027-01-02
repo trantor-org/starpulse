@@ -1142,7 +1142,8 @@ other settings. `validation_profile_file` names it:
 validation_profile_file = "validation-profile.json"
 ```
 
-StarPulse loads the file, checks it and keeps the rules. It does not yet check a task write against them.
+StarPulse loads the file, checks it, keeps the rules and checks each write of a task's `kind`, `type` or `description`
+against them (Checking a write).
 
 ```json
 {
@@ -1186,6 +1187,27 @@ is refused whole, and the applied rules stay in force. A start still serves. A r
 then exits 2 with why, as the writer child that applied the file says it; it also exits 2 when that child ends, or takes
 too long, before it says. `starpulse doctor` and `GET /api/v1/doctor` fail their `validation-profile` check, naming the
 file, until a start or reload takes it.
+
+### Checking a write
+
+A create, an edit, a batch of either, an MCP tool and a policy's `create_task` or `set_task_field` are checked before
+anything is stored. With no rules, nothing is refused.
+
+- Only a value the write sends is checked. A field left out, the default type a create takes and a cleared kind or type
+  are not.
+- An edit that sends a field's stored value again is not refused for it, so a task that fails the rules stays editable.
+- A value a `REJECT` rule fails answers 400 `INVALID_ARGUMENT` with reason `VALIDATION_PROFILE`. Its `violations` name
+  every failed rule: `field`, `rule` (such as `kind[0]`), `template`, `version`, `revision` of the applied rules,
+  `message`, and the `allowed` values or the `missing` parts (`## Scope: missing list`). In a batch each names its item
+  as `request`, and nothing of the batch is written.
+- A value only a `WARN` rule fails is stored.
+- The owner task of an incident, which StarPulse writes itself, is filed whatever the rules say, and the mismatch is
+  logged.
+
+The store takes a write only at the revision of the rules, and over the version of the task, it was checked at. When
+either moved, the write is checked again.
+
+A dry run (`POST /api/v1/tasks:judge`) does not yet check the rules.
 
 ## Tracing
 

@@ -301,7 +301,7 @@ starts. A change the board's rules refuse answers 409 with the reason, the task 
 and `PUT` on a task answers 405.
 
 A write names its actor, which `unless_actor` matches. `POST /api/v1/tasks`, `POST /api/v1/tasks:batchUpdate` and `PATCH /api/v1/tasks/{id}`
-take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other. The page names
+take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other, followed by each fault of the [validation profile](serving.md#checking-a-write) beside it. The page names
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
 names a session. One with no agent key that names no one, in its body or its `X-StarPulse-Writer` header, is the
 operator's: StarPulse has no sign-in, and knows an agent rather than the operator.

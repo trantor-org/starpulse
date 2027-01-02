@@ -11,6 +11,8 @@ from typing import Any, NamedTuple
 
 from pydantic_core import to_json
 
+from starpulse.board import NativeBoard
+from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import AGENT, ANONYMOUS, OPERATOR, Unmade, answering, handing
 from starpulse.contracts.api.dto.errors import Refusal, SkillConflict, Unprocessable
 from starpulse.contracts.api.dto.requests import TaskPatchRequest
@@ -43,6 +45,7 @@ from starpulse.views.application.commands.tasks import (
     create_one,
     writer_refusal,
 )
+from starpulse.views.application.commands.validation import profile_judge
 
 _CREATES = Replays()
 _EDITS = Replays()
@@ -87,11 +90,17 @@ def _unstale(request: TaskPatchRequest, task: str, onto: Onto) -> None:
         current_etag(task, request.etag, onto.feed.etag(task))
 
 
-def _read_by(board: object) -> dict[str, Any]:
-    """The validation context a task write is read in: the board's task `keys` and how it spells its own values, each
-    looked up once however many of a batch's tasks hold it."""
+def _read_by(board: NativeBoard, feed: BoardFeed, task: str | None = None) -> dict[str, Any]:
+    """The validation context a task write is read in: the board's task `keys`, how it spells its own values, each
+    looked up once however many of a batch's tasks hold it, and the judge of its validation profile over `task`, the
+    one an edit writes."""
     spell = getattr(board, "spell", None)
-    return {"keys": getattr(board, "keys", None), "spell": spell and cache(spell)}
+    return {
+        "keys": getattr(board, "keys", None),
+        "spell": spell and cache(spell),
+        "profile": profile_judge(feed.engine, lambda named: board.read(feed.locate(named)[0])),  # an alias too
+        "task": task,
+    }
 
 
 def _pinned(request: CreateRequestV1, made: Created) -> bool:
@@ -99,7 +108,7 @@ def _pinned(request: CreateRequestV1, made: Created) -> bool:
     return bool(request.claim) and made.unheld is None
 
 
-@with_request(CreateRequestV1, "Creating a task", context=lambda into, view: _read_by(into.board))
+@with_request(CreateRequestV1, "Creating a task", context=lambda into, view: _read_by(into.board, into.feed))
 def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
     """Create the task `request` names, as `create_task` does; a claim answers 202, the task actor pinning it."""
 
@@ -110,7 +119,7 @@ def create_task_v1(request: CreateRequestV1, into: Into, view: View) -> Answer:
     return _CREATES.run(request.requestId, created)
 
 
-@with_request(BatchCreateRequestV1, "Creating tasks", context=lambda into, views: _read_by(into.board))
+@with_request(BatchCreateRequestV1, "Creating tasks", context=lambda into, views: _read_by(into.board, into.feed))
 def batch_create_v1(request: BatchCreateRequestV1, into: Into, views: Views) -> Answer:
     """Create the tasks `request.requests` name, in order, all of them or none (`create_all`)."""
 
@@ -144,7 +153,7 @@ def _edit_one(request: TaskPatchRequest, task: str, onto: Onto) -> tuple[bool, l
 @with_request(
     TaskPatchRequestV1,
     "Writing a task",
-    context=lambda task, onto, view: _read_by(onto.board),
+    context=lambda task, onto, view: _read_by(onto.board, onto.feed, task),
 )
 def edit_task_v1(request: TaskPatchRequestV1, task: str, onto: Onto, view: View) -> Answer:
     """Change `task` as `patch_task` does, its `etag` compared where a `base` is there."""
@@ -212,7 +221,7 @@ def _edit_all(edits: Sequence[BatchPatchV1], onto: Onto) -> tuple[int, list[tupl
     return 202 if any(pending for pending, _ in made.values()) else 200, list(zip(tasks, beside, strict=True))
 
 
-@with_request(BatchUpdateRequestV1, "Writing tasks", context=lambda onto, views: _read_by(onto.board))
+@with_request(BatchUpdateRequestV1, "Writing tasks", context=lambda onto, views: _read_by(onto.board, onto.feed))
 def batch_update_v1(request: BatchUpdateRequestV1, onto: Onto, views: Views) -> Answer:
     """Change the tasks `request.requests` name, in order, all of them or none (`_edit_all`)."""
 
@@ -245,7 +254,7 @@ def move_task_v1(writer: str, task: str, onto: Onto, **sent: Any) -> tuple[bool,
     `move_to` included, which no route's edit takes: whether the task actor still has to act, and the lane rules the
     write broke."""
     body = named_by(writer) | sent
-    read = _read_by(onto.board)
+    read = _read_by(onto.board, onto.feed, task)
     request = checked(TaskPatchRequest, lambda: TaskPatchRequest.model_validate(body, context=read))
     return _edit_one(request, task, onto)
 

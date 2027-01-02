@@ -48,6 +48,7 @@ from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
 from starpulse.contracts.api.dto.v1.tasks import TaskLinkRequestV1, TaskTakeRequestV1
+from starpulse.contracts.requests.refusals import PROFILE_FAULT
 from starpulse.contracts.requests.writer import agent_writer, name_writer, writer, writer_name
 from starpulse.contracts.values.store_values import Harness
 from starpulse.machine_engine.model.state_roles import WORKING
@@ -189,12 +190,24 @@ def _stale() -> errors.StaleClient | None:
     return errors.StaleClient(client=client, served=served)
 
 
+def _refused_by_profile(faults: list[errors.FieldFault]) -> Refusal:
+    """The 400 for a body whose only faults are the validation profile's: every violation, each naming its batch item."""
+    violations: list[dict[str, Any]] = []
+    for fault in faults:
+        item = {"request": fault.loc[1]} if fault.loc[0] == "requests" else {}
+        violations += [violation | item for violation in (fault.ctx or {})["violations"]]
+    first = {"request": violations[0]["request"]} if "request" in violations[0] else {}
+    return errors.ValidationProfile(violations=violations, **first).refused()
+
+
 def invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
     """The 422 for a body its request model refuses: every fault under `detail`, a key the route does not take before any
     other, with the model's name and the JSON schema a valid value of the first fault's field meets (none for a fault in
     no field: the whole request's schema would answer nothing it asked). A key the route does not take is an
     `UnknownField` naming the keys its place accepts, and the client as stale when it is on another commit."""
     faults = sorted(errors.FieldFault.listed(error), key=lambda fault: fault.type != "extra_forbidden")
+    if all(fault.type == PROFILE_FAULT for fault in faults):
+        return _refused_by_profile(faults)
     loc = tuple(faults[0].loc)
     schema = model.model_json_schema()
     fields: dict[str, Any] = {"detail": faults, "model": error.title}

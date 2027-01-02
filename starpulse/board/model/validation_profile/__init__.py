@@ -11,7 +11,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 
 from starpulse.board.model.validation_profile.markdown import asks_for_structure, markdown_faults
 
-__all__ = ["ProfileRefused", "Rules", "faults", "parse_profile", "read_profile_file"]
+__all__ = ["FIELDS", "ProfileRefused", "Rules", "faults", "parse_profile", "read_profile_file", "refusals", "said"]
 
 #: Each field's rules in the form StarPulse keeps them, which `parse_profile` also reads back as `fields`.
 Rules = dict[str, list[dict[str, Any]]]
@@ -66,7 +66,8 @@ _TEMPLATES = {
         _MarkdownParams, frozenset({"description"}), lambda params, value: markdown_faults(params.template, value)
     ),
 }
-_FIELDS = frozenset().union(*(template.fields for template in _TEMPLATES.values()))
+#: The task fields a profile checks.
+FIELDS = frozenset().union(*(template.fields for template in _TEMPLATES.values()))
 
 
 class _Rule(_Strict):
@@ -93,8 +94,8 @@ def _validated[M: BaseModel](model: type[M], raw: object, at: str = "") -> M:
 
 
 def _rule(field: str, at: str, raw: object) -> dict[str, Any]:
-    if field not in _FIELDS:
-        raise ProfileRefused(f"{at}: unknown field; a rule checks one of {', '.join(sorted(_FIELDS))}")
+    if field not in FIELDS:
+        raise ProfileRefused(f"{at}: unknown field; a rule checks one of {', '.join(sorted(FIELDS))}")
     rule = _validated(_Rule, raw, f"{at}: ")
     if (template := _TEMPLATES.get((rule.template, rule.templateVersion))) is None:
         if any(name == rule.template for name, _ in _TEMPLATES):
@@ -143,3 +144,45 @@ def faults(rule: Mapping[str, Any], value: str) -> list[str]:
     """What `rule`, one of `Rules`, finds wrong with `value`; none for a value it takes."""
     template = _TEMPLATES[rule["template"], rule.get("templateVersion", 1)]
     return template.faults(template.params.model_validate(rule["params"]), value)
+
+
+def said(violations: list[dict[str, Any]]) -> str:
+    """`violations` as one line naming each field and why it fails."""
+    return "; ".join(f"{each['field']}: {each['message']}" for each in violations)
+
+
+def _as_stored(value: object) -> str:
+    """A field's value in the form a create stores it, which is the form two writes of it are compared in."""
+    return str(value or "").replace("\r\n", "\n").strip()
+
+
+def refusals(
+    rules: Rules, revision: int, sent: Mapping[str, object], stored: Mapping[str, object] | None = None
+) -> list[dict[str, Any]]:
+    """What the `REJECT` rules of revision `revision` refuse of the fields `sent` writes: one violation per failed rule.
+
+    A field left out or sent as null is not checked, nor is a cleared kind or type, nor one sent as the task already
+    holds it in `stored`, which a create gives none of."""
+    found = []
+    for field, ruled in rules.items():
+        if not isinstance(value := sent.get(field), str) or (not value and field != "description"):
+            continue
+        value = _as_stored(value)
+        if stored is not None and value == _as_stored(stored.get(field)):
+            continue
+        for at, rule in enumerate(ruled):
+            if rule["severity"] != "REJECT" or not (wrong := faults(rule, value)):
+                continue
+            said = "; ".join(wrong)
+            found.append(
+                {
+                    "field": field,
+                    "rule": f"{field}[{at}]",
+                    "template": rule["template"],
+                    "version": rule["templateVersion"],
+                    "revision": revision,
+                    "message": f"{rule['message']} ({said})" if rule.get("message") else said,
+                    **({"allowed": rule["params"]["values"]} if rule["template"] == "ENUM" else {"missing": wrong}),
+                }
+            )
+    return found

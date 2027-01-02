@@ -40,15 +40,15 @@ const FULL: NewTaskDraft = {
 
 describe("the field a refusal names", () => {
   it.each([
-    ["The description is not readable: expected heading `Why`, found `Current State` (line 3)", "why"],
-    ["The description is not readable: missing heading `Stop Conditions` (line 12)", "stopConditions"],
+    ["description: ## Why: missing section", "why"],
+    ["description: ## Stop Conditions: missing list; ## Why: empty section", "stopConditions"],
     [
-      "The description is not readable: `Blast Radius` opens with `reach N · data N · undo N · detect N. <sentence>`, each N 0 to 3 (line 9)",
+      "kind: spike is not one of: execute; description: Use the template (## Blast Radius: missing section)",
       "blastNote",
     ],
-    ["The description is not readable: `undo` is 3 and no `Stop Conditions` bullet names it (line 14)", "undo"],
-    ["The description is not readable: `Scope` names the path `app.yaml` (line 11)", "scope"],
-    ["The description is not readable: text before the first heading (line 1)", null],
+    ["description: ## Example: missing table", null],
+    ["description: Use ## headings (## Scope: missing list)", "scope"],
+    ["kind: spike is not one of: execute", null],
     ["invalid request: description: Field required", null],
   ])("%s is %s", (reason, field) => expect(refusedField(reason)).toBe(field));
 });

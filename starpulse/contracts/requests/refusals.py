@@ -21,6 +21,10 @@ def _always_sent(schema: dict[str, Any]) -> None:
     schema["required"] = sorted({*schema.get("required", []), "code", "error"})
 
 
+#: The type of the fault of a field the validation profile refuses, its `msg` saying everything the profile refuses of it.
+PROFILE_FAULT = "validation_profile"
+
+
 class ApiError(Sent):
     """Every refusal: its cause's `code` and what went wrong. A 422 for a body its request model refuses also names that
     `model` and the JSON `schema` a valid value of the refused field meets."""
@@ -77,16 +81,23 @@ class Unprocessable(ApiError):
 
 
 class InvalidBody(Unprocessable):
-    """A 422: a body its request model refuses, worded by its first fault."""
+    """A 422: a body its request model refuses, worded by its first fault and each of the validation profile."""
 
     code: Literal["invalid_body"] = "invalid_body"
     detail: list[FieldFault] = Field(min_length=1)
     model: str
 
     def _message(self) -> str:
-        fault = self.detail[0]
-        where = ".".join(str(part) for part in fault.loc)
-        return f"invalid request: {where + ': ' if where else ''}{fault.msg}"
+        return self._worded(self.detail[0])
+
+    def _worded(self, first: FieldFault) -> str:
+        """`first`, then every other fault of the validation profile, so one beside another still says what to fix."""
+        faults = [first, *(fault for fault in self.detail if fault.type == PROFILE_FAULT and fault is not first)]
+        worded = []
+        for fault in faults:
+            where = ".".join(str(part) for part in fault.loc)
+            worded.append(f"{where + ': ' if where else ''}{fault.msg}")
+        return f"invalid request: {'; '.join(worded)}"
 
     @classmethod
     def of(cls, error: ValidationError, *under: str, **fields: Any) -> Self:

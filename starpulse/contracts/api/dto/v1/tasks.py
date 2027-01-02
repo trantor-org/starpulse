@@ -6,7 +6,7 @@ record's UUID is `id` beside its `key`, a reference is that of the linked record
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, AwareDatetime, Field, JsonValue, NonNegativeInt, model_validator
+from pydantic import AfterValidator, AwareDatetime, Field, JsonValue, NonNegativeInt, ValidationInfo, model_validator
 from pydantic.config import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 
@@ -556,6 +556,15 @@ class BatchPatchV1(TaskPatchRequestV1):
     """One edit of a batch: what `PATCH /api/v1/tasks/{id}` takes, for the task `task` names."""
 
     task: NonBlank
+
+    @model_validator(mode="before")
+    @classmethod
+    def _named(cls, data: Any, info: ValidationInfo) -> Any:
+        """Give the validation context the task this item edits, which its fields' profile check reads."""
+        if info.context is not None and isinstance(data, dict):
+            task = data.get("task")
+            info.context["task"] = task if isinstance(task, str) else None  # any other is refused as no text
+        return data
 
 
 _BatchKey = Annotated[

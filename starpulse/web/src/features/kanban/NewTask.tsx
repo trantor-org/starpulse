@@ -144,8 +144,6 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
                           className="fv"
                           value={draft[field]}
                           aria-label={`Blast radius ${field}`}
-                          aria-invalid={bad === field}
-                          aria-describedby={bad === field ? `nt-${field}-err` : undefined}
                           disabled={busy}
                           onChange={set(field)}
                         >
@@ -155,7 +153,6 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
                             </option>
                           ))}
                         </select>
-                        {bad === field && <Refusal id={`nt-${field}-err`} text={refused} />}
                       </td>
                     </tr>
                   ))}

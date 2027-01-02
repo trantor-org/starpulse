@@ -18,6 +18,7 @@ use crate::guard::{Config, Rules, Task, Verdict};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
 use crate::relations;
+use crate::save::same_profile;
 use crate::task_write::{TaskWrite, now};
 use starpulse_engine::holder::HELD_ELSEWHERE;
 use starpulse_engine::outbox::queue;
@@ -36,6 +37,8 @@ pub struct CreateTasks {
     cohort_milestone: bool,
     /// The oldest filing a create sent again answers, epoch seconds.
     since: f64,
+    /// The revision of the validation profile the tasks' kind, type and description were checked at.
+    profile_revision: i64,
     /// The lane a session holds one task in, and the lanes a task a new one blocks may be in.
     working: Option<String>,
     blockable: Vec<String>,
@@ -234,6 +237,7 @@ impl CreateTasks {
         judged: Option<Judged>,
     ) -> Result<Value, Stop> {
         let db: &dyn Store = store;
+        same_profile(db, self.profile_revision)?;
         let (stamp, mut verdicts) = judged.map_or((None, Vec::new()), |judged| {
             (Some(judged.stamp), judged.verdicts)
         });
