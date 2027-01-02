@@ -434,8 +434,8 @@ running server and open no store.
 
 `starpulse prune [--config .starpulse/starpulse.toml]` runs one pass of the retention prune, which deletes each task that entered
 Done, or an archive's final state, 30 days ago, with every row naming it and the doc files it owns; each pull request
-closed or merged that long ago that no remaining task links; and each milestone that holds no task and closed or was
-archived that long ago, with the doc files it owns. An archived milestone with neither time counts from its last write.
+closed or merged that long ago that no remaining task links; and each milestone that holds no task, is named by no unmet
+`milestone` wait and closed or was archived that long ago, with the doc files it owns. An archived milestone with neither time counts from its last write.
 It runs beside `serve`, whose writer makes the deletes, so schedule it as you schedule any job. It prints
 `prune: N tasks and pull requests`, followed by `; milestones m-1, m-2` when it deletes milestones, and exits 0, or 1
 for a config it cannot read.

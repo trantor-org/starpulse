@@ -30,8 +30,11 @@ def related(field: str, task_id: str = f'"{tasks.name}"."id"') -> str:
 _PULL = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>\d+)")
 _DELIVERER = f'SELECT "task_id" FROM "{task_links.name}" WHERE "role" = \'delivers\' AND "ref" = :ref'
 _HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" IN (SELECT value FROM json_each(:values))'
+#: The types these rows are: every other `task_relations` row is another writer's.
+_OWN = ", ".join(f"'{kind}'" for kind in KINDS.values())
 _DROP = (
     f'DELETE FROM "{task_relations.name}" WHERE "task_id" IN (SELECT value FROM json_each(:tasks))'
+    f' AND "type" IN ({_OWN})'
     ' AND json_array("task_id", "type", "related_task_id") NOT IN (SELECT value FROM json_each(:kept))'
 )
 _ADD = (

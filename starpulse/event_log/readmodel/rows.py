@@ -4,6 +4,7 @@ import json
 import logging
 import re
 from collections.abc import Collection, Iterable, Mapping
+from datetime import datetime
 from functools import cache
 from typing import Any
 from uuid import uuid7
@@ -17,7 +18,7 @@ from starpulse.contracts.documents.doc_links import LISTED
 from starpulse.contracts.tasks.keys import key_parts
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import ENTRY_WAITS
-from starpulse.contracts.values.task_values import CriteriaKind
+from starpulse.contracts.values.task_values import CriteriaKind, DependencyType
 from starpulse.event_log.readmodel import criterion_rows, relation_rows, task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
@@ -30,7 +31,7 @@ from starpulse.event_log.readmodel.queries import (
     holder_sql,
     start_criteria,
 )
-from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, lane_of, lanes, task_waits, tasks
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, lane_of, lanes, task_relations, tasks
 from starpulse.event_log.readmodel.upsert import upsert_changed
 from starpulse.event_log.schema import fixed_sql
 from starpulse.event_log.schema.tables import documents, from_stored, milestones, session_tasks
@@ -160,21 +161,32 @@ _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindp
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
 _OLD = select(tasks.c.uuid).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
 _DROP_OLD_CRITERIA = delete(criteria).where(criteria.c.task_id.in_(_OLD))
-_DROP_OLD_WAITS = delete(task_waits).where(task_waits.c.task_id.in_(_OLD))
-_DROP_ENTRY_WAITS = delete(task_waits).where(
-    task_waits.c.task_id == bindparam("task"), task_waits.c.depends_on_task_id.is_(None)
+_DROP_OLD_WAITS = delete(task_relations).where(task_relations.c.task_id.in_(_OLD))
+_DROP_ENTRY_WAITS = delete(task_relations).where(
+    task_relations.c.task_id == bindparam("task"), task_relations.c.type.in_(tuple(ENTRY_WAITS.values()))
 )
-_INSERT_WAITS = insert(task_waits)
+#: The release time each released entry of the bound `held` Tasks holds, which a save of their entries keeps.
+_HELD_RELEASES = select(task_relations.c.task_id, task_relations.c.entry, task_relations.c.released_on).where(
+    task_relations.c.task_id.in_(bindparam("held", expanding=True)),
+    task_relations.c.type.in_(tuple(ENTRY_WAITS.values())),
+    task_relations.c.released_on.is_not(None),
+)
+_INSERT_WAITS = insert(task_relations)
 _KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
 _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
-#: Restates `met` on every dependency row with an end among the bound `tasks`: whether the Task it waits on is archived
-#: or in a state its machine marks as an end. Only a row that differs is written.
+#: Restates `released_on` on every dependency on a Task with an end among the bound `tasks`: a release time while the
+#: Task it waits on is archived or in a state its machine marks as an end, that Task's finish. Only a row that differs is
+#: written.
 _MARK_DONE = (
-    f'UPDATE "{task_waits.name}" SET "met" = NOT "met" WHERE "depends_on_task_id" IS NOT NULL'
+    f'UPDATE "{task_relations.name}" SET "released_on" = CASE WHEN "released_on" IS NULL THEN'
+    f' (SELECT coalesce("completed_on", "archived_on", "updated_on") FROM "{tasks.name}"'
+    f' WHERE "{tasks.name}"."id" = "{task_relations.name}"."related_task_id") END'
+    f" WHERE \"type\" = '{DependencyType.DEPENDS_ON_TASK}'"
     f' AND ("task_id" IN (SELECT value FROM json_each(:tasks))'
-    f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "met" IS NOT (SELECT "archived_on" IS NOT NULL'
+    f' OR "related_task_id" IN (SELECT value FROM json_each(:tasks)))'
+    f' AND ("released_on" IS NOT NULL) IS NOT (SELECT "archived_on" IS NOT NULL'
     f' OR coalesce({lane_of(_ID)} IN ({END_STATE_IDS}), 0) FROM "{tasks.name}"'
-    f' WHERE "{tasks.name}"."id" = "{task_waits.name}"."depends_on_task_id")'
+    f' WHERE "{tasks.name}"."id" = "{task_relations.name}"."related_task_id")'
 )
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" {_LISTED}'
@@ -243,10 +255,12 @@ _MOVE_LANE = insert(lanes).values(
 )
 
 
-_SAVE_DEPENDENCIES = upsert_changed(task_waits, ("task_id", "depends_on_task_id"), ("n", "dependency_kind", "source"))
+_SAVE_DEPENDENCIES = upsert_changed(
+    task_relations, ("task_id", "related_task_id", "type"), ("n", "dependency_kind", "source")
+)
 _DROP_OTHER_DEPENDENCIES = (
-    f'DELETE FROM "{task_waits.name}" WHERE "task_id" = :task AND "depends_on_task_id" IS NOT NULL'
-    ' AND "depends_on_task_id" NOT IN (SELECT value FROM json_each(:kept))'
+    f'DELETE FROM "{task_relations.name}" WHERE "task_id" = :task AND "type" = \'{DependencyType.DEPENDS_ON_TASK}\''
+    ' AND "related_task_id" NOT IN (SELECT value FROM json_each(:kept))'
 )
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
@@ -335,8 +349,8 @@ def creation_facts(db: Connection, task: str) -> Mapping[str, Any] | None:
 
 def depends(db: Connection, task: str) -> bool:
     """Whether the Task keyed `task` depends on another."""
-    waits = select(task_waits.c.id).join(tasks, tasks.c.uuid == task_waits.c.task_id)
-    found = waits.where(tasks.c.id == task, task_waits.c.depends_on_task_id.is_not(None)).limit(1)
+    waits = select(task_relations.c.id).join(tasks, tasks.c.uuid == task_relations.c.task_id)
+    found = waits.where(tasks.c.id == task, task_relations.c.type == DependencyType.DEPENDS_ON_TASK).limit(1)
     return db.execute(found).first() is not None
 
 
@@ -540,7 +554,7 @@ def save_all(
     )
     _save_waits(db, [(uuid, row["dependency_needs"]) for row, uuid in changing], stored_before)
     entries = [(uuid, row["start_criteria"]) for row, uuid in changing]
-    _save_entry_waits(db, entries, stored_before)
+    _save_entry_waits(db, entries, {uuid: row["updated_on"] for row, uuid in changing}, stored_before)
     criterion_rows.save_pushbacks(db, entries, stored_before)
     # every row, since a relation changes apart from the criteria and dependencies `unchanged` speaks of
     relation_rows.save(db, [(uuid, row) for row, _, uuid in items], _named)
@@ -588,8 +602,8 @@ def _save_dependencies(db: Connection, listed: list[tuple[str, list[str], dict]]
         rows += [
             {
                 "task_id": uuid,
-                "depends_on_task_id": target,
-                "kind": "task",
+                "related_task_id": target,
+                "type": DependencyType.DEPENDS_ON_TASK,
                 "n": n,
                 "dependency_kind": mark["kind"] if mark else PLAIN_KIND,
                 "source": mark["source"] if mark else None,
@@ -602,12 +616,24 @@ def _save_dependencies(db: Connection, listed: list[tuple[str, list[str], dict]]
     _dropped(db, _DROP_OTHER_DEPENDENCIES, kept, held)
 
 
-def _save_entry_waits(db: Connection, listed: list[tuple[str, list[dict]]], held: set[str]) -> None:
-    """Make each Task's `event` and `milestone` rows the entries its Start Criteria hold, each at its place."""
-    if dropping := [{"task": uuid} for uuid, _ in listed if uuid in held]:
-        db.execute(_DROP_ENTRY_WAITS, dropping)
+def _save_entry_waits(
+    db: Connection, listed: list[tuple[str, list[dict]]], changed: dict[str, datetime], held: set[str]
+) -> None:
+    """Make each Task's event and milestone dependency rows the entries its Start Criteria hold, each at its place. An
+    entry that is met keeps the release time it holds, and takes its Task's `changed` time when it holds none."""
+    released: dict[tuple[str, str], datetime] = {}
+    if stored := [uuid for uuid, _ in listed if uuid in held]:
+        found = db.execute(_HELD_RELEASES, {"held": stored})
+        released = {(uuid, entry["id"]): at for uuid, entry, at in found}
+        db.execute(_DROP_ENTRY_WAITS, [{"task": uuid} for uuid in stored])
     if rows := [
-        {"task_id": uuid, "kind": entry["kind"], "n": n, "met": bool(entry.get("met")), "entry": entry}
+        {
+            "task_id": uuid,
+            "type": ENTRY_WAITS[entry["kind"]],
+            "n": n,
+            "released_on": released.get((uuid, entry["id"]), changed[uuid]) if entry.get("met") else None,
+            "entry": entry,
+        }
         for uuid, entries in listed
         for n, entry in enumerate(entries)
         if entry.get("kind") in ENTRY_WAITS

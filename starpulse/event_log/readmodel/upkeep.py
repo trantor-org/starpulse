@@ -4,7 +4,7 @@ Its twin is in `writer/program/src/upkeep.rs`."""
 from typing import Any, ClassVar
 
 from pydantic import field_serializer
-from sqlalchemy import Connection, case, delete, exists, func, or_, select, update
+from sqlalchemy import Connection, case, delete, exists, func, or_, select, text, update
 
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.log import changes
@@ -21,13 +21,19 @@ __all__ = ["PRUNE_BATCH", "Prune"]
 STREAM = "task:pruned"
 #: The tasks one write deletes, so a writer waits on the prune only that long.
 PRUNE_BATCH = 200
+#: No unmet wait names the milestone: a save releases such a wait's row only while the milestone says when it closed.
+#: Fixed SQL, as the partial index serves only a literal type.
+_UNWAITED = text(
+    "NOT EXISTS (SELECT 1 FROM task_relations AS w WHERE w.type = 'DEPENDS_ON_MILESTONE' "
+    "AND lower(w.entry ->> 'subject') = lower(milestones.\"key\") AND NOT coalesce(w.entry ->> 'met', 0))"
+)
 
 
 class Prune(Write):
     """Delete up to `PRUNE_BATCH` tasks that entered the lane `done`, or an archive's final state, before
     `entered_before`, and once no more are left each pull request closed before `closed_before` that no task links and
-    up to `PRUNE_BATCH` milestones that hold no task and closed, or were archived, before `entered_before`; an archived
-    one with neither time counts from its last write. Answers the `tasks` and `pulls` deleted, the keys of the
+    up to `PRUNE_BATCH` milestones that hold no task, are named by no unmet wait and closed, or were archived, before
+    `entered_before`; an archived one with neither time counts from its last write. Answers the `tasks` and `pulls` deleted, the keys of the
     `milestones` and the `paths` of the docs those tasks and milestones owned."""
 
     name: ClassVar[str] = "prune"
@@ -66,7 +72,8 @@ class Prune(Write):
         archived_at = func.coalesce(milestones.c.archived_on, milestones.c.closed_on, milestones.c.at)
         ended = case((milestones.c.archived, archived_at), else_=milestones.c.closed_on)
         held = exists().where(tasks.c.milestone_id == milestones.c.id)
-        chosen = select(milestones.c.id, milestones.c.key).where(~held, ended < self.entered_before).limit(PRUNE_BATCH)
+        chosen = select(milestones.c.id, milestones.c.key).where(~held, _UNWAITED, ended < self.entered_before)
+        chosen = chosen.limit(PRUNE_BATCH)
         rows = db.execute(chosen).all()
         ids, keys = [row.id for row in rows], [row.key for row in rows]
         specs = db.execute(select(documents.c.path).where(documents.c.milestone_id.in_(ids))).scalars().all()

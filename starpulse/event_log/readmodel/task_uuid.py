@@ -19,7 +19,7 @@ from sqlalchemy import (
 )
 
 from starpulse.event_log.readmodel.queries import is_open
-from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_relations, task_waits, tasks
+from starpulse.event_log.readmodel.tables import criteria, machine_tasks, task_relations, tasks
 
 #: Each written durable table that names a task.
 TABLES = (
@@ -95,13 +95,7 @@ def _renames() -> tuple[Executable, ...]:
     statements.append(
         delete(machine_tasks).where(machine_tasks.c.task_id == bindparam("key"))
     )  # its fold row is the UUID's
-    statements.append(  # the tasks waiting on it: the new row's foreign key is checked at the commit
-        update(task_waits)
-        .where(task_waits.c.depends_on_task_id == bindparam("key"))
-        .values(depends_on_task_id=bindparam("uuid"))
-        .prefix_with("OR IGNORE", dialect="sqlite")
-    )
-    statements.append(  # the tasks related to it
+    statements.append(  # the tasks waiting on it or linked to it: the new row's foreign key is checked at the commit
         update(task_relations)
         .where(task_relations.c.related_task_id == bindparam("key"))
         .values(related_task_id=bindparam("uuid"))

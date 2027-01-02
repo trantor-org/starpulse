@@ -7,7 +7,7 @@ from uuid import uuid7
 
 from sqlalchemy import Connection
 
-from starpulse.contracts.values.task_values import CriteriaKind, ProofKind
+from starpulse.contracts.values.task_values import CriteriaKind, DependencyType, ProofKind
 
 #: What a proof holds that its item leaves out: an item of a list no write gave a proof is a word one.
 _DEFAULTS = {"proof": ProofKind.WORD, "machine": "", "event": ""}
@@ -48,7 +48,7 @@ _HELD = (
 #: over the old read lands and no kept row serves it, and its position, so the feed draws it again.
 _TOUCH = (
     "UPDATE tasks SET version = version + 1, seq = (SELECT max(seq) FROM tasks) + 1 WHERE id IN "
-    "(SELECT d.task_id FROM task_wait_criteria w JOIN task_waits d ON d.id = w.task_wait_id "
+    "(SELECT d.task_id FROM task_wait_criteria w JOIN task_relations d ON d.id = w.task_wait_id "
     "WHERE w.task_acceptance_criterion_id IN (SELECT value FROM json_each(:criteria)))"
 )
 #: A removed criterion takes every wait of its dependency with it: the Task then waits on the whole of it.
@@ -60,12 +60,12 @@ _DROP = "DELETE FROM task_acceptance_criteria WHERE id IN (SELECT value FROM jso
 #: Moved rows go out of the way first, as two may swap numbers.
 _ASIDE = "UPDATE task_acceptance_criteria SET n = -n WHERE id IN (SELECT value FROM json_each(:criteria))"
 _RENUMBER = "UPDATE task_acceptance_criteria SET n = :n WHERE id = :id"
-_UNLINK = "DELETE FROM task_wait_criteria WHERE task_wait_id IN (SELECT id FROM task_waits WHERE task_id = :task)"
+_UNLINK = "DELETE FROM task_wait_criteria WHERE task_wait_id IN (SELECT id FROM task_relations WHERE task_id = :task)"
 _LINK = (
     "INSERT INTO task_wait_criteria (id, task_wait_id, task_acceptance_criterion_id) "
-    "SELECT :id, d.id, c.id FROM task_waits d JOIN task_acceptance_criteria c "
-    "ON c.task_id = d.depends_on_task_id AND c.n = :n "
-    "WHERE d.task_id = :task AND d.depends_on_task_id = :target "
+    "SELECT :id, d.id, c.id FROM task_relations d JOIN task_acceptance_criteria c "
+    "ON c.task_id = d.related_task_id AND c.n = :n "
+    f"WHERE d.task_id = :task AND d.related_task_id = :target AND d.type = '{DependencyType.DEPENDS_ON_TASK}' "
     "ON CONFLICT (task_wait_id, task_acceptance_criterion_id) DO NOTHING"
 )
 #: A pushback is an unnumbered criterion with one `PUSHBACK` proof, known by its entry's id, so it keeps its row. The

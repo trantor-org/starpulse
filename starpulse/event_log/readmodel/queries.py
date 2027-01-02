@@ -35,14 +35,15 @@ from sqlalchemy import (
 
 from starpulse.contracts.values.pull_values import TaskLinkRole
 from starpulse.contracts.values.state_values import Role
-from starpulse.contracts.values.store_values import SessionState
+from starpulse.contracts.values.store_values import ENTRY_WAITS, SessionState
+from starpulse.contracts.values.task_values import DependencyType
 from starpulse.event_log.readmodel.tables import (
     PLAIN_KIND,
     criteria,
     lane_of,
     placed,
     proofs,
-    task_waits,
+    task_relations,
     tasks,
     wait_criteria,
 )
@@ -94,12 +95,18 @@ HOLDER = type_coerce(literal_column(holder_sql(f'"{tasks.name}"')), String).labe
 CLAIMED = type_coerce(literal_column(claimed_sql(f'"{tasks.name}"')), String).label("assignee")
 
 
+#: Whether the row `d` is a dependency on another Task.
+ON_TASK = f"d.\"type\" = '{DependencyType.DEPENDS_ON_TASK}'"
+#: The types of the rows a Start Criteria entry is stored as.
+_ENTRY_TYPES = ", ".join(f"'{kind}'" for kind in ENTRY_WAITS.values())
+
+
 def dependency_keys(task: str) -> str:
     """The SQL of the JSON array of the keys of the Tasks the Task stored under the id `task` waits on, in the order it
-    lists them: its `task_waits` rows of the kind `task`, read with its own."""
+    lists them: its `task_relations` rows of the type `DEPENDS_ON_TASK`, read with its own."""
     return (
-        f'(SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_waits.name}" AS d '
-        f'JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {task})'
+        f'(SELECT json_group_array(target."key" ORDER BY d."n") FROM "{task_relations.name}" AS d '
+        f'JOIN "{tasks.name}" AS target ON target."id" = d."related_task_id" WHERE d."task_id" = {task} AND {ON_TASK})'
     )
 
 
@@ -112,9 +119,9 @@ def dependency_needs(task: str) -> str:
     number its criterion has now."""
     return (
         f'(SELECT json_group_array(target."key" || \'#\' || c."n" ORDER BY d."n", c."n") '
-        f'FROM "{task_waits.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
+        f'FROM "{task_relations.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."related_task_id" '
         f'JOIN "{wait_criteria.name}" AS w ON w."task_wait_id" = d."id" '
-        f'JOIN "{criteria.name}" AS c ON c."id" = w."task_acceptance_criterion_id" WHERE d."task_id" = {task})'
+        f'JOIN "{criteria.name}" AS c ON c."id" = w."task_acceptance_criterion_id" WHERE d."task_id" = {task} AND {ON_TASK})'
     )
 
 
@@ -124,18 +131,18 @@ DEPENDENCY_NEEDS = type_coerce(literal_column(dependency_needs(f'"{tasks.name}".
 
 def dependency_marks(task: str) -> str:
     """The SQL of the `{key: {kind, source}}` of the dependencies an incident parked the Task stored under the id `task`
-    on, read from its `task_waits` rows."""
+    on, read from its `task_relations` rows."""
     return (
         f'(SELECT json_group_object(target."key", json_object(\'kind\', d."dependency_kind", \'source\', d."source")) '
-        f'FROM "{task_waits.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
-        f'WHERE d."task_id" = {task} AND d."dependency_kind" != \'{PLAIN_KIND}\')'
+        f'FROM "{task_relations.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."related_task_id" '
+        f'WHERE d."task_id" = {task} AND {ON_TASK} AND d."dependency_kind" != \'{PLAIN_KIND}\')'
     )
 
 
 def start_criteria(task: str, column: str) -> str:
     """The SQL of the Start Criteria of the Task stored under the id `task`: `column`, with each entry stored as a row, a
-    wait of `task_waits` or a pushback's proof, back at its place."""
-    waits = f'"{task_waits.name}" AS w WHERE w."task_id" = {task} AND w."depends_on_task_id" IS NULL'
+    dependency on an event or a milestone or a pushback's proof, back at its place."""
+    waits = f'"{task_relations.name}" AS w WHERE w."task_id" = {task} AND w."type" IN ({_ENTRY_TYPES})'
     pushbacks = (
         f'"{criteria.name}" AS c JOIN "{proofs.name}" AS p ON p."task_acceptance_criterion_id" = c."id" '
         f'WHERE c."task_id" = {task} AND c."n" IS NULL AND p."type" = \'PUSHBACK\''
@@ -498,22 +505,6 @@ def live_criteria(done: str, since: float, only: str | None = None) -> Select[An
         .order_by(tasks.c.id, items.c.n)
     )
     return query if only is None else query.where(tasks.c.id == only)
-
-
-def unblocked(done: str) -> ColumnElement[bool]:
-    """Whether the Task has no dependency outside the done state of `done`: each one is a Task some row holds, so one that
-    is neither archived nor done blocks it."""
-    target = tasks.alias("target")
-    blocked = (
-        select(1)
-        .select_from(task_waits.join(target, target.c.uuid == task_waits.c.depends_on_task_id))
-        .where(
-            task_waits.c.task_id == tasks.c.uuid,
-            target.c.archived_on.is_(None),
-            literal_column(lane_of('target."id"')).is_not(state_named(done)),
-        )
-    )
-    return ~exists(blocked.correlate(tasks))
 
 
 def since(seq: int, limit: int) -> Select[Any]:

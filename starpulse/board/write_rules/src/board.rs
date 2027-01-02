@@ -58,16 +58,16 @@ pub const ARCHIVED: &str = concat!(
     starpulse_contracts::role!(final),
     "')))"
 );
-pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_waits d \
-    JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
+pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_relations d \
+    JOIN tasks target ON target.id = d.related_task_id WHERE d.task_id = t.id AND d.type = 'DEPENDS_ON_TASK')";
 /// `pulls.ports.stored_pulls.DEFAULT_BASE`.
 const DEFAULT_BASE: &str = "main";
 
 /// The `TASK-N#K` criteria a task row waits for, each `K` the number its criterion has now.
 const DEPENDENCY_NEEDS: &str = "(SELECT json_group_array(target.\"key\" || '#' || c.n ORDER BY d.n, c.n) \
-    FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
+    FROM task_relations d JOIN tasks target ON target.id = d.related_task_id \
     JOIN task_wait_criteria w ON w.task_wait_id = d.id JOIN task_acceptance_criteria c ON c.id = w.task_acceptance_criterion_id \
-    WHERE d.task_id = t.id)";
+    WHERE d.task_id = t.id AND d.type = 'DEPENDS_ON_TASK')";
 /// The rows holding a task's pushbacks, each a criterion with no number and its `PUSHBACK` proof.
 macro_rules! pushbacks {
     () => {
@@ -80,8 +80,8 @@ macro_rules! pushbacks {
 macro_rules! apart {
     () => {
         concat!(
-            "SELECT w.entry AS entry, w.n AS n FROM task_waits w \
-             WHERE w.task_id = t.id AND w.depends_on_task_id IS NULL UNION ALL \
+            "SELECT w.entry AS entry, w.n AS n FROM task_relations w \
+             WHERE w.task_id = t.id AND w.type IN ('DEPENDS_ON_EVENT', 'DEPENDS_ON_MILESTONE') UNION ALL \
              SELECT CASE WHEN p.met OR json_type(p.entry, '$.met') IS NOT NULL \
              THEN json_set(json_set(p.entry, '$.subject', c.text), '$.met', \
              json(CASE WHEN p.met THEN 'true' ELSE 'false' END)) \
@@ -93,8 +93,8 @@ macro_rules! apart {
 /// A task row's Start Criteria: the column's entries, with each one stored as a row back at its place. The Python reads
 /// (`readmodel/queries.py`) run the same SQL.
 const START_CRITERIA: &str = concat!(
-    "CASE WHEN NOT EXISTS (SELECT 1 FROM task_waits w WHERE w.task_id = t.id \
-     AND w.depends_on_task_id IS NULL) AND NOT EXISTS (SELECT 1 FROM ",
+    "CASE WHEN NOT EXISTS (SELECT 1 FROM task_relations w WHERE w.task_id = t.id \
+     AND w.type IN ('DEPENDS_ON_EVENT', 'DEPENDS_ON_MILESTONE')) AND NOT EXISTS (SELECT 1 FROM ",
     pushbacks!(),
     ") THEN t.start_criteria ELSE (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (\
      SELECT entry, n - row_number() OVER (ORDER BY n) + 1 AS slot, 0 AS kept, n FROM (",
@@ -288,8 +288,8 @@ pub fn drawn(
     }
     let marks: String = db.query_row(
         "SELECT json_group_object(target.\"key\", json_object('kind', d.dependency_kind, 'source', d.source)) \
-         FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
-         WHERE d.task_id = ?1 AND d.dependency_kind != 'task'",
+         FROM task_relations d JOIN tasks target ON target.id = d.related_task_id \
+         WHERE d.task_id = ?1 AND d.type = 'DEPENDS_ON_TASK' AND d.dependency_kind != 'task'",
         bound![id],
         |row| row.get(0),
     )?;
@@ -434,8 +434,9 @@ impl Board for Stored<'_> {
         let holds = match field {
             // found from the waited task: a cycle walk asks this at each step, under the write lock, so it must not
             // build every open task's list
-            "dependencies" => "t.id IN (SELECT d.task_id FROM task_waits d \
-                 JOIN tasks target ON target.id = d.depends_on_task_id WHERE target.\"key\" = ?2)"
+            "dependencies" => "t.id IN (SELECT d.task_id FROM task_relations d \
+                 JOIN tasks target ON target.id = d.related_task_id \
+                 WHERE d.type = 'DEPENDS_ON_TASK' AND target.\"key\" = ?2)"
                 .to_owned(),
             "labels" | "references" | "documentation" => {
                 format!("EXISTS (SELECT 1 FROM json_each(t.\"{field}\") WHERE trim(value) = ?2)")

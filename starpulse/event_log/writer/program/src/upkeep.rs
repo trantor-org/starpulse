@@ -128,8 +128,8 @@ impl Prune {
         Ok(json!({"tasks": chosen.len(), "pulls": pulls, "milestones": milestones, "paths": paths}))
     }
 
-    /// Delete the milestones that hold no task and closed, or were archived, before the cutoff, adding their docs'
-    /// paths to `paths`; their keys.
+    /// Delete the milestones that hold no task, are named by no unmet wait and closed, or were archived, before the
+    /// cutoff, adding their docs' paths to `paths`; their keys.
     fn drop_milestones(
         &self,
         transaction: &Transaction,
@@ -139,6 +139,8 @@ impl Prune {
             .prepare(
                 "SELECT id, \"key\" FROM milestones \
                  WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE milestone_id = milestones.id) \
+                 AND NOT EXISTS (SELECT 1 FROM task_relations w WHERE w.type = 'DEPENDS_ON_MILESTONE' \
+                 AND lower(w.entry ->> 'subject') = lower(milestones.\"key\") AND NOT coalesce(w.entry ->> 'met', 0)) \
                  AND CASE WHEN archived THEN coalesce(archived_on, closed_on, at) ELSE closed_on END < ?1 \
                  LIMIT ?2",
             )?
