@@ -27,7 +27,6 @@ from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.pulls.adapters.inbound.delivery import (
     Projected,
     Publisher,
-    announce_saves,
     follow_events,
     publish_after_turns,
 )
@@ -158,7 +157,6 @@ def start(
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
     state: Bucket,
-    saved: Bucket,
     intake_receiver: Callable[..., None] | None = None,
     intake_check: Callable[[PullsConfig, EventLog], None] | None = None,
 ) -> Callable[[], None]:
@@ -195,7 +193,6 @@ def start(
     pins = pins_of(lambda: feed.pull_answers().get("pins", {}), pulls=store)
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
-    announce_saves(store, saved, stop)  # each save's key, in the `saved` bucket
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state, forge_fields=forge_fields)
     if intake_receiver:  # a delivery writes the record of a pull request a task links and drops the rest; no `github` table retires its consumers
         links = PullLinks(feed)
@@ -229,7 +226,7 @@ def main(
     worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
-    buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
+    state_bucket: Callable[[PullsConfig], Bucket],
     hold: Callable[[threading.Event, Callable[[], None]], None],
     pins_of: Callable[..., Pins],
     pull_store: Callable[[Engine], PullStore],
@@ -254,7 +251,7 @@ def main(
     log = EventLog(database_url(config.database_url, base))
     attach(log, config)
     stop = StopEvent()
-    state, saved = buckets(config)
+    state = state_bucket(config)
     if kept is not None:
         kept(state)
     try:
@@ -274,7 +271,6 @@ def main(
             go=go,
             prepared=prepared,
             state=state,
-            saved=saved,
             intake_receiver=intake_receiver,
             intake_check=intake_check,
             forge_fields=forge_fields,

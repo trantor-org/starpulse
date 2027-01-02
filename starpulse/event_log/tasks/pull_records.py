@@ -29,7 +29,7 @@ HOLD_WINDOW = timedelta(hours=24)
 
 
 WRITE_METRIC = "starpulse_pulls_write_seconds"
-WRITE_PHASES = ("lock", "save", "announce")
+WRITE_PHASES = ("lock", "save")
 #: Buckets for a write that takes milliseconds when the store is idle and seconds when the host is loaded.
 WRITE_BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
 
@@ -104,7 +104,7 @@ class PullStore:
         self._listeners: list[Callable[[], None]] = []
         self._save_listeners: list[Callable[[list[tuple[str, int]]], None]] = []
         #: Seconds each write took, by phase: `lock` the first write statement of a save (where a busy database makes it
-        #: wait for the writer lock), `save` the whole transaction, `announce` each announce of saves (`announce_saves`).
+        #: wait for the writer lock) and `save` the whole transaction.
         self.timings = Timings()
         require_migrated(engine)
         self._held: dict[tuple[str, int], dict[str, Any]] = {}

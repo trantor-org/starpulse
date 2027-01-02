@@ -38,14 +38,15 @@ def _live(held: dict[str, bytes], messages: dict[str, Any]) -> dict[str, bytes]:
     return found
 
 
-def drop(url: str, bucket: str) -> None:
-    """Delete `bucket` and every key in it from the server at `url`, waiting for one that is not up yet; a server that
-    holds none is left as it is."""
+def purge(url: str, bucket: str, maps: tuple[str, ...]) -> None:
+    """Remove every entry of each of `maps` from `bucket` on the server at `url`, leaving no delete marker, waiting for
+    a server that is not up yet; one that holds no such bucket is left as it is."""
 
     async def delete() -> None:
         client = await nats.connect(url, max_reconnect_attempts=-1, error_cb=log_nats_error)
         try:
-            await client.jetstream().delete_key_value(bucket)
+            for name in maps:
+                await client.jetstream().purge_stream(f"KV_{bucket}", subject=f"$KV.{bucket}.{name}.>")
         except NotFoundError:
             pass
         finally:

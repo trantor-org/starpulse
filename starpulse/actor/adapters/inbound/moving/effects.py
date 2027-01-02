@@ -19,7 +19,6 @@ from starpulse.board.model.milestone_moves import ENDED, MILESTONE
 from starpulse.contracts.values.state_values import Role
 from starpulse.event_log.asks import start_requests
 from starpulse.event_log.log import events as machine_events
-from starpulse.event_log.outbox.stream import Unavailable
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -148,16 +147,7 @@ class EffectsMixin:
         # hook killed at its timeout does not prove none did (its start goes on without it), so the release stays owed
         # until one is heard, and the `lost_session` row resumes it once the start bound has passed. Parking on a timeout
         # would leave that session running on a Waiting task.
-        try:
-            live = self._session_live(name)
-        except Unavailable as error:  # the latest rows are in the message server: the release waits for it, not fails
-            logger.warning("task actor: the session of %s is unread, so its release is tried again: %s", name, error)
-            visit = self._memory.of(name).get("released_visit")
-            self._retry_later(
-                name,
-                lambda: self._tell_released(self._release, name, visit) if self._still_released(name, visit) else None,
-            )
-            return
+        live = self._session_live(name)
         with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
             admitted = self._memory.has(name, "admitted")
             self._memory.keep(name, admitted=None)  # the board counts the slot from here

@@ -207,8 +207,8 @@ def main(argv: list[str] | None = None) -> None:
         on_exit=record,
     )
     supervisor.start()
-    # after the start: on a full restart the NATS server is up only now, and no process left writes the bucket
-    threading.Thread(target=buckets.drop_latest, args=(config,), name="latest-drop", daemon=True).start()
+    # after the start: on a full restart the NATS server is up only now, and no process writes these two maps
+    threading.Thread(target=buckets.purge_old_copies, args=(config,), name="old-copy-purge", daemon=True).start()
     try:
         stay_until_stopped()
     finally:
