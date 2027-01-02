@@ -216,7 +216,9 @@ keeps no table of them. Three things add subjects:
   Any other event only a wildcard covers wakes the session once per wording on its subject: a later one that reads the same is acked with no line.
 
 A task whose kind has no table, or that names no kind, takes `[bridge.subscriptions.default]`; with no `default` table,
-or a rule with no subject, it subscribes its holder to the incident topics alone. A session left with no subject has no consumer.
+or a rule with no subject, it subscribes its holder to the incident topics alone. A file that declares no
+`[bridge.subscriptions.*]` table has a `default` of `claim = ["task.{task}.>"]`, so an answer wakes its holder; declare an
+empty `[bridge.subscriptions.default]` table to turn that off. A session left with no subject has no consumer.
 A subject in a rule is relative to the board and may not name `starpulse`; `serve` refuses a rule naming a value its
 event does not know. `board_subscribe` and `board_unsubscribe` ask the running bridge on
 `starpulse-bridge.<board>.subscription`, and the bridge applies the change under the same lock as its own grants, so it
@@ -973,7 +975,7 @@ Control session.
 - `store_dir` (text): Where JetStream keeps its streams. Default: `starpulse-nats` beside the config.
 - `sessions_dir` (text): Where `board_subscribe` and `sessions.inbox.register` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
 - `board` (text, default `"default"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
-- `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
+- `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects. A file declaring no table has a `default` of `claim = ["task.{task}.>"]`; an empty `[bridge.subscriptions.default]` turns it off.
 - `topics` (table of `IncidentTopicFile` table): The topics `board_incident` posts an incident to, `incident.<topic>.<key>`, each naming a shared thing tasks use, `[bridge.topics.<topic>]`: an open of an undeclared topic is refused. The board parks only the finder's task on the owner; a subscribed session judges its own hold. `global` (the board itself) is the one whose finder publishes straight to NATS and the one that pauses admission.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move for a recorded answer is written under the answering session, so a holder's own answer matches it. An answered move whose holder is told by the answer's own `holder_resume` line is marked quiet by the task actor, whatever this table says. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `quiet_checks` (list of text): The required checks a policy's command answers: a failing checks verdict whose every failed check is named here is acked without notifying the session, which the policy tells instead.
