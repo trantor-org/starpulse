@@ -363,6 +363,19 @@ describe("the Accounts card", () => {
     expect(patches).toEqual([{ rule: "manualTarget", target: "spare" }]);
   });
 
+  it("marks the account picked for Manual target when another setting is saved before it is answered", async () => {
+    await reload();
+    const held = gate();
+
+    await click("Manual target");
+    writing = held.shut;
+    await click("spare");
+    await click("Pause");
+    await held.open();
+
+    expect(pressed()).toEqual(["Manual target", "spare", "Pause"]);
+  });
+
   it("sends overlapping choices one at a time, and leaves Manual target open while an earlier one is saved", async () => {
     await reload();
     const first = gate();

@@ -32,17 +32,17 @@ RESUME_GRACE_S = 120.0
 def resume_through(
     routes: SessionReach,
     command: Callable[[str, str], list[str]],
-    turn_over: Callable[[str], bool] = lambda session: False,
+    turn_over: Callable[[str, Reach], bool] = lambda session, reach: False,
 ) -> Callable[[Registration, str], bool]:
     """Resume a session with `command(session, prompt)` on its account's machine, as `routes` starts it. One still up is
-    closed first once `turn_over` says its last turn ended, and is otherwise left alone, the resume False.
-    `MultiplexerError` when no account's route reaches it or that route is down."""
+    closed first once `turn_over`, reading on the machine `routes` finds, says its last turn ended, and is otherwise left
+    alone, the resume False. `MultiplexerError` when no account's route reaches it or that route is down."""
 
     def resume(registration: Registration, prompt: str) -> bool:
         session = registration.session
         routes.of(session, registration.config_dir)
         up = routes.running(session)
-        if (up and not turn_over(session)) or not routes.usable(session):  # refused before the close
+        if (up and not turn_over(session, routes.machine)) or not routes.usable(session):  # refused before the close
             return False
         resumed = command(session, prompt)
         with routes.reopening(session) if up else nullcontext():

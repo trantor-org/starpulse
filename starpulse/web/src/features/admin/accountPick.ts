@@ -27,6 +27,8 @@ export function useAccountPick(active: boolean) {
   const [saving, setSaving] = useState(false);
   /** How many saves were made, so a read that one overtook is dropped. */
   const saves = useRef(0);
+  /** The last save that chose a rule: only a later one takes Manual target back from an account being saved. */
+  const lastRule = useRef(0);
   const last = useRef(Promise.resolve());
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function useAccountPick(active: boolean) {
       const response = await apiFetch(ROUTE, { method: "PATCH", body: JSON.stringify(patch), signal });
       if (response.ok) {
         setKept((await response.json()) as AccountPickV1);
-        if (patch.target && saves.current === made) setChoosing(false);
+        if (patch.target && lastRule.current === made) setChoosing(false);
       } else {
         const reason = (await refusalOf(response)).message ?? `the server answered ${response.status}`;
         say(rowOf(patch), { kind: "refused", reason });
@@ -66,6 +68,7 @@ export function useAccountPick(active: boolean) {
   /** Sends `patch` once every save before it is answered, so the server keeps the last choice made. */
   const save = (patch: Patch) => {
     const made = (saves.current += 1);
+    if (patch.rule) lastRule.current = made;
     setSaving(true);
     say(rowOf(patch), { kind: "idle" });
     last.current = last.current

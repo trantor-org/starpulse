@@ -302,7 +302,10 @@ class AccountRoutes:
             found = starting(session) if usable else None
             return not (usable and found) or usable(found[0], session)
 
-        reach = SessionReach(of, partial(self.running, engine), start, close, usable=has_usage)
+        def machine(session: str) -> tuple[Account, Multiplexer] | None:
+            return self.machine_of(engine, session, mine, harness=harness)
+
+        reach = SessionReach(of, partial(self.running, engine), start, close, usable=has_usage, machine=machine)
         return reach if state is None else replace(reach, reopening=partial(reopened.reopening, state))
 
     def holding(

@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 
 from starpulse.sessions.adapters.outbound import resumed_sessions
 from starpulse.sessions.adapters.outbound.resumed_sessions import RESUME_GRACE_S, ResumedNotifier
+from starpulse.sessions.ports.harness import Reach
 from starpulse.sessions.ports.multiplexer import SessionReach
 from starpulse.sessions.ports.notify import Registration
 
@@ -46,7 +47,7 @@ def naming_worktree(command: Sequence[str], makes: str = "") -> list[str]:
 def resume_through(
     routes: SessionReach,
     agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
-    turn_over: Callable[[str], bool] = lambda session: False,
+    turn_over: Callable[[str, Reach], bool] = lambda session, reach: False,
 ) -> Callable[[Registration, str], bool]:
     """`resumed_sessions.resume_through` of a Cursor chat, on the model `agent` answers for it."""
 

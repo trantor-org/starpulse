@@ -216,7 +216,7 @@ def hold_run(state: Bucket, run: str, moment: str | None) -> None:
 
 
 def held_runs(state: Bucket) -> dict[str, str]:
-    """Each held run, to the moment whose retry takes it, as `hold_run` keeps them."""
+    """Each held run, to what `hold_run` keeps for it: the moment whose retry takes it, or what a later pass needs."""
     return kept.load_map(state, HELD_RUNS)
 
 

@@ -9,9 +9,12 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from starpulse.event_log.wakes.wake import StopEvent
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.sessions.ports.harness import Reach
 
 #: The task and the reason of the calls made here, each empty where none is named (`called_for`).
 CALLED_FOR: ContextVar[tuple[str, str]] = ContextVar("multiplexer_called_for", default=("", ""))
@@ -121,6 +124,10 @@ def _reopening_none(session: str) -> AbstractContextManager[None]:
     return nullcontext()
 
 
+def _finding_none(session: str) -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class SessionReach:
     """What reaches each session on its account's machine; by default no session is reached."""
@@ -140,6 +147,8 @@ class SessionReach:
     reopening: Callable[[str], AbstractContextManager[None]] = _reopening_none
     #: Whether the account a session `start` starts has usage left for it to be resumed on.
     usable: Callable[[str], bool] = lambda session: True
+    #: The account a session runs on and its adapter, for reading what only that machine holds.
+    machine: Reach = _finding_none
 
     def reaches(self, session: str, config_dir: str | None) -> bool:
         """Whether an adapter reaches the machine of `session`; `config_dir` is as `of` takes it."""

@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 
 from starpulse.sessions.adapters.outbound import resumed_sessions
 from starpulse.sessions.adapters.outbound.grok_build.models import model_flags
+from starpulse.sessions.ports.harness import Reach
 from starpulse.sessions.ports.multiplexer import SessionReach
 from starpulse.sessions.ports.notify import Registration
 
@@ -50,7 +51,7 @@ def reopening(session: str, agent: tuple[str, str | None] | None, prompt: str = 
 def resume_through(
     routes: SessionReach,
     agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
-    turn_over: Callable[[str], bool] = lambda session: False,
+    turn_over: Callable[[str, Reach], bool] = lambda session, reach: False,
 ) -> Callable[[Registration, str], bool]:
     """`resumed_sessions.resume_through` of a Grok session, on the model `agent` answers for it."""
     return resumed_sessions.resume_through(
