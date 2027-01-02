@@ -80,6 +80,7 @@ __all__ = [
     "ACTIONS_METRIC",
     "EARLY_ENDS_METRIC",
     "SKIPPED_METRIC",
+    "MESSAGE_CAUSES",
     "Moment",
     "PolicyActions",
 ]
@@ -107,6 +108,8 @@ Moment = tuple[dict[str, Any], list[dict[str, Any]], tuple[str, int] | None]
 #: whether what it holds back will stop them).
 Keeps = Callable[[str, Collection[str], Callable[[float], float | None], bool], bool]
 
+#: The `session_due` causes whose session only hears something: a `send_message` rule answers one as a `wake` does.
+MESSAGE_CAUSES = frozenset({"answer", "question", "blocker_done", "criteria_owed", "review_refused"})
 #: The actions that write the board, whose failure naming a locked database is the store's: held up, not failed.
 _BOARD_WRITES = ("set_task_field", "add_criterion", "create_task")
 #: How a held `launch` run waiting on a held stop of its task is marked, before the prompt it is to start with.
@@ -119,17 +122,20 @@ def _held_by(entry: Entry) -> str:
 
 
 class Due(NamedTuple):
-    """The `wake` rules a `session_due` change matched: the words they say, and what becomes of their runs."""
+    """The rules a `session_due` change matched that the task actor carries out: the words they say, whether one of them
+    is a `wake`, which alone may restart a stopped session, and what becomes of their runs."""
 
     words: str  # empty to reopen with nothing to read
+    wakes: bool
     ended: Callable[[str | None], None]  # ends each run: done, or failed with the reason given
     dropped: Callable[[], None]  # takes each back: the try was only held up, and the next raises its own
 
 
 class DueRules(Protocol):
-    """The rules that decide which sessions the task actor restarts on its own, as `PolicyActions` reads them."""
+    """The rules that decide which sessions the task actor restarts and messages on its own, as `PolicyActions` reads
+    them."""
 
-    def has_due(self, name: str, cause: str) -> bool: ...
+    def has_due(self, name: str, cause: str, *, restarts: bool = False) -> bool: ...
 
     def due(
         self,
@@ -138,11 +144,17 @@ class DueRules(Protocol):
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
         keeps: Keeps,
+        reason: str = "",
     ) -> Due | None: ...
 
 
 def _due(cause: str) -> dict[str, Any]:
     return {"point": "task_change", "field": "session_due", "value": cause}
+
+
+def _carried(cause: str, *, restarts: bool = False) -> tuple[str, ...]:
+    """The kinds of action the task actor carries out itself for `cause`, only a `wake` where it restarts a session."""
+    return ("wake", "send_message") if cause in MESSAGE_CAUSES and not restarts else ("wake",)
 
 
 def _joined(said: Iterable[str]) -> str:
@@ -568,11 +580,13 @@ class PolicyActions:
         ]
         return _joined(said)
 
-    def has_due(self, name: str, cause: str) -> bool:
-        """Whether a rule would wake `name`'s session for `cause`, asked before anything is done for that restart."""
+    def has_due(self, name: str, cause: str, *, restarts: bool = False) -> bool:
+        """Whether a rule would tell `name`'s session for `cause`, restarting it where `restarts`, asked before anything
+        is done for that."""
         if not (row := self._row(self._stream(name))):
             return False
-        return any(binding["action"]["kind"] == "wake" for *_, binding in self._bound(_due(cause), row))
+        kinds = _carried(cause, restarts=restarts)
+        return any(binding["action"]["kind"] in kinds for *_, binding in self._bound(_due(cause), row))
 
     def due(
         self,
@@ -581,24 +595,27 @@ class PolicyActions:
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str, bool, Said], bool],
         keeps: Keeps,
+        reason: str = "",
     ) -> Due | None:
-        """Raise `session_due` for `name` with `cause`: each rule on it runs as any other, and its `wake` rules are
-        answered for the caller to carry out; None where none wakes."""
+        """Raise `session_due` for `name` with `cause`, `reason` the words its rules fill `{reason}` with: each rule on it
+        runs as any other, and those the task actor carries out are answered for the caller; None where there is none."""
         if not (row := self._row(self._stream(name))):
             return None
-        woken: list[tuple[str, str]] = []
+        told_by: list[tuple[str, Mapping[str, Any]]] = []
         source, held_by = f"{cause}:{uuid4().hex}", f"due:{name}"
-        self._raise(source, _due(cause), row, self._policies_on(), None, starts, moves, 0, keeps, held_by, woken)
-        if not woken:
+        hook = {**_due(cause), "data": {"reason": reason}}
+        self._raise(source, hook, row, self._policies_on(), None, starts, moves, 0, keeps, held_by, told_by)
+        if not told_by:
             return None
-        runs = [run for run, _ in woken]
+        runs = [run for run, _ in told_by]
 
         def dropped() -> None:
             for run in runs:
                 self._runs.drop(run)
 
-        words = _joined(said for _, said in woken)
-        return Due(words, lambda failed: self._end(runs, failed), dropped)
+        words = _joined(action.get("text") or "" for _, action in told_by)
+        wakes = any(action["kind"] == "wake" for _, action in told_by)
+        return Due(words, wakes, lambda failed: self._end(runs, failed), dropped)
 
     def _tear_down(
         self,
@@ -711,7 +728,7 @@ class PolicyActions:
         depth: int,
         keeps: Keeps,
         held_by: str,
-        woken: list[tuple[str, str]] | None = None,
+        told_by: list[tuple[str, Mapping[str, Any]]] | None = None,
         earlier: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         conditions = running.conditions
@@ -727,8 +744,10 @@ class PolicyActions:
                 continue
             action, meeting = binding["action"], decided.pulls
             if field := {"send_message": "text", "launch": "prompt", "wake": "text"}.get(action["kind"]):
-                why = hook.get("data", {}).get("reason") or task.get("failure_reason", "")
-                action = {**action, field: _filled(action.get(field) or "", task["id"], str(why)[:REASON_CAP])}
+                why = str(hook.get("data", {}).get("reason") or task.get("failure_reason", ""))
+                if hook.get("field") != "session_due":  # the task actor's own words reach their session whole
+                    why = why[:REASON_CAP]
+                action = {**action, field: _filled(action.get(field) or "", task["id"], why)}
             if action["kind"] == "launch" and self._reopened(hook, task):
                 continue
             if action["kind"] == "merge_pull_requests" and meeting is not None:
@@ -747,8 +766,8 @@ class PolicyActions:
             )
             if run is None:  # it ended before this moment was handed again
                 continue
-            if woken is not None and action["kind"] == "wake":  # the caller carries it out and ends its run
-                woken.append((run, action.get("text") or ""))
+            if told_by is not None and action["kind"] in _carried(hook["value"]):  # the caller carries it out
+                told_by.append((run, action))
                 continue
             self._hold(run, None)
             uuid, stops = task.get("uuid"), action["kind"] == "stop"

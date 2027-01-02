@@ -20,6 +20,7 @@ from starpulse.sessions.ports.session import SessionRefused
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.actor.application.commands.policy_actions import Due
     from starpulse.event_log.state.bucket import Bucket
     from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
 
@@ -236,6 +237,7 @@ class RestartMixin:
                 self._lose(name, unreachable=True if unreachable else None, reopened=None)
 
             verb = "revive" if self._memory.has(name, "revive") else "resume"
+        cause_due = None if lost.owed else "answer" if verb == "revive" else "lost"
         # a Review task takes no slot, and waits for headroom
         if not self._room(name, verb, slot=not lost.operators, at_once=not lost.operators):
             logger.info("task actor: %s has no live session and its resume waits for room", name)
@@ -256,7 +258,8 @@ class RestartMixin:
                 self._memory.keep(name, reopened=True)  # until a turn runs in it, or the task leaves the lane
         cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
         # a start owed to a release is the `wake` rule's, which already spoke
-        if not (resumed := self._resume(name, again, cause=cause, due=None if lost.owed else "lost")):
+        reason = self._answer_notice(name) if cause_due == "answer" else ""
+        if not (resumed := self._resume(name, again, cause=cause, due=cause_due, reason=reason)):
             with self._lock:  # refused, nothing was reopened; unanswered (None), the start may still come
                 self._memory.keep(name, reopened="unanswered" if resumed is None and lost.parked else None)
             return
@@ -288,8 +291,14 @@ class RestartMixin:
         or its stop is heard and no session started. The actor then starts no session of its own."""
         return self._memory.has(name, "restarting") or self._restart_checkpoint(name) is not None
 
-    def _has_due(self: TaskActor, name: str, cause: str) -> bool:
-        return self._due_rules is not None and self._due_rules.has_due(name, cause)
+    def _has_due(self: TaskActor, name: str, cause: str, *, restarts: bool = False) -> bool:
+        return self._due_rules is not None and self._due_rules.has_due(name, cause, restarts=restarts)
+
+    def _raise_due(self: TaskActor, name: str, cause: str, reason: str = "") -> Due | None:
+        """Raise `session_due` for `name`: what the caller carries out for it, None where no rule says to."""
+        if self._due_rules is None:
+            return None
+        return self._due_rules.due(name, cause, self.policy_start, self.policy_move, self.policy_keeps, reason)
 
     def _resume(
         self: TaskActor,
@@ -300,6 +309,7 @@ class RestartMixin:
         cause: str,
         due: str | None = None,
         unsent: Callable[[str], None] | None = None,
+        reason: str = "",
     ) -> bool | None:
         """Run the actor's `resume`, one start, and arm the bound on its start. With `due` it is a restart of the actor's
         own: the rules for that cause say its words, and with none nothing is started; False then. A resume the board or the terminal did
@@ -313,8 +323,7 @@ class RestartMixin:
             with self._lock:
                 self._memory.keep(name, words=None)
         if due is not None:
-            if self._due_rules is not None:
-                raised = self._due_rules.due(name, due, self.policy_start, self.policy_move, self.policy_keeps)
+            raised = self._raise_due(name, due, reason)
             if raised is None:
                 logger.info("task actor: %s is not restarted: no rule wakes a session for %s", name, due)
                 with self._lock:
@@ -325,7 +334,7 @@ class RestartMixin:
         # armed before the call, which can outlast a settle: a start on its way is not one that never came
         self._deadlines.arm(_STARTED + name, self._wall() + self._limits.attach_s)
         try:
-            with self._caused(name, cause):
+            with self._caused(name, cause), self._under_answer(name, raised if due == "answer" else None):
                 self._idle(name, "resume")
         except Exception as error:
             if raised is not None:

@@ -32,11 +32,15 @@ POST /api/v1/policies, PATCH /api/v1/policies/{name}
                    included. A released task wakes and starts a session only where a `wake` binding on its release, the
                    `task_change` of `waiting` or its board move, has a condition that holds. A `wake` takes an optional `text`, filled as a `send_message` text is: a running
                    session is sent it and a stopped one is resumed with it; with none a stopped one reopens with nothing
-                   to read. The `task_change` of `session_due` is raised when the task actor would restart a session on
+                   to read. The `task_change` of `session_due` is raised when the task actor would restart or message a session on
                    its own, its value the cause: `lost` (the holder has no live session, and no move rule of the lane
                    holds), `start_unheard` (a started session never reported in), `usage_limit` (a session stopped on its
-                   account's usage limit) or `events` (events arrived for an ended session). With no `wake` binding on a
-                   cause, nothing is started for it.
+                   account's usage limit) or `events` (events arrived for an ended session). With no `wake` binding on one of these
+                   causes, nothing is started for it. Its message causes are `answer` (the operator answered),
+                   `question` (the board's open question), `blocker_done` (a task a Needs attention reason names is Done),
+                   `criteria_owed` (a task sent back from Review owes criteria) and `review_refused`: a `wake` or a
+                   `send_message` binding says the words, `{reason}` being the actor's own, only a `wake` restarts a stopped
+                   session, and with neither nothing is sent. An answer no binding delivers is said in a comment on its task.
                    The `task_change` of `label_added` is raised once for each label an edit puts on a task, its value that
                    label, so a binding acts when a label arrives and not on a later edit of the labels.
                    The `task_change` of `waiting` is raised when a task enters (`true`) or leaves (`false`) the waiting state.

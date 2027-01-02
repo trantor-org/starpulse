@@ -647,7 +647,7 @@ class DeriveMixin:
             self._start_failures.pop(name, None)
             if self._state is not None:
                 start_requests.forgive(self._state, name)
-        if reads_field(fact, "owed_criteria") and not self._wake_holder(name, "FEEDBACK", row.evidence):
+        if reads_field(fact, "owed_criteria") and not self._tell(name, "criteria_owed", row.evidence, "FEEDBACK"):
             logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
 
     def _care_for_session(self: TaskActor, agent: dict[str, Any], facts: list[str]) -> None:

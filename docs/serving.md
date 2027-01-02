@@ -1753,7 +1753,15 @@ A restart the actor makes on its own happens only where a `wake` rule binds its 
 ([Policies](endpoints/policies.md)): a lost session, a start that reported no session, a session stopped on its usage
 limit, and events for an ended session. A new install ships one rule for each, and the rule's `text` is what the session
 is told. The actor still holds such a restart back for room, after one with no progress, and for the other limits
-below. Resuming a session to read an operator's answer follows the lost-session rule when the holder is lost.
+below.
+
+The messages the actor sends on its own go by rule the same way: the operator's answer (`answer`), the board's open
+question (`question`), a Done task a Needs attention reason names (`blocker_done`), the criteria a task sent back from
+Review still owes (`criteria_owed`) and a refused move to Review (`review_refused`). A new install ships one rule for
+each, whose `text` is `{reason}`, the actor's own words: a `wake` for an answer and for owed criteria, a `send_message`
+for the rest, which never starts a session. The one answer rule covers every lane, an answer that keeps its task in
+Needs attention included, and restarts a holder that has ended. An answer no rule delivers is said in a comment on its
+task. An answer to a session its user stopped still arrives as that user's own prompt, and needs the `wake` rule.
 
 The rules pick a task's lane, and each rule's own condition tests that no rule it gives way to holds, so the order they
 are listed in means nothing. A task moves only along a move the Board machine draws from its lane. The rules `init`

@@ -272,7 +272,7 @@ class RecordsMixin:
             why = (
                 f"{name} is Done and the Needs attention reason names it: re-check that blocker, then resume or re-park"
             )
-            if not self._wake_holder(other, "FEEDBACK", why):
+            if not self._tell(other, "blocker_done", why, "FEEDBACK"):
                 logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
     def _moved(self: TaskActor, data: dict[str, Any]) -> None:

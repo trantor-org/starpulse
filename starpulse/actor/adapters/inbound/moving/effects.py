@@ -134,7 +134,8 @@ class EffectsMixin:
         if told:
             return True
         # the head goes in the wake too: without it a new head's line repeats the last one byte for byte
-        if not self._wake_holder(name, "REVIEW_REFUSED", reason, **({"head": heads} if heads else {})):
+        head = {"head": heads} if heads else {}
+        if not self._tell(name, "review_refused", reason, "REVIEW_REFUSED", **head):
             return True  # the wake and the note are both tried again on the next change
         self._memory.keep(name, refusals_told=[*self._memory.of(name).get("refusals_told", []), digest(note)])
         written = self._apply(name, {}, note)

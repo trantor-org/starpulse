@@ -16,7 +16,7 @@ from starpulse.actor.adapters.inbound.shared import (
     note_unsettled,
 )
 from starpulse.actor.adapters.outbound.task_memory import digest
-from starpulse.actor.application.commands.policy_actions import SILENCE_RECORDED
+from starpulse.actor.application.commands.policy_actions import SILENCE_RECORDED, Due
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import START_FAULT, StartFailure
 from starpulse.actor.model.move_rules import watches_field
@@ -49,6 +49,8 @@ _REFUSAL_CHARS = 300
 _PROMPTED_AGAIN = 1
 #: The sent row of an answer that kept its task in Needs attention.
 _HELD_ANSWER = "held_answer"
+#: Said on a task whose answer no rule delivers.
+_UNRULED_ANSWER = "No rule of the policy delivers answers, so no session was told of this one."
 
 
 class HolderUnreachable(ValueError):
@@ -96,6 +98,8 @@ class HolderIdleMixin:
         self._helpers_running = helpers_running
         #: The request each task asks the actor to carry out, read from its History.
         self._requests = requests
+        #: The `answer` rule a restart raised, per task, for the start it is making to submit the answer under.
+        self._answers_raised: dict[str, Due] = {}
 
     def events_handed(self: TaskActor) -> None:
         """The follower's callback for the events the bridge handed over: each task's are sent in its own turn."""
@@ -161,25 +165,43 @@ class HolderIdleMixin:
         session = prompt.get("session", "")
         return session not in prompt.get("ended", {}) and holds(holder, session, self._feed.continuation(name))
 
-    def _wake_answered(self: TaskActor, name: str) -> None:
+    def _answer_notice(self: TaskActor, name: str) -> str:
         at = datetime.fromtimestamp(self._wall(), self._feed.zone).strftime(
             "%H:%M:%S"
         )  # tells two answers' wakes apart
+        return f"Operator answer recorded at {at}: read it with `board_task` of {name} and act on it"
+
+    def _wake_answered(self: TaskActor, name: str) -> None:
         with self._lock:
             agent = self._feed.task(name, lean=True)
         # delivery drops a parked task's resume, unless it says the answer left the task parked
         held = {"held_answer": "true"} if agent and derivation.held_answer(agent) else {}
-        if not self._wake_holder(
-            name,
-            HOLDER_RESUME,
-            f"Operator answer recorded at {at}: read it with `board_task` of {name} and act on it",
-            **held,
-        ):
+        if not (due := self._raise_due(name, "answer", self._answer_notice(name))):
+            self._unruled_answer(name)
+            return
+        if due.words and not self._wake_holder(name, HOLDER_RESUME, due.words, **held):
+            due.dropped()
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
             self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after
             return
+        due.ended(None)
+        with self._lock:
+            self._memory.keep(name, answer_due=None)
         self._count_answer(name)
         self._send_held(name)
+
+    def _unruled_answer(self: TaskActor, name: str) -> None:
+        """Owe the answer of `name` no more, as no rule delivers it, and say so once on the task."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            self._memory.keep(name, answer_due=None, revive=None)
+            new = self._newly(name, "unruled_answer", derivation.answer_key(agent) if agent else None)
+        if new:
+            self._say_unruled(name)
+        self._send_held(name)
+
+    def _say_unruled(self: TaskActor, name: str) -> None:
+        self._apply(name, {}, _UNRULED_ANSWER, again=lambda: self._say_unruled(name))
 
     def _send_held(self: TaskActor, name: str) -> None:
         """Send the event lines held while `name` was parked to the session its answer or its move out finds alive,
@@ -208,14 +230,21 @@ class HolderIdleMixin:
             self._send_held(name)
             return
         self._owe_answer(name)
-        if self._stopped(name):
+        stopped = self._stopped(name)
+        told_running = not stopped and self._wakes_answered(name)
+        if not self._has_due(name, "answer", restarts=not told_running):
+            if due := self._raise_due(name, "answer", self._answer_notice(name)):  # a rule that only messages
+                due.ended("its session has ended, which only a `wake` rule restarts")
+            self._unruled_answer(name)
+            return
+        if stopped:
             self._submit_answer(name)
+            return
+        if told_running:
+            self._wake_answered(name)
             return
         with self._lock:
             self._memory.keep(name, answer_due=None)
-        if self._wakes_answered(name):
-            self._wake_answered(name)
-            return
         if blocked:
             self._unsend_held_answer(name)
             return
@@ -285,6 +314,9 @@ class HolderIdleMixin:
         if blocked:
             self._unsend_held_answer(name)
             return
+        if not self._has_due(name, "answer", restarts=True):
+            self._unruled_answer(name)
+            return
         if running is None:
             self._revive_answered(name)
             return
@@ -320,12 +352,29 @@ class HolderIdleMixin:
         with self._lock:
             agent = self._feed.task(name, lean=True)
         session, answer = self._stopped(name), derivation.answer_key(agent) if agent else None
+        raised = self._answers_raised.get(name)
         if session and answer:
-            start(name, answer=f"{name}: {answer}", reopen=session)
+            due = raised or self._raise_due(name, "answer", self._answer_notice(name))
+            if not (due and due.wakes):
+                if due:
+                    due.ended("only a `wake` rule submits an answer to a stopped session")
+                self._unruled_answer(name)
+                return False
+            try:
+                start(name, answer=f"{name}: {answer}", reopen=session)
+            except Exception as error:
+                if start_requests.moot(str(error)) or start_requests.transient(str(error)):
+                    due.dropped()
+                else:
+                    due.ended(str(error))
+                raise
+            due.ended(None)
         with self._lock:
             self._memory.keep(name, answer_due=None)
         if not (session and answer):
-            if answer:  # its user wrote to the session: the answer goes to its inbox
+            if answer and raised:  # its user wrote to the session, and the start's own words tell of the answer
+                self._count_answer(name)
+            elif answer:  # its user wrote to the session: the answer goes to its inbox
                 self.queued(name, partial(self._wake_answered, name))
             return False
         self._count_answer(name)
@@ -360,17 +409,35 @@ class HolderIdleMixin:
             return
         if not agent.get("stuck") and (holder in had or (self._memory.of(name).get("asked") or [None])[0] == stay):
             return  # its conversation holds the question, or it was already sent one this stay
-        line = chat_line(name, ask)
-        asked = [derivation.entered(agent), line]
+        line, entered = chat_line(name, ask), derivation.entered(agent)
+
+        def sent() -> bool:
+            prior = self._memory.of(name).get("asked")
+            return bool(prior) and prior[0] == entered and prior[-1] == line
+
+        if sent():
+            return
+        due = self._raise_due(name, "question", line)
+        words = due.words if due else ""
+        # the words published are what a handed-back line is known by, the question what it is not asked again by
+        asked = [entered, words, line] if words and words != line else [entered, line]
         with self._lock:  # one send, and no other write of the memory lost
             self._feed.repin()  # a pass pins its rows, and it may have been answered while its holder was asked about
             now = self._feed.task(name, lean=True)
-            if now is None or now.get("frozen") or now["state"] != self._feed.roles.attention:
+            stands = now is not None and not now.get("frozen") and now["state"] == self._feed.roles.attention
+            if (
+                stands
+                and derivation.unanswered(now) == ask
+                and derivation.entered(now) == entered
+                and not sent()
+                and (not words or session_lines.publish(self._log, holder, words))
+            ):
+                self._memory.keep(name, asked=asked, **({"question_turn": True} if words else {}))
+                if due:
+                    due.ended(None)
                 return
-            if derivation.unanswered(now) != ask or derivation.entered(now) != asked[0]:
-                return
-            if self._memory.of(name).get("asked") != asked and session_lines.publish(self._log, holder, line):
-                self._memory.keep(name, asked=asked, question_turn=True)
+        if due:
+            due.dropped()
 
     def _take_back_question(self: TaskActor, name: str) -> None:
         """Take the question out of the lines the bridge handed back for an ended session, whatever became of the task
@@ -708,6 +775,16 @@ class HolderIdleMixin:
             prompted.took(self._state, name, self._holder(name) or handed["session"], sending, lanes)
 
     @contextmanager
+    def _under_answer(self: TaskActor, name: str, due: Due | None) -> Generator[None]:
+        """Have the start made within submit the answer under the runs of `due`, which the caller raised and ends."""
+        if due is not None:
+            self._answers_raised[name] = due._replace(ended=lambda _: None, dropped=lambda: None)
+        try:
+            yield
+        finally:
+            self._answers_raised.pop(name, None)
+
+    @contextmanager
     def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:
         """Keep `cause` as why a session started within starts, for its binding; one no binding took goes with it."""
         if self._state is not None:
@@ -895,6 +972,22 @@ class HolderIdleMixin:
     def _texts(self: TaskActor, agent: dict[str, Any]) -> list[str]:
         comments = (self._read(agent["id"]) or {}).get("comments") or []
         return [str(comment.get("text") or "") for comment in comments]
+
+    def _tell(self: TaskActor, name: str, cause: str, reason: str, event: str, **data: str) -> bool:
+        """Publish `event` for the holder of `name` as the rules for `cause` say, with none nothing. False when the log
+        refused it."""
+        if not (due := self._raise_due(name, cause, reason)):
+            return True
+        agent = self._feed.task(name, lean=True)
+        # a line an ended session is handed restarts it while its task is worked, which `send_message` never does
+        if not due.wakes and agent and self._feed.roles.staffed(agent["state"]) and self._port.alive(name) is False:
+            due.ended("its session has ended, which only a `wake` rule restarts")
+            return True
+        if due.words and not self._wake_holder(name, event, due.words, **data):
+            due.dropped()
+            return False
+        due.ended(None)
+        return True
 
     def _wake_holder(self: TaskActor, name: str, event: str, reason: str, **data: str) -> bool:
         """Publish `event` on the task's topic, which the holder's consumer carries (`task.<id>.review_refused`); False

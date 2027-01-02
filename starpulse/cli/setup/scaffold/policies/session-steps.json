@@ -54,6 +54,31 @@
       "action": { "kind": "wake", "text": "Resume {task}" }
     },
     {
+      "name": "deliver-an-answer",
+      "hook": { "point": "task_change", "field": "session_due", "value": "answer" },
+      "action": { "kind": "wake", "text": "{reason}" }
+    },
+    {
+      "name": "ask-the-session-an-open-question",
+      "hook": { "point": "task_change", "field": "session_due", "value": "question" },
+      "action": { "kind": "send_message", "text": "{reason}" }
+    },
+    {
+      "name": "re-check-a-done-blocker",
+      "hook": { "point": "task_change", "field": "session_due", "value": "blocker_done" },
+      "action": { "kind": "send_message", "text": "{reason}" }
+    },
+    {
+      "name": "say-the-criteria-still-owed",
+      "hook": { "point": "task_change", "field": "session_due", "value": "criteria_owed" },
+      "action": { "kind": "wake", "text": "{reason}" }
+    },
+    {
+      "name": "say-why-review-was-refused",
+      "hook": { "point": "task_change", "field": "session_due", "value": "review_refused" },
+      "action": { "kind": "send_message", "text": "{reason}" }
+    },
+    {
       "name": "nudge-a-settled-session",
       "hook": { "point": "condition", "lane": "in_progress" },
       "condition": { "all": [{ "subject": "task", "field": "idle_settle", "op": "set" }] },

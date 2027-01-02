@@ -282,8 +282,13 @@ class SessionRowsMixin:
             agent = self._feed.task(name, lean=True)
             lost = derivation.lost_of(self._port, agent) if agent is not None else None
         # asked before the resume marks anything: a loss no rule answers is left as it was found
-        if lost is not None and lost.spent is None and (lost.owed or self._has_due(name, "lost")):
+        if lost is None or lost.spent is not None:
+            return
+        answering = self._memory.has(name, "revive")  # the resume that delivers an answer is the `answer` rule's
+        if lost.owed or self._has_due(name, "answer" if answering else "lost", restarts=True):
             self._resume_lost(name, lost)
+        elif answering:
+            self._unruled_answer(name)
 
     def _close_open(self: TaskActor, name: str, visit: tuple[str, float]) -> None:
         with self._lock:
