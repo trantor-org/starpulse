@@ -71,7 +71,7 @@ def memory_limit(context: str, table: MemoryFile) -> tuple[int, int]:
 PARSED_VALUES: dict[tuple[str, ...], dict[str, str]] = {
     ("board",): {
         **dict.fromkeys(("path", "machine", "alert_rules", "timezone", "render_approval"), "string"),
-        "cohort_milestone": "boolean",
+        **dict.fromkeys(("cohort_milestone", "one_spec_per_milestone"), "boolean"),
         **dict.fromkeys(("phase_machine", "delivery_phase"), "string"),
     },
     ("board", "actor"): dict.fromkeys(("repo", "merge_label", "owner_source"), "string"),
@@ -939,6 +939,8 @@ class ConfigFile(_Table):
                     raise ValueError(f"{key} must be text")
         if not isinstance(board.get("alert_rules", ""), str):
             raise ValueError("alert_rules must be text")
+        if not isinstance(board.get("one_spec_per_milestone", True), bool):
+            raise ValueError("one_spec_per_milestone must be true or false")
         return board
 
     @model_validator(mode="after")

@@ -802,6 +802,8 @@ documents = Table(
     Column("target_url", String, nullable=True),
     #: No foreign key: a reference outlives the document it cites, and deleting it deletes no target.
     Column("target_document_id", String, nullable=True),
+    #: The retry key the doc's create was sent under, which knows that create again; null for none.
+    Column("request_key", String, nullable=True),
     #: When the doc's row moved to the archive; null for an open doc and one archived before the store kept the time.
     Column("archived_on", UtcDateTime),
     Column("archive_reason", Text),

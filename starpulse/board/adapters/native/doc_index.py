@@ -151,8 +151,9 @@ class DocIndex:
     def page(
         self, groups: list[list[Term]], after: tuple[int, str] | None, limit: int
     ) -> tuple[list[tuple[tuple[int, str], Entry]], int]:
-        """The first `limit` docs the terms of `groups` (`type`, `id`, `archived`) keep that follow `after`, each at its
-        place (its number and row id), by place, and how many they keep; an `id` names a doc as `holding` finds it."""
+        """The first `limit` docs the terms of `groups` (`type`, `id`, `archived`, and the owner's `taskId` or
+        `milestoneId`) keep that follow `after`, each at its place (its number and row id), by place, and how many they
+        keep; an `id` names a doc as `holding` finds it."""
         if self.engine is None:
             return [], 0
         ids = {term.value for group in groups for term in group if term.field == "id"}
@@ -164,6 +165,8 @@ class DocIndex:
                 "type": lambda value: documents.c.type == value,
                 "id": lambda value: documents.c.key == keys[str(value)],
                 "archived": lambda value: documents.c.path.startswith(ARCHIVE) == value,
+                "taskId": lambda value: documents.c.task_id == value,
+                "milestoneId": lambda value: documents.c.milestone_id == value,
             },
         )
         following = [tuple_(number, documents.c.id) > after] if after else []
@@ -219,18 +222,20 @@ class DocIndex:
         *,
         filed: Mapping[str, Any] | None = None,
         reason: str | None = None,
+        single_spec: bool = False,
     ) -> Mapping[str, Any] | None:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the
         same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
         the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the write rules
         answer `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep. A row
         moving from `docs/` to the archive takes that time as `archived_on` and `reason` as `archive_reason`, which it
-        keeps there, and raises the doc's `ARCHIVED` event in the same transaction."""
+        keeps there, and raises the doc's `ARCHIVED` event in the same transaction. With `single_spec`, an open
+        `specification` of a milestone that has another one is answered `{spec}` and nothing is written."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
         archived = _archived(rows, replacing)
-        answer = _saved(self.engine, rows, replacing, filed, archived, reason)
+        answer = _saved(self.engine, rows, replacing, filed, archived, reason, single_spec)
         return answer if isinstance(answer, dict) else None
 
 
@@ -264,6 +269,7 @@ def _saved(
     filed: Mapping[str, Any] | None,
     archived: dict[str, Any] | None,
     reason: str | None,
+    single_spec: bool,
 ) -> Any:
     """What the write of the rows answered, made by the store's writer or here by its rules."""
     from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
@@ -276,6 +282,7 @@ def _saved(
         filed=None if filed is None else dict(filed),
         archived=archived,
         reason=reason,
+        single_spec=single_spec,
     )
     try:
         if (answer := client.send(engine.url.database, write)) is not None:

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from starpulse.views.adapters.inbound.api import admin, incidents, openapi, v1, v1_records
+from starpulse.views.adapters.inbound.api import admin, incidents, openapi, v1, v1_documents, v1_records
 from starpulse.views.adapters.inbound.api.streams import Streams
 from starpulse.views.adapters.inbound.api.table import ApiRoute
 from starpulse.views.adapters.inbound.compression import Encoded
@@ -63,5 +63,6 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *incidents.routes(api),
         *openapi.routes,
         *v1.routes(api),
+        *v1_documents.routes(api),
         *v1_records.routes(api),
     ]

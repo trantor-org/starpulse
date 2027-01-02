@@ -399,6 +399,28 @@ class SkillConflict(SkillRefusal, Conflict):
     code: Literal["skill_conflict"] = "skill_conflict"
 
 
+class DocumentTaskLinkRefused(BadRequest):
+    """A SPEC or POSTMORTEM filed under a task, which only a milestone holds."""
+
+    code: Literal["document_task_link_refused"] = "document_task_link_refused"
+    type: str
+    taskId: str
+
+    def _message(self) -> str:
+        return "A SPEC or POSTMORTEM belongs only to a milestone, not to a task."
+
+
+class DocumentSpecExists(Conflict):
+    """A second SPEC of a milestone, where the deployment keeps one."""
+
+    status_name: ClassVar[str] = "ALREADY_EXISTS"
+    code: Literal["document_spec_exists"] = "document_spec_exists"
+    milestoneId: str
+
+    def _message(self) -> str:
+        return "The milestone already has a SPEC; edit it instead."
+
+
 class StaleEdit(Conflict):
     """An edit refused because a field changed since the page read it: those fields with their current values."""
 
@@ -1726,6 +1748,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NeedsEventSubjects,
         InvalidAsk,
         TitleMissing,
+        DocumentTaskLinkRefused,
         NoIncidentSession,
         IncidentCitesNothing,
         IncidentTopicUndeclared,
@@ -1756,6 +1779,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         Conflict,
         SkillConflict,
         StaleEdit,
+        DocumentSpecExists,
         NotLive,
         AskRepeated,
         FinalSummaryMissing,

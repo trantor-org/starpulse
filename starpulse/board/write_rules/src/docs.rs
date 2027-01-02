@@ -22,6 +22,8 @@ struct Replaced {
     archived: (Option<String>, Option<String>),
     /// Its `task_id` with `milestone_id`, which the row replacing it keeps.
     owner: (Option<String>, Option<String>),
+    /// The retry key its create was sent under.
+    request_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +39,9 @@ pub struct PutDocs {
     archived: Option<Map<String, Value>>,
     /// Why they archive it.
     reason: Option<String>,
+    /// Whether a milestone keeps one open specification, which a second one is answered for rather than written.
+    #[serde(default)]
+    single_spec: bool,
 }
 
 #[derive(Deserialize)]
@@ -60,11 +65,16 @@ struct Filed {
     /// The least id of a doc to answer instead when its title and owner are this one's, none to answer no other.
     since: Option<String>,
     besides: Vec<String>,
+    /// The create's retry key, kept on the doc. With one, the doc to answer is the one filed under it, never one
+    /// that only shares the title.
+    #[serde(default)]
+    request_key: Option<String>,
 }
 
 impl PutDocs {
     /// Write the rows, each replacing the row of its path. A create answers `{held}` for the doc its owner already filed
-    /// under the title, and `{taken}` when another doc holds its number.
+    /// under its retry key, or under the title where it has none, and `{taken}` when another doc holds its number. With `single_spec`, a second open
+    /// specification of a milestone answers `{spec}`.
     ///
     /// # Errors
     /// When the store refuses a statement.
@@ -82,6 +92,9 @@ impl PutDocs {
                 return Ok(json!({ "taken": true }));
             }
         }
+        if self.single_spec && self.second_spec(db)? {
+            return Ok(json!({ "spec": true }));
+        }
         // only the send that removes the doc's open row archives it: a repeated one queues nothing
         if self.put(db)?
             && let Some(fields) = &self.archived
@@ -90,6 +103,25 @@ impl PutDocs {
             outbox::queue(db, "machine:events", &id, fields)?;
         }
         Ok(Value::Bool(true))
+    }
+
+    /// Whether a row is an open specification of a milestone that has another, the rows these replace aside.
+    fn second_spec(&self, db: &dyn Store) -> Result<bool, Stop> {
+        for doc in &self.rows {
+            if doc.r#type != "specification" || doc.path.starts_with(ARCHIVE) {
+                continue;
+            }
+            let held: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM documents WHERE milestone_id = ?1 AND type = 'specification' \
+                 AND path LIKE 'docs/%' AND path != ?2 AND path IS NOT ?3)",
+                bound![doc.milestone_id, doc.path, self.replacing],
+                |row| row.get(0),
+            )?;
+            if held {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Replace the rows of these paths, answering whether `replacing` had one. A row keeps the `created_by` and the UUID
@@ -106,7 +138,7 @@ impl PutDocs {
             let found = db
                 .query_row(
                     "DELETE FROM documents WHERE path = ?1 \
-                     RETURNING id, created_by, archived_on, archive_reason, task_id, milestone_id",
+                     RETURNING id, created_by, archived_on, archive_reason, task_id, milestone_id, request_key",
                     bound![path],
                     |row| {
                         Ok(Replaced {
@@ -114,6 +146,7 @@ impl PutDocs {
                             creator: row.get(1)?,
                             archived: (row.get(2)?, row.get(3)?),
                             owner: (row.get(4)?, row.get(5)?),
+                            request_key: row.get(6)?,
                         })
                     },
                 )
@@ -179,10 +212,18 @@ impl PutDocs {
                     .or(former)
                     .map_or((None, None), |row| row.archived.clone()),
             };
+            let request_key = before.or(former).map_or_else(
+                || {
+                    self.filed
+                        .as_ref()
+                        .and_then(|filed| filed.request_key.clone())
+                },
+                |row| row.request_key.clone(),
+            );
             db.execute(
                 "INSERT INTO documents (id, \"key\", path, title, type, names, task_id, milestone_id, created_by, \
-                 updated_by, archived_on, archive_reason, target_path, target_url, target_document_id) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                 updated_by, archived_on, archive_reason, target_path, target_url, target_document_id, request_key) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 bound![
                     chosen,
                     doc.key,
@@ -198,7 +239,8 @@ impl PutDocs {
                     archive_reason,
                     doc.target_path,
                     doc.target_url,
-                    doc.target_document_id
+                    doc.target_document_id,
+                    request_key
                 ],
             )?;
         }
@@ -217,11 +259,22 @@ impl Doc {
 }
 
 impl Filed {
-    /// The first open doc filed since `since` under `doc`'s title by its owner, its own row and `besides` left out.
+    /// The first doc its owner filed since `since` under the retry key, open or archived; with no key, the first open
+    /// one under `doc`'s title, its own row and `besides` left out.
     fn held(&self, db: &dyn Store, doc: &Doc) -> rusqlite::Result<Option<String>> {
         let Some(since) = &self.since else {
             return Ok(None);
         };
+        if let Some(key) = &self.request_key {
+            return db
+                .query_row(
+                    "SELECT \"key\" FROM documents WHERE id >= ?1 AND substr(id, 15, 1) = '7' AND request_key = ?2 \
+                     AND task_id IS ?3 AND milestone_id IS ?4 ORDER BY id LIMIT 1",
+                    bound![since, key, doc.task_id, doc.milestone_id],
+                    |row| row.get(0),
+                )
+                .optional();
+        }
         db.query_row(
                 "SELECT \"key\" FROM documents WHERE id >= ?1 AND substr(id, 15, 1) = '7' AND title = ?2 \
                  AND task_id IS ?3 AND milestone_id IS ?4 AND path LIKE 'docs/%' AND path != ?5 \

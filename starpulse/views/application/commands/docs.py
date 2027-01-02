@@ -55,7 +55,7 @@ def edit_doc_v1(request: DocPatchRequestV1, doc: str, board: NativeBoard) -> Acc
         write_steps.step("load")
         if current["archived"]:
             raise ArchivedNeedsRestore(ident=current["id"]).refused()
-        _write(board, current, request.fields.model_dump(exclude_none=True))
+        write_doc(board, current, request.fields.model_dump(exclude_none=True))
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
 
@@ -91,14 +91,14 @@ def _filed_as(board: NativeBoard, doc: str) -> Mapping[str, Any]:
     return record
 
 
-def _write(board: NativeBoard, current: Mapping[str, Any], fields: Mapping[str, Any]) -> None:
+def write_doc(board: NativeBoard, current: Mapping[str, Any], fields: Mapping[str, Any]) -> None:
     """Restore or move the doc as `fields` asks, then edit it; a refused edit leaves it where it was."""
     ident = current["id"]
     if current["archived"]:
         taken(board.restore_doc(ident, fields.get("folder", "")))
     elif "folder" in fields:
         taken(board.move_doc(ident, fields["folder"]))
-    edits = {name: fields[name] for name in ("title", "type", "body") if name in fields}
+    edits = {name: fields[name] for name in ("title", "type", "body", "target") if name in fields}
     todo = {name: value for name, value in edits.items() if value != current.get(name)}
     if todo and not (written := board.edit_doc(ident, todo)).ok:
         if current["archived"] or "folder" in fields:

@@ -215,3 +215,30 @@ POST, PATCH, DELETE, :undelete
                    archived from, a milestone with its specs. They name the writer in `X-StarPulse-Writer`, and a
                    request with no body still says `Content-Type: application/json`
 ```
+
+# Documents endpoints
+
+A document belongs to one task or one milestone, which its path names by UUID or key; no write changes it, and a
+document is not found under another parent. There is no list of every document.
+
+```text
+GET, POST /api/v1/tasks/{taskId}/documents, /api/v1/milestones/{milestoneId}/documents
+                   `GET` answers `{documents, nextPageToken, totalSize}`: `view` (`BASIC` by default), `pageSize`
+                   (default 50; at most 100), `pageToken` (of the same parent and `filter`) and `filter`, which compares
+                   `id`, `type` and `archived` with `=` or `!=`; archived documents are left out unless it names
+                   `archived` or only `id`. A milestone's spec is `filter=type="SPEC"`. `POST` files one and answers
+                   201: `{title, type, folder, body, extension, target}`. `type` is `SPEC`, `POSTMORTEM`, `REFERENCE` or
+                   `OTHER`; a task takes neither `SPEC` nor `POSTMORTEM` (400), and a milestone one open `SPEC` (409)
+                   unless `one_spec_per_milestone` is false. A `REFERENCE` has no body and a `target` of exactly one of
+                   `path`, `url` and `documentId`, the UUID of another document. A `POST` sent again under its retry
+                   key within an hour, after a restart too, answers the document it filed; another key files another
+GET, PATCH .../documents/{documentId}
+                   One document, `view` `FULL` by default. `PATCH` takes `{etag, fields}` (`title`, `body`, `folder`,
+                   `target`) and answers 409 for a stale `etag` or an archived document
+POST .../documents/{documentId}:archive, :unarchive
+                   Archives the document, or restores it to the folder it was archived from, and answers it in `view`.
+                   Neither takes a body or a reason, and there is no `DELETE`
+```
+
+A write takes its retry key in the `Idempotency-Key` header (1 to 128 characters). Every `/api` write that a
+`requestId` replays takes the header too.

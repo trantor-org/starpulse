@@ -13,6 +13,7 @@ __all__ = [
     "FLAGGED",
     "HELD",
     "MERGE_EVIDENCE",
+    "ONE_SPEC",
     "OPERATOR",
     "TASK_ACTOR",
     "LaneRequest",
@@ -32,6 +33,8 @@ __all__ = [
     "wait_refusal",
 ]
 
+#: The rule that refuses a second open `specification` of one milestone, where the board keeps one.
+ONE_SPEC = "one_spec"
 #: Who the page acts for, which it names on every write it makes.
 OPERATOR = "operator"
 #: The most characters one board comment holds: the agent CLI refuses a longer one, and the task actor clips its own.

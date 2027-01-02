@@ -33,6 +33,8 @@ class Document(BaseModel):
     target_path: str | None = None
     target_url: str | None = None
     target_document_id: str | None = None
+    #: The retry key the doc's create was sent under; None for none.
+    request_key: str | None = None
     archived_on: datetime | None = None
     archive_reason: str | None = None
     created_by: str = ""
