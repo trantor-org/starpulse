@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.event_log.sessions import cursor_sessions
@@ -134,7 +135,7 @@ class ResumedSessions(ABC):
     def worktree_remove(self, session: str) -> list[str]:
         return []  # neither removes a worktree by its session's id
 
-    def worktree_folder(self, folder: Path, worktree: str) -> Path | None:
+    def worktree_folder(self, folder: Path, worktree: str, run: Callable[..., Any]) -> Path | None:
         return None  # under its machine's home folder, not under `folder`
 
     def command_prompt(self, command: Sequence[str]) -> str:

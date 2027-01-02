@@ -71,7 +71,12 @@ class AwaitingReport:
         sending = {subject: (line.text, line.payload, line.asked) for subject, line in rest.items()}
         lanes = {line.text: line.lane for line in rest.values() if line.lane}
         prompted.sent(self.state, session, sending, time.time(), done, lanes)
-        if self.inner.notify(registration, list(rest.values()), ended):
+        try:
+            woken = self.inner.notify(registration, list(rest.values()), ended)
+        except Exception:
+            prompted.keep(self.state, session, prompt)
+            raise
+        if woken:
             self.woke(session)
         else:
             prompted.keep(self.state, session, prompt)

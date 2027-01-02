@@ -64,6 +64,15 @@ for kept in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl; do
 done
 exit 1
 """
+#: Prints the folder Claude Code puts the worktrees of the repository here under: its main checkout's root, also from a
+#: linked worktree, or the bare repository a linked worktree belongs to; fails outside a repository and in a bare
+#: repository itself, where Claude Code makes no worktree.
+_WORKTREES_ROOT = """
+own=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 1
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 1
+[ "$own" = "$common" ] && exec git rev-parse --show-toplevel 2>/dev/null
+printf '%s\\n' "${common%/.git}"
+"""
 
 
 class ClaudeCodeSessions:
@@ -119,8 +128,9 @@ class ClaudeCodeSessions:
         # pass the flags it offers to discard them
         return ["claude", "rm", session]
 
-    def worktree_folder(self, folder: Path, worktree: str) -> Path | None:
-        return folder / ".claude" / "worktrees" / worktree
+    def worktree_folder(self, folder: Path, worktree: str, run: Callable[..., Any]) -> Path | None:
+        done = run(["sh", "-c", _WORKTREES_ROOT], cwd=folder, capture_output=True, text=True, check=False, timeout=60)
+        return Path(done.stdout.strip()) / ".claude" / "worktrees" / worktree if done.returncode == 0 else None
 
     def launch(
         self,

@@ -1194,7 +1194,7 @@ plus the settings the Autopilot card writes:
   "sessionCap": null,
   "cpuLimit": 95.0,
   "memoryLimit": null,
-  "pauses": {"claude": "2026-09-01T18:00:00Z"},
+  "pauses": {"claude-code": "2026-09-01T18:00:00Z"},
   "theme": {"pack": "starpulse", "background": "slate", "imported": []},
   "prefs": {"scale": 100, "motion": true, "opensOn": "star-map", "density": "comfortable", "clock": "24"},
   "timezone": "UTC"
@@ -1235,7 +1235,7 @@ scheduler setting publishes one. `status` holds:
 }
 ```
 
-`harness` is the selected harness (default `claude`), which the loop starts sessions on while it has usage left (Dispatch,
+`harness` is the selected harness (default `claude-code`), which the loop starts sessions on while it has usage left (Dispatch,
 below); `PATCH /api/v1/admin` with `{"harness": "<name>"}` selects another.
 `quietHours` is the daily window in which the loop admits nothing, or `null` for none (see Quiet hours below).
 `dimensions` lists `cpu`, `memory`, `sessions` and `review` in that order, each as its use against its limit; the

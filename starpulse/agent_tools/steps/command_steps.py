@@ -38,6 +38,8 @@ PR_TEMPLATES = (
 _FILLED = {"task", "worktree", "args"}
 #: How much of a step's output a reply keeps, from its end: a verdict is printed last.
 _OUTPUT_TAIL = 20_000
+#: The least time a read for a bounded call is given, so a call at its limit still hears from a machine that answers.
+_READ_FLOOR_S = 5.0
 # prints `$1`'s settings file `$2`: exit 3 when it has none, 4 when it is left at the root
 _READ_SETTINGS = 'if [ -f "$1/$2" ]; then cat "$1/$2"; elif [ -f "$1/starpulse.toml" ]; then exit 4; else exit 3; fi'
 # prints the first of the files after `$1` that `$1` holds
@@ -47,13 +49,17 @@ _FIRST_FILE = 'cd "$1" 2>/dev/null || exit 0; shift; for f; do [ -f "$f" ] && { 
 _CACHE_LOCK = threading.Lock()
 # where a command that names its own paths runs
 _ANYWHERE = PurePosixPath("/")
-# prints the machine, the commit, a line that is empty when nothing is changed or untracked and else sums what is (both
-# empty in a folder that is no git checkout), and the sum of each argument after `$1` that names a file
+# prints the machine, the commit, a line that is empty when nothing is changed or untracked and else sums what is, the
+# untracked files' contents included (both empty in a folder that is no git checkout), and the sum of each argument
+# after `$1` that names a file. `status` names an untracked file alone, so those are summed from the checkout's top;
+# `cksum` goes on past one it cannot read, as a nested repository or a link to nothing
 _CHECKOUT = (
     'cd "$1" 2>/dev/null || exit 1; shift; '
     "if head=$(git rev-parse HEAD 2>/dev/null) && "
     "changes=$(git --no-optional-locks status --porcelain && git --no-optional-locks diff --no-ext-diff HEAD); "
-    'then changes=${changes:+$(printf %s "$changes" | cksum)}; else head= changes=; fi; '
+    'then changes=$changes$(cd "$(git rev-parse --show-toplevel)" && '
+    "git --no-optional-locks ls-files -z --others --exclude-standard | xargs -0 -r cksum -- 2>/dev/null); "
+    'changes=${changes:+$(printf %s "$changes" | cksum)}; else head= changes=; fi; '
     'printf "%s\\n" "$(uname -n)" "$head" "$changes"; '
     'for a; do if [ -f "$a" ]; then cksum "$a"; fi; done'
 )
@@ -125,7 +131,11 @@ def asked(
         raise CliError("unavailable", str(exc)) from exc
 
 
-def _script(route: Multiplexer, script: str, *args: str, timeout: float | None = None) -> Completed:
+def _script(
+    route: Multiplexer, script: str, *args: str, timeout: float | None = None, deadline: float | None = None
+) -> Completed:
+    if deadline is not None:
+        timeout = max(_READ_FLOOR_S, deadline - time.monotonic())
     return asked(route, ["sh", "-c", script, "sh", *args], timeout=timeout)
 
 
@@ -135,9 +145,9 @@ def holds_project(directory: Path, route: Multiplexer, timeout: float) -> bool:
     return not _script(route, script, str(directory), SETTINGS.as_posix(), timeout=timeout).exit_code
 
 
-def _settings(directory: Path, route: Multiplexer) -> str | None:
+def _settings(directory: Path, route: Multiplexer, deadline: float | None) -> str | None:
     """The text of `directory`'s settings file, None when it has none."""
-    done = _script(route, _READ_SETTINGS, str(directory), SETTINGS.as_posix())
+    done = _script(route, _READ_SETTINGS, str(directory), SETTINGS.as_posix(), deadline=deadline)
     if done.exit_code == 3:
         return None
     if done.exit_code == 4:
@@ -147,10 +157,10 @@ def _settings(directory: Path, route: Multiplexer) -> str | None:
     return done.output
 
 
-def _load_project(directory: Path, route: Multiplexer) -> Project:
+def _load_project(directory: Path, route: Multiplexer, deadline: float | None) -> Project:
     """The `[project]` table alone, without its own keys this release does not know, so a key that only a newer
     release knows, there or in another table, never refuses a step."""
-    text = _settings(directory, route)
+    text = _settings(directory, route, deadline)
     if text is None:
         return Project()
     with _CACHE_LOCK:
@@ -163,22 +173,22 @@ def _parsed_project(text: str) -> Project:
     return Project() if raw is None else parse_project(raw, ignore_unknown=True)
 
 
-def _superproject(directory: Path, name: str, route: Multiplexer) -> Path | None:
+def _superproject(directory: Path, name: str, route: Multiplexer, deadline: float | None) -> Path | None:
     """The nearest checkout enclosing `directory` whose config maps `name`, where a child worktree's step runs."""
     for parent in directory.parents:
         try:
-            if name in _load_project(parent, route).commands:
+            if name in _load_project(parent, route, deadline).commands:
                 return parent
         except OSError, ValueError:
             continue
     return None
 
 
-def _tool_project(directory: Path, name: str, route: Multiplexer) -> Project:
+def _tool_project(directory: Path, name: str, route: Multiplexer, deadline: float | None = None) -> Project:
     """`directory`'s project, which maps `name`."""
-    project = load_project(directory, route)
+    project = load_project(directory, route, deadline)
     if name not in project.commands:
-        parent = _superproject(directory, name, route)
+        parent = _superproject(directory, name, route, deadline)
         where = f'; run it with cwd {parent} and args {{"worktree": "{directory}"}}' if parent else ""
         message = f"no [project.commands] entry {name}{where}; do the step as {FALLBACK} says"
         raise CliError("not_found", message, fallback=FALLBACK)
@@ -218,8 +228,14 @@ def _ran(
     return {**report, "output": output}
 
 
-def _checkout(route: Multiplexer, directory: Path, argv: list[str], timeout: float | None = None) -> _Read | None:
-    done = _script(route, _CHECKOUT, str(directory), *argv, timeout=timeout)
+def _checkout(
+    route: Multiplexer,
+    directory: Path,
+    argv: list[str],
+    timeout: float | None = None,
+    deadline: float | None = None,
+) -> _Read | None:
+    done = _script(route, _CHECKOUT, str(directory), *argv, timeout=timeout, deadline=deadline)
     if done.exit_code:
         return None
     machine, commit, changes, *files = done.output.splitlines()
@@ -286,7 +302,9 @@ def _there(
         with _UNREAD_LOCK:
             run = _UNREAD.get(key)
         settled = run is not None and run.done.done()
-        now = _checkout(route, directory, argv)  # read after a recorded run, so it holds all that run changed
+        now = _checkout(
+            route, directory, argv, None, deadline
+        )  # read after a recorded run, so it holds all that run changed
         with _UNREAD_LOCK:  # held across the start, so two calls made together start one run; never across a wait
             if _UNREAD.get(key) is not run:
                 continue
@@ -358,8 +376,10 @@ def run(
 ) -> dict[str, Any]:
     """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs
     behind the project's `prefix`, with `env` added to the environment of `route`'s machine. `answer_within` bounds the
-    wait, counted from `started` when that is given."""
-    project = _tool_project(directory, name, route)
+    wait, counted from `started` when that is given; a read of the machine that outlasts it refuses the step."""
+    started = time.monotonic() if started is None else started
+    deadline = None if answer_within is None else started + answer_within
+    project = _tool_project(directory, name, route, deadline)
     named = {"worktree": str(directory), **({"task": task} if task else {}), **(values or {})}
     filled = _Values(named, lambda key: "task" if key == "task" else f"args.{key}")
     argv = [*project.prefix, *_argv(project.commands[name], filled, extra)]
@@ -387,10 +407,10 @@ def ask_search(directory: Path, question: str, env: Mapping[str, str], within: f
     return f"\n\n{ASK_SEARCH} failed; the ask is recorded. Run `{shlex.join(argv)}` before ending the turn."
 
 
-def load_project(directory: Path, route: Multiplexer) -> Project:
+def load_project(directory: Path, route: Multiplexer, deadline: float | None = None) -> Project:
     """The `[project]` table of `directory`'s settings file, the empty one when it has none."""
     try:
-        return _load_project(directory, route)
+        return _load_project(directory, route, deadline)
     except (OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
 

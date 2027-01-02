@@ -68,16 +68,26 @@ def sent(
     again = before is not None and carries(before, {subject: line[0] for subject, line in lines.items()})
     record = {"lines": {subject: list(line) for subject, line in lines.items()}, "at": at}
     record["tries"] = before["tries"] + 1 if again else 1
+    if before is not None and _heard(before):  # its report's writes failed: counted before it is replaced
+        had(state, before["session"], before["lines"], before.get("lanes"), once=True)
     keep(state, key, record | ({"done": dict(done)} if done else {}) | ({"lanes": dict(lanes)} if lanes else {}))
 
 
-def had(state: Bucket, session: str, lines: Lines, lanes: Mapping[str, str] | None = None) -> None:
-    """`session` has `lines`: have the bridge count them, each judged one by its lane of `lanes`, by text."""
+def had(
+    state: Bucket, session: str, lines: Lines, lanes: Mapping[str, str] | None = None, *, once: bool = False
+) -> None:
+    """`session` has `lines`: have the bridge count them, each judged one by its lane of `lanes`, by text. With `once`,
+    a line still waiting to be counted is not added again, for a caller that may be repeating a write."""
     judged = {line[0]: lanes[line[0]] for line in lines.values() if line[0] in lanes} if lanes else {}
     if judged:  # before the rows, whose write is what the count follows
         kept.swap_entry(state, LANES, session, lambda before: {**(before or {}), **judged})
     rows = [[subject, *line] for subject, line in lines.items()]
-    kept.swap_entry(state, HAD, session, lambda before: [*(before or []), *rows])
+
+    def add(before: Any) -> list[Any]:
+        waiting = before or []
+        return [*waiting, *(row for row in rows if not (once and row in waiting))]
+
+    kept.swap_entry(state, HAD, session, add)
 
 
 def forwarded(state: Bucket, task: str, lines: Lines) -> None:
@@ -100,8 +110,16 @@ def _first(record: dict[str, Any], mark: str, session: str, at: float) -> dict[s
     return {**record, mark: {**times, session: min(at, times.get(session, at))}}
 
 
+def _heard(record: Mapping[str, Any]) -> bool:
+    """Whether the session `record` names reported a start of this prompt."""
+    session = record.get("session", "")
+    heard = record.get("heard", {}).get(session)
+    return heard is not None and heard <= record.get("ended", {}).get(session, heard)
+
+
 def _settle(state: Bucket, task: str, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
-    """Apply `change` to the prompt kept for `task`, and take its lines once the session it names has reported it."""
+    """Apply `change` to the prompt kept for `task`, and take its lines once the session it names has reported it. The
+    prompt is dropped only after both writes, so one that fails leaves it for a later report to take them."""
     claimed: list[dict[str, Any]] = []
 
     def swap(record: Any) -> Any:
@@ -109,17 +127,20 @@ def _settle(state: Bucket, task: str, change: Callable[[dict[str, Any]], dict[st
         if not isinstance(record, dict):
             return record
         record = change(record)
-        session = record.get("session", "")
-        heard = record.get("heard", {}).get(session)
-        if heard is None or heard > record.get("ended", {}).get(session, heard):
-            return record
-        claimed.append(record)
-        return None
+        if _heard(record):
+            claimed.append(record)
+        return record
 
     kept.swap_entry(state, PROMPTED, task, swap)
-    for record in claimed:
-        had(state, record["session"], record["lines"], record.get("lanes"))
+    for record in claimed:  # each write is safe to repeat
         start_requests.handed_sent(state, task, {subject: line[0] for subject, line in record["lines"].items()})
+        had(state, record["session"], record["lines"], record.get("lanes"), once=True)
+        kept.swap_entry(state, PROMPTED, task, partial(_dropped, record["at"]))
+
+
+def _dropped(at: float, record: Any) -> Any:
+    """None for the prompt sent at `at`; one sent since stays."""
+    return None if isinstance(record, dict) and record["at"] == at else record
 
 
 def named(state: Bucket, task: str, session: str) -> None:
@@ -143,9 +164,18 @@ def reported(state: Bucket, session: str, task: str | None, at: float) -> None:
         _settle(state, task, partial(_first, mark="heard", session=session, at=at))
     record = of(state, session)
     if record and record["lines"] and record["at"] <= at <= record.get("ended", {}).get(session, at):
-        had(state, session, record["lines"], record.get("lanes"))
-        done = record.get("done", {}) | {subject: line[0] for subject, line in record["lines"].items()}
-        keep(state, session, {**record, "lines": {}, "done": done})
+        had(state, session, record["lines"], record.get("lanes"), once=True)
+        texts = {subject: line[0] for subject, line in record["lines"].items()}
+        kept.swap_entry(state, PROMPTED, session, partial(_done, texts))
+
+
+def _done(counted: Mapping[str, str], record: Any) -> Any:
+    """`record` with each line of `counted`, texts by subject, moved to `done`: one sent since stays in `lines`."""
+    if not isinstance(record, dict):
+        return record
+    moved = {subject: line[0] for subject, line in record["lines"].items() if counted.get(subject) == line[0]}
+    left = {subject: line for subject, line in record["lines"].items() if subject not in moved}
+    return {**record, "lines": left, "done": record.get("done", {}) | moved}
 
 
 def _drop(counted: int, rows: Any) -> list[Any] | None:
