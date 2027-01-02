@@ -349,6 +349,17 @@
         ]
       },
       "action": { "kind": "post_event", "machine": "board", "event": "START" }
+    },
+    {
+      "name": "needs_attention-move_requested",
+      "hook": { "point": "condition", "lane": "needs_attention" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "OPERATOR_MOVE" }
     }
   ],
   "roles": {

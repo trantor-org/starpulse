@@ -349,6 +349,13 @@ def _barred(feed: BoardFeed, lane: str, who: Who) -> bool:
     return bool(edges) and all(bars((move.get("guard") or {}).get("unless"), facts) for move in edges)
 
 
+def _archive_barred(feed: BoardFeed, who: Who) -> bool:
+    """`_barred` of the archive, the exit from the attention lane to a state that is no lane."""
+    source = feed.roles.meant(ATTENTION)
+    ends = {move["target"] for move in feed.machines["board"]["transitions"] if move["source"] == source}
+    return any(_barred(feed, end, who) for end in ends - set(feed.roles.lanes))
+
+
 def _moving(
     request: TaskPatchRequest,
     feed: BoardFeed,
@@ -438,6 +445,11 @@ def _not_the_holder(who: Who, changes: Mapping[str, Any]) -> str:
     return f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes)) or 'parkNote'}"
 
 
+def _still_asked(task: str) -> Refusal:
+    error = f"{task} is parked on a question the operator has not answered: it stays in Needs attention until they do"
+    return SkillConflict(error=error, skill="").refused()
+
+
 def _move_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusal | None:
     """The refusal of the move of `task` the store's writer names in `answer`, None for a refusal of no move."""
     match answer["refused"]:
@@ -448,8 +460,7 @@ def _move_refusal(feed: BoardFeed, task: str, answer: dict[str, Any]) -> Refusal
         case "started_not_ready":
             return StartedNotReady(task=task).refused()
         case "ask_unanswered":
-            error = f"{task} is parked on a question the operator has not answered: it stays in Needs attention until they do"
-            return SkillConflict(error=error, skill="").refused()
+            return _still_asked(task)
         case "not_an_edit":
             return _not_an_edit(task, _request_for(feed.roles, answer["state"], answer["column"]))
         case "no_such_move":
@@ -620,6 +631,14 @@ def _archive_one(
             return Archived(task=task, requested=False)  # a retry of a write that applied
         raise not_held(feed, task)
     requested = who.actor == AGENT and state != feed.roles.resting_end
+    # a request is no move, so the writer never judges it: a board that guards the archive edge refuses it here
+    if (
+        requested
+        and state == feed.roles.meant(ATTENTION)
+        and _archive_barred(feed, who)
+        and start_criteria.unanswered((feed.task(task, lean=True) or {}).get("start_criteria") or [])
+    ):
+        raise _still_asked(task)
     if requested:
         # the comment opens as an archive's does, so the board's archive rule asks the same reason of the request
         asked = LaneRequest("archive", who.created_by, reason.strip())
