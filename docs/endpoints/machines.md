@@ -10,9 +10,9 @@ GET /api/v1/machines
                    `sub-machine`; `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
 GET /api/v1/machines/{name}/history
                    `{position, history, nextPageToken, totalSize}`: what happened in a machine, the Board included, newest
-                   first, one entry an event: `{id, machine, key, taskId, from, to, event, by, occurredOn, latest, final}`. A
+                   first, one entry an event: `{id, machine, key, keyLabel, keyZeros, keyNumber, keySuffix, taskId, from, to, event, by, occurredOn, latest, final}`. A
                    `name` of `-` reads every machine the server serves (AIP-159). `key` is the task's key, or the thing's own
-                   id where there is no task (`taskId` null). `id` is the UUID of the event's row, or of the thing's row on a machine that keeps no history. `from` is null when no earlier state is kept, `to` when the
+                   id where there is no task (`taskId` and the four key parts null). `id` is the UUID of the event's row, or of the thing's row on a machine that keeps no history. `from` is null when no earlier state is kept, `to` when the
                    event recorded none, and `by` when no sender was; `latest` marks a thing's newest entry in its machine,
                    `final` a `to` that ends it. It takes `pageSize` (default 50, at most 500, or 100 on `-` with
                    no `taskId`, `key` or `open`), `pageToken` and `filter`:
@@ -36,7 +36,8 @@ POST /api/v1/machines/{name}:transition
                    comment on the task. The operator's wakes the session that runs the task, unless the task is in a
                    lane that closes its session: that one, like one that ended, reads it when it resumes. On the Board
                    the task's `moved` event is that wake, sent once the move and its comment are written. A session's
-                   move the task actor makes needs a `comment`. The answer is the move, `{id, machine, key, taskId, from, to,
+                   move the task actor makes needs a `comment`. The answer is the move, `{id, machine, key, keyLabel,
+                   keyZeros, keyNumber, keySuffix, taskId, from, to,
                    event, by, occurredOn, latest, final, warnings}`: 200 once it is made, 202 with `occurredOn` null
                    while the task actor has to make it, as `id`, the UUID of the move's row, is. A Board move is judged by the board's rules and lands as a write of the
                    task. The phase machine takes only the event `:finishPhase`

@@ -50,6 +50,17 @@ def key_parts(key: str) -> dict[str, str | int]:
     return {"key_label": label, "key_zeros": zeros, "key_number": int(number), "key_suffix": suffix}
 
 
+def reply_key_parts(key: str | None) -> dict[str, str | int | None]:
+    """The parts of a task's `key` under the names a reply sends them, each None for the `key` None of no task."""
+    held = key_parts(key) if key is not None else {}
+    return {
+        "keyLabel": held.get("key_label"),
+        "keyZeros": held.get("key_zeros"),
+        "keyNumber": held.get("key_number"),
+        "keySuffix": held.get("key_suffix"),
+    }
+
+
 def native_keys(prefix: str = DEFAULT_PREFIX) -> TaskKeys:
     """Task keys `<prefix>-N` (and subtasks `<prefix>-N.M`) and the branches that name them, read in any case and
     named in the case of `prefix`."""

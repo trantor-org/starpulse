@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import Connection
 
 from starpulse.contracts.requests.filters import Term
+from starpulse.contracts.tasks.keys import reply_key_parts
 from starpulse.event_log.readmodel.tables import NEWEST_AT, NEWEST_EVENT, lane_of
 from starpulse.event_log.schema.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, micros_sql, stored
 
@@ -312,6 +313,7 @@ def _entry(
         "id": row,
         "machine": machine,
         "key": key,
+        **reply_key_parts(key if task else None),
         "taskId": task,
         "from": before,
         "to": to,

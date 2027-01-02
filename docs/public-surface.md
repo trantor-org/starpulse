@@ -352,7 +352,8 @@ next settle. A session on an account with no `adapter`, or on none that can be t
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename) and `key` (the handle it is filed
 under). Every `{id}` path (`/api/v1/tasks/{id}`, `/api/v1/docs/{id}`, `/api/v1/milestones/{id}`) takes the UUID, the key
-or an alias. A doc or milestone read answers the item itself, with no `doc` or `milestone` wrapper.
+or an alias. A task answers the key's parts beside it (`docs/endpoints/tasks.md`). A doc or milestone read answers the
+item itself, with no `doc` or `milestone` wrapper.
 
 The OpenAPI document is generated from the routes and not tracked, and lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PATCH /api/v1/admin` and `/api/v1/harnesses`, `GET /api/v1/doctor`, `GET /api/v1/health`, `GET /api/v1/board`, `GET /api/v1/scheduler` and `GET /api/v1/sessions` answer the models the document declares for them.
 

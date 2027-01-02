@@ -32,6 +32,7 @@ _CRITERION = {
 _LISTED: dict[str, Any] = {
     "id": s.TASK_ID,
     "key": s.TASK,
+    **s.KEY_PARTS,
     "title": s.TASK_TITLE,
     "state": s.WORKING,
     "assignee": s.SESSION,
@@ -153,6 +154,7 @@ _SPEND_RECORD = {
     "id": s.ROW_ID,
     "taskId": s.TASK_ID,
     "key": s.TASK,
+    **s.KEY_PARTS,
     "title": s.TASK_TITLE,
     "kind": "execute",
     "size": 3,

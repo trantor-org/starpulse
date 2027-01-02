@@ -6,6 +6,8 @@ PREFIX = "PROJ"
 TASK = "PROJ-45"
 TASK_ID = "0199a1c2-7d3e-7b4a-9c1f-2a6b5d8e4f10"
 TASK_TITLE = "Page the orders list"
+#: The parts of `TASK`, which a reply sends beside it.
+KEY_PARTS = {"keyLabel": PREFIX, "keyZeros": "", "keyNumber": 45, "keySuffix": ""}
 EARLIER_TASK = "PROJ-44"
 EARLIER_TASK_ID = "01999f08-1b6c-7a2d-8e43-5c9d0f7a2b61"
 #: The UUID StarPulse gives the row of `SESSION`.
@@ -51,6 +53,7 @@ ENTRY = {
     "id": ROW_ID,
     "machine": MACHINE,
     "key": TASK,
+    **KEY_PARTS,
     "taskId": TASK_ID,
     "from": "start",
     "to": "open",
@@ -65,6 +68,7 @@ ROW = {
     "id": ROW_ID,
     "machine": MACHINE,
     "key": "example/app#12",
+    **KEY_PARTS,
     "taskId": TASK_ID,
     "state": "open",
     "steps": 2,

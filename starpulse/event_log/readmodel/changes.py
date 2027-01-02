@@ -28,7 +28,7 @@ def outdated(kind: str, data: dict) -> bool:
     if "listed" not in data:
         return True
     listed = data["listed"]
-    return listed is not None and ("sessionId" not in listed["card"] or "states" not in listed)
+    return listed is not None and ("keyNumber" not in listed["card"] or "states" not in listed)
 
 
 #: What `attach` answers: the changes after the position, the queue of each one after those (a `None` on it: the

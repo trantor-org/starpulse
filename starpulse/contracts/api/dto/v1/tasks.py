@@ -23,6 +23,7 @@ from starpulse.contracts.api.dto.results import Created
 from starpulse.contracts.api.dto.task.detail import NumberedCriterion
 from starpulse.contracts.api.dto.task.graph import PullRequestCard, StateTime
 from starpulse.contracts.api.dto.task.parts import Awaiting, Frozen
+from starpulse.contracts.api.dto.v1.key_parts import KeyPartsV1, OptionalKeyPartsV1
 from starpulse.contracts.sessions.harness import Harness, HolderId, SessionId
 from starpulse.contracts.tasks.classification import Effort, Model
 from starpulse.contracts.tasks.risk import Risk
@@ -111,7 +112,7 @@ class TaskSummaryRelV1(_Api):
     )
 
 
-class TaskListedV1(_Api):
+class TaskListedV1(KeyPartsV1):
     """The `BASIC` view of a Task in a list."""
 
     id: UUID = Field(..., description="The identity a rename never changes.", json_schema_extra=_SET)
@@ -597,7 +598,7 @@ class TaskChangeV1(_Api):
     )
 
 
-class RowFieldsV1(_Api):
+class RowFieldsV1(OptionalKeyPartsV1):
     """One machine row: its subject by `key`, the Task it is tied to by id."""
 
     id: UUID = Field(..., description="The UUID of the row. Output only.", json_schema_extra=_SET)
@@ -714,7 +715,7 @@ class TaskSpendRecordPhaseV1(_Api):
     phaseAboveNorm: bool = Field(description="`wte` is over three times `phase_norm_wte`.")
 
 
-class TaskSpendRecordV1(_Api):
+class TaskSpendRecordV1(KeyPartsV1):
     """What one Task spent, every phase together, beside the norm of its kind and size."""
 
     id: UUID | None = Field(

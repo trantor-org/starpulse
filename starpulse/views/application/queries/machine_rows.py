@@ -11,6 +11,7 @@ from typing import Any
 from pydantic_core import from_json
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.contracts.tasks.keys import reply_key_parts
 from starpulse.event_log.schema.stamps import epoch_of, iso
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.task.detail import finished_rounds
@@ -48,6 +49,7 @@ _UNSENT = frozenset({"rowId", "id", "title", "model", "task", "active"})
 def _v1_row(row: dict[str, Any], task_id: str | None) -> dict[str, Any]:
     sent = {name: value for name, value in row.items() if name not in _UNSENT}
     sent |= {"id": row["rowId"], "key": row["id"], "taskId": task_id, "activeOn": row["active"]}
+    sent |= reply_key_parts(row["id"] if task_id else None)
     if "trail" in row:
         sent["trail"] = [_v1_step(step) for step in row["trail"]]
     return sent
