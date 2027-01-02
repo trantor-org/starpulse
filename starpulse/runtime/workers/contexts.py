@@ -460,9 +460,9 @@ def default_starters(
             lambda name: shared.peek() is None or held_by(name) is not None,
             task_of,
             state=state,
+            busy=lambda name: any(each.busy({name}) for each in inboxless),
             halted=lambda names: (
-                set().union(*(each.busy(names) for each in inboxless))
-                | (halted(built[1], names) if (built := shared.peek()) else set())
+                (halted(built[1], names) if (built := shared.peek()) else set())
                 # only the actor answers a stop, so with none a held line would wait for ever
                 | (stopped_among(state, set(names)) if config.task_actor and config.start_sessions else set())
             ),

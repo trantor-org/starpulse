@@ -57,15 +57,16 @@ import hashlib
 import json
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from functools import cache, partial
 from typing import TYPE_CHECKING
 
 from starpulse.board.adapters.holder_idle import gone_id
 from starpulse.bridge.following import inbox
-from starpulse.bridge.following.delivery import Event, Route, session_event
+from starpulse.bridge.following.delivery import Event, Route, Routed, Turns, session_event
 from starpulse.bridge.subjects.naming import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subjects.subscriptions import EXPLICIT
 from starpulse.contracts.sessions.signals import CLAUDE_CODE
@@ -720,25 +721,28 @@ def route(
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
         seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
     kept = registry.routed()
+    heard = threading.RLock()  # sessions are handed their events at once, and share `seen`
 
     def keep_heard() -> None:
-        for session in list(seen)[:-_SESSIONS_MAX]:
-            del seen[session]
-        if state is None:
-            return
-        try:
-            # an earlier release reads `failed`, so a rollback still starts
-            keep(state, _HEARD_STATE, {key: {"seen": list(seen[key]), "failed": {}} for key in seen})
-        except Exception:
-            logger.warning("what the sessions heard was not kept", exc_info=True)
+        with heard:
+            for session in list(seen)[:-_SESSIONS_MAX]:
+                del seen[session]
+            if state is None:
+                return
+            try:
+                # an earlier release reads `failed`, so a rollback still starts
+                keep(state, _HEARD_STATE, {key: {"seen": list(seen[key]), "failed": {}} for key in seen})
+            except Exception:
+                logger.warning("what the sessions heard was not kept", exc_info=True)
 
     alive_now = running(harness, routes, reach)
+    turns = Turns()
 
     def find(key: str):
         if successor and not alive_now(key) and (found := successor(key)):
             holder, task = found
             taker = find(holder)
-            return taker and (lambda events: taker(_inherited(events, task)))
+            return taker and Routed(taker.turn, lambda events: taker(_inherited(events, task)))
         if (registration := registry.get(key)) is None:
             if (registration := kept.get(key)) is None:
                 for each in inboxless:
@@ -756,12 +760,12 @@ def route(
 
         return handler(key, registration, None)
 
-    def handler(key: str, target: Registration, mute: Inboxless | None):
+    def handler(key: str, target: Registration, mute: Inboxless | None) -> Routed:
         session = target.session
+        # `local_id` is the default harness's, which knows no chat of an inboxless one
+        own = session if mute else harness.local_id(session)
 
-        def deliver(events: list[Event]) -> bool:
-            # `local_id` is the default harness's, which knows no chat of an inboxless one
-            own = session if mute else harness.local_id(session)
+        def deliver(events: list[Event], branch_turn: ExitStack) -> bool:
             if mute and mute.unsent(own):
                 return False
             # a process about to be stopped, or not yet resumed, takes no event and is resumed by no one else
@@ -776,7 +780,8 @@ def route(
             stated = roles()
             # one read for each task: the filters and the count of what is sent judge the same lane
             judged = None if lane_of is None else cache(lane_of)
-            received = seen[key] = seen.pop(key, {})
+            with heard:
+                received = seen[key] = seen.pop(key, {})
             sent = worth_telling(
                 events,
                 received.keys() | (told_to(state, key) if mute and state is not None else set()),
@@ -801,27 +806,28 @@ def route(
             before = dict(received)
 
             def remember() -> None:
-                received.update(dict.fromkeys(seen_key for event in sent for seen_key in _seen_keys(event)))
-                for seen_key in list(received)[:-_SEEN_MAX]:
-                    del received[seen_key]
+                with heard:
+                    received.update(dict.fromkeys(seen_key for event in sent for seen_key in _seen_keys(event)))
+                    for seen_key in list(received)[:-_SEEN_MAX]:
+                        del received[seen_key]
 
             def forget() -> None:
-                received.clear()
-                received.update(before)
-                keep_heard()
+                with heard:
+                    received.clear()
+                    received.update(before)
+                    keep_heard()
 
             recipient, resuming = target, bool(lines) and (mute is not None or not alive_now(session))
-            # `halted` looks only at the consumer's own session, never one that replaced it
+            # `busy` looks only at the consumer's own session, never one that replaced it
             if mute and resuming and (mute.busy({own}) or mute.unreadable(own)):
                 logger.info("session %s: %s wait for session %s", key, ", ".join(e.subject for e in events), own)
                 return False
-            if (
-                resuming
-                and not mute
-                and continuation
-                and (found := _continued(registry, alive_now, target, continuation(own)))
-            ):
-                recipient, resuming = found, False
+            if resuming and not mute and continuation and (branch := continuation(own)):
+                # the branch's own consumer reaches it too: taken first, so neither resumes what the other is resuming.
+                # One way only, a branch being newer than the session it came from, so two never wait on each other
+                branch_turn.enter_context(turns(branch))
+                if found := _continued(registry, alive_now, target, branch):
+                    recipient, resuming = found, False
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
             if resuming:
                 remember()
@@ -907,7 +913,11 @@ def route(
             logger.info("session %s: %s %s", key, ", ".join(event.subject for event in events), outcome)
             return delivered
 
-        return deliver
+        def hand(events: list[Event]) -> bool:
+            with ExitStack() as branch_turn:
+                return deliver(events, branch_turn)
+
+        return Routed(turns(own), hand)
 
     return find
 

@@ -7,6 +7,7 @@ token, and a later change of the subscription would overwrite it.
 
 import json
 import os
+import threading
 from dataclasses import asdict
 from pathlib import Path
 
@@ -32,7 +33,7 @@ class Registry:
         """Replace the registration of `key` (a session's consumer name) atomically, readable by its owner only."""
         self._directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         target = self._directory / f"{key}.json"
-        scratch = target.with_suffix(".tmp")
+        scratch = target.with_suffix(f".{threading.get_ident()}.tmp")  # delivery puts from several threads
         descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w") as handle:
             kept = asdict(registration)
