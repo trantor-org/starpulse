@@ -13,6 +13,7 @@ use crate::create::{mark_done, raise, restate_met, touched};
 use crate::milestones::restate_closed;
 use crate::task_write::now;
 use starpulse_engine::refusal::{Invalid, repr};
+use starpulse_engine::state_changes;
 use starpulse_engine::time::stored;
 use starpulse_engine::{Stop, Store, bound, from_text, machine_id, outbox, to_text};
 use starpulse_machine::Machine;
@@ -211,6 +212,7 @@ impl ActivateMachine {
         let label = states[to]["label"].as_str().unwrap_or(to);
         let role = role_of(machine, to);
         let at = stored(db, now())?;
+        let before = state_changes::standing(db, &task.uuid)?;
         let version = touched(db, &task.uuid, 1, &at, &self.by)?;
         db.execute(
             "UPDATE tasks SET state_id = (SELECT s.id FROM machine_states s JOIN machines m ON m.id = s.machine_id \
@@ -228,6 +230,8 @@ impl ActivateMachine {
             ],
         )?;
         mark_done(db, &task.uuid)?;
+        let by = ("starpulse", self.by.as_str());
+        state_changes::record(db, &task.uuid, before.as_ref(), by, &["Remapped"])?;
         let mut mapping = Map::new();
         mapping.insert(task.label.clone(), json!(label));
         raise(

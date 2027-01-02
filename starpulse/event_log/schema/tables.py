@@ -46,6 +46,7 @@ from starpulse.contracts.values.store_values import (
     PullState,
     RunStatus,
     SessionState,
+    StateChangeType,
     UsagePeriod,
 )
 from starpulse.event_log.schema.stamps import utc
@@ -899,6 +900,36 @@ session_profile_history = Table(
     Column("at", UtcDateTime, nullable=False),
     Column("reason", String, nullable=False),
     Index("ix_session_profile_history_session_id", "session_id", "at"),
+)
+
+
+def _state(column: str) -> Column:
+    return Column(column, String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED"))
+
+
+#: Each change of a task's state, appended in the transaction that writes the task and never rewritten: a trigger refuses
+#: an update, and a delete while the task's row stands.
+task_state_changes = Table(
+    "task_state_changes",
+    metadata,
+    uuid_id(),
+    Column("task_id", String, task_key(), nullable=False),
+    Column("type", String, nullable=False),
+    #: The state the task held before the write, null for the write that filed it.
+    _state("from_state_id"),
+    #: The state the write entered, null when it moved none.
+    _state("to_state_id"),
+    #: The `session_tasks` row of the writing session. It has no foreign key: that row goes with its own task's.
+    Column("session_id", String),
+    Column("actor", String, nullable=False),
+    #: Why: a freeze's reason, an ask's paragraph or an answer's words; null for every other type.
+    Column("reason", Text),
+    Column("created_on", UtcDateTime, nullable=False),
+    one_of("task_state_changes", "type", StateChangeType),
+    Index("ix_task_state_changes_task_id", "task_id", "created_on", "id"),
+    #: A machine write asks whether any row still names a state before it deletes it.
+    Index("ix_task_state_changes_from_state_id", "from_state_id"),
+    Index("ix_task_state_changes_to_state_id", "to_state_id"),
 )
 
 #: Each finished task's spend per phase as its cell's norm counts it: the cell and the moment it finished then, the

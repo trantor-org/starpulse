@@ -33,6 +33,7 @@ __all__ = [
     "START_MODES",
     "SessionReport",
     "SessionState",
+    "StateChangeType",
     "Verdict",
 ]
 
@@ -54,6 +55,18 @@ class SessionState(_FieldSet):
     SETTLED = "settled"
     STOPPED = "stopped"
     ENDED = "ended"
+
+
+class StateChangeType(_FieldSet):
+    """What a `task_state_changes` row records."""
+
+    TRANSITION = "TRANSITION"
+    FREEZE = "FREEZE"
+    UNFREEZE = "UNFREEZE"
+    ASK = "ASK"
+    ANSWER = "ANSWER"
+    ARCHIVE = "ARCHIVE"
+    UNARCHIVE = "UNARCHIVE"
 
 
 class Activity(_FieldSet):

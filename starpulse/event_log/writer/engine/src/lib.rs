@@ -7,6 +7,7 @@ pub mod outbox;
 pub mod pull_values;
 pub mod refusal;
 mod rows;
+pub mod state_changes;
 mod store;
 pub mod time;
 pub mod values;

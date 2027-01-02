@@ -10,6 +10,7 @@ use pyo3::prelude::*;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use starpulse_engine::Stop;
+use starpulse_engine::state_changes::{self, Standing};
 use starpulse_events::{Agent, Caller, Drawn, Event, Kept, Row};
 
 use crate::store::{Connection, carried, stopped};
@@ -109,6 +110,38 @@ fn restate_phase(db: &Bound<'_, PyAny>, machines: &Bound<'_, PyAny>, key: &str) 
     starpulse_events::restate_phase(&Connection(db), &mut machines, key).map_err(stopped)
 }
 
+/// `state_changes::standing` on the connection `db`, as JSON text.
+#[pyfunction]
+fn standing(db: &Bound<'_, PyAny>, uuid: &str) -> PyResult<Option<String>> {
+    let held = state_changes::standing(&Connection(db), uuid).map_err(refused)?;
+    held.map(|held| serde_json::to_string(&held))
+        .transpose()
+        .map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
+/// `state_changes::record` on the connection `db`.
+#[pyfunction]
+#[pyo3(signature = (db, uuid, before, actor, by, events))]
+fn record_changes(
+    db: &Bound<'_, PyAny>,
+    uuid: &str,
+    before: Option<&str>,
+    actor: &str,
+    by: &str,
+    events: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let before = before.map(parsed::<Standing>).transpose()?;
+    let events: Vec<String> = events.extract()?;
+    let events: Vec<&str> = events.iter().map(String::as_str).collect();
+    state_changes::record(&Connection(db), uuid, before.as_ref(), (actor, by), &events)
+        .map_err(refused)
+}
+
+/// What a statement refused, as `stopped` raises it.
+fn refused(error: rusqlite::Error) -> PyErr {
+    stopped(Stop::Store(error))
+}
+
 /// `starpulse_events::copy` of the folded row `kept`, on the connection `db`.
 #[pyfunction]
 #[pyo3(signature = (db, machine, task, kept))]
@@ -154,6 +187,8 @@ fn events_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("TRAIL_SOURCED", starpulse_events::TRAIL_SOURCED)?;
     module.add_function(wrap_pyfunction!(place, module)?)?;
     module.add_function(wrap_pyfunction!(restate_phase, module)?)?;
+    module.add_function(wrap_pyfunction!(standing, module)?)?;
+    module.add_function(wrap_pyfunction!(record_changes, module)?)?;
     module.add_function(wrap_pyfunction!(copy, module)?)?;
     module.add_function(wrap_pyfunction!(fold, module)?)
 }
