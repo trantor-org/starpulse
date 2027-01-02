@@ -62,16 +62,48 @@ pub const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY
 /// The `TASK-N#K` criteria a task row waits for, each `K` the number its criterion has now.
 const DEPENDENCY_NEEDS: &str = "(SELECT json_group_array(target.\"key\" || '#' || c.n ORDER BY d.n, c.n) \
     FROM task_waits d JOIN tasks target ON target.id = d.depends_on_task_id \
-    JOIN task_wait_criteria w ON w.task_wait_id = d.id JOIN task_criteria c ON c.id = w.task_criterion_id \
+    JOIN task_wait_criteria w ON w.task_wait_id = d.id JOIN task_acceptance_criteria c ON c.id = w.task_acceptance_criterion_id \
     WHERE d.task_id = t.id)";
-/// A task row's Start Criteria: the column's entries, which are no wait, with each wait's entry of `task_waits` back at
-/// its place. The Python reads (`readmodel/queries.py`) run the same SQL.
-const START_CRITERIA: &str = "CASE WHEN NOT EXISTS (SELECT 1 FROM task_waits w WHERE w.task_id = t.id \
-    AND w.depends_on_task_id IS NULL) THEN t.start_criteria ELSE \
-    (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (\
-    SELECT w.entry AS entry, w.n - row_number() OVER (ORDER BY w.n) + 1 AS slot, 0 AS kept, w.n AS n \
-    FROM task_waits w WHERE w.task_id = t.id AND w.depends_on_task_id IS NULL UNION ALL \
-    SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each(t.start_criteria))) END";
+/// The rows holding a task's pushbacks, each a criterion with no number and its `PUSHBACK` proof.
+macro_rules! pushbacks {
+    () => {
+        "task_acceptance_criteria c JOIN task_proofs p ON p.task_acceptance_criterion_id = c.id \
+         WHERE c.task_id = t.id AND c.n IS NULL AND p.type = 'PUSHBACK'"
+    };
+}
+/// A task row's waits and pushbacks, each an entry and its place in the Start Criteria. The criterion holds a
+/// pushback's words and its proof whether it is met, which an entry that never said stays silent on.
+macro_rules! apart {
+    () => {
+        concat!(
+            "SELECT w.entry AS entry, w.n AS n FROM task_waits w \
+             WHERE w.task_id = t.id AND w.depends_on_task_id IS NULL UNION ALL \
+             SELECT CASE WHEN p.met OR json_type(p.entry, '$.met') IS NOT NULL \
+             THEN json_set(json_set(p.entry, '$.subject', c.text), '$.met', \
+             json(CASE WHEN p.met THEN 'true' ELSE 'false' END)) \
+             ELSE json_set(p.entry, '$.subject', c.text) END, p.place FROM ",
+            pushbacks!()
+        )
+    };
+}
+/// A task row's Start Criteria: the column's entries, with each one stored as a row back at its place. The Python reads
+/// (`readmodel/queries.py`) run the same SQL.
+const START_CRITERIA: &str = concat!(
+    "CASE WHEN NOT EXISTS (SELECT 1 FROM task_waits w WHERE w.task_id = t.id \
+     AND w.depends_on_task_id IS NULL) AND NOT EXISTS (SELECT 1 FROM ",
+    pushbacks!(),
+    ") THEN t.start_criteria ELSE (SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM (\
+     SELECT entry, n - row_number() OVER (ORDER BY n) + 1 AS slot, 0 AS kept, n FROM (",
+    apart!(),
+    ") UNION ALL SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each(t.start_criteria))) END"
+);
+/// Each numbered criterion as a task's record draws it: `checked` when all its proofs are met, the rest its first
+/// proof's. The Python reads (`readmodel/queries.py`) run the same SQL.
+pub(crate) const CRITERION_ITEMS: &str = "(SELECT c.task_id, c.n, c.text, NOT EXISTS (SELECT 1 FROM task_proofs u \
+    WHERE u.task_acceptance_criterion_id = c.id AND NOT u.met) AS checked, p.evidence, lower(replace(p.type, '_', '-')) AS proof, p.machine, \
+    p.event FROM task_acceptance_criteria c JOIN task_proofs p \
+    ON p.id = (SELECT id FROM task_proofs WHERE task_acceptance_criterion_id = c.id ORDER BY n LIMIT 1) \
+    WHERE c.n IS NOT NULL)";
 
 /// The UUID of the row `task` names: by its key or UUID, then by an alias, then by its key in any case.
 pub fn found(db: &dyn Store, task: &str) -> rusqlite::Result<Option<String>> {
@@ -262,7 +294,9 @@ pub fn drawn(
         serde_json::from_str(&marks).unwrap_or_default(),
     );
     let criteria = db.query_map(
-        "SELECT n, text, checked, proof, machine, event FROM task_criteria WHERE task_id = ?1 AND kind = 'ac' ORDER BY n",
+        &format!(
+            "SELECT n, text, checked, proof, machine, event FROM {CRITERION_ITEMS} WHERE task_id = ?1 ORDER BY n"
+        ),
         bound![id],
         |row| {
             Ok(json!({

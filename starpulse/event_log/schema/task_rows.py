@@ -8,16 +8,16 @@ and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.sessions.harness import HarnessName, HolderId
-from starpulse.contracts.values.store_values import CriterionKind, Effort, LinkRole, Proof, PullState, SessionState
+from starpulse.contracts.values.store_values import Effort, LinkRole, ProofType, PullState, SessionState
 
 __all__ = [
     "CommentRow",
-    "CriterionKind",
     "CriterionRow",
     "Effort",
     "LinkRole",
     "LinkRow",
     "PullRequestRow",
+    "ProofRow",
     "PullState",
     "SessionTaskRow",
     "SpendRow",
@@ -43,19 +43,29 @@ class CommentRow(_Row):
 
 
 class CriterionRow(_Row):
-    """`task_criteria`: one Acceptance Criterion or Definition of Done item, numbered from 1 within its kind."""
+    """`task_acceptance_criteria`: one Acceptance Criterion, numbered from 1, or a pushback's, which has no number."""
 
     id: str
     task_id: str
-    kind: CriterionKind
-    n: int
+    n: int | None
     text: str
-    checked: bool
+
+
+class ProofRow(_Row):
+    """`task_proofs`: one proof of a criterion."""
+
+    id: str
+    task_acceptance_criterion_id: str
+    n: int
+    type: ProofType
+    met: bool
     evidence: str
-    proof: Proof
-    #: The machine and the event of an `event` proof, blank for any other.
+    #: The machine and the event of an `EVENT` proof, blank for any other.
     machine: str
     event: str
+    #: A `PUSHBACK` proof's Start Criteria entry and its place in that list, both null for any other.
+    place: int | None
+    entry: dict[str, JsonValue] | None
 
 
 class LinkRow(_Row):

@@ -67,9 +67,6 @@ _LISTS = (
     "aliases",
 )
 _MAPS = ("actorMemory", "dependencyKinds")
-#: The record's criteria lists, by the kind the fold keeps them under.
-_KINDS = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
-
 Record = Mapping[str, Any]
 Event = tuple[str, dict[str, Any]]
 #: What the validation profile refuses of the fields a write sends over the ones the task holds, which a create gives
@@ -77,8 +74,13 @@ Event = tuple[str, dict[str, Any]]
 ProfileJudge = Callable[[Mapping[str, Any], Mapping[str, Any] | None], tuple[list[dict[str, Any]], str]]
 
 
-def _criteria(record: Record) -> dict[str, list[dict[str, Any]]]:
-    return {kind: list(record.get(key) or []) for kind, key in _KINDS.items()}
+def _criteria(record: Record) -> list[dict[str, Any]]:
+    """The record's Acceptance Criteria, then each Definition of Done item none of them words, numbered after them."""
+    criteria = list(record.get("acceptanceCriteria") or [])
+    worded = {item["text"] for item in criteria}
+    done = [item for item in record.get("definitionOfDone") or [] if item["text"] not in worded]
+    last = max((item["n"] for item in criteria), default=0)
+    return criteria + [item | {"n": n} for n, item in enumerate(done, last + 1)]
 
 
 def _evidence(criterion: Mapping[str, Any]) -> dict[str, str]:
@@ -87,22 +89,13 @@ def _evidence(criterion: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _fold_criteria(record: Record) -> list[dict[str, Any]]:
-    """The record's criteria as the fold keeps them, `ac` before `dod`."""
-    rows = []
-    for kind, items in _criteria(record).items():
-        for item in items:
-            rows.append(
-                {
-                    "kind": kind,
-                    "n": item["n"],
-                    "text": item["text"],
-                    "checked": bool(item.get("checked")),
-                    "evidence": "",
-                }
-                | proof_of(item)
-                | _evidence(item)
-            )
-    return rows
+    """The record's criteria as the fold keeps them."""
+    return [
+        {"kind": "ac", "n": item["n"], "text": item["text"], "checked": bool(item.get("checked")), "evidence": ""}
+        | proof_of(item)
+        | _evidence(item)
+        for item in _criteria(record)
+    ]
 
 
 def _comments(record: Record) -> list[Mapping[str, Any]]:

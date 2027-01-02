@@ -23,8 +23,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.tasks.classification import ALLOWED, CHECKED
-from starpulse.contracts.values.store_values import CriterionKind, Proof
-from starpulse.contracts.values.task_values import ProofKind
+from starpulse.contracts.values.store_values import ProofType
 from starpulse.event_log.schema.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     UtcDateTime,
     machine_constraints,
@@ -248,24 +247,35 @@ machine_tasks = Table(
     Index("ix_machine_tasks_task_id", "task_id", sqlite_where=text("task_id IS NOT NULL")),
 )
 
-#: One row per Acceptance Criterion or Definition of Done item, numbered from 1 within its kind.
+#: One row per Acceptance Criterion, numbered from 1. A pushback's has no number, so no record lists it among them.
 criteria = Table(
-    "task_criteria",
+    "task_acceptance_criteria",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("task_id", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE"), nullable=False),
-    Column("kind", String, nullable=False),
-    Column("n", Integer, nullable=False),
+    Column("n", Integer, nullable=True),
     Column("text", Text, nullable=False),
-    Column("checked", Boolean, nullable=False),
+    UniqueConstraint("task_id", "n"),
+)
+
+#: What proves a criterion, which is met when all its proofs are, numbered from 1. A Task's record draws the lowest.
+proofs = Table(
+    "task_proofs",
+    metadata,
+    Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
+    Column("task_acceptance_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
+    Column("n", Integer, nullable=False),
+    Column("type", String, nullable=False),
+    Column("met", Boolean, nullable=False),
     Column("evidence", Text, nullable=False),
-    Column("proof", String, nullable=False, server_default=ProofKind.WORD),
-    #: The machine and the event of an `event` proof, blank for any other.
+    #: The machine and the event of an `EVENT` proof, blank for any other.
     Column("machine", String, nullable=False, server_default=""),
     Column("event", String, nullable=False, server_default=""),
-    one_of("task_criteria", "kind", get_args(CriterionKind)),
-    one_of("task_criteria", "proof", get_args(Proof)),
-    UniqueConstraint("task_id", "kind", "n"),
+    #: A `PUSHBACK` proof's Start Criteria entry and its place in that list, both null for any other.
+    Column("place", Integer, nullable=True),
+    Column("entry", JSON, nullable=True),
+    one_of("task_proofs", "type", get_args(ProofType)),
+    UniqueConstraint("task_acceptance_criterion_id", "n"),
 )
 
 #: One row per comment, numbered from 1 in the order the Task's History added them, so a new comment writes one row.
@@ -368,9 +378,9 @@ wait_criteria = Table(
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
     Column("task_wait_id", String, ForeignKey(task_waits.c.id, ondelete="CASCADE"), nullable=False),
-    Column("task_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
-    UniqueConstraint("task_wait_id", "task_criterion_id"),
-    Index("ix_task_wait_criteria_criterion", "task_criterion_id"),
+    Column("task_acceptance_criterion_id", String, ForeignKey(criteria.c.id, ondelete="CASCADE"), nullable=False),
+    UniqueConstraint("task_wait_id", "task_acceptance_criterion_id"),
+    Index("ix_task_wait_criteria_criterion", "task_acceptance_criterion_id"),
 )
 
 #: The highest number each task key prefix has issued, the prefix in lower case: a new task takes the next, so a number a

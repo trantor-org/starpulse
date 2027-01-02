@@ -1030,7 +1030,9 @@ fn children(
         &Map::new(),
         false,
     )?;
-    add_entry_waits(db, uuid, row.get("start_criteria").unwrap_or(&Value::Null))?;
+    let entries = row.get("start_criteria").unwrap_or(&Value::Null);
+    add_entry_waits(db, uuid, entries)?;
+    criterion_rows::save_pushbacks(db, uuid, entries)?;
     // none waits on a task just filed
     if !dependencies.is_empty() {
         mark_done(db, uuid)?;
@@ -1174,25 +1176,26 @@ fn is_wait(entry: &Value) -> bool {
     )
 }
 
-/// The Start Criteria `held` as `tasks.start_criteria` stores them, without the waits.
+/// The Start Criteria `held` as `tasks.start_criteria` stores them, without the waits and pushbacks.
 pub(crate) fn kept(held: &Value) -> Value {
     match held.as_array() {
         Some(entries) => entries
             .iter()
-            .filter(|entry| !is_wait(entry))
+            .filter(|entry| !is_wait(entry) && entry["kind"] != criteria_kind::PUSHBACK)
             .cloned()
             .collect(),
         None => held.clone(),
     }
 }
 
-/// Make the `event` and `milestone` rows of the task `uuid` the entries the Start Criteria `held` hold, each at its place.
+/// Make the wait and pushback rows of the task `uuid` the entries the Start Criteria `held` hold, each at its place.
 pub(crate) fn save_entry_waits(db: &dyn Store, uuid: &str, held: &Value) -> rusqlite::Result<()> {
     db.execute(
         "DELETE FROM task_waits WHERE task_id = ?1 AND depends_on_task_id IS NULL",
         bound![uuid],
     )?;
-    add_entry_waits(db, uuid, held)
+    add_entry_waits(db, uuid, held)?;
+    criterion_rows::save_pushbacks(db, uuid, held)
 }
 
 /// `save_entry_waits` of a task that holds no such rows.

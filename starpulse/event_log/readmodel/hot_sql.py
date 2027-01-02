@@ -24,6 +24,7 @@ from starpulse.contracts.values.task_values import CriteriaKind, Gate
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.queries import (
     CARD,
+    CRITERION_ITEMS,
     claimed_sql,
     dependency_keys,
     dependency_marks,
@@ -369,8 +370,8 @@ def _card_criteria(shape: Shape) -> str:
     cells["evidence"] = "CASE WHEN json_valid(anon_1.evidence) THEN json(anon_1.evidence) END"
     item = _keyed(shape, cells.__getitem__)
     rows = (
-        f'SELECT "kind", "n", "text", "checked", "evidence", "proof", "machine", "event" FROM "{criteria.name}" '
-        f'WHERE "task_id" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
+        f'SELECT "kind", "n", "text", "checked", "evidence", "proof", "machine", "event" FROM {CRITERION_ITEMS} '
+        f'WHERE "task_id" = {_column("uuid")} ORDER BY "n"'
     )
     # `json` around the subquery: a newer SQLite does not carry the JSON mark out of one, and the list arrives as a string
     return f"json((SELECT json_group_array({item}) FROM ({rows}) AS anon_1))"
@@ -398,7 +399,7 @@ def _card_dependencies(shape: Shape) -> str:
         "kind": "upper(dependency.kind)",
         "criterion": (
             f'(SELECT min(c."n") FROM "{wait_criteria.name}" AS w '
-            f'JOIN "{criteria.name}" AS c ON c."id" = w."task_criterion_id" '
+            f'JOIN "{criteria.name}" AS c ON c."id" = w."task_acceptance_criterion_id" '
             f'WHERE w."task_wait_id" = dependency."link")'
         ),
         "question": "NULL",
@@ -477,10 +478,10 @@ def etag_over(values: Any) -> str:
     return hashlib.sha256(to_json(values)).hexdigest()[:16]
 
 
-def _owned(table: str, columns: str, order: str, where: str = "") -> str:
-    """Each of the Task's rows of `table`, those `where` keeps, its `columns` as one array, in `order`."""
+def _owned(source: str, columns: str, order: str, where: str = "") -> str:
+    """Each of the Task's rows of `source`, those `where` keeps, its `columns` as one array, in `order`."""
     # `|| ''` makes it text: SQLite releases differ on whether a subquery's JSON stays JSON, which changes the etag.
-    rows = f'SELECT {columns} FROM "{table}" WHERE "task_id" = {_column("uuid")}{where} ORDER BY {order}'
+    rows = f'SELECT {columns} FROM {source} WHERE "task_id" = {_column("uuid")}{where} ORDER BY {order}'
     return f"(SELECT json_group_array(json_array({columns})) || '' FROM ({rows}))"
 
 
@@ -496,17 +497,15 @@ EDITABLE = "json_array({})".format(
     ", ".join(
         (
             *map(_editable, _EDITABLE),
+            _owned(CRITERION_ITEMS, '"kind", "n", "text", "checked", "evidence", "proof", "machine", "event"', '"n"'),
             _owned(
-                criteria.name, '"kind", "n", "text", "checked", "evidence", "proof", "machine", "event"', '"kind", "n"'
-            ),
-            _owned(
-                task_waits.name,
+                f'"{task_waits.name}"',
                 '"depends_on_task_id"',
                 '"depends_on_task_id"',
                 ' AND "depends_on_task_id" IS NOT NULL',
             ),
             f"({dependency_needs(_column('uuid'))} || '')",
-            _owned(task_relations.name, '"type", "related_task_id"', '"type"'),
+            _owned(f'"{task_relations.name}"', '"type", "related_task_id"', '"type"'),
         )
     )
 )

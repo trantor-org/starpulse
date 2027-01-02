@@ -16,16 +16,19 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     CompoundSelect,
+    Integer,
     Select,
     String,
     and_,
     bindparam,
     case,
+    column,
     exists,
     func,
     literal_column,
     or_,
     select,
+    text,
     type_coerce,
     union_all,
 )
@@ -38,6 +41,7 @@ from starpulse.event_log.readmodel.tables import (
     criteria,
     lane_of,
     placed,
+    proofs,
     task_waits,
     tasks,
     wait_criteria,
@@ -110,7 +114,7 @@ def dependency_needs(task: str) -> str:
         f'(SELECT json_group_array(target."key" || \'#\' || c."n" ORDER BY d."n", c."n") '
         f'FROM "{task_waits.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
         f'JOIN "{wait_criteria.name}" AS w ON w."task_wait_id" = d."id" '
-        f'JOIN "{criteria.name}" AS c ON c."id" = w."task_criterion_id" WHERE d."task_id" = {task})'
+        f'JOIN "{criteria.name}" AS c ON c."id" = w."task_acceptance_criterion_id" WHERE d."task_id" = {task})'
     )
 
 
@@ -129,18 +133,40 @@ def dependency_marks(task: str) -> str:
 
 
 def start_criteria(task: str, column: str) -> str:
-    """The SQL of the Start Criteria of the Task stored under the id `task`: `column`, which holds the entries that are no
-    wait, with each wait's entry of `task_waits` back at its place `n`."""
+    """The SQL of the Start Criteria of the Task stored under the id `task`: `column`, with each entry stored as a row, a
+    wait of `task_waits` or a pushback's proof, back at its place."""
     waits = f'"{task_waits.name}" AS w WHERE w."task_id" = {task} AND w."depends_on_task_id" IS NULL'
+    pushbacks = (
+        f'"{criteria.name}" AS c JOIN "{proofs.name}" AS p ON p."task_acceptance_criterion_id" = c."id" '
+        f'WHERE c."task_id" = {task} AND c."n" IS NULL AND p."type" = \'PUSHBACK\''
+    )
+    # the criterion holds the words and the proof whether it is met, which an entry that never said stays silent on
+    said = 'json_set(p."entry", \'$.subject\', c."text")'
+    pushback = (
+        f"CASE WHEN p.\"met\" OR json_type(p.\"entry\", '$.met') IS NOT NULL THEN json_set({said}, '$.met', "
+        f"json(CASE WHEN p.\"met\" THEN 'true' ELSE 'false' END)) ELSE {said} END"
+    )
+    apart = (
+        f'SELECT w."entry" AS entry, w."n" AS n FROM {waits} UNION ALL SELECT {pushback}, p."place" FROM {pushbacks}'
+    )
     return (
-        f"CASE WHEN NOT EXISTS (SELECT 1 FROM {waits}) THEN {column} ELSE "
+        f"CASE WHEN NOT EXISTS (SELECT 1 FROM {waits}) AND NOT EXISTS (SELECT 1 FROM {pushbacks}) THEN {column} ELSE "
         "(SELECT json_group_array(json(entry) ORDER BY slot, kept, n) FROM ("
-        # `slot` counts the kept entries before an entry, so a wait sorts ahead of the kept entry it was written before
-        f'SELECT w."entry" AS entry, w."n" - row_number() OVER (ORDER BY w."n") + 1 AS slot, 0 AS kept, w."n" AS n '
-        f"FROM {waits} UNION ALL "
+        # `slot` counts the kept entries before an entry, so one stored apart sorts ahead of the kept one it preceded
+        f"SELECT entry, n - row_number() OVER (ORDER BY n) + 1 AS slot, 0 AS kept, n FROM ({apart}) UNION ALL "
         f"SELECT value, row_number() OVER (ORDER BY key) - 1, 1, key FROM json_each({column}))) END"
     )
 
+
+#: Each numbered criterion as a Task's record draws it: `checked` when all its proofs are met, the rest its first
+#: proof's. The Rust writer reads the same (`board.rs`).
+CRITERION_ITEMS = (
+    '(SELECT c."id", c."task_id", \'ac\' AS "kind", c."n", c."text", NOT EXISTS (SELECT 1 '
+    f'FROM "{proofs.name}" AS u WHERE u."task_acceptance_criterion_id" = c."id" AND NOT u."met") AS "checked", p."evidence", '
+    'lower(replace(p."type", \'_\', \'-\')) AS "proof", p."machine", p."event" '
+    f'FROM "{criteria.name}" AS c JOIN "{proofs.name}" AS p ON p."id" = (SELECT "id" FROM "{proofs.name}" '
+    'WHERE "task_acceptance_criterion_id" = c."id" ORDER BY "n" LIMIT 1) WHERE c."n" IS NOT NULL)'
+)
 
 #: A Task's Start Criteria, waits and all, read in the statement that reads the Task.
 START_CRITERIA = type_coerce(
@@ -458,14 +484,18 @@ def open_values(done: str, column: str) -> Select[Any, Any]:
 
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The live Tasks' Acceptance Criteria, in task and number order; `only` limits them to one Task's."""
+    names = ("kind", "n", "text", "checked", "proof", "machine", "event")
+    types = {"n": Integer, "checked": Boolean}
+    items = (
+        text(f"SELECT * FROM {CRITERION_ITEMS}")
+        .columns(column("task_id", String), *(column(name, types.get(name, String)) for name in names))
+        .subquery("items")
+    )
     query = (
-        select(
-            tasks.c.id.label("task_id"),
-            *(criteria.c[name] for name in ("kind", "n", "text", "checked", "proof", "machine", "event")),
-        )
-        .join(tasks, tasks.c.uuid == criteria.c.task_id)
-        .where(live(done, since), criteria.c.kind == "ac")
-        .order_by(tasks.c.id, criteria.c.n)
+        select(tasks.c.id.label("task_id"), *(items.c[name] for name in names))
+        .join(tasks, tasks.c.uuid == items.c.task_id)
+        .where(live(done, since))
+        .order_by(tasks.c.id, items.c.n)
     )
     return query if only is None else query.where(tasks.c.id == only)
 
