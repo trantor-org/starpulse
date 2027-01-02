@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from starpulse.event_log.state import declared
 from starpulse.event_log.state.settings import HarnessConfig
 from starpulse.harness.model.harnesses import CannotStart, HarnessError, Harnesses
 
@@ -26,6 +27,10 @@ class HarnessSettings:
         except Exception as exc:  # fail closed: a reader sees the declared config while the store is unreadable
             logger.warning("harness settings: reading the kept config failed: %s", exc)
             return self.declared
+
+    def ids(self) -> dict[str, str]:
+        """The id of each harness's row, by its name."""
+        return declared.harness_ids(self._log.engine)
 
     def can_start(self, name: str) -> bool:
         """Whether the kept config says a session can start on the harness `name`."""

@@ -540,10 +540,14 @@ class Accounts:
         abilities: Mapping[str, Sequence[str]],
         live: Callable[[str], Mapping[str, str]],
         usage: Callable[[], Mapping[str, Windows]] = dict,
+        *,
+        ids: Callable[[], Mapping[tuple[str, str], str]],
     ) -> None:
         """`routes` is `account_routes`'s, `abilities` each harness's, `live` each task holding a session of the
-        harness named to the account it runs on, and `usage` each usage meter's last posted windows."""
+        harness named to the account it runs on, `usage` each usage meter's last posted windows, and `ids` the id of
+        each account's row, by its harness and name."""
         self._accounts = accounts
+        self._ids = ids
         self._usage = usage
         self._states = states
         self._routes = routes.adapters
@@ -560,8 +564,10 @@ class Accounts:
         """Each account as `AccountV1` takes it, in the order settings list them."""
         marks, posted = self._states.marks(), self._usage()
         live = {harness: list(self._live(harness).values()) for harness in {a.harness for a in self._accounts}}
+        ids = self._ids()
         return [
-            self._record(a, marks.get(f"{a.harness}/{a.name}"), live[a.harness], posted.get(a.meter, {}))
+            {"id": ids[a.harness, a.name]}
+            | self._record(a, marks.get(f"{a.harness}/{a.name}"), live[a.harness], posted.get(a.meter, {}))
             for a in self._accounts
         ]
 

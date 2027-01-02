@@ -14,12 +14,16 @@ from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
 from starpulse.board.adapters.native.board import NativeBoard
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
+from starpulse.contracts.sessions.harness import Harness
 from starpulse.event_log.log.event_log import EventLog
+from starpulse.event_log.state import declared
 from starpulse.event_log.state.display_settings import DisplaySettings
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.github.adapters.outbound.pull.store import check_standings
+from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.history.adapters.outbound.history import HistoryStore
+from starpulse.intake.declaration.catalog import CATALOG
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runs.application.queries import stored_jobs
@@ -128,6 +132,9 @@ def serve(
     for store in () if migrated else (settings, kept):
         maintain(store)
     log = EventLog(settings)
+    declared.keep(log.engine, (), Harness, CATALOG)  # each takes its row, as at a server's start
+    if harnesses := services.get("harnesses"):
+        services.setdefault("harness_settings", HarnessSettings(log, harnesses))
     board = board or NullBoard()
     stop = StopEvent()
     snapshots = server = None

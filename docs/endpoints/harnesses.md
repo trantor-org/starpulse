@@ -1,5 +1,8 @@
 # Harnesses endpoints
 
+Each account, harness and adapter answers `id`, the UUID of its row, which a restart keeps. A server gives every
+harness and adapter it knows, and every account its settings name, a row as it starts. A write ignores an `id` sent back.
+
 ```text
 GET /api/v1/accounts
                    {accounts: each `[[accounts]]` row with its adapter, reach, meter, limit, live sessions, usage, abilities

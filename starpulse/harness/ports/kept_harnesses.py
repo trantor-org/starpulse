@@ -12,6 +12,10 @@ class KeptHarnesses(Protocol):
         """The config the kept one stands over."""
         ...
 
+    def ids(self) -> dict[str, str]:
+        """The id of each harness's row, by its name."""
+        ...
+
     def can_start(self, name: str) -> bool:
         """Whether the kept config says a session can start on the harness `name`."""
         ...

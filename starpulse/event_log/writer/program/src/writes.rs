@@ -25,7 +25,9 @@ use crate::task_lists::{PutTaskKinds, PutTaskTypes};
 use crate::task_write::TaskWrite;
 use crate::upkeep::{DeclareMachines, Prune, PutGeometry, SettleOutbox};
 use crate::workspaces::{EndWorkspace, KeepWorkspace};
-use crate::{adapters, create, events, harness, history, links, preferences, runs, scheduler};
+use crate::{
+    adapters, create, declared, events, harness, history, links, preferences, runs, scheduler,
+};
 
 pub(crate) use starpulse_engine::{Stop, from_text, to_text, upsert};
 use starpulse_pulls::pulls;
@@ -47,6 +49,7 @@ pub(crate) enum Write {
     UiPreferences(UiPreferences),
     HarnessConfig(HarnessConfig),
     AdapterConfig(AdapterConfig),
+    Declared(Declared),
     /// Judged before its batch; no task write keeps a row of it yet.
     Judged(Box<TaskWrite>),
     CreateTasks(Box<CreateTasks>),
@@ -160,6 +163,7 @@ impl Write {
             "patch_ui_preferences" => typed(record).map(Self::UiPreferences),
             "patch_harness_config" => typed(record).map(Self::HarnessConfig),
             "put_adapter_config" => typed(record).map(Self::AdapterConfig),
+            "keep_declared" => typed(record).map(Self::Declared),
             "judge_task_write" => typed(record).map(Self::Judged),
             "create_tasks" => typed(record).map(Self::CreateTasks),
             "edit_task" => typed(record).map(Self::EditTask),
@@ -269,6 +273,13 @@ impl Write {
                     },
                 )
             }
+            Self::Declared(record) => declared::keep(
+                transaction,
+                &record.accounts,
+                &record.harnesses,
+                &record.adapters,
+                &record.updated_on,
+            ),
             Self::AdapterConfig(record) => adapters::put(
                 transaction,
                 &record.adapter,
@@ -466,6 +477,15 @@ pub(crate) struct AdapterConfig {
     enabled: Option<bool>,
     settings: Option<Map<String, Value>>,
     unreadable: String,
+    updated_on: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Declared {
+    accounts: Vec<(String, String)>,
+    harnesses: Vec<String>,
+    adapters: Vec<String>,
     updated_on: String,
 }
 

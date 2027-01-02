@@ -13,6 +13,7 @@ use starpulse_runs::runs;
 use starpulse_scheduler::scheduler;
 
 mod adapters;
+mod declared;
 mod events;
 mod history;
 mod judge;

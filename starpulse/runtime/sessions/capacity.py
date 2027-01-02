@@ -15,7 +15,7 @@ from starpulse.event_log.log.event_log import EventLog
 from starpulse.event_log.sessions import lines as session_lines
 from starpulse.event_log.sessions import tasks as session_tasks
 from starpulse.event_log.sessions.unreached import Unreached
-from starpulse.event_log.state import kept
+from starpulse.event_log.state import declared, kept
 from starpulse.event_log.state.bucket import Bucket
 from starpulse.event_log.wakes.wake import StopEvent
 from starpulse.harness.model.harness import HARNESS
@@ -109,6 +109,7 @@ def account_seams(config: Config, log: EventLog, feed: BoardFeed) -> tuple[Accou
         abilities,
         live=account_sessions(log, feed),
         usage=lambda: usage_limits.usage(buckets.state(config)),
+        ids=partial(declared.account_ids, log.engine),
     )
     return accounts, routes
 

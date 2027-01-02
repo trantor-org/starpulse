@@ -26,7 +26,13 @@ _ADMIN: dict[str, Any] = {
     "quietHours": {"start": "22:00", "end": "07:00", "timezone": "UTC"},
     "timezone": "UTC",
 }
-_ADAPTER = {"name": "github", "enabled": True, "settings": {"repository": "example/app"}, "etag": s.ETAG}
+_ADAPTER = {
+    "id": s.ROW_ID,
+    "name": "github",
+    "enabled": True,
+    "settings": {"repository": "example/app"},
+    "etag": s.ETAG,
+}
 
 _SESSION = {
     "id": s.SESSION_ROW,
@@ -38,6 +44,7 @@ _SESSION = {
     "abilities": [Ability.WATCH, Ability.STOP],
 }
 _ACCOUNT = {
+    "id": s.ROW_ID,
     "name": "primary",
     "harness": "claude-code",
     "adapter": "herdr",
@@ -48,6 +55,7 @@ _ACCOUNT = {
 }
 _TIER = {"model": "claude-sonnet-5-6", "efforts": [EffortLevel.MEDIUM, EffortLevel.HIGH]}
 _HARNESS = {
+    "id": s.ROW_ID,
     "name": "claude-code",
     "label": "Claude Code",
     "sessions": True,

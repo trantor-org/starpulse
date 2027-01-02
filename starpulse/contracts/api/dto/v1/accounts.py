@@ -1,6 +1,7 @@
 """`/api/v1/accounts`: each account in settings and whether its route answers."""
 
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import AwareDatetime, Field
 
@@ -12,6 +13,7 @@ from starpulse.contracts.values.store_values import Ability, AccountState
 class AccountV1(_Api):
     """An account in settings, and its state."""
 
+    id: UUID = Field(description="The UUID of its row. Output only.", json_schema_extra={"readOnly": True})
     name: str = Field(description="What a session's row records as its account.")
     harness: Harness = Field(description="The program the account's sessions run in, such as `claude-code`.")
     adapter: Literal["herdr", "ssh"] | None = Field(

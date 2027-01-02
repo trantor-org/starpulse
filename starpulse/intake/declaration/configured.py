@@ -31,6 +31,8 @@ class Stored(NamedTuple):
     name: str
     enabled: bool
     settings: dict[str, Any]
+    id: str | None = None
+    """Its row's; None while it has none, before a server has started on the store."""
 
 
 class Adapters:
@@ -43,7 +45,7 @@ class Adapters:
             raise UnknownAdapter(name)
         with self._engine.connect() as db:
             row = db.execute(select(adapter_config).where(adapter_config.c.name == name)).first()
-        return Stored(name, row.enabled, row.settings) if row else Stored(name, False, {})
+        return Stored(name, row.enabled, row.settings, row.id) if row else Stored(name, False, {})
 
     def listing(self) -> list[Stored]:
         """Every adapter this server knows, by name."""

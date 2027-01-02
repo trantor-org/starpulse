@@ -19,8 +19,10 @@ from starpulse.contracts.tasks.keys import TaskKeys
 from starpulse.contracts.values.store_values import ActionOutcome, CheckVerdict
 from starpulse.event_log.schema.tables import (
     UtcDateTime,
+    accounts,
     adapter_config,
     harness_config,
+    harnesses,
     run_errors,
     scheduler_settings,
     scheduler_status,
@@ -42,6 +44,7 @@ __all__ = [
     "CloseRuns",
     "DiscardRun",
     "KeepCheckResults",
+    "KeepDeclared",
     "EndWorkspace",
     "KeepWorkspace",
     "SpendMedian",
@@ -277,6 +280,31 @@ class PutAdapterConfig(Write):
         row = {"name": self.adapter, **self.model_dump(exclude={"adapter", "unreadable"})}
         upsert = sqlite.insert(adapter_config).values(row)
         db.execute(upsert.on_conflict_do_update(index_elements=[adapter_config.c.name], set_=row))
+
+
+class KeepDeclared(Write):
+    """Give each account, harness and adapter named a row if it has none, leaving a stored one as it is."""
+
+    name: ClassVar[str] = "keep_declared"
+    repeatable: ClassVar[bool] = True
+    accounts: list[tuple[str, str]]
+    """Each as `(harness, name)`."""
+    harnesses: list[str]
+    adapters: list[str]
+    updated_on: float
+
+    @field_serializer("updated_on", when_used="json")
+    def _moment(self, updated_on: float) -> str:
+        return _stored(updated_on)
+
+    def apply(self, db: Connection) -> None:
+        for harness, name in self.accounts:
+            db.execute(sqlite.insert(accounts).values(harness=harness, name=name).on_conflict_do_nothing())
+        for harness in self.harnesses:
+            db.execute(sqlite.insert(harnesses).values(name=harness).on_conflict_do_nothing())
+        for adapter in self.adapters:
+            off = {"name": adapter, "enabled": False, "settings": {}, "updated_on": self.updated_on}
+            db.execute(sqlite.insert(adapter_config).values(off).on_conflict_do_nothing())
 
 
 class JudgeTaskWrite(Write):
