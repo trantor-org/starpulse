@@ -120,13 +120,14 @@ def collect(request: Request) -> tuple[SessionMessagesV1, Callable[[], None]]:
 
 def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
     """Do what a harness's hook input asks: keep the inbox its headers post, name the calling session on a take about to
-    run, note a Cursor tool call, as it starts and as it ends, as its task's activity, else report its turn or, for
-    Cursor, its end. A Cursor tool call that ended is answered with the messages waiting for its session, and so is the
-    end of its turn, which starts the next; they are marked delivered once that answer is sent. Every so many such calls
-    are also asked for a line of text, so Cursor stops redrawing the ones before it. A take of a session its launch
-    already named, by the header, keeps its input. A body that cannot be read is counted and answered empty, so a hook
-    never fails the harness's turn."""
-    if not (harness := query(request).get("harness", [""])[-1]):
+    run, note a tool call of a harness that exports none as its task's activity, else report the session's prompt, turn
+    end or exit. The harness is the one the post names, and `hook_rules.SHAPES` says what it posts and reads. Where it
+    reads them, a finished tool call and a turn's end are answered with the messages waiting for the session, the latter
+    starting the next turn; they are marked delivered once that answer is sent. A take of a session its launch already
+    named, by the header, keeps its input. A body that cannot be read is counted and answered empty, so a hook never
+    fails the harness's turn."""
+    harness = query(request).get("harness", [""])[-1]
+    if (shapes := hook_rules.SHAPES.get(harness)) is None:
         raise Unprocessable(error="harness names the harness's adapter").refused()
     try:
         payload = from_json(whole(request))
@@ -136,80 +137,99 @@ def hook(request: Request) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
         return _plain(_unreadable())
     if secret := request.headers.get(hook_rules.INBOX_TOKEN_HEADER):
         return _plain(_registered(request, payload, secret))  # this post records no turn: the harness's HTTP hook does
-    if event in hook_rules.BEFORE_TOOL:
-        if read := hook_rules.read_answer(payload):  # a read names its reader, whatever the launch named
+    moment = hook_rules.MOMENTS.get(event)
+    if moment is hook_rules.Moment.BEFORE_TOOL:
+        # a read names its reader, whatever the launch named
+        if shapes.names_readers and (read := hook_rules.read_answer(payload)):
             return _plain(SessionHookAnswerV1(read))
         # a take is answered and not noted: two hooks post it, and its one finish would leave a call open
-        answer = hook_rules.take_answer(payload)
-        if answer is not None or event != "preToolUse":  # Claude Code's own export records its calls
+        answer = hook_rules.take_answer(payload, harness)
+        if answer is not None or not shapes.notes_calls:
             launched = request.headers.get(hook_rules.SESSION_HEADER)
             return _plain(SessionHookAnswerV1((None if launched else answer) or {}))
-    match event:
-        case "Stop" | "stop":
-            reported = hook_rules.turn_end(payload)
-        case "UserPromptSubmit" | "beforeSubmitPrompt":
-            reported = SessionReport.OPENED
-        case "sessionEnd":  # Cursor's, on a session that quit; a killed one runs no hook
-            reported = SessionReport.ENDED
-        case "preToolUse" | "postToolUse" | "postToolUseFailure":  # Cursor's, which exports no record of the call
-            reported = None
-        case "PostModelSwitch":
-            reported = None
-        case _:
-            return _plain()
+    if moment not in shapes.moments:
+        return _plain()
+    if moment is hook_rules.Moment.TURN_END and not shapes.ends_turn(payload):
+        return _plain()
     if not isinstance(session := payload.get("session_id"), str) or not session:
         return _plain(_unreadable())
     api = seams(request)
-    if event == "PostModelSwitch":  # says nothing of a turn, only what the session runs on from here
+    if moment is hook_rules.Moment.MODEL_SWITCH:  # says nothing of a turn, only what the session runs on from here
         _note_pair(api, harness, session, hook_rules.switched_model(payload))
         return _plain()
-    if harness == "cursor":
-        _note_pair(api, harness, session, hook_rules.cursor_model(payload))
+    reported = _reported(moment, shapes, payload)
+    helper = shapes.of_helper(payload)
+    if helper and reported is not None:  # a helper's prompt and end say nothing of the session that launched it
+        return _plain()
+    _note_pair(api, harness, session, shapes.model(payload))
     ids = (request.headers.get(hook_rules.SESSION_HEADER) or "", session)
     if mark := next(filter(None, (_or_refused(api.services.switched, each) for each in ids)), None):
-        # its task moved to another session: Claude Code's prompt is refused, and no turn of it says anything of the task
+        # its task moved to another session: a prompt it can refuse is, and no turn of it says anything of the task
         refused = {"decision": "block", "reason": switched.refusal(mark)}
-        return _plain(SessionHookAnswerV1(refused if event == "UserPromptSubmit" else {}))
-    if event == "beforeSubmitPrompt" and isinstance(prompt := payload.get("prompt"), str) and api.services.note_prompt:
-        # before the row check: a person may type in a session before it takes a task
-        try:
-            api.services.note_prompt(session, prompt, datetime.now(UTC).timestamp())
-        except OSError as error:  # the session's report below is still published
-            logger.warning("cannot keep a prompt of session %s: %s", session, error)
-    if api.services.tool_calls and event == "sessionEnd":
+        refuses = shapes.refuses_prompts and moment is hook_rules.Moment.PROMPT
+        return _plain(SessionHookAnswerV1(refused if refuses else {}))
+    if moment is hook_rules.Moment.PROMPT and shapes.keeps_prompts:
+        _keep_prompt(api, session, payload)  # before the row check: a person may type before the session takes a task
+    if api.services.tool_calls and moment is hook_rules.Moment.SESSION_END:
         _or_refused(api.services.tool_calls.cleared, session)
     if helpers := api.services.helpers:
-        _follow_helpers(helpers, harness, session, payload)
+        _follow_helpers(helpers, harness, session, moment, shapes, payload)
         if reported == SessionReport.SETTLED and _or_refused(helpers.running, session):
             reported = SessionReport.ACTIVE
-    if harness == "cursor" and event == "beforeSubmitPrompt" and api.services.keep_turn_start:
+    counted = shapes.counts_turns
+    if counted and moment is hook_rules.Moment.PROMPT and api.services.keep_turn_start:
         api.services.keep_turn_start(str(payload.get("generation_id") or ""))
     if reported is None:
         # a subagent posts under an id of its own, so its launch's names the task; a session on no task posts too
         if task := next(
             filter(None, (session_tasks.task_of(api.feed.engine, each) for each in ids[::-1] if each)), None
         ):
-            _or_refused(api.services.note_activity, task, [_call(harness, session, event, payload)])
-        if harness != "cursor" or event == "preToolUse":  # not a finished call of Cursor's
+            _or_refused(api.services.note_activity, task, [_call(harness, session, moment, shapes, payload)])
+        if moment is hook_rules.Moment.BEFORE_TOOL or shapes.after_tool is None or helper:
             return _plain()
-        calls, read = api.services.tool_calls, event == "postToolUse"  # Cursor reads no answer to a failed call
+        calls = api.services.tool_calls if shapes.asks_for_lines else None
+        read = moment is hook_rules.Moment.AFTER_TOOL  # neither harness was seen to read an answer to a failed call
         due = calls is not None and _or_refused(calls.line_due, session, read)
         if not read:
             return _plain()
-        return _told(api.services, session, "additional_context", hook_rules.WRITE_A_LINE if due else "")
+        return _told(api.services, session, shapes.after_tool, hook_rules.WRITE_A_LINE if due else "")
     if session_tasks.harness_bound(api.feed.engine, session) != harness:
         hook_posts.unrecorded("unknown_session")
         raise UnknownSession(session=session).refused()
     blocked = payload.get("stop_hook_active") is True
-    if harness == "cursor" and event == "stop":
-        _record_cursor_turn(api, session, payload)
     told = _plain()
-    if (harness, event) == ("cursor", "stop") and hook_rules.takes_follow_up(payload):
-        told = _told(api.services, session, "followup_message")
-        if told[0].root:  # the next turn starts, so this one's end settles nothing
-            reported = SessionReport.ACTIVE
+    if moment is hook_rules.Moment.TURN_END:
+        if counted:
+            _record_cursor_turn(api, session, payload)
+        if shapes.at_turn_end is not None and shapes.follows_up(payload):
+            told = _told(api.services, session, shapes.at_turn_end)
+            if told[0].root:  # the next turn starts, so this one's end settles nothing
+                reported = SessionReport.ACTIVE
     _or_refused(api.services.report_session, session, reported, datetime.now(UTC), blocked)
     return told
+
+
+def _reported(moment: hook_rules.Moment, shapes: hook_rules.HookShapes, payload: dict[str, Any]) -> str | None:
+    """What a post at `moment` reports of its session; None for one of a tool call, which reports nothing."""
+    match moment:
+        case hook_rules.Moment.TURN_END:
+            return hook_rules.turn_end(payload, shapes.jobs)
+        case hook_rules.Moment.PROMPT:
+            return SessionReport.OPENED
+        case hook_rules.Moment.SESSION_END:  # of a session that quit; a killed one runs no hook
+            return SessionReport.ENDED
+        case _:
+            return None
+
+
+def _keep_prompt(api: Any, session: str, payload: dict[str, Any]) -> None:
+    """Keep the prompt a hook reports; one that cannot be written is logged, and the turn is still reported."""
+    if not isinstance(prompt := payload.get("prompt"), str) or not api.services.note_prompt:
+        return
+    try:
+        api.services.note_prompt(session, prompt, datetime.now(UTC).timestamp())
+    except OSError as error:
+        logger.warning("cannot keep a prompt of session %s: %s", session, error)
 
 
 def _note_pair(api: Any, harness: str, session: str, pair: tuple[str | None, str | None]) -> None:
@@ -228,10 +248,11 @@ def _plain(answer: SessionHookAnswerV1 | None = None) -> tuple[SessionHookAnswer
     return answer or SessionHookAnswerV1({}), lambda: None
 
 
-def _told(services: Services, session: str, key: str, more: str = "") -> tuple[SessionHookAnswerV1, Callable[[], None]]:
-    """The answer giving `session` what waits for it, then `more`, under `key`, the field its harness reads there. With
-    the event stream away nothing waiting is given: the call was recorded, and what waits is asked for again at the
-    next."""
+def _told(
+    services: Services, session: str, answer: Callable[[str], dict[str, Any]], more: str = ""
+) -> tuple[SessionHookAnswerV1, Callable[[], None]]:
+    """The answer giving `session` what waits for it, then `more`, as `answer` shapes it for its harness. With the event
+    stream away nothing waiting is given: the call was recorded, and what waits is asked for again at the next."""
     text, delivered = "", lambda: None
     if services.turn_messages is not None:
         try:
@@ -239,7 +260,7 @@ def _told(services: Services, session: str, key: str, more: str = "") -> tuple[S
         except Unavailable as exc:
             logger.warning("session %s was told nothing that waits: %s", session, exc)
     said = "\n\n".join(filter(None, (text, more)))
-    return (SessionHookAnswerV1({key: said}), delivered) if said else _plain()
+    return (SessionHookAnswerV1(answer(said)), delivered) if said else _plain()
 
 
 def _record_cursor_turn(api: Any, session: str, payload: dict[str, Any]) -> None:
@@ -257,25 +278,30 @@ def _record_cursor_turn(api: Any, session: str, payload: dict[str, Any]) -> None
         hook_posts.unrecorded("spend")
 
 
-def _follow_helpers(helpers: Helpers, harness: str, session: str, payload: dict[str, Any]) -> None:
-    """Keep the background helper a call launched, and forget a session's helpers once it quits."""
-    if payload["hook_event_name"] == "sessionEnd":
+def _follow_helpers(
+    helpers: Helpers,
+    harness: str,
+    session: str,
+    moment: hook_rules.Moment,
+    shapes: hook_rules.HookShapes,
+    payload: dict[str, Any],
+) -> None:
+    """Keep the background helpers a post names, and forget a session's helpers once it quits."""
+    if moment is hook_rules.Moment.SESSION_END:
         _or_refused(kept_helpers.cleared, helpers.state, session)
-    elif helper := hook_rules.background_helper(payload):
-        # the helper started when its call did, so what it wrote while the call ran is its own
-        _or_refused(helpers.launched, harness, session, helper, datetime.now(UTC).timestamp() - _seconds(payload))
+        return
+    for helper, since in shapes.helpers(payload, datetime.now(UTC).timestamp()):
+        _or_refused(helpers.launched, harness, session, helper, since)
 
 
-def _seconds(payload: dict[str, Any]) -> float:
-    """The run time a finished call's hook input gives in `duration`, in ms; 0 when it gives none."""
-    ran_ms = payload.get("duration")
-    return max(ran_ms, 0) / 1000 if isinstance(ran_ms, int | float) else 0.0
-
-
-def _call(harness: str, session: str, event: str, payload: dict[str, Any]) -> Signal:
-    kind = "decision" if event == "preToolUse" else "tool"
-    # a `duration` is on a finished call only: its run time is no silence
-    return Signal(harness, session, kind, datetime.now(UTC).timestamp(), "", seconds=_seconds(payload))
+def _call(
+    harness: str, session: str, moment: hook_rules.Moment, shapes: hook_rules.HookShapes, payload: dict[str, Any]
+) -> Signal:
+    kind = "decision" if moment is hook_rules.Moment.BEFORE_TOOL else "tool"
+    # a run time is on a finished call only, and is no silence
+    ran_ms = payload.get(shapes.duration)
+    seconds = max(ran_ms, 0) / 1000 if isinstance(ran_ms, int | float) else 0.0
+    return Signal(harness, session, kind, datetime.now(UTC).timestamp(), "", seconds=seconds)
 
 
 def _registered(request: Request, payload: dict[str, Any], secret: str) -> SessionHookAnswerV1:
