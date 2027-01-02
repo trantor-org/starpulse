@@ -15,6 +15,7 @@ use crate::board::{self, Stored};
 use crate::criterion_rows;
 use crate::event_log::{EventLog, FilingLog};
 use crate::guard::{Config, Rules, Task, Verdict};
+use crate::listed::{self, Parent};
 use crate::loaded::{Cache, loaded};
 use crate::refusal::{Invalid, truthy};
 use crate::relations;
@@ -830,6 +831,10 @@ impl<'a, D: Store, L: FilingLog<D> + ?Sized> Filing<'a, D, L> {
         for task in drafted {
             let (item, key, uuid) = (task.item, task.key.as_str(), task.uuid.as_str());
             children(db, uuid, key, &task.row, &task.dependencies)?;
+            let lists = ["references", "documentation"];
+            if lists.iter().any(|list| !texts(&task.row, list).is_empty()) {
+                listed::restate(db, Parent::Task(uuid), &item.by)?;
+            }
             for (field, kind) in relations::KINDS {
                 let target = task.row.get(field).and_then(Value::as_str);
                 relations::relate(db, uuid, kind, target)?;

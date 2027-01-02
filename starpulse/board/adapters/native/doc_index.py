@@ -18,6 +18,7 @@ import _starpulse_board
 from sqlalchemy import Engine, Integer, bindparam, case, cast, column, func, or_, select, table, tuple_, update
 
 from starpulse.board.adapters.sql_filter import conditions
+from starpulse.contracts.documents.doc_links import LISTED
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.requests.writer import writer
 from starpulse.event_log.database.pinned import connected, writing
@@ -25,9 +26,13 @@ from starpulse.event_log.log import events
 from starpulse.event_log.schema.tables import documents, milestones
 
 ARCHIVE = "archive/docs/"
+#: A row with a file: a list's own rows are read under their parent alone, and no older list of docs names them.
+_FILED = ~documents.c.path.startswith(LISTED)
+#: The filter fields whose `=` confines a read to named docs or parents, which then answers a list's own rows too.
+_ONE_PARENT_OR_DOC = ("id", "taskId", "milestoneId")
 #: A task's docs, and a milestone's: built once, as a task's record reads them on every Detail read.
 _OF_TASK, _OF_MILESTONE = (
-    select(documents.c.key).where(owner == bindparam("owner")).order_by(documents.c.path)
+    select(documents.c.key).where(owner == bindparam("owner"), _FILED).order_by(documents.c.path)
     for owner in (documents.c.task_id, documents.c.milestone_id)
 )
 #: How many ids one statement matches: each id's `names` match is a term of one OR, and SQLite parses at most 1000 deep.
@@ -64,6 +69,19 @@ class Entry(NamedTuple):
     archive_reason: str | None = None
     #: The row's UUID, which every doc has whatever its file type; read with the row and never written.
     uuid: str = ""
+    #: The text of a list's `other` row, which has no file; read off its owner's lists with the row and never written.
+    listed_body: str = ""
+
+
+def _read_rows(db, rows: Iterable[Sequence[Any]]) -> list[Entry]:
+    """`rows` as entries, a list's `other` row given its text."""
+    entries = [Entry(*row) for row in rows]
+    return [
+        entry._replace(listed_body=_starpulse_board.listed_body(db, entry.uuid))
+        if entry.type == "other" and entry.path.startswith(LISTED)
+        else entry
+        for entry in entries
+    ]
 
 
 #: The highest number a `doc-N` key holds, read in SQL: a key with anything but digits after `doc-` is no number.
@@ -79,14 +97,15 @@ _TITLED = (
     # ranked in columns of a derived table: SQLite 3.46 finds no `asked` in a correlated subquery's ORDER BY
     '(SELECT "id" FROM (SELECT c."id", c."path", c."path" GLOB \'archive/docs/*\' AS archived, '
     "c.\"path\" NOT IN ('docs/' || asked.value, 'archive/docs/' || asked.value) AS by_key "
-    'FROM "documents" AS c WHERE c."key" = asked.value OR c."id" = asked.value '
+    'FROM "documents" AS c WHERE (c."key" = asked.value OR c."id" = asked.value '
     "OR c.\"path\" IN ('docs/' || asked.value, 'archive/docs/' || asked.value)) "
+    f"AND c.\"path\" NOT LIKE '{LISTED}%') "  # a doc id a list's text names is never a list's own row
     'ORDER BY archived, by_key, "path" LIMIT 1), '
     "(SELECT c.\"id\" FROM \"documents\" AS c WHERE instr(' ' || c.\"names\" || ' ', ' ' || asked.value || ' ') "
     'ORDER BY c."path" GLOB \'archive/docs/*\', c."path" LIMIT 1))'
 )
 #: The fields a write sends, in the order `Entry` declares them.
-_STORED = Entry._fields[: Entry._fields.index("task")]
+_STORED = Entry._fields[: Entry._fields.index("task")]  # what follows is read with a row and never written
 #: The task read model's key and UUID columns, read without its table, which only the read model imports.
 _TASKS = table("tasks", column("key"), column("id"))
 _TASK_KEY = select(_TASKS.c.key).where(_TASKS.c.id == documents.c.task_id).scalar_subquery()
@@ -104,7 +123,7 @@ class DocIndex:
         if self.engine is None:
             return []
         with connected(self.engine) as db:
-            return [Entry._make(row) for row in db.execute(_query(clauses, ordered, offset, limit))]
+            return _read_rows(db, db.execute(_query(clauses, ordered, offset, limit)).all())
 
     def holding(self, docs: Collection[str]) -> dict[str, list[Entry]]:
         """The rows each of `docs` names, best first, on one connection: by path (the record's `path`), id or UUID, an
@@ -119,12 +138,12 @@ class DocIndex:
                 chunk = asked[start : start + _MATCHED]
                 paths = [prefix + doc for doc in chunk for prefix in ("docs/", ARCHIVE)]
                 named = or_(documents.c.path.in_(paths), documents.c.key.in_(chunk), documents.c.id.in_(chunk))
-                rows += (Entry._make(row) for row in db.execute(_query((named,))))
+                rows += _read_rows(db, db.execute(_query((named,))).all())
             unopened = [doc for doc in asked if not any(_open_named(doc, row) for row in rows)]
             for start in range(0, len(unopened), _MATCHED):
                 chunk = unopened[start : start + _MATCHED]
                 named = or_(*(documents.c.names.contains(doc, autoescape=True) for doc in chunk))
-                rows += (Entry._make(row) for row in db.execute(_query((named,))))
+                rows += _read_rows(db, db.execute(_query((named,))).all())
         return {doc: _best(doc, rows) for doc in asked}
 
     def titled(self, docs: Sequence[str]) -> list[dict[str, str]]:
@@ -143,10 +162,10 @@ class DocIndex:
         """The page of the docs of type `kind`, an open one before an archived one, then by path, and how many there are."""
         if self.engine is None:
             return [], 0
-        matches = documents.c.type == kind
+        matches = (documents.c.type == kind, _FILED)
         with connected(self.engine) as db:
-            total = db.execute(select(func.count()).select_from(documents).where(matches)).scalar_one()
-        return self._rows(matches, ordered=True, offset=offset, limit=limit), total
+            total = db.execute(select(func.count()).select_from(documents).where(*matches)).scalar_one()
+        return self._rows(*matches, ordered=True, offset=offset, limit=limit), total
 
     def page(
         self, groups: list[list[Term]], after: tuple[int, str] | None, limit: int
@@ -169,16 +188,19 @@ class DocIndex:
                 "milestoneId": lambda value: documents.c.milestone_id == value,
             },
         )
+        if not any(all(term.field in _ONE_PARENT_OR_DOC and term.op == "=" for term in group) for group in groups):
+            kept.append(_FILED)  # the board-wide list
         following = [tuple_(number, documents.c.id) > after] if after else []
         query = _query([*kept, *following]).add_columns(number, documents.c.id)
         with connected(self.engine) as db:
             total = db.execute(select(func.count()).select_from(documents).where(*kept)).scalar_one()
             rows = db.execute(query.order_by(number, documents.c.id).limit(limit)).all()
-        return [((row[-2], row[-1]), Entry._make(row[:-2])) for row in rows], total
+            entries = _read_rows(db, [row[:-2] for row in rows])
+        return [((row[-2], row[-1]), entry) for row, entry in zip(rows, entries, strict=True)], total
 
     def counts(self) -> Counter[str]:
         """The open docs by type."""
-        return Counter(entry.type for entry in self._rows(documents.c.path.like("docs/%")))
+        return Counter(entry.type for entry in self._rows(documents.c.path.like("docs/%"), _FILED))
 
     def highest(self) -> int:
         """The number of the highest id the index holds, archived docs included."""

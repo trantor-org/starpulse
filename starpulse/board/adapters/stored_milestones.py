@@ -20,7 +20,7 @@ from starpulse.board.adapters.native import docs as native_docs
 from starpulse.board.adapters.sql_filter import conditions
 from starpulse.board.model.milestone_moves import MILESTONE, OPENED
 from starpulse.board.model.writes import Written
-from starpulse.contracts.documents.doc_links import upcast
+from starpulse.contracts.documents.doc_links import LISTED, upcast
 from starpulse.contracts.requests.filters import Term
 from starpulse.contracts.requests.writer import writer
 from starpulse.event_log.database.pinned import writing
@@ -92,7 +92,7 @@ def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[s
 #: The doc keys a milestone owns as one JSON array, built once: a read pays neither building the subquery nor its cache key.
 _OWNED = (
     select(func.json_group_array(documents.c.key))
-    .where(documents.c.milestone_id == milestones.c.id)
+    .where(documents.c.milestone_id == milestones.c.id, ~documents.c.path.startswith(LISTED))
     .scalar_subquery()
     .label("spec_keys")
 )

@@ -11,6 +11,8 @@ from pathlib import PurePosixPath
 _DOC_ID = re.compile(r"(doc-\d+)(?!\S)")
 _BOARD_DOC = re.compile(r"(?:^|/)board/(?:archive/)?docs/(?:[^/]+/)?(doc-\d+)(?: - [^/]*|\.[^/]*)?$")
 
+#: The folder of the `documents` rows a task's or milestone's list keeps, which have no file.
+LISTED = "docs/listed/"
 #: One entry as a JSON schema pattern: text that opens no JSON object or array.
 PATTERN = r"^\s*([^\s\[{]|$)"
 

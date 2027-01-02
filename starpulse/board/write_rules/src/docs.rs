@@ -278,7 +278,7 @@ impl Filed {
         db.query_row(
                 "SELECT \"key\" FROM documents WHERE id >= ?1 AND substr(id, 15, 1) = '7' AND title = ?2 \
                  AND task_id IS ?3 AND milestone_id IS ?4 AND path LIKE 'docs/%' AND path != ?5 \
-                 AND \"key\" NOT IN (SELECT value FROM json_each(?6)) ORDER BY id LIMIT 1",
+                 AND path NOT LIKE 'docs/listed/%' AND \"key\" NOT IN (SELECT value FROM json_each(?6)) ORDER BY id LIMIT 1",
                 bound![
                     since,
                     doc.title,

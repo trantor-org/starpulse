@@ -13,6 +13,7 @@ from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select,
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
+from starpulse.contracts.documents.doc_links import LISTED
 from starpulse.contracts.tasks.keys import key_parts
 from starpulse.contracts.values.state_values import Role
 from starpulse.contracts.values.store_values import ENTRY_WAITS
@@ -120,7 +121,10 @@ _TASK = f"{_WHOLE}{_ONE}"
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
 #: `_TASK` of many tasks: one statement, stepping one row a Task, since each row stepped releases and retakes the GIL.
 _TASKS = f'{_WHOLE}{_FROM}"key" {_LISTED}'
-_DOCS_OF = f'(SELECT json_group_array("key" ORDER BY "path") FROM "{documents.name}" WHERE'
+#: The keys of the docs with a file: a list's own rows are no older reader's.
+_DOCS_OF = (
+    f'(SELECT json_group_array("key" ORDER BY "path") FROM "{documents.name}" WHERE "path" NOT LIKE \'{LISTED}%\' AND'
+)
 #: The Task's milestone as stored, with the keys of the docs it owns; null for none.
 _MILESTONE_OF = (
     "(SELECT json_object('key', m.\"key\", 'uuid', m.id, 'title', m.title, 'description', m.description,"

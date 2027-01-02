@@ -26,7 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native.doc_index import ARCHIVE, DocIndex, Entry
 from starpulse.board.model.writes import ONE_SPEC, Written
-from starpulse.contracts.documents.doc_links import doc_id, doc_link, upcast
+from starpulse.contracts.documents.doc_links import LISTED, doc_id, doc_link, upcast
 from starpulse.contracts.documents.doc_types import TYPES as _TYPES
 from starpulse.contracts.documents.doc_types import WRITTEN as _WRITTEN
 from starpulse.event_log.schema.tables import uuid_floor
@@ -34,7 +34,8 @@ from starpulse.yaml_load import load_yaml
 
 _CREATE = {"type", "folder", "body", "extension", "task", "milestone", "target", "single_spec"}
 _EDIT = {"title", "type", "body", "target"}
-_FOLDER = re.compile(r"[\w -]+(/[\w -]+)*")
+_FOLDER = re.compile(r"(?!listed(/|$))[\w -]+(/[\w -]+)*")  # `listed/` holds the rows a task's lists keep
+_KEPT_BY_LIST = "is kept by its owner's list: change the list"
 #: A reference's `target` names one of these, each the column of its row that holds it.
 _TARGETS = {"path": "target_path", "url": "target_url", "documentId": "target_document_id"}
 
@@ -116,6 +117,10 @@ def _read(root: Path, entry: Entry) -> _Doc | None:
     for both dates, and its text as the body (empty for a file that is not text).
     """
     path = root / entry.path
+    if entry.path.startswith(LISTED):  # a list's row has no file, and its UUIDv7 says when it was made
+        made = _stamp_of((uuid.UUID(entry.uuid).int >> 80) / 1000)
+        front = {"id": entry.key, "title": entry.title, "type": entry.type, "created_date": made, "updated_date": made}
+        return _Doc(path, "", front, entry.listed_body, entry)
     try:
         stat = path.stat()
         if path.suffix.lower() == ".md":
@@ -446,6 +451,8 @@ def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Wr
         if (found := _load(root, index, doc)) is None:
             return Written(False, f"{doc} has no doc file in {root / 'docs'}")
         path, head, frontmatter, text, entry = found
+        if entry.path.startswith(LISTED):
+            return Written(False, f"{doc} {_KEPT_BY_LIST}")
         try:
             if unknown := sorted(changes.keys() - _EDIT):
                 raise ValueError(f"{unknown[0]} is not an editable field")
@@ -508,6 +515,8 @@ def archiver(root: Path, index: DocIndex) -> Callable[..., Written]:
     def archive(doc: str, reason: str | None = None, /) -> Written:
         if (found := _load(root, index, doc)) is None:
             return Written(False, f"{doc} has no doc file in {root / 'docs'}")
+        if found.entry.path.startswith(LISTED):
+            return Written(False, f"{doc} {_KEPT_BY_LIST}")
         target = root / "archive" / "docs" / found.path.relative_to(root / "docs")
         if refusal := _relink(root, index, found, target, reason):
             return refusal
@@ -567,6 +576,8 @@ def mover(root: Path, index: DocIndex) -> Callable[[str, str], Written]:
             return Written(False, "folder must be a path of plain names under docs/")
         if (found := _load(root, index, doc)) is None:
             return Written(False, f"{doc} has no doc file in {root / 'docs'}")
+        if found.entry.path.startswith(LISTED):
+            return Written(False, f"{doc} {_KEPT_BY_LIST}")
         target = root / "docs" / folder / found.path.name
         if target == found.path:
             return Written(True, f"Moved doc {doc}")

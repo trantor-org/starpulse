@@ -337,6 +337,7 @@ def serve_page(
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         harness_move=partial(host.harness_move, config, log, routes, state, feed),
         ask_link=answers.ask if config.task_actor else None,
+        cite=partial(link_events.cite, log) if config.task_actor else None,
         ask_take=partial(start_intents.ask, answers) if config.task_actor else None,
         ask_switch=partial(start_intents.ask_switch, answers) if config.task_actor else None,
         switched=partial(switched.of, state),

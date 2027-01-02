@@ -817,6 +817,7 @@ documents = Table(
         name="ck_documents_target",
     ),
     Index("ix_documents_key", "key"),
+    Index("ix_documents_number", text('CAST(substr("key", 5) AS INTEGER)')),  # a create seeks the highest number
     Index("ix_documents_task", "task_id"),
     Index("ix_documents_milestone", "milestone_id"),
 )
