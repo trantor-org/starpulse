@@ -102,7 +102,7 @@ publishes its ports on loopback only, since the page has no sign-in ([Security](
 chooses `claude-code` or `cursor`, and `init` says so when no account names a multiplexer to start sessions through. It also creates the store and applies `policies/session-steps.json`
 there: a policy that names the board's roles, launches a session once a start finds room, nudges a settled or silent
 session, resumes a lost one, moves a task to Needs attention when its agent asks, a session could not be started or the
-task actor faulted, archives a task an agent asked to archive and, once a task has ended and its sessions have settled, stops them
+task actor faulted, moves a task where its operator asks, archives a task an agent asked to archive and, once a task has ended and its sessions have settled, stops them
 and removes its workspace. A Backlog task a session takes moves to In Progress.
 The policy, and the store's role, kind and type lists, are then yours to change through the API.
 

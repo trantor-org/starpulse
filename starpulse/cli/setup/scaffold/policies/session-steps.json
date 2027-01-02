@@ -204,7 +204,12 @@
       "hook": { "point": "condition", "lane": "backlog" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "open_turn", "op": "unset" },
           { "subject": "task", "field": "dispatch_in", "op": "unset" },
           { "subject": "task", "field": "failed_start", "op": "set" }
@@ -231,7 +236,12 @@
       "hook": { "point": "condition", "lane": "in_progress" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "ask" }] },
           { "subject": "task", "field": "ready_pulls", "op": "unset" },
           { "subject": "task", "field": "open_turn", "op": "unset" },
@@ -259,7 +269,12 @@
       "hook": { "point": "condition", "lane": "review" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "open_turn", "op": "unset" },
           { "subject": "task", "field": "failed_start", "op": "set" }
         ]
@@ -351,7 +366,12 @@
       "hook": { "point": "condition", "lane": "in_progress" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "open_turn", "op": "unset" },
           { "subject": "task", "field": "requests", "op": "has", "value": "ask" }
         ]
@@ -363,7 +383,12 @@
       "hook": { "point": "condition", "lane": "in_progress" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           {
             "any": [
               { "subject": "task", "field": "open_turn", "op": "set" },
@@ -396,11 +421,49 @@
       "hook": { "point": "condition", "lane": "backlog" },
       "condition": {
         "all": [
-          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          {
+            "none": [
+              { "subject": "task", "field": "requests", "op": "has", "value": "archive" },
+              { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+            ]
+          },
           { "subject": "task", "field": "dispatch_in", "op": "set" }
         ]
       },
       "action": { "kind": "post_event", "machine": "board", "event": "START" }
+    },
+    {
+      "name": "backlog-move_requested",
+      "hook": { "point": "condition", "lane": "backlog" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "OPERATOR_MOVE" }
+    },
+    {
+      "name": "in_progress-move_requested",
+      "hook": { "point": "condition", "lane": "in_progress" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "OPERATOR_MOVE" }
+    },
+    {
+      "name": "review-move_requested",
+      "hook": { "point": "condition", "lane": "review" },
+      "condition": {
+        "all": [
+          { "none": [{ "subject": "task", "field": "requests", "op": "has", "value": "archive" }] },
+          { "subject": "task", "field": "requests", "op": "has", "value": "move" }
+        ]
+      },
+      "action": { "kind": "post_event", "machine": "board", "event": "OPERATOR_MOVE" }
     },
     {
       "name": "needs_attention-move_requested",

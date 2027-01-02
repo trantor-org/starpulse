@@ -2255,9 +2255,13 @@ workspace and launch the session of a start that found room, nudge a settled or 
 stop a waiting task's session once it has settled and wake it when the task returns to work or review, and, once a task
 has ended and its sessions have settled, stop them and remove its workspace. They also archive a Backlog, In Progress
 or Review task an agent asked to archive, into the board's `archived` State; a State you draw needs its own `ARCHIVE`
-move and watch. An agent's ask on an In Progress task moves it to Needs attention once its turn ends; an install whose
-`board.yaml` has no `DEFER` move adds `DEFER: [{from: in_progress, to: needs_attention}]` and the
-`in_progress-ask_requested` binding of a new install's `session-steps` policy, since running `init` again changes
+move and watch. An operator's move of a task is a request the task actor makes, by the board's `OPERATOR_MOVE` moves and
+the rule of the task's lane; an install without them, where such a move answers 202 and is never made, takes the
+`OPERATOR_MOVE` of a new install's `board.yaml` and the bindings of its `session-steps` policy, whose `…-move_requested`
+rules every other rule of a lane gives way to, since running `init` again changes neither. An agent's ask on an In
+Progress task moves it to Needs attention once its turn ends; an install whose `board.yaml` has no `DEFER` move adds
+`DEFER: [{from: in_progress, to: needs_attention}]` and the `in_progress-ask_requested` binding of a new install's
+`session-steps` policy, since running `init` again changes
 neither. The scaffolded board has no waiting State, so the two waiting rules act once you draw one with
 `role: waiting`. A task a session takes moves from Backlog to In Progress; an install whose policy predates that rule
 adds the `backlog-dispatch_in` binding of a new install's `session-steps`, since running `init` again leaves its policy
