@@ -89,7 +89,7 @@ from starpulse.runtime.sessions.inboxless import Inboxless
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.adapters.outbound.session_ends import Process, SessionEnds
 from starpulse.sessions.identity import held_tasks, running_id
-from starpulse.sessions.ports.harness import NO_MACHINE, Account, Reach, SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Account, Reach, SessionHarness, runs_on_machine
 from starpulse.sessions.ports.multiplexer import (
     NO_REACH,
     Multiplexer,
@@ -496,10 +496,15 @@ def _woke_by(subject: str) -> str:
 def running(
     harness: SessionHarness,
     routes: SessionReach = NO_REACH,
+    reach: Reach = NO_MACHINE,
 ) -> Callable[[str], bool]:
     """Whether the session a consumer is named for runs: as its account's adapter says for one an adapter opened, else as
-    its harness lists it."""
-    return lambda name: routes.runs(name, harness.runs)
+    its harness lists it here or on the machine `reach` finds for it."""
+
+    def here(session: str) -> bool:
+        return harness.runs(session) or runs_on_machine(harness, session, reach)
+
+    return lambda name: routes.runs(name, here)
 
 
 def bound_task(engine: Engine, harness: SessionHarness) -> Callable[[str], str | None]:
@@ -545,11 +550,11 @@ def held_task(board: BoardFeed, session: str) -> str | None:
 
 
 def _continued(
-    registry: Registry, harness: SessionHarness, registration: Registration, branch: str
+    registry: Registry, alive: Callable[[str], bool], registration: Registration, branch: str
 ) -> Registration | None:
     # after a branch the process is listed under the branch's id, and may have registered a newer socket under it.
     # Named for the branch, a post it refuses is delivered again: the notifier resumes only a session that runs no more
-    if not branch or not harness.runs(branch):
+    if not branch or not alive(branch):
         return None
     branched = registry.get(branch) or registration
     # the branch's process runs under the folder it says, which a conversation reopened with one says only there
@@ -681,6 +686,7 @@ def route(
     inboxless: Sequence[Inboxless] = (),
     row_id: Callable[[str], str] = lambda session: session,
     standing: Standing | None = None,
+    reach: Reach = NO_MACHINE,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer, unless one of `inboxless` knows it takes
     no message: it is told only by reopening its chat, whether or not its process is up. The events of an ended session
@@ -726,7 +732,7 @@ def route(
         except Exception:
             logger.warning("what the sessions heard was not kept", exc_info=True)
 
-    alive_now = running(harness, routes)
+    alive_now = running(harness, routes, reach)
 
     def find(key: str):
         if successor and not alive_now(key) and (found := successor(key)):
@@ -813,7 +819,7 @@ def route(
                 resuming
                 and not mute
                 and continuation
-                and (found := _continued(registry, harness, target, continuation(own)))
+                and (found := _continued(registry, alive_now, target, continuation(own)))
             ):
                 recipient, resuming = found, False
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
@@ -910,6 +916,7 @@ def forget_ended(
     registry: Registry,
     harness: SessionHarness,
     routes: SessionReach = NO_REACH,
+    reach: Reach = NO_MACHINE,
 ) -> Callable[[Collection[str]], tuple[set[str], set[str]]]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     on no account an adapter reaches, so nothing can resume it: nothing is delivered to it, and a session that returns
@@ -918,7 +925,7 @@ def forget_ended(
     registration reaches and no process runs."""
     kept = registry.routed()
 
-    alive = running(harness, routes)
+    alive = running(harness, routes, reach)
 
     def reached(name: str) -> bool:
         return bool(registry.get(name) or kept.get(name)) or alive(name)

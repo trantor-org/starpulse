@@ -16,7 +16,7 @@ from starpulse.sessions import hook_rules
 from starpulse.sessions.adapters.outbound import held_lines
 from starpulse.sessions.adapters.outbound.account_routes import AccountRoutes, held_by, session_name, told
 from starpulse.sessions.identity import conversation, running_session
-from starpulse.sessions.ports.harness import Account, RunningSession, SessionHarness
+from starpulse.sessions.ports.harness import NO_MACHINE, Account, Reach, RunningSession, SessionHarness, runs_on_machine
 from starpulse.sessions.ports.multiplexer import FolderGone, Multiplexer, MultiplexerError
 from starpulse.sessions.ports.notify import Registration
 from starpulse.sessions.ports.session import SessionRefused
@@ -153,7 +153,7 @@ def _registration(session: RunningSession) -> Registration:
 class HarnessRestarts:
     """Stops a session through `harness` and resumes it with `reopen`, when `reopens` says that can. One of an account
     `routes` reaches is asked of that account's machine: whether its user stopped it, and, where this machine does not
-    list it, whether it runs."""
+    list it, whether it runs. One no adapter opened is listed on the machine `reach` finds for it."""
 
     harness: SessionHarness
     reopen: Callable[[Registration, str], bool] | None = None
@@ -165,6 +165,8 @@ class HarnessRestarts:
     routes: AccountRoutes = AccountRoutes()  # noqa: RUF009 - frozen, and empty
     config_dir: Callable[[str], str | None] = lambda session: None
     """The settings folder a session registered from."""
+    reach: Reach = NO_MACHINE
+    """The machine of a session no adapter opened."""
 
     def running(self, holder: str, continuation: str) -> RunningSession | None:
         # the folder is read now: an ended session's registration is gone by its resume
@@ -179,6 +181,8 @@ class HarnessRestarts:
             held = self.routes.opened(self.engine, session)
             if held and not held.ended and self.routes.running(self.engine, session):
                 return RunningSession(held.ids[-1], 0, "")
+            if not held and runs_on_machine(self.harness, session, self.reach):
+                return RunningSession(session, 0, "")
         return None
 
     def stopped(self, holder: str, continuation: str) -> str:
@@ -216,6 +220,8 @@ class HarnessRestarts:
                 held.route.close(held.name)
             except MultiplexerError as error:
                 raise SessionRefused(str(error)) from error
+        elif runs_on_machine(self.harness, session.session, self.reach):
+            raise SessionRefused(f"{session.session} runs on its account's machine, where no adapter can stop it")
 
     def resume(self, session: RunningSession, prompt: str) -> bool | None:
         try:

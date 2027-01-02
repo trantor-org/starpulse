@@ -8,7 +8,14 @@ from starpulse.event_log.sessions import typed_prompts
 from starpulse.event_log.tasks.incident_scope import token
 from starpulse.sessions.adapters.outbound.account_routes import Holding
 from starpulse.sessions.adapters.outbound.registry import Registry
-from starpulse.sessions.ports.harness import ACTION_ABILITIES, Account, SessionHarness
+from starpulse.sessions.ports.harness import (
+    ACTION_ABILITIES,
+    NO_MACHINE,
+    Account,
+    Reach,
+    SessionHarness,
+    runs_on_machine,
+)
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Line, Notifier
 from starpulse.sessions.ports.session import SessionRefused
@@ -35,6 +42,7 @@ class HarnessHost:
         can_watch: Callable[[str], bool] = lambda session: True,
         queue: Callable[[str, str], bool] = lambda session, text: False,
         routes: SessionReach = NO_REACH,
+        reach: Reach = NO_MACHINE,
         holding: Callable[[str, Callable[[str], str | None]], Holding | None] = lambda session, config_dir_of: None,
         task_routes: Callable[
             [str, Callable[[str], str | None]], tuple[Sequence[Multiplexer], Sequence[str]]
@@ -45,7 +53,7 @@ class HarnessHost:
         """`hand_over` takes a message for an ended task session in place of a resume, answering as `Ended` does."""
         self._machine_of = machine_of
         self._harness, self._registry, self._notifier = harness, registry, notifier
-        self._routes = routes
+        self._routes, self._reach = routes, reach
         self._others = others or {}
         self._can_watch = can_watch
         self._queue = queue
@@ -56,8 +64,10 @@ class HarnessHost:
         return self._can_watch(session)
 
     def running(self, session: str) -> bool:
-        """Whether the harness confirms the session live; as its account's adapter says for a session one opened."""
-        return self._routes.runs(session, self._harness.identity().live)
+        """Whether the harness confirms the session live, here or on the machine `reach` finds for it; as its account's
+        adapter says for a session one opened."""
+        live = self._harness.identity().live
+        return self._routes.runs(session, lambda each: live(each) or runs_on_machine(self._harness, each, self._reach))
 
     def user_wrote_at(self, session: str, since: float) -> float | None:
         if (at := typed_prompts.typed_at(self._registry.directory, session, since)) is not None:
@@ -138,6 +148,8 @@ class HarnessHost:
             return
         if not (far := self._holding(session, self.config_dir)):
             self._refuse_other_harness(session, "stop")
+            if runs_on_machine(self._harness, session, self._reach):
+                raise SessionRefused(f"{session} runs on its account's machine, where no adapter can stop it")
         elif not far.name:
             raise SessionRefused(f"{session} was not opened by StarPulse, so its account's adapter cannot stop it")
         else:

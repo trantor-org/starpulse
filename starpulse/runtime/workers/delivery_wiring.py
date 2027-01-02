@@ -122,7 +122,7 @@ lazy from starpulse.github.application.commands.ci_trail import CiTrail
 lazy from starpulse.pulls.adapters.outbound.pulls import StoredPulls
 lazy from starpulse.runtime.sessions.reports import halts
 lazy from starpulse.sessions import identity
-lazy from starpulse.sessions.ports.harness import NO_MACHINE, without_inbox
+lazy from starpulse.sessions.ports.harness import NO_MACHINE, runs_on_machine, without_inbox
 lazy from starpulse.sessions.ports.multiplexer import MultiplexerError
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
@@ -247,19 +247,24 @@ def _holder_running(
     continuation: Callable[[str], str],
     opened: Callable[[str], bool | None] = lambda session: None,
     left: Callable[[str], bool] = lambda session: False,
+    reach: Reach = NO_MACHINE,
 ) -> Callable[[str], bool]:
-    """Whether the session holding a task still runs: never one that `left` it, else `opened` says so for one opened through an account's adapter, or it
-    has a running process here, under the stored holder's id or its `continuation`, read by the harness the task's
-    session runs on, and no command."""
+    """Whether the session holding a task still runs: never one that `left` it, else `opened` says so for one opened
+    through an account's adapter, or it runs here, or, opened through none, on the machine `reach` finds for it; under
+    the stored holder's id or its `continuation`, read by the harness the task's session runs on."""
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
         if not holder or left(holder):
             return False
-        if opened(holder):
+        if up := opened(holder):
             return True
         # an adapter's stopped is not the last word: a conversation resumed by hand runs outside it
-        return identity.running_id(harness, holder, continuation(task)) is not None
+        if identity.running_id(harness, holder, continuation(task)) is not None:
+            return True
+        return up is None and any(
+            runs_on_machine(harness, session, reach) for session in identity.conversation(holder, continuation(task))
+        )
 
     return running
 
@@ -736,15 +741,19 @@ def _host(
     routes = account_routes(config)
     reach = session_reach(config, routes, log, harness.name, lambda: feed)
     hand = handing(state, lambda: feed)
+    registry = inbox.registry_in(base, bridge.sessions_dir)
+    machine = finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry))
     return HarnessHost(
         harness,
-        inbox.registry_in(base, bridge.sessions_dir),
+        registry,
         harness.notifier(
             lambda session, lines: None,
             reopen=reopener(config, harness, log, base, lambda: feed),
             routes=reach,
             agent=session_model(config, harness.name, log, lambda: feed),
+            reach=machine,
         ),
+        reach=machine,
         routes=reach,
         others=_other_ids(config, harness),
         can_watch=_watchable(config, harness, partial(session_tasks.harness_bound, log.engine)),
@@ -864,13 +873,12 @@ def start_delivery(
             switch=partial(switching, pin=lambda task, session: acting.pin_switched(task, session)),
             brief=briefed,
         )
+        reach = finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry))
         died = switched.gone(
             state,
             routes.gone(
                 log.engine,
-                session_gone(
-                    harness, finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry))
-                ),
+                session_gone(harness, reach),
             ),
         )
         actor = acting = TaskActor(
@@ -930,6 +938,7 @@ def start_delivery(
                 feed.continuation,
                 partial(routes.running, log.engine),
                 partial(switched.left, state),
+                reach,
             ),
             background_at=background_active_at(harness, feed, reaching_machine(config, log.engine)),
             helpers_running=helpers.Helpers(

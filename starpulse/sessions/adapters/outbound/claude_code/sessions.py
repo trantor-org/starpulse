@@ -43,6 +43,7 @@ from starpulse.sessions.ports.harness import (
     Reach,
     RunningSession,
     Windows,
+    runs_on_machine,
 )
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach, called_for
 from starpulse.sessions.ports.notify import Line, Registration
@@ -355,10 +356,11 @@ class ClaudeCodeSessions:
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
+        reach: Reach = NO_MACHINE,
     ) -> claude_code_notify.ClaudeCodeNotifier:
         return claude_code_notify.ClaudeCodeNotifier(
             resume=reopen or (lambda registration, prompt: False),
-            runs=self.runs,
+            runs=lambda session: self.runs(session) or runs_on_machine(self, session, reach),
             now=time.monotonic,
             delivered=delivered,
             refresh=refresh,

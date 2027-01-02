@@ -17,7 +17,7 @@ from typing import Any
 from starpulse.contracts.tasks.operator_ask import automated
 from starpulse.event_log.sessions import cursor_sessions
 from starpulse.sessions.adapters.outbound.written_reads import WrittenReads
-from starpulse.sessions.ports.harness import NO_MACHINE, Ability, Account, Reach, RunningSession
+from starpulse.sessions.ports.harness import NO_MACHINE, Ability, Account, Reach, RunningSession, runs_on_machine
 from starpulse.sessions.ports.identity import SessionIdentity
 from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
 from starpulse.sessions.ports.notify import Ended, Line, Registration
@@ -247,12 +247,15 @@ class ResumedSessions(ABC):
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
+        reach: Reach = NO_MACHINE,
     ) -> ResumedNotifier:
         return ResumedNotifier(
             resume=self._resume(routes, agent),
             now=time.monotonic,
             delivered=delivered,
-            runs=lambda session: routes.runs(session, self.runs),
+            runs=lambda session: routes.runs(
+                session, lambda each: self.runs(each) or runs_on_machine(self, each, reach)
+            ),
         )
 
     @abstractmethod

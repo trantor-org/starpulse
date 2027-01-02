@@ -349,14 +349,16 @@ def default_starters(
         task_of = bound_task(log.engine, harness)
         adapters = session_reopen.account_routes(config)
         routes = session_reopen.session_reach(config, adapters, log, harness.name, lambda: shared()[1])
+        registry = inbox.registry_in(base, config.bridge.sessions_dir)
+        reach = session_reopen.finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry))
         notifier = harness.notifier(
             wakes,
             refresh,
             reopen=session_reopen.reopener(config, harness, log, base, lambda: shared()[1]),
             routes=routes,
             agent=session_reopen.session_model(config, harness.name, log, lambda: shared()[1]),
+            reach=reach,
         )
-        registry = inbox.registry_in(base, config.bridge.sessions_dir)
 
         def folder(task: str) -> str:
             built = shared.peek()
@@ -397,7 +399,7 @@ def default_starters(
             held_by,
             session_ledger(),
             own,
-            session_reopen.finding_machine(config, log.engine, harness, partial(inbox.config_dir, registry)),
+            reach,
             state,
         )
         watch_ends = checked_on_events(own, check_ends, unwatched)
@@ -450,11 +452,12 @@ def default_starters(
                 inboxless=inboxless,
                 row_id=partial(session_tasks.row_id, log.engine),
                 standing=reads.standing,
+                reach=reach,
             ),
-            forget_ended(registry, harness, routes),
+            forget_ended(registry, harness, routes, reach),
             watch_ends,
             events,
-            running(harness, routes),
+            running(harness, routes, reach),
             lambda name: shared.peek() is None or held_by(name) is not None,
             task_of,
             state=state,
