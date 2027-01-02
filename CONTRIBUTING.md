@@ -17,7 +17,8 @@ collaborator, say so in an issue.
 - Branch from `main` in this repository and keep a pull request to one change, with tests for what it changes.
 - The `python`, `web`, `static-checks` and `build` checks must pass before it merges. A person can run the whole
   suites of the first two locally with `uv run pytest` and `pnpm --dir starpulse/web run check`. An agent does not: it
-  runs only the test files it works on, and leaves whole suites to the nightly job.
+  runs only the test files it works on, plus the user stories a page change runs, and leaves whole suites to the nightly
+  job.
   [docs/development.md](docs/development.md) sets them up and says how the API's schema and types are generated.
 - The maintainer adds it to the merge queue. The queue squashes it onto `main` plus every pull request ahead of it,
   reruns the required checks on that candidate, and merges only a green one, so a pull request never needs
