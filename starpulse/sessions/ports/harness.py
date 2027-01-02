@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.contracts.values.store_values import Ability
-from starpulse.sessions.ports.multiplexer import NO_REACH, Multiplexer, MultiplexerError, SessionReach
+from starpulse.sessions.ports.multiplexer import (
+    NO_REACH,
+    Multiplexer,
+    MultiplexerError,
+    SessionReach,
+)
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
@@ -252,7 +257,11 @@ class SessionHarness(Protocol):
         ...
 
     def last_message(
-        self, session: str, reach: Reach = NO_MACHINE, turn: str = "", redraw: Callable[[], object] = lambda: None
+        self,
+        session: str,
+        reach: Reach = NO_MACHINE,
+        turn: str = "",
+        redraw: Callable[[], object] = lambda: None,
     ) -> dict[str, str]:
         """`{"last_message", "last_message_at"}` of the newest message `session`'s transcript holds; empty for none.
         Where `reach` finds the session's machine, the transcript is read there without the caller waiting: the answer
@@ -290,7 +299,12 @@ class SessionHarness(Protocol):
         ...
 
     def user_stopped_through(
-        self, session: str, route: Multiplexer, env: Mapping[str, str], *, spare_jobs: bool = False
+        self,
+        session: str,
+        route: Multiplexer,
+        env: Mapping[str, str],
+        *,
+        spare_jobs: bool = False,
     ) -> float | None:
         """When the user stopped the session, if that was their last action in it, as the machine `route` reaches says
         it, for an account opened with `env`; None otherwise, or where the harness records no stop. `MultiplexerError`
@@ -310,7 +324,10 @@ class SessionHarness(Protocol):
         ...
 
     def owner(
-        self, session: str, accounts: Sequence[Account], route_of: Callable[[Account], Multiplexer | None]
+        self,
+        session: str,
+        accounts: Sequence[Account],
+        route_of: Callable[[Account], Multiplexer | None],
     ) -> Account | None:
         """Which of `accounts` the ended conversation `session` belongs to, as their machines say, each reached by
         `route_of`; None where none says, `StartFailedError` when it belongs to none of them, and `MultiplexerError`
@@ -370,11 +387,13 @@ class SessionHarness(Protocol):
         reopen: Callable[[Registration, str], bool] | None = None,
         routes: SessionReach = NO_REACH,
         agent: Callable[[str], tuple[str, str | None] | None] = lambda session: None,
+        reach: Reach = NO_MACHINE,
     ) -> Notifier:
         """The notifier that posts to a live session's inbox, else wakes it through `reopen`; `delivered` hears each
         delivery. `refresh` runs before a post to a live session and says whether it replaced the session's process.
         `routes` reaches each session on its account's machine. `agent` answers the `(model, effort)` a session's
-        resume runs on, for a harness whose notifier resumes it itself."""
+        resume runs on, for a harness whose notifier resumes it itself. A session not running here is looked for on the
+        machine `reach` finds for it before it is resumed."""
         ...
 
     def refresh_with(
@@ -400,3 +419,18 @@ def written_or_none(harness: SessionHarness, session: str, reach: Reach, since: 
     with suppress(MultiplexerError):
         return harness.transcript_written(session, reach, since)
     return None
+
+
+class _RunsThrough(Protocol):
+    def runs_through(self, session: str, route: Multiplexer, env: Mapping[str, str]) -> bool: ...
+
+
+def runs_on_machine(harness: _RunsThrough, session: str, reach: Reach) -> bool:
+    """Whether `session` runs on the machine `reach` finds for it; one whose machine cannot be read counts as running."""
+    try:
+        if not (machine := reach(session)):
+            return False
+    except MultiplexerError:
+        return True
+    account, route = machine
+    return harness.runs_through(session, route, account.env)

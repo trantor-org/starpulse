@@ -49,9 +49,12 @@ StarPulse opens no session record and reads no process id from a file. Two sourc
 
 - **Whether the session runs** comes from what opened it. The account's multiplexer adapter answers for a session it
   opened. For any other Claude Code session, Claude Code's own listing does (`claude agents --json`, run on StarPulse's
-  machine with the config directory it runs with). The listing takes about 0.4 s of CPU, so nothing asks it on a timer,
-  and the questions of one second share an answer. While Claude Code does not answer, a session counts as running. A
-  machine without `claude` runs none. A Cursor session runs while its transcript is written.
+  machine with the config directory it runs with). Where that lists none, StarPulse asks the listing on the machine of the session's
+  account, and counts the session as running if that machine cannot be read: delivery to the session, the removal of its
+  registration, and the task actor's holder check, restarts and policy actions all do. With no adapter having opened it,
+  nothing stops it there, so a stop or restart of it is refused. The listing takes about 0.4 s of CPU, so nothing asks it on a timer, and the questions
+  of one second share an answer. While Claude Code does not answer, a session counts as running. A machine without
+  `claude` runs none. A Cursor session runs while its transcript is written.
 - **Whether a turn runs** comes from the session's hooks alone: `UserPromptSubmit` opens one and `Stop` settles it.
   A card's working or idle state, and since when, is what they last told. No hook tells of a turn the user interrupted,
   so that turn reads as running until the next hook. A restart asked for after an interrupt waits until the session is

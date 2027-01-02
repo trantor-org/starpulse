@@ -275,6 +275,7 @@ def restarts(
         config.accounts,
         routes,
         config_dir,
+        finding_machine(config, log.engine, harness, config_dir),
     )
 
 
