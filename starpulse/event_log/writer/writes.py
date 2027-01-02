@@ -250,7 +250,7 @@ class PutHarnessConfig(Write):
 
     def apply(self, db: Connection) -> None:
         # the rows are made again, so they read back in the order given; a harness already kept keeps its id
-        held = dict(db.execute(select(harness_config.c.harness, harness_config.c.id)).tuples().all())
+        held = dict(db.execute(select(harness_config.c.harness, harness_config.c.id)).all())
         db.execute(delete(harness_config))
         if self.rows:
             rows = [row.model_dump(mode="json") for row in self.rows]

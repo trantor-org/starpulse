@@ -383,8 +383,14 @@ allowed_imports = [
 # `-m "not e2e"`: a later `-m` replaces this one.
 # `-p gh_guard` (ci/): a test reaches live GitHub only with `@pytest.mark.live_github`.
 # Case: no stock plugin keeps `gh` and the GitHub API from a test, which would spend a shared request budget.
-addopts = ["--import-mode=importlib", "-p", "gh_guard", "-m", "not e2e and not nightly"]
+addopts = ["--import-mode=importlib", "--strict-markers", "-p", "gh_guard", "-m", "not e2e and not nightly"]
+# Alembic's SQLite table rebuild cannot reflect an expression index; the migration tests check every declared one.
+filterwarnings = [
+    "ignore:Skipped unsupported reflection of expression-based index",
+    "ignore:autogenerate skipping metadata-specified expression-based index",
+]
 markers = [
+    "integration: a test across real modules, stores or processes",
     "archives_a_done_task: a test that gives a Done task an archive time on purpose; the board suite's check of archive times skips it",
     "e2e: an operator's entry point end to end; deselected unless `-m e2e` asks for it",
     "nightly: a system test (boots the whole local system) or a budget test (leak, latency, soak) that a shared CI runner cannot hold to its limit; only the nightly suite runs it",

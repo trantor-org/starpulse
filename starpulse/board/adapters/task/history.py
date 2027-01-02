@@ -478,7 +478,8 @@ class TaskHistory:
             "ruleless": False,
             "changes": {**write.changes, **planned["changes"]},
             "comments": [planned["comment"], *write.comments],
-            "events": [*write.events, *planned["events"]],
+            # The plan is JSON, so each event is a list, and `model_copy` validates nothing.
+            "events": [*write.events, *(tuple(event) for event in planned["events"])],
             "drop_waits": [*write.drop_waits, *planned["drop_waits"]],
             "withdraw_ask": planned["withdraw_ask"],
         }
