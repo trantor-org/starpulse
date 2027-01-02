@@ -56,6 +56,9 @@ GITHUB_LISTEN_FD_ENV = "STARPULSE_GITHUB_LISTEN_FD"
 #: As `GITHUB_FD_ENV`, for the socket `serve` holds for the `contexts` child's `/metrics`.
 CONTEXTS_METRICS_FD_ENV = "STARPULSE_CONTEXTS_METRICS_FD"
 
+#: As `GITHUB_FD_ENV`, for the socket `serve` holds for the `remote-mcp` child.
+REMOTE_MCP_FD_ENV = "STARPULSE_REMOTE_MCP_FD"
+
 #: Set to a descriptor number in the Page API child a replacing `serve` starts beside the old one: the child writes a byte
 #: to it when it is about to serve, and `serve` ends the old child on that byte (`announce_ready`).
 READY_FD_ENV = "STARPULSE_READY_FD"
@@ -79,6 +82,7 @@ _DESCRIPTOR_ENVS = frozenset(
         GITHUB_FD_ENV,
         GITHUB_LISTEN_FD_ENV,
         CONTEXTS_METRICS_FD_ENV,
+        REMOTE_MCP_FD_ENV,
         READY_FD_ENV,
         GO_FD_ENV,
     }
@@ -156,6 +160,15 @@ class Adopted:
             # adr-exempt: handshake
             time.sleep(0.05)
         return code
+
+    def end(self, grace: float = 10.0) -> None:
+        """Terminate the child and wait for it, killing one still running `grace` seconds after."""
+        self.terminate()
+        try:
+            self.wait(grace)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            self.wait()
 
 
 def running(pid: int) -> bool:

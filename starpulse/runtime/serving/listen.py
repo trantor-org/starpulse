@@ -6,7 +6,7 @@ import os
 import socket
 import stat
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 from starpulse.runtime.config.loading import Config
@@ -130,24 +130,30 @@ def handed_socket(env_name: str) -> socket.socket | None:
     return socket.socket(fileno=int(handed))
 
 
-def held_socket(environ: Mapping[str, str], env_name: str, host: str, port: int, what: str) -> socket.socket | None:
+def held_socket(
+    environ: MutableMapping[str, str], env_name: str, address: tuple[str, int] | None, what: str
+) -> socket.socket | None:
     """The `what` socket `serve` holds for a child: the one the previous image handed over on the descriptor `env_name`
-    names when it listens on `host`:`port`, else one bound now. `None` when the address cannot be bound, or has moved
-    since the previous image held it, which leaves the child to bind it and retry as it does without `serve` holding it: a
-    child that same image started holds the old socket, so it binds the new address itself."""
-    if (handed := environ.get(env_name)) is not None:
+    names when it listens on `address`, else one bound now; `env_name` is forgotten. `address` is None when the config
+    names none, which closes a handed socket. `None` too when the address cannot be bound, or has moved since the previous
+    image held it, which leaves the child to bind it and retry as it does without `serve` holding it: a child that same
+    image started holds the old socket, so it binds the new address itself."""
+    if (handed := environ.pop(env_name, None)) is not None:
         try:
             adopted = socket.socket(fileno=int(handed))
         except OSError, ValueError:
             logger.warning("%s=%s is no socket; binding the %s port instead", env_name, handed, what)
         else:
             adopted.set_inheritable(False)
-            if bound_to(adopted, host, port):
+            if address and bound_to(adopted, *address):
                 return adopted
             adopted.close()
             return None  # held here with no acceptor, the new address would refuse the child's own bind
+    if address is None:
+        return None
+    host, port = address
     try:
-        return socket.create_server((host, port), backlog=BACKLOG)
+        return socket.create_server(address, backlog=BACKLOG)
     except OSError as exc:
         logger.warning("serve cannot hold the %s port %s:%s: %s", what, host, port, exc.strerror)
         return None

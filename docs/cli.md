@@ -378,23 +378,24 @@ run that began after it asked. Only a user allowed to signal `serve` can reload 
 `database_url` that is not a `sqlite:///` file is refused. The config key `reload_port` is deprecated and ignored; release
 0.7.0 removes it.
 
-`starpulse reload --hold` ends every child but the NATS server, `mcp-listen` and `github-listen`, and starts none until
-the next `reload`, for a migration that
+`starpulse reload --hold` ends every child but the NATS server, `mcp-listen`, `github-listen` and `remote-mcp`, and
+starts none until the next `reload`, for a migration that
 renames or drops what the running children read. `serve` stays up and keeps the Page API socket, so a request waits for
 the new child.
 
 A reload replaces every child together from the installed release, whether or not its code or config changed, then
 re-executes `serve`, which adopts the replacements by pid and stdin pipe. The exception is a running NATS server,
-`mcp-listen` or `github-listen` child: the reload leaves it running, and the new `serve` replaces it only when what it
-was started on differs from what the new release would start it on:
+`mcp-listen`, `github-listen` or `remote-mcp` child: the reload leaves it running, and the new `serve` replaces it only
+when what it was started on differs from what the new release would start it on:
 
 | Child | What it was started on |
 | ----- | ---------------------- |
 | NATS server | The pinned `nats-server` version, its flags and the config file it reads. |
 | `mcp-listen` | Its own module and the rule it refuses a caller by, its server packages' versions and its flags. |
 | `github-listen` | The sources a delivery passes through, the NATS and HTTP client versions, its flags and port, the NATS port and the `github` adapter's settings. |
+| `remote-mcp` | The sources a call passes through, its server packages' versions, its flags and the TLS certificate. |
 
-A change of interpreter alone replaces none of the three. The new `serve` also ends one that the config no longer names.
+A change of interpreter alone replaces none of the four. The new `serve` also ends one that the config no longer names.
 
 The Page API and `contexts` replacements start beside the old children, which end once the replacements are serving. A
 replacement among these that exits before it serves, such as on a config that does not load, fails the reload: its old

@@ -40,6 +40,7 @@ from starpulse.runtime.supervising.hold import (
     GITHUB_FD_ENV,
     GITHUB_LISTEN_FD_ENV,
     LISTEN_FD_ENV,
+    REMOTE_MCP_FD_ENV,
     RESTARTED_ENV,
     WRITER_FD_ENV,
     WRITER_PROGRAM,
@@ -134,23 +135,17 @@ def main(argv: list[str] | None = None) -> None:
     # replaced waits in the backlog
     held: dict[str, dict[str, socket.socket]] = {}
     address = config.receiver_address if "pulls" in commands else None
-    if address and (kept := held_socket(os.environ, GITHUB_FD_ENV, *address, "intake receiver")):
+    if kept := held_socket(os.environ, GITHUB_FD_ENV, address, "intake receiver"):
         held["pulls"] = {GITHUB_FD_ENV: kept}
-    os.environ.pop(GITHUB_FD_ENV, None)
     # and the `github-listen` child its own, so a delivery posted while that one is replaced waits too
     github, listen_on = config.github, config.bridge.github_listen_port
-    if (
-        github
-        and listen_on
-        and (kept := held_socket(os.environ, GITHUB_LISTEN_FD_ENV, github.host, listen_on, "github listener"))
-    ):
+    address = (github.host, listen_on) if github and listen_on else None
+    if kept := held_socket(os.environ, GITHUB_LISTEN_FD_ENV, address, "github listener"):
         held[github_listen.CHILD] = {GITHUB_LISTEN_FD_ENV: kept}
-    os.environ.pop(GITHUB_LISTEN_FD_ENV, None)
     # and the `contexts` child the one it serves its `/metrics` on, so a scrape made while it is replaced waits
     address = config.contexts_metrics_address if "contexts" in commands else None
-    if address and (kept := held_socket(os.environ, CONTEXTS_METRICS_FD_ENV, *address, "contexts metrics")):
+    if kept := held_socket(os.environ, CONTEXTS_METRICS_FD_ENV, address, "contexts metrics"):
         held["contexts"] = {CONTEXTS_METRICS_FD_ENV: kept}
-    os.environ.pop(CONTEXTS_METRICS_FD_ENV, None)
     # the writer's socket is held here too, so a write sent while the writer is replaced waits in its backlog
     store = database_url(config.database_url, path.parent if path else Path.cwd())
     writer_path = writer_socket_path(sqlite_file(store))
@@ -181,14 +176,24 @@ def main(argv: list[str] | None = None) -> None:
     if listen_port := config.bridge.mcp_listen_port:
         commands[mcp_listen.CHILD] = child = mcp_listen.command(listen_port)
         keeps[mcp_listen.CHILD] = mcp_listen.runs_on(child)
-    # replaced at each reload, so its tools are the new release's
+    # its socket is held here too, so a cloud call made while it is replaced waits; its tools are the Page API's
+    address = None
     if (remote_port := config.bridge.remote_mcp_port) and "api" in commands and listening:
         if os.environ.get(remote_listen.TOKEN_ENV):
-            commands[remote_listen.CHILD] = remote_listen.command(remote_port, listening.getsockname(), config.tls)
+            child = remote_listen.command(remote_port, listening.getsockname(), config.tls)
+            commands[remote_listen.CHILD] = child
+            keeps[remote_listen.CHILD] = remote_listen.runs_on(child, config.tls)
+            address = ("127.0.0.1", remote_port)
+            # a child handed no socket bound the port itself, as under a release that held none: it is ended, since the
+            # port can be bound here only once it is gone
+            if REMOTE_MCP_FD_ENV not in os.environ and (own := adopted.pop(remote_listen.CHILD, None)):
+                own.end()
         else:
             logging.getLogger(__name__).warning(
                 "serve: the remote MCP listener is not started: %s is unset", remote_listen.TOKEN_ENV
             )
+    if kept := held_socket(os.environ, REMOTE_MCP_FD_ENV, address, "remote MCP listener"):
+        held[remote_listen.CHILD] = {REMOTE_MCP_FD_ENV: kept}
     if github and listen_on:
         commands[github_listen.CHILD] = child = github_listen.command(args.config)
         keeps[github_listen.CHILD] = github_listen.runs_on(child, listen_on, github, config.bridge.port)
@@ -199,7 +204,7 @@ def main(argv: list[str] | None = None) -> None:
         standby={"contexts", "pulls"},
         keeps=keeps,
         # none reads the store: `mcp-listen` holds the streams the restart check sees, and GitHub waits 10 s for the listener
-        holds_through={CHILD, mcp_listen.CHILD, github_listen.CHILD},
+        holds_through={CHILD, mcp_listen.CHILD, github_listen.CHILD, remote_listen.CHILD},
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares in a few seconds beside the old one
         control=state_file(store),
         limits=config.worker_memory,
