@@ -47,7 +47,7 @@ starpulse session take <task>                    # in the session's own shell
 ```
 
 `--session` defaults to `$STARPULSE_SESSION`, else the id the harness gives its shell (`CLAUDE_CODE_SESSION_ID`,
-`CURSOR_CONVERSATION_ID`). The `board_take` tool is the other way. No harness tells a tool server which session calls
+`GROK_SESSION_ID`, or `CURSOR_CONVERSATION_ID`, read last since Grok sets it too). The `board_take` tool is the other way. No harness tells a tool server which session calls
 it, so a hook before the call posts it to `POST /api/v1/sessions:hook`, whose answer writes the calling session into
 the tool's input; an agent is never asked for its id. A session the board launched holds its task already and needs
 neither. In Claude Code the same hook before `board_task` also writes in who reads, so a later read of a task there
@@ -168,7 +168,8 @@ that machine's environment plus `WORKSPACE`, `STARPULSE_URL`, `STARPULSE_HARNESS
 and none of the server's. When the account is not known, names no adapter or its route is down, nothing runs and the
 step is refused with the reason. A step still running at the caller's limit is answered with no `exit` and no output,
 and runs on; call it again to join it. That answer comes before the caller's MCP idle limit, counted from the call
-reaching the server: 240 s for Claude Code, 45 s for Cursor (cursor-agent 2026.12.29 drops a call at 60 s). A step with
+reaching the server: 240 s for Claude Code, 45 s for Cursor (cursor-agent 2026.12.29 drops a call at 60 s), 60 s for
+Grok. A step with
 a `pending` exit has to support the join itself: each call starts the step again. Any other step runs once at a time:
 the server joins the run, and only a call whose argv names a file with other contents waits for it and then starts its
 own. A run that ends between two calls answers the next one, and starts nothing, only when the checkout is as the run

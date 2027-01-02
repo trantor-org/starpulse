@@ -72,6 +72,7 @@ class ClaudeCodeSessions:
     abilities: tuple[Ability, ...] = (Ability.LAUNCH, Ability.STOP, Ability.FREEZE, Ability.WATCH, Ability.PUSH)
     reports_open = True
     has_inbox = True
+    saved_after_launch = False
     #: Its line goes into the inbox, which drops one whose JSON frame passes 1 MiB, and that JSON writes a byte as up to
     #: six.
     start_message_limit = 150_000

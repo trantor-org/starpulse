@@ -168,6 +168,8 @@ class SessionHarness(Protocol):
     has_inbox: bool
     """Whether a running session takes messages in an inbox. One of a harness with none is told in its hooks' answers
     while its turn runs, and by reopening it between turns."""
+    saved_after_launch: bool
+    """Whether a session `launch` starts can be reopened only once `conversation` finds it, rather than at once."""
     start_message_limit: int
     """The most bytes `launch` hands a new session as its first message; a task's brief that does not fit is left out."""
     transcripts: Path

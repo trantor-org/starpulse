@@ -21,10 +21,10 @@ const ZONE_DIRS: [&str; 4] = [
 ];
 
 fn column_of(harness: &str) -> &'static str {
-    if harness == "cursor" {
-        "session_cap_cursor"
-    } else {
-        "session_cap_claude_code"
+    match harness {
+        "cursor" => "session_cap_cursor",
+        "grok" => "session_cap_grok",
+        _ => "session_cap_claude_code",
     }
 }
 

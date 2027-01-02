@@ -919,7 +919,7 @@ Control session.
 - `start_stored_adapters` (true or false, default `true`): false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would otherwise take that server's ports and telemetry. Restart `serve` after changing it.
 - `overlapping_rules` (`"refuse"` or `"report"`, default `"refuse"`): What a policy or board machine save does with two rules that could move one task at once. `refuse`: the save is refused, naming each pair. `report`: it is stored and the server logs each pair. Restart `serve` after changing it.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; the task actor then starts a Ready one itself, past the session cap. Unset: it does not.
-- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. `claude-code` and `cursor` ship.
+- `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its running sessions, transcripts and inbox sockets are reached through it. `claude-code`, `cursor`, `grok` ship.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers, per-harness models and each harness's `usage_period`.
 - `pull_requests` (true or false, default `true`): `serve` keeps a pull request store, current from the lifecycle events and GitHub's webhook deliveries, that the task detail's `prs`, the `pull` query, the `ci` trail and `[release]` read. false never updates it: no event is applied, tasks carry no PR state, and those answer only from rows the database already holds. Set it on a second instance beside one that reads the same repositories, so one store is kept.
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token. With the `grafana` adapter on, each notice is saved as one `NOTICE_RECEIVED` event of the `alert-notice` machine, answered 202 with no command run; 503 when the log took nothing, so the sender retries. 404 when this is unset or the adapter is off.
@@ -953,7 +953,7 @@ Control session.
 
 #### [[accounts]]
 
-- `harness` (text, required): The harness whose account this is: `claude-code` or `cursor`.
+- `harness` (text, required): The harness whose account this is, one of `claude-code`, `cursor`, `grok`.
 - `name` (text, required): What a session's row records as its account.
 - `env` (table): The environment variables a session's process takes to run on this account, such as the harness's configuration directory; never a secret, as they show in the process list.
 - `adapter` (`"herdr"` or `"ssh"`): The multiplexer adapter that reaches this account's machine: the built-in starter opens, watches and closes the account's sessions through it.
@@ -2170,12 +2170,13 @@ For each it reaches the machine, starts a throwaway session in the folder a Task
 wakes it through its inbox, waits for its reply and closes it. A Claude Code account's session runs on Haiku, so a pass
 does not show the account can use another model. A signed-out account fails before any session is
 started; a Cursor account that signs in by a `CURSOR_API_KEY` or `CURSOR_AUTH_TOKEN` variable, or its `_FILE` form, is
-not asked for its login. The check answers no question a session asks on its screen, so one in a folder Claude Code has not been told to
-trust fails at `report in`. A Cursor account's session reports nothing: it is started a second time as its wake while
-its machine asks StarPulse's health at the session's address, and no reply is awaited. A failure names the account and
+not asked for its login, nor is a Grok account that signs in by `XAI_API_KEY`. The check answers no question a session
+asks on its screen, so one in a folder Claude Code has not been told to trust fails at `report in`. A Cursor or Grok
+account's session reports nothing: its machine asks StarPulse's health at the session's address, the session is closed
+(a Grok one once Grok has saved it) and reopened by its id as its wake, and no reply is awaited. A failure names the account and
 the step (`reach`, `login`, `start`, `report in`, `wake` or `close`) and `init` exits 1. It also fails two rows whose
 harness reports one login and that name no shared `usage_meter`, and an account whose machine has neither `python3` nor
-`nc`. It reads no credential: the login is what `claude auth status` or `cursor-agent status` says.
+`nc`. It reads no credential: the login is what `claude auth status`, `cursor-agent status` or `grok whoami` says.
 
 It also creates the store and applies the policy it writes to `policies/session-steps.json`, as
 `POST /api/v1/policies` would: its `roles` names the ready, waiting, working and review roles, and its rules make the

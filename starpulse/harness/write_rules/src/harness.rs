@@ -11,7 +11,7 @@ use starpulse_engine::{Stop, from_text, to_text};
 use uuid::Uuid;
 
 /// The harnesses StarPulse knows, as `starpulse.contracts.sessions.harness.Harness` lists them.
-pub const HARNESSES: [&str; 2] = ["claude-code", "cursor"];
+pub const HARNESSES: [&str; 3] = ["claude-code", "cursor", "grok"];
 
 /// A config that parses: the tiers in order and one row per harness.
 #[derive(Serialize)]

@@ -16,8 +16,8 @@ GET /api/v1/harnesses/{harness}/models (`view`, `pageSize`, `pageToken`)
                    {models, nextPageToken, totalSize}: the models the harness's own program lists, each `{name, model}`
                    once, and in the `FULL` view, where the id holds the effort, `models` by effort; `modelsUnread` says
                    why a list cannot be read; 404 for a harness the server has none of. Cursor's come from
-                   `cursor-agent --list-models`, without `auto`, a Fast or Thinking version a model of its own. Claude
-                   Code's come from its answer to the Agent SDK's `initialize` request, without `default`. A list is read
+                   `cursor-agent --list-models`, without `auto`, a Fast or Thinking version a model of its own, and
+                   Grok's from `grok models`. Claude Code's come from its answer to the Agent SDK's `initialize` request, without `default`. A list is read
                    on the harness's account's machine, else the server's, and no GET waits for it: until the first
                    arrives `modelsUnread` says it is still being read. It is answered for an hour (a failed read for a
                    minute), then answered as it is while it is read again

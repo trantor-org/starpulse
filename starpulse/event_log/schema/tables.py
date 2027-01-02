@@ -210,6 +210,8 @@ scheduler_settings = Table(
     Column("harness", String, nullable=False, server_default=text("'claude-code'")),
     Column("session_cap_claude_code", Integer),
     Column("session_cap_cursor", Integer),
+    # its rule is the column's own: one added to the table's `caps` check would rebuild the table
+    Column("session_cap_grok", Integer, CheckConstraint("session_cap_grok > 0", name="ck_scheduler_settings_cap_grok")),
     Column("quiet_start", String),
     Column("quiet_end", String),
     Column("quiet_timezone", String),

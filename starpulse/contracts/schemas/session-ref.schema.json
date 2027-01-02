@@ -4,7 +4,8 @@
       "description": "A harness arrives with its adapter in a release, so its name is one of these and no other.",
       "enum": [
         "claude-code",
-        "cursor"
+        "cursor",
+        "grok"
       ],
       "title": "Harness",
       "type": "string"

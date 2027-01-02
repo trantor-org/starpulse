@@ -25,6 +25,7 @@ __all__ = [
 ADAPTERS: dict[str, str] = {
     Harness.CLAUDE_CODE: "starpulse.sessions.adapters.outbound.claude_code.sessions:ClaudeCodeSessions",
     Harness.CURSOR: "starpulse.sessions.adapters.outbound.cursor_agent.sessions:CursorAgentSessions",
+    Harness.GROK: "starpulse.sessions.adapters.outbound.grok_build.sessions:GrokBuildSessions",
 }
 
 #: The adapter whose accounts `account_room_alert` speaks for: its firing holds only that harness's starts.
@@ -36,6 +37,8 @@ ANSWER_WITHIN_S: dict[str, float] = {
     Harness.CLAUDE_CODE: 240.0,
     # cursor-agent 2026.12.29 drops a tool call 60 s after sending it, and progress messages do not extend that
     Harness.CURSOR: 45.0,
+    # Grok Build 2.0.31 finished a 75 s tool call; a longer one is untried
+    Harness.GROK: 60.0,
 }
 
 
